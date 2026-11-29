@@ -1,17 +1,29 @@
 // Europe PMC (articles, full text) and OpenAlex (researchers). Both are free, keyless and allow browser calls.
 import { plain } from './util.js';
+import { CONFIG } from './config.js';
 
 const EPMC = 'https://www.ebi.ac.uk/europepmc/webservices/rest';
 const cache = new Map();
 
+// OpenAlex shares one small free budget per network IP unless a key is set. The owner may paste their own free
+// key into js/config.js (openAlexKey); it is never created automatically, because that would need their email.
+function withKey(url) {
+  if (CONFIG.openAlexKey && url.startsWith('https://api.openalex.org')) return url + (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(CONFIG.openAlexKey);
+  return url;
+}
+class BudgetError extends Error {}
 async function getJSON(url) {
   if (cache.has(url)) return cache.get(url);
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 60000);
   let r;
-  try { r = await fetch(url, { signal: ctl.signal }); }
+  try { r = await fetch(withKey(url), { signal: ctl.signal }); }
   catch (e) { throw new Error(e.name === 'AbortError' ? `${new URL(url).host} took over 60 s to answer` : `cannot reach ${new URL(url).host}`); }
   finally { clearTimeout(timer); }
-  if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
+  if (!r.ok) {
+    if ((r.status === 401 || r.status === 429 || r.status === 403) && url.startsWith('https://api.openalex.org') && !CONFIG.openAlexKey)
+      throw new BudgetError("OpenAlex's free budget for this network is used up for now. Try again shortly, or the owner can add a free OpenAlex key in config.");
+    throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
+  }
   const j = await r.json();
   cache.set(url, j);
   return j;
@@ -230,8 +242,13 @@ export async function checkDoi(doi) {
 // Auto-listed researchers for a domain: OpenAlex subfield matched by name, top by citations, optional country.
 const subfieldCache = new Map();
 const tf = id => id === 'ALL' ? 'topics.domain.id:4' : `topics.subfield.id:${id}`;
+// Specialties whose OpenAlex subfield name differs from ours (checked against OpenAlex /subfields, 2026-11-27).
+const SUBFIELD_MAP = { 'Physiotherapy & Rehabilitation': { id: '3612|2742', name: 'Physical Therapy, Sports Therapy and Rehabilitation + Rehabilitation' },
+  'Sports physiotherapy': { id: '3612|2732', name: 'Physical Therapy, Sports Therapy and Rehabilitation + Orthopedics and Sports Medicine' },
+  'Sports science': { id: '3612|2732|2737', name: 'Sports therapy, Sports medicine and Physiology (medical)' },
+  'Sports & Exercise medicine': { id: '2732', name: 'Orthopedics and Sports Medicine' } };
 export async function domainResearchers(label, country = '') {
-  let sf = label === 'All fields' ? { id: 'ALL', name: 'Health Sciences (all fields)' } : subfieldCache.get(label);
+  let sf = label === 'All fields' ? { id: 'ALL', name: 'Health Sciences (all fields)' } : SUBFIELD_MAP[label] || subfieldCache.get(label);
   if (sf === undefined) {
     const j = await getJSON(`${OA}/subfields?search=${encodeURIComponent(label.split(/[(&/]/)[0].trim())}&select=id,display_name&per-page=1`);
     sf = j.results?.[0] ? { id: j.results[0].id.split('/').pop(), name: j.results[0].display_name } : null;
@@ -248,6 +265,7 @@ export async function domainResearchers(label, country = '') {
 // ---------- map data (OpenAlex) ----------
 export async function getSubfield(label) {
   if (label === 'All fields') return { id: 'ALL', name: 'Health Sciences (all fields)' };
+  if (SUBFIELD_MAP[label]) return SUBFIELD_MAP[label];
   let sf = subfieldCache.get(label);
   if (sf === undefined) {
     const j = await getJSON(`${OA}/subfields?search=${encodeURIComponent(label.split(/[(&/]/)[0].trim())}&select=id,display_name&per-page=1`);
@@ -261,10 +279,44 @@ export async function institutionsGeo(ids) {
   const out = [];
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
-    const j = await getJSON(`${OA}/institutions?filter=openalex:${chunk.join('|')}&per-page=50&select=id,display_name,geo,country_code,type,homepage_url`);
-    for (const r of j.results || []) if (r.geo?.latitude != null) out.push({ id: shortId(r.id), name: r.display_name, type: r.type, lat: r.geo.latitude, lng: r.geo.longitude, city: r.geo.city || '', region: r.geo.region || '', country: r.geo.country || '', cc: r.country_code || '', url: r.homepage_url || '' });
+    const j = await getJSON(`${OA}/institutions?filter=openalex:${chunk.join('|')}&per-page=50&select=id,display_name,geo,country_code,type,homepage_url,works_count,cited_by_count,summary_stats`);
+    for (const r of j.results || []) if (r.geo?.latitude != null) out.push(instOut(r));
   }
   return out;
+}
+// One institution record with its real public OpenAlex metrics (no invented numbers).
+function instOut(r) {
+  const ss = r.summary_stats || {};
+  return { id: shortId(r.id), name: r.display_name, type: r.type, lat: r.geo.latitude, lng: r.geo.longitude,
+    city: r.geo.city || '', region: r.geo.region || '', country: r.geo.country || '', cc: r.country_code || '', url: r.homepage_url || '',
+    works: r.works_count || 0, cites: r.cited_by_count || 0, h: ss.h_index || 0, i10: ss.i10_index || 0, impact: ss['2yr_mean_citedness'] || 0 };
+}
+// Complete India scan: every Indian institution OpenAlex knows, with a location, newest-strongest first.
+// `type` optionally limits to education / healthcare / facility / company / government / nonprofit / archive.
+export async function indiaScanAll({ type = '', max = 800, onProgress } = {}) {
+  const sel = 'id,display_name,geo,country_code,type,homepage_url,works_count,cited_by_count,summary_stats';
+  const tf2 = type ? `,type:${encodeURIComponent(type)}` : '';
+  const out = []; let cursor = '*', total = 0, budget = false;
+  while (cursor && out.length < max) {
+    let j;
+    try { j = await getJSON(`${OA}/institutions?filter=country_code:IN${tf2}&per-page=200&cursor=${encodeURIComponent(cursor)}&sort=works_count:desc&select=${sel}`); }
+    catch (e) { if (e instanceof BudgetError) { budget = true; break; } if (out.length) break; throw e; }
+    total = j.meta?.count || total; cursor = j.meta?.next_cursor || null;
+    for (const r of j.results || []) if (r.geo?.latitude != null) out.push(instOut(r));
+    onProgress?.(out.length, total);
+    if (!(j.results || []).length) break;
+  }
+  return { total, list: out, scanned: out.length, budget, more: !!cursor && out.length >= max };
+}
+// Indian institutions ranked by their output in one field (real study counts from a works group-by),
+// enriched with each institution's overall public metrics for the score.
+export async function indiaFieldInstitutions(sfId, { days = 0 } = {}) {
+  const date = days ? `,from_publication_date:${sinceISO(days)}` : '';
+  const j = await getJSON(`${OA}/works?filter=${tf(sfId)},authorships.countries:IN${date}&group_by=authorships.institutions.id&per-page=200`);
+  const groups = (j.group_by || []).filter(g => g.key && g.key !== 'unknown');
+  const counts = new Map(groups.map(g => [shortId(g.key), g.count]));
+  const geo = await institutionsGeo([...counts.keys()]);
+  return { total: j.meta?.count || 0, list: geo.map(g => ({ ...g, fieldWorks: counts.get(g.id) || 0 })).sort((a, b) => b.fieldWorks - a.fieldWorks) };
 }
 const sinceISO = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
 export async function domainInstitutions(sfId, country = '', days = 365) {
@@ -274,6 +326,16 @@ export async function domainInstitutions(sfId, country = '', days = 365) {
   const counts = new Map(groups.map(g => [shortId(g.key), g.count]));
   const geo = await institutionsGeo([...counts.keys()]);
   return { total: j.meta?.count || 0, list: geo.map(g => ({ ...g, count: counts.get(g.id) || 0 })) };
+}
+// India panel (any field): top cited authors and works for one institution.
+export async function institutionTopAuthors(instId) {
+  const j = await getJSON(`${OA}/authors?filter=last_known_institutions.id:${instId}&sort=cited_by_count:desc&per-page=10&select=id,display_name,orcid,works_count,cited_by_count,summary_stats`);
+  return (j.results || []).map(a => ({ id: shortId(a.id), name: a.display_name, orcid: a.orcid ? shortId(a.orcid) : null, works: a.works_count, cites: a.cited_by_count, h: a.summary_stats?.h_index }));
+}
+export async function institutionTopWorks(instId) {
+  const j = await getJSON(`${OA}/works?filter=authorships.institutions.id:${instId}&sort=cited_by_count:desc&per-page=10&select=id,display_name,doi,ids,publication_year,cited_by_count,open_access`);
+  return (j.results || []).map(w => ({ title: w.display_name, year: w.publication_year, cites: w.cited_by_count, oa: !!w.open_access?.is_oa,
+    doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmcid: w.ids?.pmcid ? shortId(w.ids.pmcid) : null, pmid: w.ids?.pmid ? shortId(w.ids.pmid) : null }));
 }
 export async function institutionPeople(instId, sfId) {
   const j = await getJSON(`${OA}/authors?filter=last_known_institutions.id:${instId},${tf(sfId)}&sort=cited_by_count:desc&per-page=10&select=id,display_name,orcid,works_count,cited_by_count,summary_stats`);

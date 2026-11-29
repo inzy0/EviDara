@@ -10,6 +10,8 @@ import { verificationCard } from './admin.js';
 import { libraryFileUrl } from './notebooklm.js';
 import { online, user, api, loadMe, signOut, openSignIn } from './backend.js';
 import { privacyCard } from './chat.js';
+import { creditsCard, historyCard } from './learning.js';
+import { mediaStore } from './mediastore.js';
 import { draftFromLibrary } from './publish.js';
 
 const view = document.getElementById('view');
@@ -174,6 +176,8 @@ export function library() {
       h('button', { class: 'btn', type: 'button', onclick: () => download('evidara-schedule.ics', Lib.toICS(), 'text/calendar') }, 'Export calendar (.ics)'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => download('evidara-library.json', JSON.stringify(Lib.all(), null, 2), 'application/json') }, 'Backup (.json)'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Import backup'), file),
+    h('div', { class: 'grid2', style: 'margin:0 0 16px' }, creditsCard(), historyCard()),
+    h('div', { style: 'margin:0 0 16px' }, mediaStore()),
     board));
   render();
 }
@@ -247,6 +251,6 @@ export function profilePage() {
       h('div', { class: 'card' }, h('h3', {}, 'Your Evidara ID'), idBox,
         h('p', { class: 'note' }, 'Format: DOMAIN-XXXXXC. For example CARD-7K3QX7 is a cardiology member. The domain code lets anyone browse people by specialty.')))));
   const pc = privacyCard(); if (pc) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, pc));
-  view.querySelector('.section')?.append(h('div', { class: 'row', style: 'margin-top:20px' }, h('a', { class: 'btn', href: '#publish' }, 'Publish a post'), h('a', { class: 'btn ghost', href: '#people' }, 'People directory'), h('a', { class: 'btn ghost', href: '#library' }, 'My Library'), h('a', { class: 'btn ghost', href: '#admin' }, 'Admin portal')), h('div', { style: 'margin-top:20px' }, verificationCard()));
+  view.querySelector('.section')?.append(h('div', { class: 'row', style: 'margin-top:20px' }, h('a', { class: 'btn', href: '#publish' }, 'Publish a post'), h('a', { class: 'btn ghost', href: '#people' }, 'People directory'), h('a', { class: 'btn ghost', href: '#library' }, 'My Library'), user()?.admin ? h('a', { class: 'btn ghost', href: '#admin' }, 'Admin portal') : null, h('a', { class: 'btn ghost', href: '#report' }, 'Report & help'), h('a', { class: 'btn ghost', href: '#terms' }, 'Terms')), h('div', { style: 'margin-top:20px' }, verificationCard()));
   showId();
 }

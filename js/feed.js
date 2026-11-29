@@ -148,6 +148,7 @@ export const FEEDS = [
   { id: 'india', name: 'India focus', how: 'Papers with an Indian affiliation in your domains, newest first' },
   { id: 'top', name: 'Top liked', how: 'Most liked by Evidara members in the last 7 days' },
   { id: 'liked', name: 'Liked', how: 'Papers you liked' },
+  { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
 ];
@@ -232,7 +233,7 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['liked', 'community', 'top', 'members'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -259,7 +260,18 @@ export async function explore() {
   }
   async function loadLocal(kind, my) {
     done = true;
-    if (kind === 'members') {
+    if (kind === 'oa') {
+      const { getSubfield } = await import('./api.js');
+      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const sfs = (await Promise.all(doms.slice(0, 3).map(d => getSubfield(d[1]).catch(() => null)))).filter(Boolean);
+      const topic = sfs.length ? `topics.subfield.id:${sfs.map(s => s.id).join('|')}` : 'topics.domain.id:4';
+      const qs = st.q ? `&search=${encodeURIComponent(st.q)}` : '';
+      const r = await fetch(`https://api.openalex.org/works?filter=is_oa:true,${topic},from_publication_date:${new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)}${qs}&sort=publication_date:desc&per-page=30&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`).then(x => x.json());
+      if (my !== gen) return;
+      const ws = r.results || [];
+      status.textContent = `${(r.meta?.count || 0).toLocaleString()} open-access works in OpenAlex for this feed (last 12 months)`;
+      list.replaceChildren(...(ws.length ? ws.map(oaCard) : [h('div', { class: 'empty' }, 'No open-access works found. Try All fields or another domain.')]));
+    } else if (kind === 'members') {
       if (!online()) { list.replaceChildren(h('div', { class: 'empty' }, 'Member posts appear when Evidara accounts are connected.')); status.textContent = ''; return; }
       const { memberPostCard } = await import('./profiledash.js');
       const ps = (await api('/mposts/feed?limit=40')).posts || [];
@@ -332,6 +344,23 @@ async function communityBlock(after, feeds) {
   after.after(h('section', { class: 'reelstrip commblock' }, h('div', { class: 'rhead' }, h('b', {}, 'From the Evidara community'), h('a', { href: '#publish-with-us' }, 'Publish with us ›')), ...posts.map(postCard)));
 }
 
+function oaCard(w) {
+  const pmcid = w.ids?.pmcid ? w.ids.pmcid.split('/').pop() : null, pmid = w.ids?.pmid ? w.ids.pmid.split('/').pop() : null, doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+  const inside = pmcid || (pmid ? 'MED:' + pmid : null);
+  const loc = w.best_oa_location || w.primary_location || {};
+  const read = loc.pdf_url || loc.landing_page_url || w.open_access?.oa_url;
+  const authors = (w.authorships || []).slice(0, 4).map(a => a.author?.display_name).filter(Boolean);
+  return h('article', { class: 'pcard oacard' },
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open access · ${w.open_access?.oa_status || 'free'}`), loc.license ? h('span', { class: 'chip' }, String(loc.license).toUpperCase()) : null, w.type ? h('span', { class: 'chip' }, w.type) : null),
+    inside ? h('a', { class: 'ptitle', href: `#paper/${encodeURIComponent(inside)}` }, w.display_name) : h('a', { class: 'ptitle', href: read || (doi ? `https://doi.org/${doi}` : '#'), target: '_blank', rel: 'noopener noreferrer' }, w.display_name),
+    authors.length ? h('div', { class: 'pmeta' }, authors.join(', ') + ((w.authorships || []).length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `${w.primary_location?.source?.display_name || 'Open repository'} · ${w.publication_date || w.publication_year} · cited ${w.cited_by_count}`),
+    h('div', { class: 'actions' },
+      inside ? h('a', { class: 'act', href: `#paper/${encodeURIComponent(inside)}` }, icon('explore', 18), h('span', {}, 'Open in Evidara')) : null,
+      read ? h('a', { class: 'act', href: read, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${authors.slice(0, 6).join(', ')}${authors.length ? '. ' : ''}${w.display_name}. ${w.primary_location?.source?.display_name || ''}. ${w.publication_year}. doi:${doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+}
+
 let postsCache = null;
 export function resetPosts() { postsCache = null; }
 export async function loadPosts() {
@@ -362,7 +391,7 @@ function compactHero() {
   const show = () => {
     if (!items.length) return;
     const a = items[i];
-    ring.textContent = String(i + 1).padStart(2, '0'); ghost.textContent = String(((i + 1) % items.length) + 1).padStart(2, '0');
+    ring.textContent = String(i + 1).padStart(2, '0'); ghost.textContent = items.length > 1 ? String(((i + 1) % items.length) + 1).padStart(2, '0') : '';
     copy.replaceChildren(h('a', { href: `#paper/${encodeURIComponent(keyOf(a))}` }, a.title), h('span', {}, `${a.journal} · ${studyDesign(a)}`));
   };
   const el = h('section', { class: 'hero compact' },

@@ -41,6 +41,8 @@ export const DOMAINS = [
   ['RHEU', 'Rheumatology', 'rheumatology OR "rheumatoid arthritis" OR lupus OR gout'],
   ['RSCH', 'Biomedical research', '"translational research" OR "clinical trial methodology" OR biomedical'],
   ['SPRT', 'Sports & Exercise medicine', '"sports medicine" OR "exercise training" OR athletes'],
+  ['SPPT', 'Sports physiotherapy', '"sports physiotherapy" OR "sports physical therapy" OR "return to sport" OR "sports injury" OR "athletic injury" OR "injury prevention"'],
+  ['SSCI', 'Sports science', '"sports science" OR "exercise physiology" OR biomechanics OR "strength and conditioning" OR "athletic performance" OR "training load"'],
   ['SURG', 'Surgery', 'surgery OR surgical OR laparoscopic OR perioperative'],
   ['UROL', 'Urology', 'urology OR prostate OR "urinary tract" OR kidney stones'],
   ['STUD', 'Student (medical / allied)', '"medical education" OR "medical students" OR curriculum'],

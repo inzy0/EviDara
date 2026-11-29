@@ -11,7 +11,7 @@ import { pickVoices, voicePref } from './podcast.js';
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 // slides: [{ k, t, s, img: [candidate urls] | null, say }]
-export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, downloadName = 'evidara-video.webm' }) {
+export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, downloadName = 'evidara-video.webm', onComplete = null }) {
   let idx = 0, playing = false, timer = null, speed = 1, narr = false, caps = true, startedAt = 0, elapsedBefore = 0, ratio = aspect;
   const stage = h('div', { class: 'vp-stage' });
   const capBar = h('div', { class: 'vp-cap' });
@@ -54,7 +54,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
     clearTimeout(timer);
     if (!playing) return;
     const s = slides[idx];
-    const advance = () => { if (!playing) return; if (idx < slides.length - 1) { idx++; draw(); schedule(); } else { pause(); idx = 0; draw(); } };
+    const advance = () => { if (!playing) return; if (idx < slides.length - 1) { idx++; draw(); schedule(); } else { pause(); idx = 0; draw(); onComplete?.(); } };
     if (narr && s.say) speak(s.say, () => { timer = setTimeout(advance, 400); });
     else timer = setTimeout(advance, dur());
   }

@@ -9,6 +9,8 @@ import * as Audio from './audio.js';
 import * as Lib from './library.js';
 import { figCandidates } from './figures.js';
 import { updateQuotaLine } from './core.js';
+import { completed } from './learning.js';
+import { studyDesign } from './verify.js';
 
 const bar = document.getElementById('player');
 const S = { queue: [], idx: -1, line: 0, playing: false, rate: store.get('rate', 1), token: 0, showTranscript: false, showQueue: false };
@@ -57,7 +59,7 @@ export async function buildEpisode(a, format = 'short', length = 'normal', parts
   const absUse = abs.length ? abs : (full?.abstract || []);
   const script = Audio.buildScript(a, { format, length, abstract: absUse, full, parts });
   const fig = full?.figures?.find(f => f.href);
-  return { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, format, formatName: Audio.FORMATS[format].name,
+  return { key: keyOf(a), design: studyDesign(a), title: a.title, journal: a.journal, year: a.year, format, formatName: Audio.FORMATS[format].name,
     lines: script.lines, basis: script.basis, cover: fig ? figCandidates(a.pmcid, fig.href) : [] };
 }
 
@@ -80,8 +82,7 @@ export function enqueueEpisode(ep, playNow = true) {
 
 export function playAt(i) {
   if (i < 0 || i >= S.queue.length) return;
-  if (!Lib.spend('audio')) { toast('Daily free audio limit reached. It refreshes tomorrow.'); return; }
-  updateQuotaLine();
+  // Listening is free and unlimited for everyone.
   S.idx = i; S.line = 0; start();
 }
 
@@ -90,6 +91,7 @@ function speak(token) {
   const ep = cur();
   if (!ep) return;
   if (S.line >= ep.lines.length) {
+    completed({ kind: 'listen', key: ep.key, title: ep.title, design: ep.design, sentences: ep.lines.filter(l => l.src && !/^(Record|Publication type|Verification card|Check:|Funding|Conflicts|Document)/.test(l.src)).map(l => l.t), progress: 100 });
     if (S.idx + 1 < S.queue.length) { S.idx++; S.line = 0; emit(); speak(token); }
     else { S.playing = false; S.line = 0; emit(); }
     return;

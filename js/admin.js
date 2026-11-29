@@ -31,6 +31,29 @@ export function verificationCard() {
     }
     fileIn.value = ''; docList.replaceChildren(...docs.map((d, i) => h('button', { type: 'button', class: 'chip pick on', onclick: () => { docs.splice(i, 1); docList.children[i]?.remove(); } }, d.name + ' ×')));
   } });
+  // Live face photo: taken with the camera now (no file upload), checked by an admin against the ID, then deleted.
+  const face = { dataUrl: '', at: '' };
+  let stream = null;
+  const faceStage = h('div', { class: 'facestage' }, h('div', { class: 'meta' }, 'Camera is off'));
+  const stopCam = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+  const camBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+    if (stream) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false });
+      const v = h('video', { autoplay: true, playsinline: true, muted: true }); v.srcObject = stream;
+      const snap = h('button', { class: 'btn small', type: 'button', onclick: () => {
+        const c = document.createElement('canvas'); const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight || 1));
+        c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+        if (!c.width) { toast('Camera not ready yet'); return; }
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        face.dataUrl = c.toDataURL('image/jpeg', 0.85); face.at = new Date().toISOString(); stopCam();
+        faceStage.replaceChildren(h('img', { src: face.dataUrl, alt: 'Your live face photo' }), h('div', { class: 'meta' }, 'Photo taken. It is only for this check.'));
+        camBtn.textContent = 'Retake photo';
+      } }, 'Take photo');
+      faceStage.replaceChildren(h('div', { class: 'faceoval' }, v), h('div', { class: 'meta' }, 'Face the camera in good light, no mask or sunglasses, then take the photo.'), snap);
+    } catch (e) { toast('Camera not available: ' + (e.message || 'permission denied')); }
+  } }, 'Open camera');
+  window.addEventListener('hashchange', stopCam, { once: true });
   const statusBox = h('div', { class: 'vstatus' });
   const drawStatus = async () => { if (!online() || !user()) return; try { const rs = (await api('/me/verification')).requests || []; statusBox.replaceChildren(...rs.slice(0, 3).map(r => h('div', { class: 'vrow' }, h('span', { class: `chip ${r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}` }, r.status), h('span', { class: 'meta' }, `${new Date(r.created_at).toLocaleDateString()}${r.note ? ' · ' + r.note : ''}`)))); } catch { /* ignore */ } };
   drawStatus();
@@ -43,6 +66,7 @@ export function verificationCard() {
       h('label', { class: 'f' }, 'Institution', inp('institution', 'Hospital / university, city')), h('label', { class: 'f' }, 'ORCID iD (optional)', inp('orcid', '0000-0000-0000-0000')),
       h('label', { class: 'f' }, 'Registration council', inp('council', 'e.g. NMC, State Medical Council, INC, PCI')), h('label', { class: 'f' }, 'Registration number', inp('regNo', 'Only the admin sees this'))),
     h('div', { class: 'row', style: 'margin:10px 0' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => fileIn.click() }, '+ Proof documents (image/PDF, ≤5 MB)'), fileIn, docList),
+    online() ? h('div', { class: 'facecheck' }, h('b', {}, 'Face check'), h('p', { class: 'meta' }, 'Take a live photo of your face. An Evidara admin compares it by eye with the photo on your ID, then deletes it. No software face matching is used.'), faceStage, h('div', { class: 'row' }, camBtn)) : null,
     h('label', { class: 'row', style: 'gap:8px' }, consent, 'List my name, ID, role, institution and ORCID publicly once verified'),
     h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
       if (online()) {
@@ -50,7 +74,8 @@ export function verificationCard() {
         if (!f.name || !f.role || !f.council || !f.regNo) { toast('Name, role, council and registration number are required'); return; }
         if (f.orcid && !validOrcid(f.orcid)) { toast('That ORCID iD fails its check digit'); return; }
         if (!docs.length) { toast('Add at least one proof document'); return; }
-        try { await api('/me/verification', { method: 'POST', body: { ...f, docs } }); toast('Request sent. The admin will review it.'); drawStatus(); } catch (e) { toast(e.message); }
+        if (!face.dataUrl) { toast('Take the live face photo first'); return; }
+        try { await api('/me/verification', { method: 'POST', body: { ...f, docs, selfie: face.dataUrl, selfieAt: face.at } }); toast('Request sent. The admin will review it.'); drawStatus(); } catch (e) { toast(e.message); }
         return;
       }
       const me = profile();
@@ -186,47 +211,102 @@ export async function admin() {
 }
 
 // ---------- online admin portal (server roles; no passphrase) ----------
+const PERM_LABEL = { verify: 'Verify members (documents + face check)', submissions: 'Review submissions', members: 'See members & history', moderate: 'Moderate: restrict, remove, delete, message', reports: 'Reports & help desk', ev: 'Give EV stars', credits: 'See learning credits', admins: 'Manage admins' };
+const PRESETS = [['Verifier', ['verify']], ['Editor', ['submissions', 'ev']], ['Moderator', ['moderate', 'reports']], ['Community manager', ['members', 'moderate', 'reports', 'ev']], ['Full admin', ['verify', 'submissions', 'members', 'moderate', 'reports', 'ev', 'credits']]];
+const FEAT_LABEL = { post: 'Posting', comment: 'Commenting', message: 'Messaging', connect: 'Chat requests', profile: 'Profile edits', video: 'Video sharing' };
+const initials = s => String(s || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
+
 async function adminOnline() {
   const u = user();
   if (!u) { view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Admin portal'), h('div', { class: 'card' }, h('p', {}, 'Sign in with an admin account.'), h('button', { class: 'btn', type: 'button', onclick: () => import('./backend.js').then(b => b.openSignIn()) }, 'Sign in')))); return; }
   if (!u.admin) { view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Admin portal'), h('div', { class: 'empty' }, 'This account is not an admin.'))); return; }
-  let tab = store.get('adminTab2', 'verif');
+  const { sheet, openPost } = await import('./profiledash.js');
+  const P = new Set(u.perms || []); const has = (...ps) => ps.some(x => P.has(x));
+  const TABS = [['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']],
+    ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
+  let tab = store.get('adminTab2', TABS[0]?.[0]); if (!TABS.some(t => t[0] === tab)) tab = TABS[0]?.[0];
   const body = h('div', {}); const tabs = h('div', { class: 'seg wide' }); const stats = h('div', { class: 'grid statgrid' });
-  let q = { verifications: [], posts: [] };
+  let q = { verifications: [], posts: [] }, st = {};
   const load = async () => {
     try {
       q = await api('/admin/queue');
-      reports = (await api('/admin/reports')).reports || [];
-      const st = await api('/admin/stats');
-      stats.replaceChildren(...[['Members', st.users], ['Verified', st.verified], ['Published', st.published], ['Pending verifications', st.pendingVerifications], ['Pending posts', st.pendingPosts], ['Comments', st.comments], ['Messages', st.messages], ['Open reports', st.openReports], ['Shared videos', st.videos]]
-        .map(([l, n]) => h('div', { class: 'rcard stat' }, h('div', { class: 'meta' }, l), h('div', { class: 'bignum' }, String(n)))));
+      st = await api('/admin/stats');
+      stats.replaceChildren(...[['Members', st.users], ['Verified', st.verified], ['Published', st.published], ['Pending verifications', st.pendingVerifications], ['Pending posts', st.pendingPosts], ['Open reports', (st.openReports || 0) + (st.openTickets || 0)], ['Restricted', st.restricted], ['Messages', st.messages]]
+        .map(([l, n]) => h('div', { class: 'rcard stat' }, h('div', { class: 'meta' }, l), h('div', { class: 'bignum' }, String(n ?? 0)))));
     } catch (e) { toast(e.message); }
     drawTabs(); draw();
   };
-  let reports = [];
-  const drawTabs = () => tabs.replaceChildren(...[['verif', `Verifications (${q.verifications.length})`], ['posts', `Submissions (${q.posts.length})`], ['members', 'Members'], ['mposts', 'Member posts'], ['reports', `Reports (${reports.length})`], ['live', 'Published']].map(([k, l]) =>
-    h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: () => { tab = k; store.set('adminTab2', k); drawTabs(); draw(); } }, l)));
-  const docLink = d => {
-    const a = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
-      try { const r = await api('/admin/file?key=' + encodeURIComponent(d.key)); const blob = await r.blob(); window.open(URL.createObjectURL(blob), '_blank', 'noopener'); } catch (e) { toast(e.message); }
-    } }, `Open ${d.name}`);
-    return a;
-  };
-  const act = async (path, action, note) => { try { const r = await api(path, { method: 'POST', body: { action, note } }); toast(action === 'approve' ? (r.articleId ? `Published as ${r.articleId}` : 'Approved') : 'Rejected'); await load(); } catch (e) { toast(e.message); } };
+  const count = k => k === 'verif' ? ` (${q.verifications.length})` : k === 'posts' ? ` (${q.posts.length})` : k === 'help' ? ` (${(st.openReports || 0) + (st.openTickets || 0)})` : '';
+  const drawTabs = () => tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: () => { tab = k; store.set('adminTab2', k); drawTabs(); draw(); } }, l + count(k))));
+  const fileBlob = async key => (await api('/admin/file?key=' + encodeURIComponent(key))).blob();
+  const docLink = d => h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { window.open(URL.createObjectURL(await fileBlob(d.key)), '_blank', 'noopener'); } catch (e) { toast(e.message); } } }, `Open ${d.name}`);
+  const act = async (path, action, note, extra = {}) => { try { const r = await api(path, { method: 'POST', body: { action, note, ...extra } }); toast(action === 'approve' ? (r.articleId ? `Published as ${r.articleId}` : 'Approved') : 'Rejected'); await load(); } catch (e) { toast(e.message); } };
+
+  // ----- moderation dialogs -----
+  function restrictDialog(targets, done) {
+    const all = h('input', { type: 'radio', name: 'rs', checked: true }), some = h('input', { type: 'radio', name: 'rs' });
+    const feats = Object.entries(FEAT_LABEL).map(([k, l]) => { const c = h('input', { type: 'checkbox', value: k }); return [c, h('label', { class: 'chip pick' }, c, ' ' + l)]; });
+    const days = h('select', {}, ...[['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['0', 'Until lifted']].map(([v, l]) => h('option', { value: v }, l)));
+    const reason = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Reason the member will see' });
+    const close = sheet(`Restrict ${targets.length} member${targets.length > 1 ? 's' : ''}`,
+      h('p', { class: 'meta' }, targets.map(t => t.label).join(', ')),
+      h('label', { class: 'row agree' }, all, 'Everything (suspend: they can only read and appeal)'),
+      h('label', { class: 'row agree' }, some, 'Only selected features'), h('div', { class: 'chips' }, ...feats.map(f => f[1])),
+      h('label', { class: 'f' }, 'For how long', days), h('label', { class: 'f' }, 'Reason', reason),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        const scope = all.checked ? ['all'] : feats.filter(f => f[0].checked).map(f => f[0].value);
+        if (!scope.length) { toast('Choose at least one feature'); return; }
+        try { const r = await api('/admin/restrict', { method: 'POST', body: { users: targets.map(t => t.id), scope, reason: reason.value.trim(), days: Number(days.value) } });
+          const bad = r.results.filter(x => x.error); toast(bad.length ? `${r.results.length - bad.length} restricted; ${bad.map(b => b.error).join('; ')}` : `Restricted ${r.results.length}. They have been told why.`); close(); done(); } catch (e) { toast(e.message); }
+      } }, 'Restrict and notify')));
+    feats.forEach(f => f[0].addEventListener('change', () => { if (f[0].checked) some.checked = true; }));
+  }
+  function deleteDialog(t, done) {
+    const reason = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Why the account is being deleted (they see this when they try to sign in)' });
+    const block = h('input', { type: 'checkbox' }); const confirmIn = h('input', { type: 'text', placeholder: 'Type DELETE to confirm' });
+    const close = sheet('Delete account', h('p', {}, h('b', {}, t.label)), h('p', { class: 'note bad' }, 'This removes the profile, posts, comments, messages, library, credits and verification for good. It cannot be undone.'),
+      h('label', { class: 'f' }, 'Reason', reason), h('label', { class: 'row agree' }, block, 'Block this email from creating a new account'), confirmIn,
+      h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        if (confirmIn.value.trim() !== 'DELETE') { toast('Type DELETE to confirm'); return; }
+        try { await api('/admin/delete-account', { method: 'POST', body: { user: t.id, reason: reason.value.trim(), block: block.checked } }); toast('Account deleted. The reason is shown to them at sign-in.'); close(); done(); } catch (e) { toast(e.message); }
+      } }, 'Delete account')));
+  }
+  function messageDialog(targets, done) {
+    const text = h('textarea', { rows: 4, maxlength: 1500, placeholder: 'Message from Evidara' });
+    const everyone = targets === 'all';
+    const close = sheet(everyone ? 'Message everyone' : `Message ${targets.length} member${targets.length > 1 ? 's' : ''}`, everyone ? h('p', { class: 'note' }, 'Every member sees this the next time they open Evidara.') : h('p', { class: 'meta' }, targets.map(t => t.label).join(', ')), text,
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        try { const r = await api('/admin/notify', { method: 'POST', body: everyone ? { all: true, text: text.value.trim() } : { users: targets.map(t => t.id), text: text.value.trim() } }); toast(`Sent to ${r.sent}`); close(); done?.(); } catch (e) { toast(e.message); }
+      } }, 'Send')));
+  }
+
   async function draw() {
+    if (!tab) { body.replaceChildren(h('div', { class: 'empty' }, 'No permissions on this admin account yet.')); return; }
     if (tab === 'verif') {
       body.replaceChildren(...(q.verifications.length ? q.verifications.map(v => {
         const note = h('input', { type: 'text', placeholder: 'Reason (shown to the member if rejected)' });
         const d = v.data; const idc = parseId(d.memberId);
+        const selfie = v.docs.find(x => x.selfie), idDocs = v.docs.filter(x => !x.selfie);
+        const compare = h('div', { class: 'facecompare' });
+        const faceOk = h('input', { type: 'checkbox' });
+        (async () => {
+          const tiles = [];
+          if (selfie) { try { tiles.push(h('figure', {}, h('img', { src: URL.createObjectURL(await fileBlob(selfie.key)), alt: 'Live face photo' }), h('figcaption', {}, `Live photo${selfie.takenAt ? ' · ' + new Date(selfie.takenAt).toLocaleString() : ''}`))); } catch { tiles.push(h('div', { class: 'meta' }, 'Live photo could not be loaded')); } }
+          else tiles.push(h('div', { class: 'meta' }, 'No live photo (request sent before the face check existed)'));
+          for (const x of idDocs) { try { const b = await fileBlob(x.key); tiles.push(b.type.startsWith('image/') ? h('figure', {}, h('img', { src: URL.createObjectURL(b), alt: x.name }), h('figcaption', {}, x.name)) : h('figure', {}, h('div', { class: 'meta' }, `${x.name} (PDF: open it to compare)`))); } catch { /* skip */ } }
+          compare.replaceChildren(...tiles);
+        })();
         return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, d.name), h('span', { class: 'idbadge' }, d.memberId)),
           h('div', { class: 'meta' }, `${v.email} · ${d.role} · ${d.institution || ''} · ${new Date(v.created_at).toLocaleString()}`),
           ...[['Evidara ID', idc.ok ? `${d.memberId} · ${idc.domain}` : 'Invalid', idc.ok ? 'ok' : 'bad'], ['ORCID', d.orcid ? (validOrcid(d.orcid) ? `${d.orcid} (check digit valid)` : 'fails check digit') : 'Not given', d.orcid ? (validOrcid(d.orcid) ? 'ok' : 'bad') : 'warn'],
-            ['Registration', `${d.council} · ${d.regNo}`, 'warn'], ['Documents', `${v.docs.length} attached`, 'warn'], ['Public listing', d.consentPublic ? 'Consented' : 'Not consented', 'ok']]
+            ['Registration', `${d.council} · ${d.regNo}`, 'warn'], ['Documents', `${idDocs.length} attached`, 'warn'], ['Face check', selfie ? 'Live photo attached: compare below' : 'Missing', selfie ? 'warn' : 'bad'], ['Public listing', d.consentPublic ? 'Consented' : 'Not consented', 'ok']]
             .map(([l, t, s]) => h('div', { class: 'vrow' }, h('span', { class: `chip ${s}` }, l), h('div', { class: 'meta' }, t))),
-          h('p', { class: 'note' }, 'Check the registration number on the council\'s official register before approving.'),
-          h('div', { class: 'row' }, ...v.docs.map(docLink)),
-          h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn', type: 'button', onclick: () => act('/admin/verifications/' + v.id, 'approve') }, 'Approve'), note,
-            h('button', { class: 'btn ghost', type: 'button', onclick: () => act('/admin/verifications/' + v.id, 'reject', note.value) }, 'Reject')));
+          compare,
+          h('p', { class: 'note' }, 'Check the registration number on the council\'s official register, and that the live photo shows the same person as the ID. The live photo is deleted when you decide.'),
+          h('div', { class: 'row' }, ...idDocs.map(docLink)),
+          h('label', { class: 'row agree' }, faceOk, 'The live photo matches the photo on the ID'),
+          h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn', type: 'button', onclick: () => { if (selfie && !faceOk.checked) { toast('Confirm the face matches, or reject'); return; } act('/admin/verifications/' + v.id, 'approve', '', { face: 'matched' }); } }, 'Approve'), note,
+            h('button', { class: 'btn ghost', type: 'button', onclick: () => act('/admin/verifications/' + v.id, 'reject', note.value, { face: faceOk.checked ? 'matched' : 'not matched' }) }, 'Reject')));
       }) : [h('div', { class: 'empty' }, 'No pending verification requests.')]));
     } else if (tab === 'posts') {
       body.replaceChildren(...(q.posts.length ? q.posts.map(pq => {
@@ -241,33 +321,109 @@ async function adminOnline() {
       }) : [h('div', { class: 'empty' }, 'No submissions waiting.')]));
     } else if (tab === 'members') {
       const ms = (await api('/admin/members')).members || [];
-      const hist = h('div', {});
-      body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `All members (${ms.length})`), h('p', { class: 'meta' }, 'Newest profile changes first. Open a member to see every change they made.'),
-        h('div', { class: 'mtable' }, ...ms.map(m => h('div', { class: 'mrow' },
-          h('span', { class: 'av' }, (m.name || m.uname || m.email).split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()),
-          h('span', {}, m.member_id ? h('a', { href: `#u/${encodeURIComponent(m.member_id)}` }, h('b', {}, m.name || m.uname || m.email)) : h('b', {}, m.name || m.uname || m.email), h('div', { class: 'meta' }, `${m.email} · ${m.member_id || 'no ID yet'} · ${m.role_title || ''}`)),
-          h('span', { class: 'chips' }, m.role === 'admin' ? h('span', { class: 'chip ok' }, 'Admin') : null, m.verified ? h('span', { class: 'chip ok' }, 'Verified') : h('span', { class: 'chip warn' }, 'Not verified'), h('span', { class: 'chip' }, `${m.posts} posts`)),
-          h('span', { class: 'meta' }, m.last_change ? `Changed ${new Date(m.last_change).toLocaleString()} (${m.changes})` : `Joined ${new Date(m.created_at).toLocaleDateString()}`),
-          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
-            const hs = (await api('/admin/history?user=' + encodeURIComponent(m.id))).history || [];
-            hist.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `Changes by ${m.name || m.email}`), ...(hs.length ? hs.map(x => h('div', { class: 'vrow' }, h('div', { class: 'meta' }, new Date(x.at).toLocaleString()),
-              ...Object.entries(x.changes).map(([k, v]) => h('div', { class: 'chg' }, h('b', {}, k), ': ', h('span', { class: 'from' }, String(typeof v.from === 'string' ? v.from : JSON.stringify(v.from) ?? '—').slice(0, 300)), ' → ', h('span', { class: 'to' }, String(typeof v.to === 'string' ? v.to : JSON.stringify(v.to) ?? '—').slice(0, 300)))))) : [h('div', { class: 'meta' }, 'No changes recorded.')])));
-            hist.scrollIntoView({ behavior: 'smooth' });
-          } }, 'History'))))), hist);
+      const hist = h('div', {}); const sel = new Set();
+      const search = h('input', { type: 'search', placeholder: 'Search name, email, Evidara ID, institution', 'aria-label': 'Search members' });
+      const filt = h('select', { 'aria-label': 'Filter' }, ...[['all', 'All'], ['verified', 'Verified'], ['unverified', 'Not verified'], ['restricted', 'Restricted'], ['admins', 'Admins']].map(([v, l]) => h('option', { value: v }, l)));
+      const list = h('div', { class: 'mtable' }); const bar = h('div', { class: 'bulkbar' });
+      const label = m => `${m.name || m.uname || m.email}${m.member_id ? ' (' + m.member_id + ')' : ''}`;
+      const reload = () => draw();
+      const drawBar = () => {
+        const picked = ms.filter(m => sel.has(m.id)).map(m => ({ id: m.id, label: label(m) }));
+        bar.replaceChildren(h('span', { class: 'meta' }, picked.length ? `${picked.length} selected` : 'Select members to act on several at once'),
+          P.has('moderate') && picked.length ? h('button', { class: 'btn small', type: 'button', onclick: () => restrictDialog(picked, reload) }, 'Restrict selected') : null,
+          has('moderate', 'members') && picked.length ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => messageDialog(picked) }, 'Message selected') : null,
+          has('moderate', 'members') ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => messageDialog('all') }, 'Message everyone') : null);
+      };
+      const drawList = () => {
+        const qv = search.value.trim().toLowerCase(), f = filt.value;
+        const rows = ms.filter(m => (!qv || [m.name, m.uname, m.email, m.member_id, m.institution].some(x => String(x || '').toLowerCase().includes(qv)))
+          && (f === 'all' || (f === 'verified' && m.verified) || (f === 'unverified' && !m.verified) || (f === 'restricted' && m.restriction) || (f === 'admins' && m.perms?.length)));
+        list.replaceChildren(...rows.map(m => {
+          const cb = h('input', { type: 'checkbox', checked: sel.has(m.id), disabled: m.owner || m.id === u.id, 'aria-label': 'Select ' + label(m) });
+          cb.addEventListener('change', () => { cb.checked ? sel.add(m.id) : sel.delete(m.id); drawBar(); });
+          const t = { id: m.id, label: label(m) };
+          return h('div', { class: 'mrow modrow' }, cb, h('span', { class: 'av' }, initials(m.name || m.uname || m.email)),
+            h('span', {}, m.member_id ? h('a', { href: `#u/${encodeURIComponent(m.member_id)}` }, h('b', {}, m.name || m.uname || m.email)) : h('b', {}, m.name || m.uname || m.email), h('div', { class: 'meta' }, `${m.email} · ${m.member_id || 'no ID yet'} · ${m.role_title || ''}`),
+              m.restriction ? h('div', { class: 'meta bad' }, `Restricted: ${m.restriction.scope.includes('all') ? 'everything' : m.restriction.scope.map(x => FEAT_LABEL[x] || x).join(', ')}${m.restriction.until ? ' until ' + new Date(m.restriction.until).toLocaleDateString() : ''} · ${m.restriction.reason}`) : null),
+            h('span', { class: 'chips' }, m.owner ? h('span', { class: 'chip ok' }, 'Owner') : m.perms?.length ? h('span', { class: 'chip ok', title: m.perms.join(', ') }, 'Admin') : null, m.verified ? h('span', { class: 'chip ok' }, 'Verified') : h('span', { class: 'chip warn' }, 'Not verified'),
+              m.restriction ? h('span', { class: 'chip bad' }, 'Restricted') : null, h('span', { class: 'chip' }, `${m.posts} posts`), h('span', { class: 'chip' }, `${m.credits || 0} credits`)),
+            h('span', { class: 'meta' }, m.last_change ? `Changed ${new Date(m.last_change).toLocaleString()} (${m.changes})` : `Joined ${new Date(m.created_at).toLocaleDateString()}`),
+            h('span', { class: 'row rowacts' },
+              P.has('members') ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+                const hs = (await api('/admin/history?user=' + encodeURIComponent(m.id))).history || [];
+                hist.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `Changes by ${m.name || m.email}`), ...(hs.length ? hs.map(x => h('div', { class: 'vrow' }, h('div', { class: 'meta' }, new Date(x.at).toLocaleString()),
+                  ...Object.entries(x.changes).map(([k, v]) => h('div', { class: 'chg' }, h('b', {}, k), ': ', h('span', { class: 'from' }, String(typeof v.from === 'string' ? v.from : JSON.stringify(v.from) ?? '—').slice(0, 300)), ' → ', h('span', { class: 'to' }, String(typeof v.to === 'string' ? v.to : JSON.stringify(v.to) ?? '—').slice(0, 300)))))) : [h('div', { class: 'meta' }, 'No changes recorded.')])));
+                hist.scrollIntoView({ behavior: 'smooth' });
+              } }, 'History') : null,
+              has('moderate', 'members') && !m.owner ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => messageDialog([t]) }, 'Message') : null,
+              P.has('moderate') && !m.owner && m.id !== u.id ? (m.restriction ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { await api('/admin/restrict/' + encodeURIComponent(m.id), { method: 'DELETE' }); toast('Restriction lifted. They have been told.'); reload(); } catch (e) { toast(e.message); } } }, 'Lift')
+                : h('button', { class: 'btn small ghost', type: 'button', onclick: () => restrictDialog([t], reload) }, 'Restrict')) : null,
+              P.has('moderate') && !m.owner && m.id !== u.id ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => deleteDialog(t, reload) }, 'Delete') : null));
+        }));
+      };
+      search.addEventListener('input', drawList); filt.addEventListener('change', drawList);
+      drawBar(); drawList();
+      body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `All members (${ms.length})`), h('p', { class: 'meta' }, 'Newest profile changes first. Restrict some or all features, delete an account or send a message. Members always see the reason and can appeal.'),
+        h('div', { class: 'row' }, search, filt), bar, list), hist);
     } else if (tab === 'mposts') {
       const ps = (await api('/admin/mposts')).posts || [];
-      const { openPost } = await import('./profiledash.js');
-      body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `Member posts (${ps.length})`), h('p', { class: 'meta' }, 'Give an EV star to posts Evidara verifies and likes. It shows as an EV mark on the post and the member\'s profile.'),
-        ...ps.map(x => { const star = h('button', { class: 'btn small' + (x.ev ? '' : ' ghost'), type: 'button', onclick: async () => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; star.classList.toggle('ghost', !r.on); star.textContent = r.on ? '★ EV starred' : '☆ Give EV star'; } catch (e) { toast(e.message); } } }, x.ev ? '★ EV starred' : '☆ Give EV star');
-          return h('div', { class: 'vrow mprow' }, h('div', { class: 'row' }, h('b', {}, x.author?.name || x.email), h('span', { class: 'chip' }, x.kind), x.deleted ? h('span', { class: 'chip bad' }, 'deleted') : null, h('span', { class: 'meta' }, new Date(x.at).toLocaleString())),
+      const sel = new Set();
+      const removeBtn = P.has('moderate') ? h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        if (!sel.size) { toast('Select posts first'); return; }
+        const reason = prompt(`Reason sent to the authors for removing ${sel.size} post${sel.size > 1 ? 's' : ''}:`, 'It did not follow the Evidara community rules.'); if (reason === null) return;
+        try { const r = await api('/admin/hide', { method: 'POST', body: { targets: [...sel].map(id => 'mp:' + id), reason } }); toast(`Removed ${r.results.filter(x => x.ok).length}. Authors have been told why.`); draw(); } catch (e) { toast(e.message); }
+      } }, 'Remove selected') : null;
+      body.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, `Member posts (${ps.length})`), removeBtn), h('p', { class: 'meta' }, 'Give an EV star to posts Evidara verifies and likes. Select posts to remove them with a reason.'),
+        ...ps.map(x => { const star = P.has('ev') ? h('button', { class: 'btn small' + (x.ev ? '' : ' ghost'), type: 'button', onclick: async () => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; star.classList.toggle('ghost', !r.on); star.textContent = r.on ? '★ EV starred' : '☆ Give EV star'; } catch (e) { toast(e.message); } } }, x.ev ? '★ EV starred' : '☆ Give EV star') : null;
+          const cb = P.has('moderate') && !x.deleted ? h('input', { type: 'checkbox', 'aria-label': 'Select post' }) : null;
+          cb?.addEventListener('change', () => (cb.checked ? sel.add(x.id) : sel.delete(x.id)));
+          return h('div', { class: 'vrow mprow' }, h('div', { class: 'row' }, cb, h('b', {}, x.author?.name || x.email), h('span', { class: 'chip' }, x.kind), x.deleted ? h('span', { class: 'chip bad' }, 'removed') : null, x.scheduled ? h('span', { class: 'chip warn' }, 'scheduled') : null, h('span', { class: 'meta' }, new Date(x.at).toLocaleString())),
             h('div', {}, (x.caption || '').slice(0, 240)), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => openPost(x.id) }, 'Open'), x.deleted ? null : star)); })));
-    } else if (tab === 'reports') {
-      body.replaceChildren(h('p', { class: 'note' }, 'You only see a private conversation when a member reports it.'),
-        ...(reports.length ? reports.map(rp => h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, rp.people.join(' ↔ ')), h('span', { class: 'chip warn' }, 'Reported')),
-          h('div', { class: 'meta' }, `By ${rp.reporter} · ${new Date(rp.created_at).toLocaleString()}${rp.reason ? ' · "' + rp.reason + '"' : ''}`),
-          h('div', { class: 'reportmsgs' }, ...rp.messages.map(m => h('div', { class: 'vrow' }, h('b', {}, m.from), h('div', {}, m.text), h('div', { class: 'meta' }, new Date(m.at).toLocaleString())))),
-          h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await api('/admin/reports/' + rp.id, { method: 'POST' }); toast('Report closed'); await load(); } catch (e) { toast(e.message); } } }, 'Mark resolved')))
-          : [h('div', { class: 'empty' }, 'No open reports.')]));
+    } else if (tab === 'help') {
+      let status = store.get('adminHelpStatus', 'open');
+      const [reports, tickets] = await Promise.all([api('/admin/reports').then(r => r.reports || []).catch(() => []), api('/admin/tickets?status=' + status).then(r => r.tickets || []).catch(() => [])]);
+      const KN = { issue: 'Issue', review: 'Review', content: 'Content report', account: 'Account', appeal: 'Appeal', idea: 'Idea' };
+      const seg2 = h('div', { class: 'seg' }, ...[['open', 'Open'], ['closed', 'Answered']].map(([k, l]) => h('button', { type: 'button', class: k === status ? 'on' : '', onclick: () => { store.set('adminHelpStatus', k); draw(); } }, l)));
+      const rated = tickets.filter(t => t.rating); const avg = rated.length ? rated.reduce((a, t) => a + t.rating, 0) / rated.length : null;
+      body.replaceChildren(
+        h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, `Help desk (${tickets.length})`), seg2),
+          avg !== null ? h('p', { class: 'meta' }, `Reviews in this list: ${rated.length}, average ${avg.toFixed(2)} of 5`) : null,
+          ...(tickets.length ? tickets.map(t => {
+            const reply = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Reply (the member gets it as a message from Evidara)' });
+            return h('div', { class: 'vrow ticket' }, h('div', { class: 'row' }, h('span', { class: 'chip' }, KN[t.kind] || t.kind), t.rating ? h('span', { class: 'chip' }, '★'.repeat(t.rating)) : null, h('b', {}, t.subject || ''), h('span', { class: 'meta' }, `${t.name || t.email} ${t.member_id ? '(' + t.member_id + ')' : ''} · ${new Date(t.created_at).toLocaleString()}${t.page ? ' · from ' + t.page : ''}`)),
+              h('p', {}, t.text), t.target ? h('div', { class: 'meta' }, 'About: ' + t.target) : null, t.reply ? h('div', { class: 'reply' }, h('b', {}, `Reply by ${t.replied_by}: `), t.reply) : null,
+              status === 'open' ? h('div', { class: 'row' }, reply, h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await api('/admin/tickets/' + t.id, { method: 'POST', body: { reply: reply.value.trim(), status: 'closed' } }); toast(reply.value.trim() ? 'Reply sent' : 'Closed'); load(); } catch (e) { toast(e.message); } } }, 'Reply & close')) : null);
+          }) : [h('div', { class: 'empty' }, status === 'open' ? 'No open reports or reviews.' : 'Nothing answered yet.')])),
+        h('div', { class: 'card' }, h('h3', {}, `Reported conversations (${reports.length})`), h('p', { class: 'note' }, 'You only see a private conversation when a member reports it.'),
+          ...(reports.length ? reports.map(rp => h('div', { class: 'vrow' }, h('div', { class: 'rhead' }, h('b', {}, rp.people.join(' ↔ ')), h('span', { class: 'chip warn' }, 'Reported')),
+            h('div', { class: 'meta' }, `By ${rp.reporter} · ${new Date(rp.created_at).toLocaleString()}${rp.reason ? ' · "' + rp.reason + '"' : ''}`),
+            h('div', { class: 'reportmsgs' }, ...rp.messages.map(m => h('div', { class: 'vrow' }, h('b', {}, m.from), h('div', {}, m.text), h('div', { class: 'meta' }, new Date(m.at).toLocaleString())))),
+            h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await api('/admin/reports/' + rp.id, { method: 'POST' }); toast('Report closed'); await load(); } catch (e) { toast(e.message); } } }, 'Mark resolved')))
+            : [h('div', { class: 'empty' }, 'No reported conversations.')])));
+    } else if (tab === 'admins') {
+      const r = await api('/admin/admins');
+      const who = h('input', { type: 'text', placeholder: 'Email or Evidara ID (e.g. CARD-7K3QX7)', 'aria-label': 'Email or Evidara ID' });
+      const title = h('input', { type: 'text', maxlength: 80, placeholder: 'Role title, e.g. Moderator (optional)' });
+      const boxes = r.all.map(k => { const c = h('input', { type: 'checkbox', value: k, disabled: k === 'admins' && !u.owner }); return [c, h('label', { class: 'chip pick' + (k === 'admins' && !u.owner ? ' off' : '') }, c, ' ' + (PERM_LABEL[k] || k))]; });
+      const presets = h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Presets:'), ...PRESETS.map(([n, ps]) => h('button', { class: 'chip pick', type: 'button', onclick: () => { boxes.forEach(([c]) => (c.checked = ps.includes(c.value))); if (!title.value) title.value = n; } }, n)));
+      const grant = async (email, perms, t) => { try { await api('/admin/admins', { method: 'POST', body: { who: email, perms, title: t } }); toast('Saved. They have been told.'); draw(); } catch (e) { toast(e.message); } };
+      body.replaceChildren(
+        h('div', { class: 'card' }, h('h3', {}, 'Give admin access'), h('p', { class: 'meta' }, 'Pick exactly what this person can do. They see the Admin button next to their profile, with only the tabs their permissions allow. Owners are set in the server settings and cannot be changed here.'),
+          h('div', { class: 'grid2' }, h('label', { class: 'f' }, 'Who', who), h('label', { class: 'f' }, 'Role', title)), presets, h('div', { class: 'chips permgrid' }, ...boxes.map(b => b[1])),
+          h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => { const ps = boxes.filter(([c]) => c.checked).map(([c]) => c.value); if (!who.value.trim()) { toast('Enter an email or Evidara ID'); return; } if (!ps.length) { toast('Choose at least one permission'); return; } grant(who.value.trim(), ps, title.value.trim()); } }, 'Grant access'))),
+        h('div', { class: 'card' }, h('h3', {}, 'Owners'), ...r.owners.map(o => h('div', { class: 'vrow' }, h('b', {}, o.name || o.email), h('span', { class: 'meta' }, `${o.email}${o.member_id ? ' · ' + o.member_id : ''} · all permissions`)))),
+        h('div', { class: 'card' }, h('h3', {}, `Admins (${r.admins.length})`), ...(r.admins.length ? r.admins.map(a => {
+          const cbs = r.all.map(k => { const c = h('input', { type: 'checkbox', value: k, checked: a.perms.includes(k), disabled: k === 'admins' && !u.owner }); return [c, h('label', { class: 'chip pick' }, c, ' ' + k)]; });
+          return h('div', { class: 'vrow' }, h('div', { class: 'row' }, h('b', {}, a.name || a.email), a.title ? h('span', { class: 'chip ok' }, a.title) : null, h('span', { class: 'meta' }, `${a.email}${a.member_id ? ' · ' + a.member_id : ' · not signed in yet'} · given by ${a.granted_by} on ${new Date(a.at).toLocaleDateString()}`)),
+            h('div', { class: 'chips' }, ...cbs.map(c => c[1])),
+            h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => grant(a.email, cbs.filter(([c]) => c.checked).map(([c]) => c.value), a.title) }, 'Save permissions'),
+              h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => { if (!confirm(`Remove admin access for ${a.email}?`)) return; try { await api('/admin/admins/' + encodeURIComponent(a.email), { method: 'DELETE' }); toast('Admin access removed'); draw(); } catch (e) { toast(e.message); } } }, 'Remove access')));
+        }) : [h('div', { class: 'empty' }, 'No other admins yet.')])));
+    } else if (tab === 'log') {
+      const lg = (await api('/admin/log')).log || [];
+      const desc = x => x.action === 'restrict' ? `restricted (${(x.detail.scope || []).join(', ')}${x.detail.until ? ' until ' + x.detail.until.slice(0, 10) : ''}): ${x.detail.reason}` : x.action === 'lift' ? 'lifted a restriction' : x.action === 'delete' ? `deleted ${x.target}${x.detail.block ? ' and blocked the email' : ''}: ${x.detail.reason}` : x.action === 'notify' ? `messaged ${x.target}: ${x.detail.text}` : x.action === 'hide' ? `removed ${x.target} item(s): ${x.detail.reason}` : x.action;
+      body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Action log'), h('p', { class: 'meta' }, 'Every restriction, removal, deletion and message by any admin.'),
+        ...(lg.length ? lg.map(x => h('div', { class: 'vrow' }, h('div', { class: 'meta' }, new Date(x.at).toLocaleString()), h('div', {}, h('b', {}, x.admin_email), ' ', desc(x)))) : [h('div', { class: 'empty' }, 'Nothing yet.')])));
     } else {
       const ps = (await api('/posts?limit=100')).posts || [];
       body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `Published (${ps.length})`), ...ps.map(p => { const star = h('button', { class: 'btn small' + (p.ev ? '' : ' ghost'), type: 'button', onclick: async () => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'post:' + p.id, on: !p.ev } }); p.ev = r.on; star.classList.toggle('ghost', !r.on); star.textContent = r.on ? '★ EV starred' : '☆ Give EV star'; } catch (e) { toast(e.message); } } }, p.ev ? '★ EV starred' : '☆ Give EV star');
@@ -275,7 +431,7 @@ async function adminOnline() {
     }
   }
   view.replaceChildren(h('section', { class: 'section wide' },
-    h('div', { class: 'rhead' }, h('h2', {}, 'Admin portal'), h('span', { class: 'chip ok' }, `Signed in as ${u.email}`)),
+    h('div', { class: 'rhead' }, h('h2', {}, 'Admin portal'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${u.owner ? 'Owner' : 'Admin'} · ${u.email}`), u.owner ? null : h('span', { class: 'chip', title: [...P].join(', ') }, `${P.size} permission${P.size === 1 ? '' : 's'}`))),
     stats, tabs, body));
   load();
 }

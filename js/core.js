@@ -50,7 +50,7 @@ export function vars(extra = {}) {
 
 export function updateQuotaLine() {
   const q = k => Lib.quota(k).left;
-  document.getElementById('quotaLine').textContent = `Today: ${q('video')} videos · ${q('audio')} audio · ${q('image')} images left · ${Lib.resetNote()}`;
+  document.getElementById('quotaLine').textContent = `Listening & watching: unlimited · Creating today: ${q('video')} videos · ${q('image')} images left · ${Lib.resetNote()}`;
 }
 
 

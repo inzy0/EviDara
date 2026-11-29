@@ -13,4 +13,8 @@ export const CONFIG = {
   apiUrl: 'https://evidara-api.evidara-health.workers.dev',
   // Local testing only: show the test sign-in form (works only if the server has DEV_LOGIN on).
   devLogin: false,
+  // Optional: a free OpenAlex API key (https://openalex.org/settings/api) for the India institutions map and
+  // other OpenAlex calls. Without it those calls share one small free budget per network and can pause briefly.
+  // Leave empty to stay keyless. It is never created for you, because that would need your email address.
+  openAlexKey: '',
 };

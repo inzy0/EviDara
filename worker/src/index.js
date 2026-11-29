@@ -7,8 +7,15 @@
 const MODEL = '@cf/black-forest-labs/flux-1-schnell';
 const BLOCK = /\b(nude|naked|nsfw|sexual|porn|erotic|gore|corpse|dead body|mutilat|suicide|self-harm|weapon|gun|child abuse|patient photo|x-ray of a real patient|celebrity|real person|face of)\b/i;
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/, /\b(mr|mrs|ms)\.?\s+[A-Z][a-z]+\s+(aged|age)\b/i];
-const DOMAINS = 'ANES CARD CRIT DENT DERM EMER ENDO ENTO FMED GAST GENE GERI HAEM IDIS IMED NEPH NEUR NURS NUTR OBGY OCCU ONCO OPHT ORTH PAED PALL PATH PHAR PHYS PSYC PUBH PULM RADI RHEU RSCH SPRT SURG UROL STUD ALLD'.split(' ');
+const DOMAINS = 'ANES CARD CRIT DENT DERM EMER ENDO ENTO FMED GAST GENE GERI HAEM IDIS IMED NEPH NEUR NURS NUTR OBGY OCCU ONCO OPHT ORTH PAED PALL PATH PHAR PHYS PSYC PUBH PULM RADI RHEU RSCH SPRT SPPT SSCI SURG UROL STUD ALLD'.split(' ');
 const ALPHA = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+// Terms version: bump when the rules change; everyone accepts the new version before writing anything.
+const TERMS_VERSION = '2026-11-27';
+// Admin permissions. Owners (ADMIN_EMAILS) hold all of them; other admins get only what an owner grants.
+const PERMS = ['verify', 'submissions', 'members', 'moderate', 'reports', 'ev', 'credits', 'admins'];
+// What a restriction can block. 'all' suspends the account (sign-in still shows the reason and allows an appeal).
+const FEATURES = ['post', 'comment', 'message', 'connect', 'profile', 'video'];
+const FEATURE_LABEL = { post: 'posting', comment: 'commenting', message: 'messaging', connect: 'sending chat requests', profile: 'editing the profile', video: 'sharing videos' };
 // 1x1 PNG used only when MOCK_AI=1 (local tests without the AI binding)
 const MOCK_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -41,14 +48,23 @@ async function sessionUser(env, req) {
   const row = await env.DB.prepare('SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1').bind(await sha256(tok)).first();
   if (!row || row.expires_at < now()) return null;
   const prof = await env.DB.prepare('SELECT * FROM profiles WHERE user_id = ?1').bind(row.id).first();
-  return { ...row, profile: prof || null, verified: !!prof?.verified, admin: row.role === 'admin' };
+  const owner = row.role === 'admin';
+  const g = owner ? null : await env.DB.prepare('SELECT perms FROM admin_grants WHERE email = ?1').bind(row.email).first();
+  const perms = owner ? PERMS : g ? JSON.parse(g.perms || '[]').filter(x => PERMS.includes(x)) : [];
+  const r = await env.DB.prepare('SELECT scope, reason, until, at FROM restrictions WHERE user_id = ?1').bind(row.id).first();
+  const restr = r && (!r.until || r.until > now()) ? { scope: JSON.parse(r.scope || '[]'), reason: r.reason, until: r.until, at: r.at } : null;
+  const terms = await env.DB.prepare('SELECT at FROM terms_accept WHERE user_id = ?1 AND version = ?2').bind(row.id, TERMS_VERSION).first();
+  return { ...row, profile: prof || null, verified: !!prof?.verified, owner, perms, admin: perms.length > 0, restr, termsOk: !!terms };
 }
-async function startSession(env, email, name, picture) {
+async function startSession(env, email, name, picture, acceptTerms) {
   email = email.toLowerCase();
+  const ban = await env.DB.prepare(`SELECT text FROM account_notices WHERE email = ?1 AND block = 1 ORDER BY at DESC LIMIT 1`).bind(email).first();
+  if (ban) fail(403, `This account was removed by Evidara and cannot sign in again. Reason: ${ban.text}`);
   const admins = (env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   let u = await env.DB.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
   if (!u) { u = { id: uid(), email }; await env.DB.prepare('INSERT INTO users (id, email, name, picture, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(u.id, email, clip(name, 120), clip(picture, 500), admins.includes(email) ? 'admin' : 'member', now()).run(); }
   else await env.DB.prepare('UPDATE users SET name = ?2, picture = ?3, role = ?4 WHERE id = ?1').bind(u.id, clip(name || u.name, 120), clip(picture || u.picture, 500), admins.includes(email) ? 'admin' : (u.role === 'admin' ? 'member' : u.role)).run();
+  if (acceptTerms === TERMS_VERSION) await env.DB.prepare('INSERT OR IGNORE INTO terms_accept (user_id, version, at) VALUES (?1, ?2, ?3)').bind(u.id, TERMS_VERSION, now()).run();
   const token = uid() + uid();
   const exp = new Date(Date.now() + 30 * 864e5).toISOString();
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)').bind(await sha256(token), u.id, exp).run();
@@ -59,7 +75,15 @@ const need = (u, what = 'signed') => {
   if (what === 'verified' && !u.verified && !u.admin) fail(403, 'Only verified healthcare members can do this. Request verification from your Profile.');
   if (what === 'admin' && !u.admin) fail(403, 'Admins only');
 };
-const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, role: u.role, verified: u.verified, admin: u.admin, profile: u.profile });
+const can = (u, perm) => !!u && u.perms.includes(perm);
+const needPerm = (u, ...perms) => { need(u); if (!perms.some(x => can(u, x))) fail(403, `This admin account does not have the ${perms.join(' or ')} permission`); };
+// Restriction check for a feature: 'all' or the named feature blocks it.
+const allowed = (u, feature) => {
+  if (!u?.restr) return;
+  const sc = u.restr.scope;
+  if (sc.includes('all') || sc.includes(feature)) fail(403, `Your account is restricted from ${FEATURE_LABEL[feature] || feature}${u.restr.until ? ' until ' + u.restr.until.slice(0, 10) : ''}. Reason: ${u.restr.reason || 'not given'}. You can appeal from Report & help.`);
+};
+const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, role: u.role, verified: u.verified, admin: u.admin, owner: u.owner, perms: u.perms, restriction: u.restr, termsOk: u.termsOk, termsVersion: TERMS_VERSION, profile: u.profile });
 
 // ---------- files: R2 when the FILES bucket is bound, otherwise D1 (files up to ~1.9 MB) ----------
 const D1_MAX = 1900000;
@@ -117,11 +141,15 @@ async function route(req, env, url, u) {
     const ph = targets.map((_, i) => `?${i + 1}`).join(',');
     return new Set((await env.DB.prepare(`SELECT target FROM ev_marks WHERE target IN (${ph})`).bind(...targets).all()).results.map(r => r.target));
   };
-  const postOut = (r, ev) => ({ id: r.id, kind: r.kind, caption: r.caption, media: JSON.parse(r.media || '[]'), paperKey: r.paper_key, paperTitle: r.paper_title, rating: r.rating,
+  const postOut = (r, ev) => ({ id: r.id, scheduled: r.created_at > now(), kind: r.kind, caption: r.caption, media: JSON.parse(r.media || '[]'), paperKey: r.paper_key, paperTitle: r.paper_title, rating: r.rating,
     music: r.music ? JSON.parse(r.music) : null, tags: r.tags ? JSON.parse(r.tags) : [], at: r.created_at, ev: ev.has('mp:' + r.id),
     author: r.member_id ? { id: r.member_id, name: r.pname || r.uname, avatar: r.avatar || null, verified: !!r.verified } : undefined });
   const POST_COLS = `m.*, p.member_id, p.name AS pname, u.name AS uname, p.verified, x.avatar`;
   const POST_JOIN = `FROM mposts m JOIN users u ON u.id = m.user_id LEFT JOIN profiles p ON p.user_id = m.user_id LEFT JOIN profile_ext x ON x.user_id = m.user_id`;
+  async function notifyUser(userId, kind, text, block = 0) {
+    const t = await env.DB.prepare('SELECT email FROM users WHERE id = ?1').bind(userId).first(); if (!t) return;
+    await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,?5,0,?6)').bind(uid(), t.email, kind, clip(text, 1500), block ? 1 : 0, now()).run();
+  }
   async function logHistory(userId, before, after) {
     const changes = {};
     for (const k of Object.keys(after)) { const a = before?.[k] ?? null, b = after[k] ?? null; if (JSON.stringify(a) !== JSON.stringify(b)) changes[k] = { from: a, to: b }; }
@@ -132,24 +160,54 @@ async function route(req, env, url, u) {
 
   // auth
   if (p === '/auth/google' && M === 'POST') {
-    const { credential } = await body();
+    const { credential, acceptTerms } = await body();
     if (!env.GOOGLE_CLIENT_ID) fail(503, 'Google sign-in is not configured');
     const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential || ''));
     const t = await r.json().catch(() => ({}));
     if (!r.ok || t.aud !== env.GOOGLE_CLIENT_ID || !['accounts.google.com', 'https://accounts.google.com'].includes(t.iss) || t.email_verified !== 'true' && t.email_verified !== true) fail(401, 'Google sign-in could not be verified');
-    return startSession(env, t.email, t.name, t.picture);
+    return startSession(env, t.email, t.name, t.picture, acceptTerms);
   }
   if (p === '/auth/dev' && M === 'POST') {
     if (env.DEV_LOGIN !== '1') fail(404, 'Not found');
-    const { email, name } = await body();
+    const { email, name, acceptTerms } = await body();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) fail(400, 'Email required');
-    return startSession(env, email, name || email.split('@')[0], '');
+    return startSession(env, email, name || email.split('@')[0], '', acceptTerms === undefined ? TERMS_VERSION : acceptTerms);
   }
   if (p === '/auth/logout' && M === 'POST') { const h = req.headers.get('Authorization') || ''; if (h.startsWith('Bearer ')) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(await sha256(h.slice(7))).run(); return { ok: true }; }
-  if (p === '/me' && M === 'GET') return { user: publicUser(u) };
+  if (p === '/me' && M === 'GET') {
+    const notices = u ? (await env.DB.prepare('SELECT id, kind, text, at FROM account_notices WHERE email = ?1 AND seen = 0 ORDER BY at DESC LIMIT 20').bind(u.email).all()).results : [];
+    return { user: publicUser(u), notices };
+  }
+  if (p === '/terms' && M === 'GET') return { version: TERMS_VERSION };
+  if (p === '/me/terms' && M === 'POST') {
+    need(u); const b = await body();
+    if (b.version !== TERMS_VERSION || b.agree !== true) fail(400, 'Please read and accept the current terms');
+    await env.DB.prepare('INSERT OR IGNORE INTO terms_accept (user_id, version, at) VALUES (?1, ?2, ?3)').bind(u.id, TERMS_VERSION, now()).run();
+    return { ok: true, version: TERMS_VERSION };
+  }
+  if (seg[0] === 'me' && seg[1] === 'notices' && seg[2] && M === 'POST') { need(u); await env.DB.prepare('UPDATE account_notices SET seen = 1 WHERE id = ?1 AND email = ?2').bind(seg[2], u.email).run(); return { ok: true }; }
+
+  // help desk: issues, reviews, content reports, account appeals (works while suspended)
+  if (p === '/tickets' && M === 'POST') {
+    need(u); await rate(env, 'ticket:' + u.id, 20);
+    const b = await body(30000);
+    const kind = ['issue', 'review', 'content', 'account', 'appeal', 'idea'].includes(b.kind) ? b.kind : 'issue';
+    const text = clip(b.text, 4000).trim(); if (text.length < 10) fail(400, 'Please describe it in a sentence or two');
+    if (screenText(text)) fail(400, 'Remove patient-identifying details');
+    const rating = kind === 'review' ? Math.max(1, Math.min(5, Number(b.rating) || 0)) || null : null;
+    const id = uid();
+    await env.DB.prepare('INSERT INTO tickets (id, user_id, kind, subject, text, target, rating, page, status, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)')
+      .bind(id, u.id, kind, clip(b.subject, 160), text, clip(b.target, 300), rating, clip(b.page, 200), 'open', now()).run();
+    return { id, status: 'open' };
+  }
+  if (p === '/tickets/mine' && M === 'GET') { need(u); return { tickets: (await env.DB.prepare('SELECT id, kind, subject, text, target, rating, status, reply, created_at, replied_at FROM tickets WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 50').bind(u.id).all()).results }; }
+
+  // gates: terms first, then suspension (only reading, help desk and sign-out stay open)
+  if (u && !u.termsOk && M !== 'GET' && !['/auth/logout', '/me/terms'].includes(p)) fail(428, 'Please read and accept the Evidara terms first');
+  if (u?.restr?.scope.includes('all') && !['/auth/logout', '/tickets', '/me/terms'].includes(p) && !(seg[0] === 'me' && seg[1] === 'notices') && (M !== 'GET' || seg[0] === 'chats' || seg[0] === 'admin')) allowed(u, 'all');
 
   if (p === '/me/profile' && M === 'PUT') {
-    need(u);
+    need(u); allowed(u, 'profile');
     const b = await body();
     const domain = DOMAINS.includes(b.domain) ? b.domain : 'CARD';
     for (const t of [b.name, b.bio, b.role_title, b.institution]) if (screenText(t)) fail(400, 'Remove patient-identifying details from your profile');
@@ -177,8 +235,10 @@ async function route(req, env, url, u) {
     if (b.orcid && !validOrcid(b.orcid)) fail(400, 'ORCID iD fails its check digit');
     const docs = (b.docs || []).slice(0, 5);
     if (!docs.length) fail(400, 'Add at least one proof document');
+    if (!/^data:image\/(jpeg|webp|png);base64,/.test(b.selfie || '')) fail(400, 'Take the live face photo with your camera');
     const id = uid(); const keys = [];
     for (const [i, d] of docs.entries()) keys.push({ name: clip(d.name, 120), key: await putDataUrl(env, `priv/verif/${id}/${i}`, d.dataUrl, 5.5e6) });
+    keys.push({ name: 'Live face photo', selfie: true, takenAt: clip(b.selfieAt, 40), key: await putDataUrl(env, `priv/verif/${id}/selfie`, b.selfie, 1.5e6) });
     const data = { name: clip(b.name, 120), role: clip(b.role, 120), institution: clip(b.institution, 200), orcid: clip(b.orcid, 19), council: clip(b.council, 120), regNo: clip(b.regNo, 60), consentPublic: !!b.consentPublic, memberId: u.profile.member_id };
     await env.DB.prepare('INSERT INTO verifications (id, user_id, data, docs, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(id, u.id, JSON.stringify(data), JSON.stringify(keys), 'pending', now()).run();
     return { id, status: 'pending' };
@@ -200,12 +260,12 @@ async function route(req, env, url, u) {
   if (p === '/posts/mine' && M === 'GET') { need(u); const rows = (await env.DB.prepare('SELECT id, title, status, note, article_id, created_at, published_at FROM posts WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results; return { posts: rows }; }
   if (seg[0] === 'posts' && seg[1] && M === 'GET') {
     const r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(seg[1]).first();
-    if (!r || (r.status !== 'published' && !(u && (u.admin || u.id === r.user_id)))) fail(404, 'Post not found');
+    if (!r || (r.status !== 'published' && !(u && (can(u, 'submissions') || u.id === r.user_id)))) fail(404, 'Post not found');
     const evm = await env.DB.prepare('SELECT 1 FROM ev_marks WHERE target = ?1').bind('post:' + r.id).first();
     return { post: { ...JSON.parse(r.data), articleId: r.article_id || undefined, publishedAt: r.published_at, status: r.status, note: r.note, ev: !!evm } };
   }
   if (p === '/posts' && M === 'POST') {
-    need(u, 'verified');
+    need(u, 'verified'); allowed(u, 'post');
     await rate(env, 'post:' + u.id, 10);
     const b = await body(16e6);
     const post = b.post || {};
@@ -232,39 +292,193 @@ async function route(req, env, url, u) {
   if (seg[0] === 'admin') {
     need(u, 'admin');
     if (p === '/admin/queue' && M === 'GET') {
-      const v = (await env.DB.prepare(`SELECT v.*, u.email FROM verifications v JOIN users u ON u.id = v.user_id WHERE v.status = 'pending' ORDER BY v.created_at`).all()).results.map(r => ({ ...r, data: JSON.parse(r.data), docs: JSON.parse(r.docs) }));
-      const ps = (await env.DB.prepare(`SELECT p.id, p.track, p.title, p.data, p.report, p.created_at, u.email FROM posts p JOIN users u ON u.id = p.user_id WHERE p.status = 'submitted' ORDER BY p.created_at`).all()).results.map(r => ({ ...r, data: JSON.parse(r.data), report: JSON.parse(r.report || '{}') }));
+      const v = !can(u, 'verify') ? [] : (await env.DB.prepare(`SELECT v.*, u.email FROM verifications v JOIN users u ON u.id = v.user_id WHERE v.status = 'pending' ORDER BY v.created_at`).all()).results.map(r => ({ ...r, data: JSON.parse(r.data), docs: JSON.parse(r.docs) }));
+      const ps = !can(u, 'submissions') ? [] : (await env.DB.prepare(`SELECT p.id, p.track, p.title, p.data, p.report, p.created_at, u.email FROM posts p JOIN users u ON u.id = p.user_id WHERE p.status = 'submitted' ORDER BY p.created_at`).all()).results.map(r => ({ ...r, data: JSON.parse(r.data), report: JSON.parse(r.report || '{}') }));
       return { verifications: v, posts: ps };
+    }
+    if (p === '/admin/me' && M === 'GET') return { perms: u.perms, owner: u.owner, all: PERMS, features: FEATURES };
+    const findUser = async who => {
+      who = String(who || '').trim();
+      if (/@/.test(who)) return env.DB.prepare('SELECT u.*, p.member_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.email = ?1').bind(who.toLowerCase()).first();
+      if (/^[A-Z]{4}-[0-9A-Z]{6}$/i.test(who)) return env.DB.prepare('SELECT u.*, p.member_id FROM users u JOIN profiles p ON p.user_id = u.id WHERE p.member_id = ?1').bind(who.toUpperCase()).first();
+      return env.DB.prepare('SELECT u.*, p.member_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?1').bind(who).first();
+    };
+    // Only an owner can act on another admin; nobody can act on an owner or themselves.
+    const guardTarget = t => {
+      if (!t) fail(404, 'Member not found');
+      if (t.id === u.id) fail(400, 'You cannot do this to your own account');
+      if (t.role === 'admin') fail(403, 'Owner accounts cannot be restricted or removed here');
+    };
+    const isGrantee = async t => !!(await env.DB.prepare('SELECT 1 FROM admin_grants WHERE email = ?1').bind(t.email).first());
+    if (p === '/admin/admins' && M === 'GET') {
+      needPerm(u, 'admins');
+      const owners = (await env.DB.prepare(`SELECT u.email, u.name, p.member_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.role = 'admin'`).all()).results;
+      const grants = (await env.DB.prepare('SELECT g.email, g.perms, g.title, g.granted_by, g.at, p.member_id, COALESCE(p.name, us.name) AS name FROM admin_grants g LEFT JOIN users us ON us.email = g.email LEFT JOIN profiles p ON p.user_id = us.id ORDER BY g.at DESC').all()).results;
+      return { owners, admins: grants.map(g => ({ ...g, perms: JSON.parse(g.perms || '[]') })), all: PERMS };
+    }
+    if (p === '/admin/admins' && M === 'POST') {
+      needPerm(u, 'admins');
+      const b = await body();
+      const who = String(b.who || '').trim();
+      let email = null;
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(who)) email = who.toLowerCase();
+      else { const t = await findUser(who); if (!t) fail(404, 'No member with that Evidara ID'); email = t.email; }
+      const perms = [...new Set((Array.isArray(b.perms) ? b.perms : []).filter(x => PERMS.includes(x)))];
+      if (!perms.length) fail(400, 'Choose at least one permission');
+      if (perms.includes('admins') && !u.owner) fail(403, 'Only an owner can give the "admins" permission');
+      const owners = (env.ADMIN_EMAILS || '').toLowerCase().split(',').map(x => x.trim());
+      if (owners.includes(email)) fail(400, 'That person is already an owner');
+      if (email === u.email) fail(400, 'You cannot change your own permissions');
+      await env.DB.prepare('INSERT INTO admin_grants (email, perms, title, granted_by, at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(email) DO UPDATE SET perms = ?2, title = ?3, granted_by = ?4, at = ?5')
+        .bind(email, JSON.stringify(perms), clip(b.title, 80), u.email, now()).run();
+      const t = await findUser(email); if (t) await notifyUser(t.id, 'admin', `You were given Evidara admin access (${perms.join(', ')})${b.title ? ' as ' + clip(b.title, 80) : ''}. The Admin button is next to your profile.`);
+      return { ok: true, email, perms };
+    }
+    if (seg[1] === 'admins' && seg[2] && M === 'DELETE') {
+      needPerm(u, 'admins');
+      const email = seg[2].toLowerCase();
+      const g = await env.DB.prepare('SELECT perms FROM admin_grants WHERE email = ?1').bind(email).first(); if (!g) fail(404, 'Not an admin');
+      if (JSON.parse(g.perms).includes('admins') && !u.owner) fail(403, 'Only an owner can remove an admin manager');
+      await env.DB.prepare('DELETE FROM admin_grants WHERE email = ?1').bind(email).run();
+      const t = await findUser(email); if (t) await notifyUser(t.id, 'admin', 'Your Evidara admin access was removed.');
+      return { ok: true };
+    }
+    if (p === '/admin/restrict' && M === 'POST') {
+      needPerm(u, 'moderate');
+      const b = await body();
+      const scope = Array.isArray(b.scope) && b.scope.includes('all') ? ['all'] : [...new Set((b.scope || []).filter(x => FEATURES.includes(x)))];
+      if (!scope.length) fail(400, 'Choose what to restrict');
+      const reason = clip(b.reason, 1000).trim(); if (reason.length < 5) fail(400, 'Give the member a reason');
+      const days = Math.max(0, Math.min(3650, Number(b.days) || 0));
+      const until = days ? new Date(Date.now() + days * 864e5).toISOString() : null;
+      const out = [];
+      for (const who of (Array.isArray(b.users) ? b.users : [b.user]).slice(0, 200)) {
+        const t = await findUser(who); try { guardTarget(t); } catch (e) { out.push({ who, error: e.message }); continue; }
+        if (!u.owner && await isGrantee(t)) { out.push({ who, error: 'Only an owner can restrict an admin' }); continue; }
+        await env.DB.prepare('INSERT INTO restrictions (user_id, scope, reason, until, by_email, at) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(user_id) DO UPDATE SET scope = ?2, reason = ?3, until = ?4, by_email = ?5, at = ?6')
+          .bind(t.id, JSON.stringify(scope), reason, until, u.email, now()).run();
+        if (scope.includes('all')) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(t.id).run();
+        await notifyUser(t.id, 'restricted', `Your account is restricted from ${scope.includes('all') ? 'everything except reading and appeals' : scope.map(x => FEATURE_LABEL[x]).join(', ')}${until ? ' until ' + until.slice(0, 10) : ''}. Reason: ${reason}`);
+        await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'restrict', t.id, JSON.stringify({ scope, reason, until }), now()).run();
+        out.push({ who, ok: true });
+      }
+      return { results: out };
+    }
+    if (seg[1] === 'restrict' && seg[2] && M === 'DELETE') {
+      needPerm(u, 'moderate');
+      const t = await findUser(seg[2]); if (!t) fail(404, 'Member not found');
+      await env.DB.prepare('DELETE FROM restrictions WHERE user_id = ?1').bind(t.id).run();
+      await notifyUser(t.id, 'restored', 'The restriction on your account was lifted. Thank you for your patience.');
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'lift', t.id, '{}', now()).run();
+      return { ok: true };
+    }
+    if (p === '/admin/delete-account' && M === 'POST') {
+      needPerm(u, 'moderate');
+      const b = await body();
+      const reason = clip(b.reason, 1000).trim(); if (reason.length < 5) fail(400, 'Give the member a reason');
+      const t = await findUser(b.user); guardTarget(t);
+      if (!u.owner && await isGrantee(t)) fail(403, 'Only an owner can remove an admin');
+      const id = t.id;
+      const stmts = [
+        'DELETE FROM sessions WHERE user_id = ?1', 'DELETE FROM profiles WHERE user_id = ?1', 'DELETE FROM profile_ext WHERE user_id = ?1', 'DELETE FROM profile_cv WHERE user_id = ?1',
+        'DELETE FROM profile_history WHERE user_id = ?1', 'DELETE FROM privacy WHERE user_id = ?1', 'DELETE FROM library WHERE user_id = ?1', 'DELETE FROM likes WHERE user_id = ?1',
+        'DELETE FROM follows WHERE user_id = ?1', 'DELETE FROM credits WHERE user_id = ?1', 'DELETE FROM terms_accept WHERE user_id = ?1', 'DELETE FROM restrictions WHERE user_id = ?1',
+        'DELETE FROM verifications WHERE user_id = ?1', 'DELETE FROM tickets WHERE user_id = ?1', 'DELETE FROM connections WHERE from_user = ?1 OR to_user = ?1',
+        `DELETE FROM msg_attach WHERE message_id IN (SELECT id FROM messages WHERE pair LIKE ?1 || ':%' OR pair LIKE '%:' || ?1)`, `DELETE FROM messages WHERE pair LIKE ?1 || ':%' OR pair LIKE '%:' || ?1`,
+        'UPDATE mposts SET deleted = 1, caption = NULL, media = \'[]\', music = NULL WHERE user_id = ?1', 'UPDATE comments SET deleted = 1 WHERE user_id = ?1', 'UPDATE videos SET removed = 1 WHERE user_id = ?1',
+        'DELETE FROM users WHERE id = ?1'];
+      await env.DB.batch(stmts.map(q => env.DB.prepare(q).bind(id)));
+      await env.DB.prepare('DELETE FROM admin_grants WHERE email = ?1').bind(t.email).run();
+      await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,?5,0,?6)').bind(uid(), t.email, 'deleted', reason, b.block ? 1 : 0, now()).run();
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'delete', t.email, JSON.stringify({ reason, block: !!b.block, memberId: t.member_id }), now()).run();
+      return { ok: true, blocked: !!b.block };
+    }
+    if (p === '/admin/notify' && M === 'POST') {
+      needPerm(u, 'moderate', 'members');
+      const b = await body();
+      const text = clip(b.text, 1500).trim(); if (text.length < 5) fail(400, 'Write the message');
+      let ids;
+      if (b.all) ids = (await env.DB.prepare('SELECT id FROM users').all()).results.map(r => r.id);
+      else { ids = []; for (const who of (b.users || []).slice(0, 500)) { const t = await findUser(who); if (t) ids.push(t.id); } }
+      for (const id of ids) await notifyUser(id, 'message', text);
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'notify', b.all ? 'all' : ids.length + ' members', JSON.stringify({ text }), now()).run();
+      return { sent: ids.length };
+    }
+    if (p === '/admin/hide' && M === 'POST') {
+      needPerm(u, 'moderate');
+      const b = await body();
+      const reason = clip(b.reason, 500).trim() || 'It did not follow the Evidara community rules.';
+      const out = [];
+      for (const tg of (b.targets || []).slice(0, 100)) {
+        const m = String(tg).match(/^(mp|comment|video):([a-f0-9]{16,32})$/); if (!m) { out.push({ target: tg, error: 'Bad target' }); continue; }
+        const [tbl, flag] = m[1] === 'mp' ? ['mposts', 'deleted'] : m[1] === 'comment' ? ['comments', 'deleted'] : ['videos', 'removed'];
+        const row = await env.DB.prepare(`SELECT user_id FROM ${tbl} WHERE id = ?1`).bind(m[2]).first(); if (!row) { out.push({ target: tg, error: 'Not found' }); continue; }
+        await env.DB.prepare(`UPDATE ${tbl} SET ${flag} = 1 WHERE id = ?1`).bind(m[2]).run();
+        await notifyUser(row.user_id, 'content', `An admin removed your ${m[1] === 'mp' ? 'post' : m[1]}. Reason: ${reason}`);
+        out.push({ target: tg, ok: true });
+      }
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'hide', String(out.length), JSON.stringify({ reason, targets: b.targets }), now()).run();
+      return { results: out };
+    }
+    if (p === '/admin/tickets' && M === 'GET') {
+      needPerm(u, 'reports');
+      const st = url.searchParams.get('status') || 'open';
+      const rows = (await env.DB.prepare(`SELECT t.*, us.email, p.member_id, COALESCE(p.name, us.name) AS name FROM tickets t LEFT JOIN users us ON us.id = t.user_id LEFT JOIN profiles p ON p.user_id = t.user_id WHERE t.status = ?1 ORDER BY t.created_at DESC LIMIT 200`).bind(st).all()).results;
+      return { tickets: rows };
+    }
+    if (seg[1] === 'tickets' && seg[2] && M === 'POST') {
+      needPerm(u, 'reports');
+      const b = await body();
+      const t = await env.DB.prepare('SELECT user_id FROM tickets WHERE id = ?1').bind(seg[2]).first(); if (!t) fail(404, 'Not found');
+      const status = ['open', 'closed'].includes(b.status) ? b.status : 'closed';
+      await env.DB.prepare('UPDATE tickets SET status = ?2, reply = COALESCE(NULLIF(?3, \'\'), reply), replied_at = ?4, replied_by = ?5 WHERE id = ?1').bind(seg[2], status, clip(b.reply, 2000), now(), u.email).run();
+      if (b.reply) await notifyUser(t.user_id, 'reply', `Evidara replied to your report: ${clip(b.reply, 1200)}`);
+      return { ok: true };
+    }
+    if (p === '/admin/log' && M === 'GET') {
+      needPerm(u, 'moderate', 'admins');
+      return { log: (await env.DB.prepare('SELECT admin_email, action, target, detail, at FROM mod_log ORDER BY at DESC LIMIT 200').all()).results.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })) };
     }
     if (p === '/admin/stats' && M === 'GET') {
       const one = async sql => (await env.DB.prepare(sql).first())?.n || 0;
       return { users: await one('SELECT COUNT(*) n FROM users'), verified: await one('SELECT COUNT(*) n FROM profiles WHERE verified = 1'), published: await one(`SELECT COUNT(*) n FROM posts WHERE status = 'published'`),
-        pendingVerifications: await one(`SELECT COUNT(*) n FROM verifications WHERE status = 'pending'`), pendingPosts: await one(`SELECT COUNT(*) n FROM posts WHERE status = 'submitted'`), comments: await one('SELECT COUNT(*) n FROM comments WHERE deleted = 0'), messages: await one('SELECT COUNT(*) n FROM messages'), openReports: await one(`SELECT COUNT(*) n FROM reports WHERE status = 'open'`), videos: await one('SELECT COUNT(*) n FROM videos WHERE removed = 0') };
+        pendingVerifications: await one(`SELECT COUNT(*) n FROM verifications WHERE status = 'pending'`), pendingPosts: await one(`SELECT COUNT(*) n FROM posts WHERE status = 'submitted'`), comments: await one('SELECT COUNT(*) n FROM comments WHERE deleted = 0'), messages: await one('SELECT COUNT(*) n FROM messages'), openReports: await one(`SELECT COUNT(*) n FROM reports WHERE status = 'open'`), openTickets: await one(`SELECT COUNT(*) n FROM tickets WHERE status = 'open'`), restricted: await one('SELECT COUNT(*) n FROM restrictions'), videos: await one('SELECT COUNT(*) n FROM videos WHERE removed = 0') };
     }
     if (p === '/admin/file' && M === 'GET') {
+      needPerm(u, 'verify');
       const key = url.searchParams.get('key') || '';
       if (!key.startsWith('priv/')) fail(400, 'Bad key');
       const obj = await getFile(env, key); if (!obj) fail(404, 'Not found');
       return new Response(obj.body, { headers: { 'Content-Type': obj.mime || 'application/octet-stream', 'Cache-Control': 'private, no-store' } });
     }
     if (p === '/admin/members' && M === 'GET') {
-      const rows = (await env.DB.prepare(`SELECT u.id, u.email, u.name AS uname, u.role, u.created_at, p.member_id, p.name, p.role_title, p.institution, p.domain, p.verified, p.listed, p.updated_at, x.avatar, x.headline,
+      needPerm(u, 'members', 'moderate');
+      const rows = (await env.DB.prepare(`SELECT u.id, u.email, u.name AS uname, u.role, u.created_at, r.scope AS r_scope, r.reason AS r_reason, r.until AS r_until, g.perms AS g_perms, p.member_id, p.name, p.role_title, p.institution, p.domain, p.verified, p.listed, p.updated_at, x.avatar, x.headline,
         (SELECT COUNT(*) FROM mposts m WHERE m.user_id = u.id AND m.deleted = 0) AS posts, (SELECT MAX(at) FROM profile_history h WHERE h.user_id = u.id) AS last_change,
-        (SELECT COUNT(*) FROM profile_history h WHERE h.user_id = u.id) AS changes
-        FROM users u LEFT JOIN profiles p ON p.user_id = u.id LEFT JOIN profile_ext x ON x.user_id = u.id ORDER BY COALESCE((SELECT MAX(at) FROM profile_history h WHERE h.user_id = u.id), u.created_at) DESC LIMIT 500`).all()).results;
-      return { members: rows };
+        (SELECT COUNT(*) FROM profile_history h WHERE h.user_id = u.id) AS changes, (SELECT COALESCE(SUM(points),0) FROM credits c WHERE c.user_id = u.id) AS credits
+        FROM users u LEFT JOIN profiles p ON p.user_id = u.id LEFT JOIN profile_ext x ON x.user_id = u.id LEFT JOIN restrictions r ON r.user_id = u.id LEFT JOIN admin_grants g ON g.email = u.email ORDER BY COALESCE((SELECT MAX(at) FROM profile_history h WHERE h.user_id = u.id), u.created_at) DESC LIMIT 500`).all()).results;
+      return { members: rows.map(m => ({ ...m, restriction: m.r_scope && (!m.r_until || m.r_until > now()) ? { scope: JSON.parse(m.r_scope), reason: m.r_reason, until: m.r_until } : null, perms: m.role === 'admin' ? PERMS : m.g_perms ? JSON.parse(m.g_perms) : [], owner: m.role === 'admin', r_scope: undefined, r_reason: undefined, r_until: undefined, g_perms: undefined })) };
+    }
+    if (p === '/admin/credits' && M === 'GET') {
+      needPerm(u, 'credits');
+      const uq = url.searchParams.get('user');
+      const rows = (await env.DB.prepare(`SELECT c.kind, c.key, c.title, c.points, c.detail, c.at, u.email, p.member_id FROM credits c JOIN users u ON u.id = c.user_id LEFT JOIN profiles p ON p.user_id = c.user_id ${uq ? 'WHERE c.user_id = ?1' : ''} ORDER BY c.at DESC LIMIT 300`).bind(...(uq ? [uq] : [])).all()).results;
+      return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })) };
     }
     if (p === '/admin/history' && M === 'GET') {
+      needPerm(u, 'members');
       const uidq = url.searchParams.get('user');
       const rows = (await env.DB.prepare(`SELECT h.at, h.changes, u.email, p.member_id FROM profile_history h JOIN users u ON u.id = h.user_id LEFT JOIN profiles p ON p.user_id = h.user_id ${uidq ? 'WHERE h.user_id = ?1' : ''} ORDER BY h.at DESC LIMIT 200`).bind(...(uidq ? [uidq] : [])).all()).results;
       return { history: rows.map(r => ({ ...r, changes: JSON.parse(r.changes) })) };
     }
     if (p === '/admin/mposts' && M === 'GET') {
+      needPerm(u, 'moderate', 'ev');
       const rows = (await env.DB.prepare(`SELECT ${POST_COLS}, u.email ${POST_JOIN} ORDER BY m.created_at DESC LIMIT 200`).all()).results;
       const ev = await evSet(rows.map(r => 'mp:' + r.id));
       return { posts: rows.map(r => ({ ...postOut(r, ev), email: r.email, deleted: !!r.deleted })) };
     }
     if (p === '/admin/ev' && M === 'POST') {
+      needPerm(u, 'ev');
       const { target, on, note } = await body();
       if (!/^(mp|post):[a-f0-9]{16,32}$/.test(target || '')) fail(400, 'Bad target');
       if (on) await env.DB.prepare('INSERT OR REPLACE INTO ev_marks (target, by_email, note, at) VALUES (?1, ?2, ?3, ?4)').bind(target, u.email, clip(note, 300), now()).run();
@@ -272,6 +486,7 @@ async function route(req, env, url, u) {
       return { ok: true, on: !!on };
     }
     if (p === '/admin/reports' && M === 'GET') {
+      needPerm(u, 'reports');
       const reps = (await env.DB.prepare(`SELECT r.id, r.pair, r.reason, r.created_at, u.email AS reporter FROM reports r JOIN users u ON u.id = r.reporter WHERE r.status = 'open' ORDER BY r.created_at DESC LIMIT 50`).all()).results;
       for (const r of reps) {
         const names = {};
@@ -282,19 +497,25 @@ async function route(req, env, url, u) {
       }
       return { reports: reps };
     }
-    if (seg[1] === 'reports' && seg[2] && M === 'POST') { await env.DB.prepare(`UPDATE reports SET status = 'closed' WHERE id = ?1`).bind(seg[2]).run(); return { ok: true }; }
+    if (seg[1] === 'reports' && seg[2] && M === 'POST') {
+      needPerm(u, 'reports'); await env.DB.prepare(`UPDATE reports SET status = 'closed' WHERE id = ?1`).bind(seg[2]).run(); return { ok: true }; }
     if (seg[1] === 'verifications' && seg[2] && M === 'POST') {
-      const { action, note } = await body();
+      needPerm(u, 'verify');
+      const { action, note, face } = await body(); const b2face = face || 'not matched';
       const v = await env.DB.prepare('SELECT * FROM verifications WHERE id = ?1').bind(seg[2]).first(); if (!v) fail(404, 'Not found');
       if (action === 'approve') {
         const d = JSON.parse(v.data);
         await env.DB.prepare('UPDATE profiles SET verified = 1, listed = ?2, verified_at = ?3, name = COALESCE(NULLIF(?4, \'\'), name), role_title = COALESCE(NULLIF(?5, \'\'), role_title), institution = COALESCE(NULLIF(?6, \'\'), institution), orcid = COALESCE(NULLIF(?7, \'\'), orcid) WHERE user_id = ?1')
           .bind(v.user_id, d.consentPublic ? 1 : 0, now(), d.name, d.role, d.institution, validOrcid(d.orcid) ? d.orcid : '').run();
       }
-      await env.DB.prepare('UPDATE verifications SET status = ?2, note = ?3, decided_at = ?4, decided_by = ?5 WHERE id = ?1').bind(v.id, action === 'approve' ? 'approved' : 'rejected', clip(note, 500), now(), u.email).run();
+      const docs = JSON.parse(v.docs || '[]');
+      for (const d of docs.filter(d => d.selfie)) { if (env.FILES) await env.FILES.delete(d.key); else await env.DB.prepare('DELETE FROM files WHERE key = ?1').bind(d.key).run(); }
+      await env.DB.prepare('UPDATE verifications SET status = ?2, note = ?3, decided_at = ?4, decided_by = ?5, docs = ?6 WHERE id = ?1').bind(v.id, action === 'approve' ? 'approved' : 'rejected', clip(note, 500), now(), u.email,
+        JSON.stringify(docs.map(d => d.selfie ? { name: 'Live face photo (deleted after review)', selfie: true, deleted: true, faceMatch: action === 'approve' ? 'matched' : clip(b2face, 40) } : d))).run();
       return { ok: true };
     }
     if (seg[1] === 'posts' && seg[2] && M === 'POST') {
+      needPerm(u, 'submissions');
       const { action, note } = await body();
       const r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(seg[2]).first(); if (!r) fail(404, 'Not found');
       if (action === 'approve') {
@@ -322,7 +543,7 @@ async function route(req, env, url, u) {
       return { comments: rows.map(r => ({ ...r, mine: !!u && r.user_id === u.id, user_id: undefined })) };
     }
     if (M === 'POST') {
-      need(u, 'verified');
+      need(u, 'verified'); allowed(u, 'comment');
       await rate(env, 'cmt:' + u.id, 60);
       const b = await body(20000);
       const text = clip(b.text, 4000).trim();
@@ -337,7 +558,7 @@ async function route(req, env, url, u) {
   if (seg[0] === 'comments' && seg[1] && M === 'DELETE') {
     need(u);
     const c = await env.DB.prepare('SELECT user_id FROM comments WHERE id = ?1').bind(seg[1]).first(); if (!c) fail(404, 'Not found');
-    if (c.user_id !== u.id && !u.admin) fail(403, 'Not yours');
+    if (c.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
     await env.DB.prepare('UPDATE comments SET deleted = 1 WHERE id = ?1 OR parent = ?1').bind(seg[1]).run();
     return { ok: true };
   }
@@ -392,7 +613,7 @@ async function route(req, env, url, u) {
     return { videos: rows.map(r => ({ id: r.id, name: r.name, size: r.size, mime: r.mime, at: r.at, byName: r.byName, memberId: r.memberId, url: `${pubBase}/files/${r.r2_key}`, mine: !!u && u.id === r.user_id })) };
   }
   if (seg[0] === 'videos' && seg[1] && M === 'POST') {
-    need(u, 'verified');
+    need(u, 'verified'); allowed(u, 'video');
     if (!env.FILES) fail(503, 'Video sharing turns on when Evidara file storage (R2) is enabled. It is coming soon.');
     await rate(env, 'video:' + u.id, 20);
     const type = (req.headers.get('Content-Type') || '').split(';')[0];
@@ -407,7 +628,7 @@ async function route(req, env, url, u) {
   }
   if (seg[0] === 'videos' && seg[1] === 'id' && seg[2] && M === 'DELETE') {
     need(u); const v = await env.DB.prepare('SELECT user_id FROM videos WHERE id = ?1').bind(seg[2]).first(); if (!v) fail(404, 'Not found');
-    if (v.user_id !== u.id && !u.admin) fail(403, 'Not yours');
+    if (v.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
     await env.DB.prepare('UPDATE videos SET removed = 1 WHERE id = ?1').bind(seg[2]).run(); return { ok: true };
   }
 
@@ -476,10 +697,10 @@ async function route(req, env, url, u) {
     const rel = await relation(u, t);
     const pv = await privacyOf(t.id);
     return { member: { id: t.member_id || 'admin', name: t.pname || t.name || 'Evidara admin', role: t.admin ? 'Evidara admin' : t.role_title, institution: t.institution, domain: t.domain, orcid: t.orcid, verified: !!t.verified, admin: !!t.admin, dmPolicy: pv.dm },
-      relation: rel, contact: u ? visibleContact(pv.contact, rel, u.admin) : {} };
+      relation: rel, contact: u ? visibleContact(pv.contact, rel, can(u, 'members')) : {} };
   }
   if (seg[0] === 'connections' && seg[1] && !seg[2] && M === 'POST') {
-    need(u, 'verified'); await rate(env, 'conn:' + u.id, 40);
+    need(u, 'verified'); allowed(u, 'connect'); await rate(env, 'conn:' + u.id, 40);
     const t = await targetUser(seg[1]); if (!t || (!t.verified && !t.admin)) fail(404, 'Member not found');
     if (t.id === u.id) fail(400, 'That is you');
     const rel = await relation(u, t);
@@ -551,7 +772,7 @@ async function route(req, env, url, u) {
     return { messages: msgs, relation: rel };
   }
   if (seg[0] === 'chats' && seg[1] && !seg[2] && M === 'POST') {
-    need(u); await rate(env, 'msg:' + u.id, 600);
+    need(u); allowed(u, 'message'); await rate(env, 'msg:' + u.id, 600);
     const t = await targetUser(seg[1]); if (!t) fail(404, 'Member not found');
     const rel = await relation(u, t);
     if (!rel.canMessage) fail(403, rel.state === 'blocked' ? 'You cannot message this member' : 'Chat opens after the member accepts your request');
@@ -585,7 +806,7 @@ async function route(req, env, url, u) {
   if (seg[0] === 'messages' && seg[1] && M === 'DELETE') {
     need(u);
     const m = await env.DB.prepare('SELECT sender FROM messages WHERE id = ?1').bind(seg[1]).first(); if (!m) fail(404, 'Not found');
-    if (m.sender !== u.id && !u.admin) fail(403, 'Not yours');
+    if (m.sender !== u.id && !can(u, 'reports')) fail(403, 'Not yours');
     await env.DB.prepare('UPDATE messages SET deleted = 1 WHERE id = ?1').bind(seg[1]).run(); return { ok: true };
   }
 
@@ -637,16 +858,46 @@ async function route(req, env, url, u) {
     for (const r of rows) {
       const loc = JSON.parse(r.location);
       const mine = u && r.user_id === u.id;
-      const visible = mine || (u && u.admin) || (loc.vis === 'members' && u) || (loc.vis === 'connections' && conns.has(r.user_id));
+      const visible = mine || can(u, 'members') || (loc.vis === 'members' && u) || (loc.vis === 'connections' && conns.has(r.user_id));
       if (!visible) continue;
       pts.push({ id: r.member_id, name: r.name, role: r.role_title, domain: r.domain, avatar: r.avatar || null, lat: loc.lat, lng: loc.lng, city: loc.city, country: loc.country, me: !!mine, connected: conns.has(r.user_id) });
     }
     return { points: pts, signedIn: !!u, total: rows.length };
   }
 
+  // ---------- learning credits ----------
+  if (p === '/credits' && M === 'POST') {
+    need(u); await rate(env, 'credit:' + u.id, 200);
+    const b = await body(40000);
+    const kind = ['listen', 'watch', 'study'].includes(b.kind) ? b.kind : null; if (!kind) fail(400, 'Unknown credit type');
+    const key = clip(b.key, 200); if (!key) fail(400, 'Missing key');
+    if (!b.passed) fail(400, 'Answer the question correctly to earn the credit');
+    let detail = { progress: Math.round(Number(b.progress) || 0), question: clip(b.question, 300) };
+    let points = 1;
+    if (kind === 'study') {
+      const review = clip(b.review, 4000).trim();
+      const words = (review.match(/\S+/g) || []).length;
+      if (words < 40) fail(400, 'Write your own review of at least 40 words');
+      if (screenText(review)) fail(400, 'Remove patient-identifying details from your review');
+      const papers = (Array.isArray(b.papers) ? b.papers : []).slice(0, 10).map(x => clip(x, 200));
+      if (papers.length < 2) fail(400, 'A study path needs at least two papers');
+      detail = { ...detail, review, papers, overlap: Number(b.overlap) || 0 };
+      points = papers.length + 2;
+    } else if ((Number(b.progress) || 0) < 80) fail(400, 'Listen to or watch at least 80% first');
+    const r = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(uid(), u.id, kind, key, clip(b.title, 300), points, JSON.stringify(detail), now()).run();
+    const total = (await env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1').bind(u.id).first()).n;
+    return { awarded: r.meta?.changes ? points : 0, already: !r.meta?.changes, total };
+  }
+  if (p === '/me/credits' && M === 'GET') {
+    need(u);
+    const rows = (await env.DB.prepare('SELECT kind, key, title, points, detail, at FROM credits WHERE user_id = ?1 ORDER BY at DESC LIMIT 500').bind(u.id).all()).results;
+    return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })), total: rows.reduce((a, r) => a + r.points, 0) };
+  }
+
   if (p === '/me/ext' && M === 'GET') { need(u); return { ext: await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first() || {} }; }
   if (p === '/me/ext' && M === 'PUT') {
-    need(u); const b = await body(2.5e6);
+    need(u); allowed(u, 'profile'); const b = await body(2.5e6);
     for (const t of [b.headline, JSON.stringify(b.highlights || [])]) if (screenText(t)) fail(400, 'Remove patient-identifying details');
     const cur = await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first();
     let avatar = cur?.avatar || null;
@@ -671,13 +922,13 @@ async function route(req, env, url, u) {
     const n = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).first())?.n || 0;
     const kinds = Object.fromEntries((await env.DB.prepare('SELECT kind, COUNT(*) n FROM mposts WHERE user_id = ?1 AND deleted = 0 GROUP BY kind').bind(t.id).all()).results.map(r => [r.kind, r.n]));
     const pubs = (await env.DB.prepare(`SELECT id, title, article_id, published_at FROM posts WHERE user_id = ?1 AND status = 'published' ORDER BY published_at DESC LIMIT 50`).bind(t.id).all()).results;
-    const posts = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.user_id = ?1 AND m.deleted = 0 ORDER BY m.created_at DESC LIMIT 60`).bind(t.id).all()).results;
+    const posts = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.user_id = ?1 AND m.deleted = 0 ${u && (u.id === t.id || u.admin) ? '' : 'AND m.created_at <= ?2'} ORDER BY m.created_at DESC LIMIT 60`).bind(t.id, ...(u && (u.id === t.id || u.admin) ? [] : [now()])).all()).results;
     const ev = await evSet([...posts.map(r => 'mp:' + r.id), ...pubs.map(r => 'post:' + r.id)]);
     return {
       profile: { id: mid, name: prof.name || t.name, role: t.admin && !prof.role_title ? 'Evidara admin' : prof.role_title, institution: prof.institution, domain: prof.domain, orcid: prof.orcid, bio: prof.bio,
         verified: !!prof.verified, admin: !!t.admin, avatar: ext.avatar || null, headline: ext.headline || '', website: ext.website || '', niche: JSON.parse(ext.niche || '[]'), highlights: JSON.parse(ext.highlights || '[]') },
       stats: { posts: Object.values(kinds).reduce((a, b) => a + b, 0), kinds, publications: pubs.length, followers: await n('SELECT COUNT(*) n FROM follows WHERE target = ?1', 'm:' + mid),
-        following: await n('SELECT COUNT(*) n FROM follows WHERE user_id = ?1', t.id), evStars: ev.size },
+        following: await n('SELECT COUNT(*) n FROM follows WHERE user_id = ?1', t.id), evStars: ev.size, credits: await n('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1', t.id) },
       viewer: { me: !!u && u.id === t.id, following: u ? !!(await env.DB.prepare('SELECT 1 FROM follows WHERE user_id = ?1 AND target = ?2').bind(u.id, 'm:' + mid).first()) : false },
       publications: pubs.map(r => ({ id: r.id, title: r.title, articleId: r.article_id, at: r.published_at, ev: ev.has('post:' + r.id) })),
       cv: await (async () => { const c = await cvOf(t.id); if (!c) return null; if (!(await canSeeLoc(u, t.id, c.location))) c.location = null; else if (c.location && !(u && (u.id === t.id || u.admin))) c.location = { city: c.location.city, country: c.location.country }; return c; })(),
@@ -686,16 +937,16 @@ async function route(req, env, url, u) {
   }
   if (p === '/mposts/feed' && M === 'GET') {
     const lim = Math.min(60, Number(url.searchParams.get('limit') || 30)); const before = url.searchParams.get('before') || '9999';
-    const rows = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.deleted = 0 AND m.created_at < ?2 ORDER BY m.created_at DESC LIMIT ?1`).bind(lim, before).all()).results;
+    const rows = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.deleted = 0 AND m.created_at < ?2 AND m.created_at <= ?3 ORDER BY m.created_at DESC LIMIT ?1`).bind(lim, before, now()).all()).results;
     const ev = await evSet(rows.map(r => 'mp:' + r.id));
     return { posts: rows.map(r => postOut(r, ev)) };
   }
   if (seg[0] === 'mposts' && seg[1] && seg[1] !== 'feed' && M === 'GET') {
-    const r = await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.id = ?1 AND m.deleted = 0`).bind(seg[1]).first(); if (!r) fail(404, 'Post not found');
+    const r = await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.id = ?1 AND m.deleted = 0`).bind(seg[1]).first(); if (!r || (r.created_at > now() && !(u && (u.id === r.user_id || u.admin)))) fail(404, 'Post not found');
     return { post: postOut(r, await evSet(['mp:' + r.id])) };
   }
   if (p === '/mposts' && M === 'POST') {
-    need(u, 'verified'); await rate(env, 'mpost:' + u.id, 40);
+    need(u, 'verified'); allowed(u, 'post'); await rate(env, 'mpost:' + u.id, 40);
     const b = await body(16e6);
     const kind = ['image', 'reel', 'thought', 'review'].includes(b.kind) ? b.kind : 'thought';
     const caption = clip(b.caption, 2200).trim();
@@ -710,14 +961,18 @@ async function route(req, env, url, u) {
     const rating = kind === 'review' ? Math.max(1, Math.min(5, Number(b.rating) || 0)) || null : null;
     const music = normMusic(b.music);
     const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));
+    let at = now();
+    if (b.publishAt) { const t = new Date(b.publishAt); if (isNaN(t) || t.getTime() > Date.now() + 60 * 864e5) fail(400, 'Schedule within the next 60 days'); if (t.getTime() > Date.now()) at = t.toISOString(); }
     await env.DB.prepare('INSERT INTO mposts (id, user_id, kind, caption, media, paper_key, paper_title, rating, music, tags, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)')
-      .bind(id, u.id, kind, caption, JSON.stringify(media), clip(b.paperKey, 200) || null, clip(b.paperTitle, 400) || null, rating, music ? JSON.stringify(music) : null, tags, now()).run();
-    return { id };
+      .bind(id, u.id, kind, caption, JSON.stringify(media), clip(b.paperKey, 200) || null, clip(b.paperTitle, 400) || null, rating, music ? JSON.stringify(music) : null, tags, at).run();
+    return { id, scheduled: at > now(), at };
   }
   if (seg[0] === 'mposts' && seg[1] && M === 'DELETE') {
     need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
-    if (r.user_id !== u.id && !u.admin) fail(403, 'Not yours');
-    await env.DB.prepare('UPDATE mposts SET deleted = 1 WHERE id = ?1').bind(seg[1]).run(); return { ok: true };
+    if (r.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
+    await env.DB.prepare('UPDATE mposts SET deleted = 1 WHERE id = ?1').bind(seg[1]).run();
+    if (r.user_id !== u.id) { const reason = clip(url.searchParams.get('reason'), 500) || 'It did not follow the Evidara community rules.'; await notifyUser(r.user_id, 'content', `An admin removed one of your posts. Reason: ${reason}`); }
+    return { ok: true };
   }
   if (p === '/ev' && M === 'GET') { const ts = (url.searchParams.get('targets') || '').split(',').filter(Boolean).slice(0, 80); return { ev: [...await evSet(ts)] }; }
 
@@ -725,7 +980,7 @@ async function route(req, env, url, u) {
   if (seg[0] === 'mfile' && seg[1] && M === 'GET') {
     need(u);
     const a = await env.DB.prepare('SELECT a.src, a.name, m.pair FROM msg_attach a JOIN messages m ON m.id = a.message_id WHERE a.id = ?1').bind(seg[1]).first();
-    if (!a || (!a.pair.split(':').includes(u.id) && !u.admin)) fail(404, 'Not found');
+    if (!a || (!a.pair.split(':').includes(u.id) && !can(u, 'reports'))) fail(404, 'Not found');
     const f = await getFile(env, a.src); if (!f) fail(404, 'Not found');
     return new Response(f.body, { headers: { 'Content-Type': f.mime || 'application/octet-stream', 'Content-Disposition': `inline; filename="${String(a.name || 'file').replace(/[^\w.\- ]/g, '_')}"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   }

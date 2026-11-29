@@ -7,6 +7,7 @@ import { STYLES as CITE } from './cite.js';
 import { figImg, pdfUrl, figCandidates } from './figures.js';
 import { videoPlayer, paperSlides } from './vplayer.js';
 import { idb } from './idb.js';
+import { completed } from './learning.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
@@ -222,7 +223,8 @@ function videoCard(ctx) {
   const slides = paperSlides(a, { finding: res[0], limitation: lim, fig, figUrls: fig ? figCandidates(a.pmcid, fig.href) : null, design: studyDesign(a) });
   slides[0].img = [coverDataUrl(a, { w: 1280, h: 720, withText: false })];
   aiImages(keyOf(a)).then(ai => { if (ai[0]) slides[0].img = [ai[0].src]; });
-  const player = videoPlayer({ title: a.title, slides, aspect: '16:9', downloadName: `evidara-${(a.authors[0]?.last || 'paper').replace(/\W/g, '')}${a.year}.webm` });
+  const player = videoPlayer({ title: a.title, slides, aspect: '16:9', downloadName: `evidara-${(a.authors[0]?.last || 'paper').replace(/\W/g, '')}${a.year}.webm`,
+    onComplete: () => completed({ kind: 'watch', key: keyOf(a), title: a.title, design: studyDesign(a), sentences: [...ctx.abs.flatMap(s => splitSentences(s.text)), ...slides.map(s => s.say).filter(Boolean)], progress: 100 }) });
   return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Video'), h('a', { href: `#reels/${encodeURIComponent(keyOf(a))}` }, 'Open as reel ›')),
     player, h('p', { class: 'meta' }, 'Animated from the paper itself. Narration uses your device\'s voice. Keys: space play, ←/→ slides, C captions, M narration, F fullscreen.'));
 }

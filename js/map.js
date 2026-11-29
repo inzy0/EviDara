@@ -31,11 +31,12 @@ const darkTheme = () => ['bloom', 'pulse'].includes(document.documentElement.dat
 
 export async function mapPage([mode = 'universe', arg]) {
   const pr = profile();
-  const tabs = h('div', { class: 'seg' }, ...[['universe', 'Universe'], ['earth', 'Earth'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
+  const tabs = h('div', { class: 'seg' }, ...[['universe', 'Universe'], ['earth', 'Earth'], ['india', 'India'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
     h('button', { type: 'button', class: k === mode ? 'on' : '', onclick: () => (location.hash = `#map/${k}${k === 'earth' ? '/' + (arg && (domainByCode(arg) || arg === 'ALL') ? arg : pr.domain) : ''}`) }, l)));
   const stage = h('div', { class: 'mapstage' });
   view.replaceChildren(h('section', { class: 'mapwrap' }, h('div', { class: 'maphead glass' }, h('h2', {}, 'Map'), tabs, h('span', { class: 'meta maphint' })), stage));
   const hint = view.querySelector('.maphint');
+  if (mode === 'india') return indiaMap(stage, hint, arg);
   if (mode === 'earth') return earth(stage, hint, arg && (domainByCode(arg) || arg === 'ALL') ? arg : pr.domain);
   if (mode === 'people') return peopleMap(stage, hint);
   if (mode === 'article') return articles(stage, hint, arg);
@@ -272,4 +273,155 @@ async function peopleMap(stage, hint) {
     ...r.points.sort((a, b) => (b.me - a.me) || (b.connected - a.connected)).map(p => h('a', { class: 'maprow', href: `#u/${encodeURIComponent(p.id)}` }, h('span', { class: 'av' }, (p.name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()),
       h('span', {}, h('b', {}, p.name), h('span', { class: 'meta' }, ` · ${[p.city, p.country].filter(Boolean).join(', ')}${p.me ? ' · you' : p.connected ? ' · connected' : ''}`)))),
     me ? null : h('a', { class: 'btn small', href: '#profile/edit' }, 'Add my location'));
+}
+
+// ---------------- India: a full scan of Indian institutions ----------------
+// Every Indian institution OpenAlex knows (metro to district), with its real public metrics. The "score" is the
+// institution's h-index (a standard OpenAlex figure), shown with the raw works and citation counts beside it — no
+// invented or rounded numbers. A field focus switches to real per-field study counts from a works group-by.
+// "Concept studio" is a 3D view: the same OpenStreetMap, tilted, with each institution raised as a pillar whose
+// height tracks its score. It is a visual concept over real coordinates, not new geographic data.
+const INST_TYPES = [['', 'All kinds'], ['education', 'Universities & colleges'], ['healthcare', 'Hospitals & healthcare'], ['facility', 'Research facilities'], ['government', 'Government'], ['nonprofit', 'Non-profit'], ['company', 'Company']];
+const TYPE_HUE = { education: 210, healthcare: 150, facility: 275, government: 35, nonprofit: 330, company: 20, archive: 190, other: 0 };
+
+async function indiaMap(stage, hint, arg) {
+  const { indiaScanAll, indiaFieldInstitutions, getSubfield, institutionTopAuthors, institutionTopWorks, institutionPeople, institutionWorks, institutionsGeo, institutionCollabs } = await import('./api.js');
+  hint.textContent = 'A live scan of Indian institutions from OpenAlex (CC0). Marker size = research score; colour = kind. Click one for its people and studies.';
+  stage.replaceChildren();
+  const field = h('select', { 'aria-label': 'Field focus' }, h('option', { value: 'ALL' }, 'All fields'), h('option', { value: 'HEALTH' }, 'Health sciences (all)'), ...DOMAINS.map(([c, l]) => h('option', { value: c }, l)));
+  const type = h('select', { 'aria-label': 'Kind of institution' }, ...INST_TYPES.map(([v, l]) => h('option', { value: v }, l)));
+  const scale = h('select', { 'aria-label': 'Size markers by' }, h('option', { value: 'h' }, 'Size by score (h-index)'), h('option', { value: 'works' }, 'Size by studies'));
+  const small = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Small & emerging only');
+  const find = h('input', { type: 'search', placeholder: 'Find an institution, city or state', 'aria-label': 'Find' });
+  const more = h('button', { class: 'btn small ghost', type: 'button', hidden: true }, 'Scan deeper');
+  const mode3d = h('button', { class: 'btn small ghost', type: 'button' }, 'Concept studio (3D)');
+  const status = h('div', { class: 'mapstatus glass' });
+  const legend = h('div', { class: 'maplegend' }, ...Object.entries(TYPE_HUE).filter(([k]) => k !== 'other' && k !== 'archive').map(([k]) => h('span', { class: 'lg' }, h('i', { style: `background:hsl(${TYPE_HUE[k]} 70% 55%)` }), k)));
+  const mapEl = h('div', { class: 'leaf' + (darkTheme() ? ' dark' : '') });
+  const panel = h('aside', { class: 'mappanel glass' }, h('div', { class: 'meta' }, 'Pick a field and kind, then click a place for its people, studies and links.'));
+  const controls = h('div', { class: 'mapctl india' }, field, type, scale, small, find, more, mode3d);
+  stage.replaceChildren(h('div', { class: 'earthbar glass' }, controls), h('div', { class: 'earthgrid' }, h('div', { class: 'leafbox' }, mapEl, status, legend), panel));
+
+  if (arg && DOMAINS.some(([c]) => c === arg)) field.value = arg;
+  let L; try { L = await leaflet(); } catch (e) { status.textContent = e.message; return; }
+  const map = L.map(mapEl, { worldCopyJump: true, zoomSnap: 0.5, minZoom: 3, maxZoom: 19, zoomControl: true }).setView([22.4, 79], 4.4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · data © OpenAlex (CC0)' }).addTo(map);
+  setTimeout(() => map.invalidateSize(), 200);
+  const layer = L.layerGroup().addTo(map); const lines = L.layerGroup().addTo(map);
+  const css = getComputedStyle(document.documentElement);
+  const accent2 = css.getPropertyValue('--accent-2').trim() || '#D174D2';
+  let places = [], markers = new Map(), sf = null, fieldMode = false, pillars = null, scanMax = 800;
+
+  const sizeOf = p => scale.value === 'works' ? (fieldMode ? p.fieldWorks : p.works) : (p.h || 0);
+  const scoreLine = p => fieldMode
+    ? `${p.fieldWorks.toLocaleString()} studies in ${sf.name} · overall h-index ${p.h} · ${p.works.toLocaleString()} works · cited ${p.cites.toLocaleString()}`
+    : `score (h-index) ${p.h} · ${p.works.toLocaleString()} works · cited ${p.cites.toLocaleString()} · impact ${p.impact ? p.impact.toFixed(2) : '0'}`;
+
+  async function run() {
+    lines.clearLayers(); layer.clearLayers(); markers.clear(); more.hidden = true;
+    status.replaceChildren(h('span', { class: 'spinner' }), ' Scanning India…');
+    try {
+      if (field.value === 'ALL') {
+        fieldMode = false; sf = null;
+        const r = await indiaScanAll({ type: type.value, max: scanMax, onProgress: (n, t) => (status.textContent = `Scanning India… ${n.toLocaleString()} of ${t.toLocaleString()} institutions`) });
+        places = r.list;
+        const kind = type.value ? ' (' + INST_TYPES.find(t => t[0] === type.value)[1].toLowerCase() + ')' : '';
+        status.replaceChildren(`${r.scanned.toLocaleString()} institutions mapped of ${r.total.toLocaleString()} in India${kind}. Score = h-index from OpenAlex.${r.budget ? ' OpenAlex paused the free scan — showing what loaded; try Scan deeper again shortly.' : ''}`);
+        more.hidden = !(r.more || r.budget); more.textContent = r.budget ? 'Resume scan' : 'Scan deeper';
+      } else {
+        fieldMode = true;
+        sf = field.value === 'HEALTH' ? { id: 'ALL', name: 'Health sciences (all fields)' } : await getSubfield(domainByCode(field.value)[1]);
+        if (!sf) throw new Error('Could not resolve that field');
+        const r = await indiaFieldInstitutions(sf.id);
+        places = type.value ? r.list.filter(p => p.type === type.value) : r.list;
+        status.replaceChildren(`${places.length} Indian institutions publishing in ${sf.name} · ${r.total.toLocaleString()} studies total. Size = field studies or score.`);
+      }
+    } catch (e) { status.replaceChildren(`Could not load: ${e.message} `, h('button', { class: 'btn small', type: 'button', onclick: run }, 'Retry')); return; }
+    draw();
+  }
+  function visible() {
+    const sm = small.querySelector('input').checked;
+    return places.filter(p => !sm || p.works < 200);
+  }
+  function draw() {
+    layer.clearLayers(); markers.clear();
+    const list = visible();
+    const max = Math.max(1, ...list.map(sizeOf));
+    for (const p of list) {
+      const huev = TYPE_HUE[p.type] ?? 0;
+      const m = L.circleMarker([p.lat, p.lng], { radius: 3 + Math.sqrt(sizeOf(p) / max) * 20, color: `hsl(${huev} 70% 45%)`, weight: 1.2, fillColor: `hsl(${huev} 75% 55%)`, fillOpacity: 0.55 })
+        .bindTooltip(`${esc(p.name)} · ${esc(p.city || p.region || 'India')} · ${scoreLine(p)}`, { direction: 'top' })
+        .on('click', () => open(p));
+      m.addTo(layer); markers.set(p.id, m);
+    }
+    status.firstChild && status.append(` · showing ${list.length}`);
+    if (pillars) draw3d();
+  }
+
+  // ---- Concept studio: tilt the OSM map and raise pillars by score ----
+  function draw3d() {
+    if (!pillars) return;
+    pillars.replaceChildren();
+    const list = visible(); const max = Math.max(1, ...list.map(sizeOf));
+    const b = map.getBounds();
+    for (const p of list) {
+      if (!b.contains([p.lat, p.lng])) continue;
+      const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+      const hgt = 10 + (sizeOf(p) / max) * 150;
+      const huev = TYPE_HUE[p.type] ?? 0;
+      const bar = h('button', { class: 'pillar', type: 'button', title: `${p.name} · ${scoreLine(p)}`, style: `left:${pt.x}px;top:${pt.y}px;height:${hgt}px;--pc:hsl(${huev} 80% 55%)`, onclick: () => open(p) });
+      pillars.append(bar);
+    }
+  }
+  mode3d.addEventListener('click', () => {
+    if (pillars) { pillars.remove(); pillars = null; mapEl.classList.remove('tilt'); mode3d.classList.remove('on'); mode3d.textContent = 'Concept studio (3D)'; map.dragging.enable(); return; }
+    pillars = h('div', { class: 'pillars' }); mapEl.append(pillars); mapEl.classList.add('tilt'); mode3d.classList.add('on'); mode3d.textContent = 'Flat map';
+    hint.textContent = 'Concept studio: the real OpenStreetMap, tilted, with each institution raised by its score. Drag to pan, scroll to zoom; pillars reposition live.';
+    draw3d();
+  });
+  map.on('move zoom moveend zoomend', () => { if (pillars) draw3d(); });
+
+  more.addEventListener('click', () => { scanMax += 1400; run(); });
+  [field, type, scale].forEach(el => el.addEventListener('change', el === scale ? draw : () => { scanMax = 800; run(); }));
+  small.querySelector('input').addEventListener('change', draw);
+  find.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    const q = find.value.trim().toLowerCase(); if (!q) return;
+    const hit = places.find(p => p.name.toLowerCase().includes(q)) || places.find(p => `${p.city} ${p.region}`.toLowerCase().includes(q));
+    if (hit) open(hit); else toast('Not among the institutions scanned');
+  });
+
+  async function open(p) {
+    map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 10), { duration: reduced() ? 0 : 1 });
+    lines.clearLayers();
+    const body = h('div', {}); const tabsP = h('div', { class: 'seg small' }); let tab = 'people';
+    const show = async () => {
+      tabsP.replaceChildren(...[['people', 'People'], ['studies', 'Studies'], ['links', 'Connections']].map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: () => { tab = k; show(); } }, l)));
+      body.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Loading…'));
+      try {
+        if (tab === 'people') {
+          const ps = fieldMode && sf.id !== 'ALL' ? await institutionPeople(p.id, sf.id) : await institutionTopAuthors(p.id);
+          body.replaceChildren(...(ps.length ? ps.map(a => h('a', { class: 'maprow', href: `#researcher/${a.id}` }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('span', {}, h('b', {}, a.name), h('span', { class: 'meta' }, ` · ${a.works} works · h ${a.h ?? '?'}`)))) : [h('div', { class: 'meta' }, 'No researchers listed here.')]));
+        } else if (tab === 'studies') {
+          const ws = fieldMode && sf.id !== 'ALL' ? await institutionWorks(p.id, sf.id) : await institutionTopWorks(p.id);
+          body.replaceChildren(...(ws.length ? ws.map(w => { const k = w.pmcid || (w.pmid ? 'MED:' + w.pmid : w.doi); return h('div', { class: 'maprow col' }, k ? h('a', { href: `#paper/${encodeURIComponent(k)}` }, w.title) : h('span', {}, w.title), h('span', { class: 'meta' }, `${w.year} · cited ${w.cites}${w.oa ? ' · open access' : ''}`)); }) : [h('div', { class: 'meta' }, 'No studies listed.')]));
+        } else {
+          const cs = await institutionCollabs(p.id, fieldMode && sf.id !== 'ALL' ? sf.id : 'ALL');
+          const missing = cs.filter(c => !places.some(x => x.id === c.id)).map(c => c.id);
+          const extra = missing.length ? await institutionsGeo(missing) : [];
+          const all = [...places, ...extra];
+          lines.clearLayers();
+          cs.forEach(c => { const t = all.find(x => x.id === c.id); if (t) L.polyline([[p.lat, p.lng], [t.lat, t.lng]], { color: accent2, weight: 1 + Math.min(5, c.count / 3), opacity: 0.6 }).bindTooltip(`${esc(c.name)}: ${c.count} shared works`).addTo(lines); });
+          body.replaceChildren(h('div', { class: 'meta' }, `${cs.length} collaborating institutions (lines on the map).`), ...cs.map(c => h('div', { class: 'maprow' }, h('span', {}, h('b', {}, c.name), h('span', { class: 'meta' }, ` · ${c.count} shared works`)))));
+        }
+      } catch (e) { body.replaceChildren(h('div', { class: 'meta' }, `Could not load: ${e.message}`)); }
+    };
+    panel.replaceChildren(h('div', { class: 'rhead' }, h('h3', {}, p.name), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: () => { lines.clearLayers(); panel.replaceChildren(h('div', { class: 'meta' }, 'Click a place to see its people, studies and connections.')); } }, icon('close', 16))),
+      h('div', { class: 'meta' }, [p.city, p.region, p.country || 'India'].filter(Boolean).join(', ')),
+      h('div', { class: 'scorebar' }, h('div', { class: 'bignum' }, String(p.h || 0)), h('div', { class: 'meta' }, 'research score (h-index)')),
+      h('div', { class: 'chips' }, fieldMode ? h('span', { class: 'chip ok' }, `${p.fieldWorks.toLocaleString()} in ${sf.name}`) : null, h('span', { class: 'chip' }, `${p.works.toLocaleString()} works`), h('span', { class: 'chip' }, `cited ${p.cites.toLocaleString()}`), p.i10 ? h('span', { class: 'chip' }, `i10 ${p.i10.toLocaleString()}`) : null, p.type ? h('span', { class: 'chip' }, p.type) : null, p.url ? h('a', { class: 'chip', href: p.url, target: '_blank', rel: 'noopener noreferrer' }, 'Website ↗') : null),
+      tabsP, body);
+    show();
+  }
+  run();
 }

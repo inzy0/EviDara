@@ -57,7 +57,7 @@ export async function dashboard(memberId) {
     const el = h('button', { type: 'button', class: `ptile k-${x.kind}`, onclick: () => openPost(x.id) },
       cover ? mediaEl(cover, { thumb: true }) : h('div', { class: 'ptxt' }, x.kind === 'review' ? h('div', { class: 'stars' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))) : null, h('p', {}, (x.caption || '').slice(0, 160)), x.paperTitle ? h('small', {}, x.paperTitle.slice(0, 80)) : null),
       h('span', { class: 'pbadge' }, x.kind === 'reel' ? icon('reels', 16) : x.media.length > 1 ? icon('queue', 16) : null), x.ev ? h('span', { class: 'evmark', title: 'Verified & liked by Evidara' }, 'EV') : null,
-      x.music ? h('span', { class: 'mbadge' }, '♫') : null);
+      x.music ? h('span', { class: 'mbadge' }, '♫') : null, x.scheduled ? h('span', { class: 'schedtag' }, `Scheduled · ${new Date(x.at).toLocaleDateString()}`) : null);
     return el;
   };
   function drawGrid() {
@@ -72,7 +72,7 @@ export async function dashboard(memberId) {
     if (!requireSignedIn('follow members')) return;
     try { const r = await api('/follows/' + encodeURIComponent('m:' + p.id), { method: 'POST', body: { name: p.name } }); d.viewer.following = r.following; d.stats.followers += r.following ? 1 : -1; follow.textContent = r.following ? 'Following' : 'Follow'; follow.classList.toggle('ghost', r.following); statsEl.replaceChildren(...stats()); } catch (e) { toast(e.message); }
   } }, d.viewer.following ? 'Following' : 'Follow');
-  const stats = () => [['posts', d.stats.posts, 'posts'], ['followers', d.stats.followers, 'followers'], ['following', d.stats.following, 'following'], ['pubs', d.stats.publications, 'publications']].map(([, n, l]) => h('span', {}, h('b', {}, String(n)), ' ', l));
+  const stats = () => [['posts', d.stats.posts, 'posts'], ['followers', d.stats.followers, 'followers'], ['following', d.stats.following, 'following'], ['pubs', d.stats.publications, 'publications'], ['credits', d.stats.credits || 0, 'credits']].map(([, n, l]) => h('span', {}, h('b', {}, String(n)), ' ', l));
   const statsEl = h('div', { class: 'pstats' }, ...stats());
   const hl = p.highlights?.length ? h('div', { class: 'phl' }, ...p.highlights.map(x => h('button', { type: 'button', class: 'hlitem', onclick: () => sheet(x.title, h('p', { class: 'hltext' }, linkify(x.text))) }, h('span', { class: 'hlring' }, x.title.slice(0, 2).toUpperCase()), h('span', { class: 'hlt' }, x.title)))) : null;
   view.replaceChildren(h('section', { class: 'pdash' },
@@ -172,8 +172,9 @@ function postView(x, onClose) {
       x.tags?.length ? h('div', { class: 'chips' }, ...x.tags.map(t => h('span', { class: 'chip' }, '#' + t))) : null,
       musicEl(x.music),
       h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')),
-        u?.admin ? h('button', { class: 'act' + (x.ev ? ' on' : ''), type: 'button', title: 'EV mark: verified & liked by Evidara', onclick: async e => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; e.currentTarget.classList.toggle('on', r.on); toast(r.on ? 'EV mark added' : 'EV mark removed'); } catch (er) { toast(er.message); } } }, h('span', { class: 'evmark inline' }, 'EV'), h('span', {}, 'Star')) : null,
-        (u && (u.admin || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: async () => { if (!confirm('Delete this post?')) return; try { await api('/mposts/' + x.id, { method: 'DELETE' }); toast('Deleted'); onClose?.(); if (location.hash.startsWith('#u/') || location.hash.startsWith('#profile')) dispatchEvent(new HashChangeEvent('hashchange')); } catch (er) { toast(er.message); } } }, icon('close', 16), h('span', {}, 'Delete')) : null),
+        u?.perms?.includes('ev') ? h('button', { class: 'act' + (x.ev ? ' on' : ''), type: 'button', title: 'EV mark: verified & liked by Evidara', onclick: async e => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; e.currentTarget.classList.toggle('on', r.on); toast(r.on ? 'EV mark added' : 'EV mark removed'); } catch (er) { toast(er.message); } } }, h('span', { class: 'evmark inline' }, 'EV'), h('span', {}, 'Star')) : null,
+        u && a.id !== u.profile?.member_id ? h('button', { class: 'act', type: 'button', onclick: () => import('./help.js').then(m => m.openReport({ kind: 'content', target: `post mp:${x.id} by ${a.name || ''} (${a.id || ''})` })) }, icon('info', 16), h('span', {}, 'Report')) : null,
+        (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: async () => { const own = a.id === u.profile?.member_id; let reason = ''; if (own) { if (!confirm('Delete this post?')) return; } else { reason = prompt('Reason sent to the member for removing this post:', 'It did not follow the Evidara community rules.'); if (reason === null) return; } try { await api('/mposts/' + x.id + (reason ? '?reason=' + encodeURIComponent(reason) : ''), { method: 'DELETE' }); toast('Deleted'); onClose?.(); if (location.hash.startsWith('#u/') || location.hash.startsWith('#profile')) dispatchEvent(new HashChangeEvent('hashchange')); } catch (er) { toast(er.message); } } }, icon('close', 16), h('span', {}, 'Delete')) : null),
       comments, h('div', { class: 'row pv-cin' }, cin, h('button', { class: 'btn small', type: 'button', onclick: sendC }, 'Post'))));
 }
 
@@ -201,6 +202,7 @@ export function createPost(onDone) {
   const music = h('input', { type: 'url', placeholder: 'Attach music: Spotify, YouTube or SoundCloud link (optional)' });
   const musicTitle = h('input', { type: 'text', placeholder: 'Music title (optional)' });
   const consent = h('input', { type: 'checkbox' });
+  const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule (optional)' });
   const status = h('div', { class: 'meta' });
   const drawMedia = () => preview.replaceChildren(...media.map((m, i) => h('div', { class: 'cp-thumb' }, m.preview ? h('img', { src: m.preview, alt: '' }) : mediaEl(m, { thumb: true }), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Remove', onclick: () => { media.splice(i, 1); drawMedia(); } }, icon('close', 12)))));
   const imgIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
@@ -243,16 +245,62 @@ export function createPost(onDone) {
     submit.disabled = true; submit.textContent = 'Posting…';
     try {
       await api('/mposts', { method: 'POST', body: { kind, caption: cap, media: media.map(({ preview, ...m }) => m), paperKey: paper?.key, paperTitle: paper?.title, rating, tags: (cap.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)),
-        music: music.value.trim() ? { url: music.value.trim(), title: musicTitle.value.trim() } : null, noPatients: true } });
-      toast('Posted'); close(); onDone?.();
+        music: music.value.trim() ? { url: music.value.trim(), title: musicTitle.value.trim() } : null, publishAt: when.value ? new Date(when.value).toISOString() : undefined, noPatients: true } });
+      toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
-  const close = sheet('New post', seg, body, imgIn, driveIn, status,
+  const close = sheet('New post', seg, body, imgIn, driveIn, h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when), status,
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
 }
 
 // ---------- Edit profile (Instagram-style top + LinkedIn-style sections) ----------
+let pdfjsP = null;
+function pdfjs() {
+  if (pdfjsP) return pdfjsP;
+  pdfjsP = new Promise((resolve, reject) => {
+    if (window.pdfjsLib) { resolve(window.pdfjsLib); return; }
+    const sc = document.createElement('script'); sc.src = 'vendor/pdfjs/pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js'; resolve(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsP = null; reject(new Error('Could not load the PDF reader')); };
+    document.head.append(sc);
+  });
+  return pdfjsP;
+}
+// LinkedIn "Save to PDF" export -> visual lines.
+async function pdfLines(file) {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const lines = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent();
+    let y = null, cur = '';
+    for (const it of tc.items) { const ny = Math.round(it.transform[5]); if (y !== null && Math.abs(ny - y) > 3) { if (cur.trim()) lines.push(cur.trim()); cur = ''; } cur += it.str; y = ny; }
+    if (cur.trim()) lines.push(cur.trim());
+  }
+  return lines;
+}
+// LinkedIn PDF lines -> CV entries. Best effort, reviewed before saving.
+function cvFromPdfLines(lines, c) {
+  const SEC = /^(summary|about|experience|education|licenses?\s*&?\s*certifications?|certifications?|honors?\s*&?\s*awards?|awards?|skills|projects|publications)$/i;
+  const DATE = /((Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*\d{4}|\b\d{4})\s*[\u2013-]\s*((Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*\d{4}|Present|\d{4})/i;
+  let sec = '', n = 0; const blocks = {};
+  for (const ln of lines) {
+    const low = ln.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (SEC.test(low)) { sec = /^(licens|cert)/.test(low) ? 'cert' : /^(honor|award)/.test(low) ? 'honor' : low.startsWith('experience') ? 'exp' : low.startsWith('education') ? 'edu' : low.startsWith('skill') ? 'skill' : /^(summary|about)/.test(low) ? 'summary' : ''; continue; }
+    if (!sec) continue;
+    if (sec === 'skill') { ln.split(/[\u2022\u00b7,|]/).map(x => x.trim()).filter(x => x.length > 1 && x.length < 60).forEach(x => { if (!c.skills.includes(x)) { c.skills.push(x); n++; } }); continue; }
+    if (sec === 'summary') continue;
+    (blocks[sec] = blocks[sec] || []).push(ln);
+  }
+  const chunk = arr => { const out = []; let b = []; for (const ln of arr || []) { if (DATE.test(ln) && b.length) { out.push(b); b = [ln]; } else b.push(ln); } if (b.length) out.push(b); return out; };
+  for (const b of chunk(blocks.exp)) { const date = b.join(' ').match(DATE) || []; c.experience.push({ title: b[0] || '', org: b[1] || '', place: b.find(x => /,/.test(x) && !DATE.test(x)) || '', start: date[1] || '', end: date[3] || '', desc: b.slice(2).filter(x => !DATE.test(x)).join(' ') }); n++; }
+  for (const b of chunk(blocks.edu)) { c.education.push({ school: b[0] || '', degree: b[1] || '', field: b[2] || '', start: '', end: (b.join(' ').match(/\b(19|20)\d{2}\b/g) || []).slice(-1)[0] || '', desc: '' }); n++; }
+  for (const b of chunk(blocks.cert)) { c.certifications.push({ name: b[0] || '', issuer: b[1] || '', date: (b.join(' ').match(DATE) || b.join(' ').match(/\b(19|20)\d{2}\b/) || [''])[0], url: '' }); n++; }
+  for (const b of chunk(blocks.honor)) { c.achievements.push({ title: b[0] || '', issuer: b[1] || '', date: (b.join(' ').match(/\b(19|20)\d{2}\b/) || [''])[0], desc: b.slice(2).join(' ') }); n++; }
+  return n;
+}
+
 function parseCSV(text) {
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -306,17 +354,42 @@ export async function editProfileCards() {
   const drawSkills = () => skillBox.replaceChildren(...c.skills.map(s => h('button', { type: 'button', class: 'chip pick on', onclick: () => { c.skills = c.skills.filter(x => x !== s); drawSkills(); } }, s + ' ×')));
   skillIn.addEventListener('keydown', e => { if (e.key === 'Enter' && skillIn.value.trim()) { e.preventDefault(); c.skills.push(skillIn.value.trim()); skillIn.value = ''; drawSkills(); } });
   drawSkills();
-  const liIn = h('input', { type: 'file', accept: '.csv,text/csv', multiple: true, hidden: true, onchange: async () => {
-    let n = 0;
-    for (const f of liIn.files) {
-      const rows = parseCSV(await f.text()); const nm = f.name.toLowerCase();
-      if (/position/.test(nm)) rows.forEach(r => { c.experience.push({ title: r['Title'], org: r['Company Name'], place: r['Location'], start: r['Started On'], end: r['Finished On'], desc: r['Description'] }); n++; });
-      else if (/education/.test(nm)) rows.forEach(r => { c.education.push({ school: r['School Name'], degree: r['Degree Name'], field: r['Notes'] ? '' : '', start: r['Start Date'], end: r['End Date'], desc: r['Notes'] || r['Activities'] }); n++; });
-      else if (/certification/.test(nm)) rows.forEach(r => { c.certifications.push({ name: r['Name'], issuer: r['Authority'], date: r['Started On'], url: r['Url'] }); n++; });
-      else if (/honor|award/.test(nm)) rows.forEach(r => { c.achievements.push({ title: r['Title'], issuer: '', date: r['Issued On'], desc: r['Description'] }); n++; });
-      else if (/skill/.test(nm)) rows.forEach(r => { if (r['Name']) { c.skills.push(r['Name']); n++; } });
+  const importCsvRows = (rows, nm) => { let n = 0;
+    if (/position/.test(nm)) rows.forEach(r => { c.experience.push({ title: r['Title'], org: r['Company Name'], place: r['Location'], start: r['Started On'], end: r['Finished On'], desc: r['Description'] }); n++; });
+    else if (/education/.test(nm)) rows.forEach(r => { c.education.push({ school: r['School Name'], degree: r['Degree Name'], field: '', start: r['Start Date'], end: r['End Date'], desc: r['Notes'] || r['Activities'] }); n++; });
+    else if (/certification/.test(nm)) rows.forEach(r => { c.certifications.push({ name: r['Name'], issuer: r['Authority'], date: r['Started On'], url: r['Url'] }); n++; });
+    else if (/honor|award/.test(nm)) rows.forEach(r => { c.achievements.push({ title: r['Title'], issuer: '', date: r['Issued On'], desc: r['Description'] }); n++; });
+    else if (/skill/.test(nm)) rows.forEach(r => { if (r['Name']) { c.skills.push(r['Name']); n++; } });
+    return n; };
+  // Read a LinkedIn data-export ZIP with no library: central directory + DecompressionStream.
+  async function zipCsvs(file) {
+    const buf = new Uint8Array(await file.arrayBuffer()); const dv = new DataView(buf.buffer);
+    let eocd = buf.length - 22; while (eocd >= 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--; if (eocd < 0) throw new Error('Not a valid ZIP');
+    let off = dv.getUint32(eocd + 16, true); const count = dv.getUint16(eocd + 10, true); const out = [];
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), nlen = dv.getUint16(off + 28, true), elen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
+      const name = new TextDecoder().decode(buf.subarray(off + 46, off + 46 + nlen));
+      off += 46 + nlen + elen + clen;
+      if (!/\.csv$/i.test(name)) continue;
+      const lnlen = dv.getUint16(lho + 26, true), lelen = dv.getUint16(lho + 28, true), dstart = lho + 30 + lnlen + lelen;
+      const comp = buf.subarray(dstart, dstart + csize);
+      const bytes = method === 0 ? comp : new Uint8Array(await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      out.push({ name: name.split('/').pop(), text: new TextDecoder().decode(bytes) });
     }
-    liIn.value = ''; [exp, edu, cer, ach].forEach(b => b._redraw()); drawSkills(); toast(n ? `Imported ${n} item(s) from LinkedIn. Review, then Save.` : 'No LinkedIn rows found. Use Positions.csv, Education.csv, Certifications.csv, Honors.csv or Skills.csv');
+    return out;
+  }
+  const liIn = h('input', { type: 'file', accept: '.csv,text/csv,.pdf,application/pdf,.zip,application/zip', multiple: true, hidden: true, onchange: async () => {
+    let n = 0;
+    try {
+      for (const f of liIn.files) {
+        const nm = f.name.toLowerCase();
+        if (nm.endsWith('.pdf')) { n += cvFromPdfLines(await pdfLines(f), c); continue; }
+        if (nm.endsWith('.zip')) { for (const e of await zipCsvs(f)) n += importCsvRows(parseCSV(e.text), e.name.toLowerCase()); continue; }
+        n += importCsvRows(parseCSV(await f.text()), nm);
+      }
+    } catch (e) { toast(e.message); }
+    liIn.value = ''; [exp, edu, cer, ach].forEach(b => b._redraw()); drawSkills(); toast(n ? `Imported ${n} item(s) from LinkedIn. Review, then Save.` : 'Nothing read. Use your LinkedIn profile PDF (Save to PDF), the data-export ZIP, or the individual CSVs.');
   } });
   // location (one-time)
   const city = inp(c.location?.city, 'City', v => { c.location = { ...(c.location || {}), city: v }; });
@@ -351,8 +424,8 @@ export async function editProfileCards() {
       h('label', { class: 'f' }, 'ORCID iD (shows your research)', inp(state.orcid, '0000-0000-0000-0000', v => (state.orcid = v.trim()))),
       h('label', { class: 'f' }, 'Your niche', nicheIn), nicheBox,
       h('div', { class: 'meta', style: 'margin:12px 0 6px' }, 'Highlights (circles under your profile, like Mission · Vision · Guidelines)'), hlBox),
-    h('div', { class: 'card editcard' }, h('div', { class: 'rhead' }, h('h3', {}, 'Experience, education & achievements'), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => liIn.click() }, 'Import from LinkedIn files'), liIn)),
-      h('p', { class: 'meta' }, 'LinkedIn → Settings → Data privacy → Get a copy of your data. Upload Positions.csv, Education.csv, Certifications.csv, Honors.csv or Skills.csv from the download.'),
+    h('div', { class: 'card editcard' }, h('div', { class: 'rhead' }, h('h3', {}, 'Experience, education & achievements'), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => liIn.click() }, 'Import from LinkedIn (PDF, ZIP or CSV)'), liIn)),
+      h('p', { class: 'meta' }, 'Two easy ways: open your LinkedIn profile → More → Save to PDF and upload that PDF; or LinkedIn → Settings → Data privacy → Get a copy of your data and upload the ZIP (or the Positions/Education/Certifications/Honors/Skills CSVs). Imported items are yours to edit before saving.'),
       h('label', { class: 'f' }, 'LinkedIn profile URL', inp(c.linkedin, 'https://www.linkedin.com/in/your-name', v => (c.linkedin = v.trim()), 'url')),
       h('h4', {}, 'Experience · your pathway'), exp, h('h4', {}, 'Education'), edu, h('h4', {}, 'Licences & certifications'), cer, h('h4', {}, 'Honours & achievements'), ach, h('h4', {}, 'Skills'), skillIn, skillBox),
     h('div', { class: 'card editcard' }, h('h3', {}, 'Location (for the People map)'),

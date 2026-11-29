@@ -90,3 +90,31 @@ CREATE TABLE IF NOT EXISTS profile_cv (
   user_id TEXT PRIMARY KEY, experience TEXT, education TEXT, certifications TEXT, achievements TEXT, skills TEXT,
   linkedin TEXT, location TEXT, updated_at TEXT
 );
+-- Learning credits (self-paced; not accredited CME/CPD)
+CREATE TABLE IF NOT EXISTS credits (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT, points INTEGER NOT NULL DEFAULT 1,
+  detail TEXT, at TEXT NOT NULL, UNIQUE (user_id, kind, key)
+);
+CREATE INDEX IF NOT EXISTS credits_user ON credits (user_id, at);
+-- Terms acceptance, delegated admins, restrictions, account notices, help desk, moderation log
+CREATE TABLE IF NOT EXISTS terms_accept (
+  user_id TEXT NOT NULL, version TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (user_id, version)
+);
+CREATE TABLE IF NOT EXISTS admin_grants (
+  email TEXT PRIMARY KEY, perms TEXT NOT NULL, title TEXT, granted_by TEXT, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS restrictions (
+  user_id TEXT PRIMARY KEY, scope TEXT NOT NULL, reason TEXT, until TEXT, by_email TEXT, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_notices (
+  id TEXT PRIMARY KEY, email TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, block INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notices_email ON account_notices (email, seen);
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT, text TEXT NOT NULL, target TEXT, rating INTEGER, page TEXT,
+  status TEXT NOT NULL DEFAULT 'open', reply TEXT, created_at TEXT NOT NULL, replied_at TEXT, replied_by TEXT
+);
+CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status, created_at);
+CREATE TABLE IF NOT EXISTS mod_log (
+  id TEXT PRIMARY KEY, admin_email TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, at TEXT NOT NULL
+);
