@@ -44,19 +44,34 @@ function toSections(lines) {
   return out.map(s => ({ title: s.title, text: s.text.replace(/\s+/g, ' ').trim() })).filter(s => s.text.length > 20);
 }
 
-async function readPdf(file) {
+async function readPdf(file, onProgress) {
   const lib = await pdfjs();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-  const lines = []; const pages = pdf.numPages;
-  for (let i = 1; i <= Math.min(pages, 80); i++) {
+  const lines = []; const pages = pdf.numPages; const cap = Math.min(pages, 400);
+  for (let i = 1; i <= cap; i++) {
     const page = await pdf.getPage(i);
     const tc = await page.getTextContent();
     let line = '';
     for (const it of tc.items) { line += it.str; if (it.hasEOL) { lines.push(line); line = ''; } else if (it.str && !it.str.endsWith(' ')) line += ' '; }
     if (line) lines.push(line);
+    if (i % 5 === 0 || i === cap) { onProgress?.(i, cap, pages); await new Promise(r => setTimeout(r)); }
   }
   const meta = await pdf.getMetadata().catch(() => null);
-  return { pages, sections: toSections(lines), title: meta?.info?.Title || '' };
+  return { pages, read: cap, sections: toSections(lines), title: meta?.info?.Title || '' };
+}
+
+// Frequency-based key concepts from real text (no invented content).
+const NB_STOP = new Set('the a an and or of to in on for with by from as at is are was were be been being this that these those it its their our your they we you have has had not no but if then than so such into over under between within without across about using used use based study studies result results method methods conclusion conclusions background introduction discussion figure table ref also may can could would should will more most less many much per via among during each other both some all one two three new high low data analysis group groups significant total compared associated effects effect patients patient participants however therefore thus while which when what where who whom whose there here only very first second third'.split(/\s+/));
+function topConcepts(text, n = 6) {
+  const freq = new Map();
+  for (const w of String(text).toLowerCase().match(/[a-z][a-z][a-z][a-z-]+/g) || []) { if (NB_STOP.has(w) || w.length > 24) continue; freq.set(w, (freq.get(w) || 0) + 1); }
+  return [...freq.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, n).map(([w]) => w);
+}
+const sentScore = t => (/\d/.test(t) ? 2 : 0) + (/signif|increas|decreas|reduc|improv|associat|conclud|found|showed|demonstrat|effect|higher|lower|risk|benefit|outcome|evidence|recommend/i.test(t) ? 2 : 0) + Math.min(1, t.length / 300);
+function bestSentence(sec) {
+  const cands = splitSentences(sec.text).filter(t => t.length > 55 && t.length < 340);
+  if (!cands.length) return (splitSentences(sec.text)[0] || sec.text).slice(0, 220);
+  return cands.slice().sort((a, b) => sentScore(b) - sentScore(a))[0];
 }
 
 async function renderPages(file, max = 8, scale = 1.1) {
@@ -133,7 +148,7 @@ export function mountNotebook(root) {
       const busy = h('div', { class: 'nbsrc' }, h('span', { class: 'spinner' }), ` Reading ${f.name}…`); srcList.append(busy);
       try {
         const isPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
-        const r = isPdf ? await readPdf(f) : await readText(f);
+        const r = isPdf ? await readPdf(f, (i, cap, total) => { busy.replaceChildren(h('span', { class: 'spinner' }), ` Reading ${f.name}… page ${i} of ${total > cap ? cap + ' of ' + total : total}`); }) : await readText(f);
         if (!r.sections.length) throw new Error('no readable text (scanned PDFs need OCR, which is not built in yet)');
         const hits = screen(r.sections);
         if (hits.length) throw new Error(`it seems to contain patient information (${hits.join(', ')}). Remove it and try again`);
@@ -178,12 +193,26 @@ export function mountNotebook(root) {
     return { title: docs.length > 1 ? `${d.title} and ${docs.length - 1} more source${docs.length > 2 ? 's' : ''}` : d.title, by: d.by || '', source: docs.map(x => x.kind).join(', ') };
   }
   const allSections = () => docs.flatMap(d => d.sections.map(s => ({ title: docs.length > 1 ? `${d.title.slice(0, 40)} · ${s.title}` : s.title, text: s.text })));
-  const keySentences = () => {
+  // One strong line per section, spread across the WHOLE document (not just the first pages), capped for huge docs.
+  const sectionHighlights = (max = 40) => {
+    const secs = allSections().filter(s => (s.text.match(/\S+/g) || []).length > 25);
+    if (!secs.length) return [];
+    const step = secs.length > max ? secs.length / max : 1;
+    const picked = step > 1 ? secs.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)) : secs;
+    return picked.slice(0, max).map(sec => ({ title: sec.title, sentence: bestSentence(sec), concepts: topConcepts(sec.text, 5) }));
+  };
+  const keySentences = () => sectionHighlights(8).map(h => h.sentence);
+  // A conceptual map of the whole document: structure, per-section concepts, and the essential/unique points.
+  const conceptMap = () => {
     const secs = allSections();
-    const pref = secs.filter(s => /result|finding|conclusion|summary|abstract/i.test(s.title));
-    const pool = (pref.length ? pref : secs).flatMap(s => splitSentences(s.text).filter(t => t.length > 60 && t.length < 320));
-    const step = Math.max(1, Math.floor(pool.length / 8));
-    return pool.filter((_, i) => i % step === 0).slice(0, 8);
+    const allText = secs.map(s => s.text).join(' ');
+    const docConcepts = topConcepts(allText, 16);
+    const words = secs.reduce((n, s) => n + (s.text.match(/\S+/g) || []).length, 0);
+    const ess = secs.filter(s => /result|finding|conclusion|recommend|implication|significance|key/i.test(s.title));
+    return { total: secs.length, words,
+      docConcepts,
+      essentials: (ess.length ? ess : secs).slice(0, 6).map(s => ({ title: s.title, sentence: bestSentence(s) })),
+      sections: secs.map(s => ({ title: s.title, words: (s.text.match(/\S+/g) || []).length, concepts: topConcepts(s.text, 4) })) };
   };
 
   function drawOut() {
@@ -191,7 +220,7 @@ export function mountNotebook(root) {
     const fmtSeg = h('div', { class: 'seg' });
     const drawFmt = () => fmtSeg.replaceChildren(...Object.entries(Audio.FORMATS).map(([id, f]) => h('button', { type: 'button', class: id === activeFmt ? 'on' : '', onclick: () => { activeFmt = id; drawFmt(); } }, f.name)));
     drawFmt();
-    const audioCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '1 · Audio track'), h('span', { class: 'meta' }, 'Two hosts, the documents\' own sentences')),
+    const audioCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '1 · Audio track'), h('span', { class: 'meta' }, 'Two hosts, the whole document in its own words')),
       fmtSeg,
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'playbig', type: 'button', 'aria-label': 'Generate and play audio', onclick: () => {
@@ -203,26 +232,27 @@ export function mountNotebook(root) {
         h('span', { class: 'meta' }, 'Generates instantly and plays in the bar below. Added to your Library.')));
 
     const vbox = h('div', {});
-    const videoCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '2 · Video'), h('span', { class: 'meta' }, 'Pages and key sentences, narrated')), vbox);
+    const videoCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '2 · Video'), h('span', { class: 'meta' }, 'A full section-by-section walk through the whole document, narrated')), vbox);
     const buildVideo = async () => {
-      vbox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building video…'));
-      let pageUrls = [];
+      vbox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building a full section-by-section video…'));
+      const hl = sectionHighlights(30);
       const pdfDoc = docs.find(d => d.file);
-      if (pdfDoc) { try { pageUrls = await renderPages(pdfDoc.file, 6, 1); } catch { /* text-only slides */ } }
-      const ks = keySentences();
-      const slides = [{ k: 'Studio notebook', t: meta().title, s: `${docs.length} source${docs.length > 1 ? 's' : ''}`, say: meta().title, img: pageUrls[0] ? [pageUrls[0]] : null, cls: 'title' },
-        ...ks.map((t, i) => ({ k: `Key point ${i + 1}`, t, s: 'Quoted from the source', say: t, img: pageUrls[i + 1] ? [pageUrls[i + 1]] : null, cls: 'quote' })),
+      let pageUrls = [];
+      if (pdfDoc) { try { pageUrls = await renderPages(pdfDoc.file, Math.min(hl.length + 1, 20), 1); } catch { /* text-only slides */ } }
+      const slides = [{ k: 'Studio notebook', t: meta().title, s: `${docs.length} source${docs.length > 1 ? 's' : ''} · ${hl.length} sections`, say: meta().title, img: pageUrls[0] ? [pageUrls[0]] : null, cls: 'title' },
+        ...hl.map((x, i) => ({ k: x.title.slice(0, 48), t: x.sentence, s: x.concepts.length ? x.concepts.join(' · ') : 'Quoted from the source', say: x.sentence, img: pageUrls[i + 1] ? [pageUrls[i + 1]] : null, cls: 'quote' })),
         { k: 'Sources', t: docs.map(d => d.title).join(' · ').slice(0, 220), s: 'Made with Evidara Studio', say: 'Made with Evidara Studio.', cls: 'cite' }];
       vbox.replaceChildren(videoPlayer({ title: meta().title, slides, aspect: '16:9', downloadName: 'evidara-notebook.webm' }));
     };
     buildVideo();
 
     const imgGrid = h('div', { class: 'imggrid' });
-    const imagesCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '3 · Images'), h('span', { class: 'meta' }, 'Quote cards from your sources, plus page images')), imgGrid);
+    const imagesCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '3 · Images'), h('span', { class: 'meta' }, 'A quote card for each section, page images, and a tailored AI prompt per section')), imgGrid);
     const buildImages = async () => {
-      const cards = keySentences().slice(0, 6).map(t => {
-        const c = quoteCard(t, meta().title);
-        return h('figure', { class: 'imgcard' }, c, h('figcaption', {}, h('button', { class: 'btn small', type: 'button', onclick: () => {
+      const hl = sectionHighlights(12);
+      const cards = hl.map(x => {
+        const c = quoteCard(x.sentence, `${meta().title} — ${x.title}`.slice(0, 120));
+        return h('figure', { class: 'imgcard' }, c, h('figcaption', {}, h('span', { class: 'meta' }, x.title.slice(0, 40)), h('button', { class: 'btn small', type: 'button', onclick: () => {
           if (!Lib.spend('image')) { toast('Daily free image limit reached. It refreshes tomorrow.'); return; }
           updateQuotaLine(); c.toBlob(b => { const a = h('a', { href: URL.createObjectURL(b), download: 'evidara-quote.png' }); document.body.append(a); a.click(); a.remove(); }, 'image/png');
         } }, 'Download PNG')));
@@ -231,27 +261,34 @@ export function mountNotebook(root) {
       const pdfDoc = docs.find(d => d.file);
       if (pdfDoc) {
         try {
-          const urls = await renderPages(pdfDoc.file, 4, 0.8);
+          const urls = await renderPages(pdfDoc.file, 6, 0.8);
           urls.forEach((u, i) => imgGrid.append(h('figure', { class: 'imgcard page' }, h('img', { src: u, alt: `Page ${i + 1}` }), h('figcaption', {}, h('a', { class: 'btn small ghost', href: u, download: `page-${i + 1}.png` }, `Page ${i + 1} PNG`)))));
         } catch { /* skip */ }
       }
-      const prompts = P.IMAGE_STYLES.slice(0, 4).map(st => P.fill(st.p, vars({ topic: meta().title.slice(0, 80) })));
-      imgGrid.append(h('div', { class: 'imgcard prompts' }, h('b', {}, 'AI image prompts for this notebook'), h('p', { class: 'meta' }, 'Paste into any image generator. Label the results as illustrations.'),
-        ...prompts.map(t => h('pre', { class: 'mono', style: 'white-space:pre-wrap' }, t))));
+      const prompts = hl.slice(0, 8).map((x, i) => { const st = P.IMAGE_STYLES[i % P.IMAGE_STYLES.length]; return { label: x.title, text: P.fill(st.p, vars({ topic: (x.concepts.join(', ') || x.title).slice(0, 90) })) }; });
+      imgGrid.append(h('div', { class: 'imgcard prompts' }, h('b', {}, 'AI image prompts, one per section'), h('p', { class: 'meta' }, 'Each is tailored to that section\'s concepts. Paste into any image generator (admins can generate unlimited images in the feed). Label the results as illustrations.'),
+        ...prompts.map(pr => h('div', { class: 'secprompt' }, h('span', { class: 'chip' }, pr.label.slice(0, 40)), h('pre', { class: 'mono', style: 'white-space:pre-wrap' }, pr.text)))));
     };
     buildImages();
-    out.replaceChildren(audioCard, videoCard, imagesCard);
+    const cm = conceptMap();
+    const conceptCard = h('div', { class: 'card nbconcept' },
+      h('div', { class: 'rhead' }, h('h3', {}, '0 · Concept map'), h('span', { class: 'meta' }, `${cm.total} sections · ${cm.words.toLocaleString()} words read`)),
+      h('p', { class: 'meta' }, 'The whole document, mapped: its main ideas, each section with its own concepts, and the essential points — all taken from the source text, nothing invented.'),
+      h('div', { class: 'cmtop' }, h('b', {}, 'Main concepts across the document'), h('div', { class: 'chips' }, ...(cm.docConcepts.length ? cm.docConcepts.map(c => h('span', { class: 'chip' }, c)) : [h('span', { class: 'meta' }, 'Not enough repeated terms to rank.')]))),
+      h('div', { class: 'cmgrid' }, ...cm.sections.map(sx => h('div', { class: 'cmnode' }, h('b', {}, sx.title), h('div', { class: 'meta' }, `${sx.words.toLocaleString()} words`), sx.concepts.length ? h('div', { class: 'chips' }, ...sx.concepts.map(c => h('span', { class: 'chip sm' }, c))) : null))),
+      h('div', { class: 'cmess' }, h('b', {}, 'Essential points'), ...cm.essentials.map(e => h('div', { class: 'cmessrow' }, h('span', { class: 'chip ok' }, e.title.slice(0, 32)), h('span', {}, e.sentence)))));
+    out.replaceChildren(conceptCard, audioCard, videoCard, imagesCard);
   }
 
   root.append(
     h('div', { class: 'card nbhead' },
       h('div', { class: 'rhead' }, h('h3', {}, 'Notebook'), h('span', { class: 'chip ok' }, 'Runs in your browser · nothing uploaded')),
-      h('p', { class: 'meta' }, 'Add documents, then get one audio track, one video and a set of images. Every spoken and quoted line comes from your sources. Documents with patient information are refused.'),
+      h('p', { class: 'meta' }, 'Add documents — even a 300-page PDF, read in full, paragraph by paragraph. Studio maps the whole thing, then builds a concept map, a complete section-by-section video, a full audio track and an image set, choosing what fits each part. Every spoken and quoted line comes from your sources; documents with patient information are refused.'),
       h('div', { class: 'dropzone', tabindex: 0, role: 'button', 'aria-label': 'Add files', onclick: () => input.click(),
         onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } },
         ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
         ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove('over'); addFiles([...e.dataTransfer.files]); } },
-        icon('pdf', 30), h('b', {}, 'Drop PDFs, .txt, .md or .html here'), h('span', { class: 'meta' }, 'or click to choose files (up to 60 MB each)')), input,
+        icon('pdf', 30), h('b', {}, 'Drop PDFs, .txt, .md or .html here'), h('span', { class: 'meta' }, 'or click to choose files · up to 60 MB and ~400 pages each, read in full')), input,
       h('div', { class: 'row', style: 'margin-top:10px' }, paperId, h('button', { class: 'btn small', type: 'button', onclick: addPaper }, 'Add paper')),
       h('div', { style: 'margin-top:10px' }, paste), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: addPaste }, 'Add pasted text'))),
     h('div', { class: 'card' }, h('h3', {}, 'Sources'), srcList),

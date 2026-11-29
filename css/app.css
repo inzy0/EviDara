@@ -1066,3 +1066,14 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 :root[data-fx-style="orbs"] .bgfx b, :root[data-fx-style="orbs"] .bgfx .mesh { opacity: 0; }
 :root[data-fx-style="particles"] .bgfx b { opacity: 0; }
 :root[data-fx-style="mesh"] .bgfx b { opacity: 0; }
+
+/* ================= v1.3 Studio concept map + per-section prompts ================= */
+.nbconcept .cmtop { margin: 10px 0; }
+.cmgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 12px 0; }
+.cmnode { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--glass-bg) 60%, transparent); display: grid; gap: 4px; align-content: start; }
+.cmnode > b { font-size: 13px; }
+.chip.sm { font-size: 10px; padding: 1px 7px; }
+.cmess { margin-top: 12px; display: grid; gap: 8px; }
+.cmessrow { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; font-size: 14px; }
+.secprompt { margin: 8px 0; display: grid; gap: 4px; }
+.secprompt .chip { justify-self: start; }
