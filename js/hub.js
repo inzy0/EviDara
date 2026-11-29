@@ -184,21 +184,23 @@ export async function hubPage() {
     const srcs = sel.filter(x => x.abstract).slice(0, 12);
     const box = h('textarea', { rows: 2, maxlength: 600, placeholder: 'Ask about these articles, e.g. "What does the evidence say about eccentric training for hamstring injury prevention?"' });
     const out = h('div', { class: 'aiout' });
+    let depth = 'standard';
+    const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard · Sonnet 5.5'], ['deep', 'Deep analysis · Opus 5.5']].map(([k, l]) => h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, l)));
     const send = h('button', { class: 'btn', type: 'button', onclick: async () => {
       if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
       if (!user()) { const b = await import('./backend.js'); b.openSignIn(); return; }
       if (box.value.trim().length < 8) { toast('Ask a full question'); return; }
       send.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Asking Evidara AI (Claude) about the selected articles…'));
       try {
-        const r = await A.askAI(box.value.trim(), srcs.map(x => ({ title: x.title, journal: x.journal, year: x.year, doi: x.doi, text: x.abstract.slice(0, 1400) })));
-        out.replaceChildren(renderAnswer(r.answer, srcs), h('div', { class: 'meta' }, `AI answer by Claude (${r.model}) from ${r.sources} selected articles${r.cached ? ' · from cache, no credit used' : ''}. It can make mistakes: check the papers before relying on it.`));
+        const r = await A.askAI(box.value.trim(), srcs.map(x => ({ title: x.title, journal: x.journal, year: x.year, doi: x.doi, text: x.abstract.slice(0, 1400) })), depth);
+        out.replaceChildren(renderAnswer(r.answer, srcs), h('div', { class: 'meta' }, `${r.depth === 'deep' ? 'Deep analysis' : 'AI answer'} by Claude (${r.model}) from ${r.sources} selected articles${r.cached ? ' · from cache, no credit used' : ''}. It can make mistakes: check the papers before relying on it.`));
       } catch (e) { out.replaceChildren(h('div', { class: 'note' }, e.message)); }
       send.disabled = false;
     } }, 'Ask Evidara AI');
     aiBox = box; aiSend = send;
     ai.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Ask Evidara AI'), h('span', { class: 'chip' }, 'Claude')),
       h('p', { class: 'meta' }, `Answers only from the ${srcs.length} selected articles that have abstracts, with numbered citations. For professionals; not advice for an individual.`),
-      box, h('div', { class: 'row' }, send), out,
+      box, h('div', { class: 'row' }, depthSeg, send), h('p', { class: 'meta' }, 'Standard answers suit most questions. Use deep analysis for important questions: it weighs the studies more carefully (3 a day).'), out,
       srcs.length ? h('details', {}, h('summary', {}, 'Sources sent to the AI'), h('ol', {}, ...srcs.map(x => h('li', {}, x.title)))) : null));
   }
   function renderAnswer(text, srcs) {
