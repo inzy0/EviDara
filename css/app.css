@@ -1084,3 +1084,36 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .pwall::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, color-mix(in srgb, var(--bg, #000) 35%, transparent)); }
 @media (max-width: 760px) { .pwall { height: 120px; border-radius: 14px; } }
 @media (prefers-reduced-motion: reduce) { .pwall img { animation: none; } }
+
+/* ================= v1.5 cinematic Studio scenes ================= */
+.vp-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: vp-kb 16s ease-in-out infinite alternate, fadein .8s ease both; }
+@keyframes vp-kb { from { transform: scale(1.04); } to { transform: scale(1.16) translate(-1.5%, -1%); } }
+.vp-shade.deep { background: linear-gradient(90deg, rgba(0,0,0,.62), rgba(0,0,0,.12) 70%), linear-gradient(180deg, rgba(0,0,0,.3), transparent 35%, rgba(0,0,0,.85)); }
+.vp-slide > * { animation: vp-in .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0s); }
+@keyframes vp-in { from { opacity: 0; transform: translateY(16px); filter: blur(4px); } }
+.vp-slide.has-inset { right: 40%; }
+.vp-inset { position: absolute; right: 6%; top: 50%; width: 27%; transform: translateY(-50%) rotate(-3deg); background: #fff; padding: 6px; border-radius: 6px;
+  box-shadow: 0 30px 60px rgba(0,0,0,.55); animation: vp-float 7s ease-in-out infinite alternate, vp-in .9s .15s cubic-bezier(.2,.7,.2,1) both; }
+.vp-inset img { width: 100%; display: block; max-height: 62vh; object-fit: cover; object-position: top; }
+@keyframes vp-float { to { transform: translateY(-53%) rotate(-1deg); } }
+.vp-num { font-family: var(--font-display); font-weight: 800; font-size: clamp(28px, 6vw, 84px); line-height: 1; opacity: .25; margin-bottom: -6px; }
+.vp-stats { display: flex; flex-wrap: wrap; gap: clamp(14px, 3vw, 40px); margin-top: 12px; }
+.vp-stat { display: grid; animation: vp-in .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0s); }
+.vp-stat b { font-family: var(--font-display); font-size: clamp(20px, 4vw, 48px); line-height: 1; }
+.vp-stat span { font-size: 12px; opacity: .8; text-transform: uppercase; letter-spacing: .08em; }
+.vp-points { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: vp; display: grid; gap: 8px; }
+.vp-points li { counter-increment: vp; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; font-size: clamp(12px, 1.6vw, 18px); font-weight: 600; line-height: 1.35;
+  animation: vp-in .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0s); }
+.vp-points li::before { content: counter(vp); width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.vp-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.vp-chips span { padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); font-size: clamp(11px, 1.3vw, 14px); font-weight: 600;
+  backdrop-filter: blur(6px); animation: vp-pop .5s cubic-bezier(.34,1.56,.64,1) both; animation-delay: var(--d, 0s); }
+@keyframes vp-pop { from { opacity: 0; transform: scale(.6); } }
+.vp-chap { position: absolute; top: 14px; right: 18px; font-size: 12px; font-weight: 700; opacity: .8; letter-spacing: .06em; }
+.vp-stage.alt .vp-inset { right: auto; left: 6%; transform: translateY(-50%) rotate(3deg); }
+.vp-stage.alt .vp-slide.has-inset { left: 40%; right: 5%; }
+.vp.ratio-9x16 .vp-inset { display: none; } .vp.ratio-9x16 .vp-slide.has-inset { right: 5%; left: 5%; }
+@media (prefers-reduced-motion: reduce) { .vp-art, .vp-inset, .vp-slide > *, .vp-chips span, .vp-points li, .vp-stat { animation: none !important; } }
+.vp-num { opacity: 1; display: flex; align-items: baseline; gap: 4px; margin-bottom: 4px; }
+.vp-num b { font-size: clamp(32px, 6vw, 88px); line-height: .9; opacity: .32; }
+.vp-num span { font-family: var(--font-body); font-size: clamp(11px, 1.3vw, 15px); font-weight: 700; opacity: .7; letter-spacing: .08em; }

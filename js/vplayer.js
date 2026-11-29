@@ -10,7 +10,12 @@ import { pickVoices, voicePref } from './podcast.js';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
-// slides: [{ k, t, s, img: [candidate urls] | null, say }]
+// slides: [{ k, t, s, img: [candidate urls] | null, say,
+//   optional: bg (artwork, Ken Burns), inset (document page as a floating card), num ('03 / 24'), chips [concepts],
+//   stats [[value, label]], points [lines revealed one by one], alt (mirror layout) }]
+const wordsIn = x => String(x || '').split(/\s+/).filter(Boolean).length;
+// Each scene stays up as long as its text needs to be read (no flat 5 s for a long quote).
+export const sceneMs = s => Math.max(4200, Math.min(11000, 2400 + wordsIn(s.t) * 210 + wordsIn((s.points || []).join(' ')) * 170 + (s.chips?.length || 0) * 120));
 export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, downloadName = 'evidara-video.webm', onComplete = null }) {
   let idx = 0, playing = false, timer = null, speed = 1, narr = false, caps = true, startedAt = 0, elapsedBefore = 0, ratio = aspect;
   const stage = h('div', { class: 'vp-stage' });
@@ -19,28 +24,40 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
   const timeEl = h('span', { class: 'vp-time' });
   const playB = h('button', { class: 'vp-btn big', type: 'button', 'aria-label': 'Play' }, icon('play', 22));
   const root = h('div', { class: `vp ratio-${ratio.replace(':', 'x')}`, tabindex: 0, 'aria-label': `Video: ${title}` });
-  const dur = () => baseMs / speed;
-  const total = () => slides.length * dur();
+  const timed = slides.some(x => x.bg || x.chips || x.points || x.stats);
+  const dur = (i = idx) => (timed ? sceneMs(slides[i] || {}) : baseMs) / speed;
+  const total = () => slides.reduce((n, _, i) => n + dur(i), 0);
 
   function draw() {
     const s = slides[idx];
     const bg = h('div', { class: 'vp-bg' }, bloomSVG());
-    if (s.img?.length) {
+    if (s.bg) bg.replaceChildren(h('img', { src: s.bg, alt: '', class: 'vp-art', style: `transform-origin:${30 + (idx * 37) % 40}% ${30 + (idx * 23) % 40}%` }));
+    else if (s.img?.length) {
       let i = 0; const im = h('img', { src: s.img[0], alt: '', referrerpolicy: 'no-referrer', class: 'vp-img' });
       im.addEventListener('error', () => { i++; if (i < s.img.length) im.src = s.img[i]; else im.remove(); });
       bg.replaceChildren(im);
     }
-    stage.replaceChildren(bg, h('div', { class: 'vp-shade' }),
-      h('div', { class: `vp-slide ${s.cls || ''}` }, h('div', { class: 'vp-k' }, s.k), h('div', { class: 'vp-t' }, s.t), s.s ? h('div', { class: 'vp-s' }, s.s) : null),
-      h('div', { class: 'vp-brand' }, 'EVIDARA'));
+    const d = i => `--d:${i}s`;
+    const slideEl = h('div', { class: `vp-slide ${s.cls || ''}${s.inset ? ' has-inset' : ''}` },
+      s.num ? h('div', { class: 'vp-num', style: d(0.05) }, h('b', {}, String(s.num).split('/')[0].trim()), String(s.num).includes('/') ? h('span', {}, ' / ' + String(s.num).split('/')[1].trim()) : null) : null,
+      h('div', { class: 'vp-k', style: d(0.1) }, s.k), h('div', { class: 'vp-t', style: d(0.2) }, s.t),
+      s.stats ? h('div', { class: 'vp-stats' }, ...s.stats.map(([v, l], i) => h('div', { class: 'vp-stat', style: d(0.35 + i * 0.15) }, h('b', {}, v), h('span', {}, l)))) : null,
+      s.points ? h('ol', { class: 'vp-points' }, ...s.points.map((pt, i) => h('li', { style: d(0.4 + i * 0.9) }, pt))) : null,
+      s.chips ? h('div', { class: 'vp-chips' }, ...s.chips.map((c, i) => h('span', { style: d(0.45 + i * 0.09) }, c))) : null,
+      s.s ? h('div', { class: 'vp-s', style: d(0.5) }, s.s) : null);
+    stage.classList.toggle('alt', !!s.alt);
+    stage.replaceChildren(bg, h('div', { class: 'vp-shade' + (s.bg ? ' deep' : '') }),
+      s.inset ? h('div', { class: 'vp-inset' }, h('img', { src: s.inset, alt: '' })) : null,
+      slideEl, h('div', { class: 'vp-brand' }, 'EVIDARA'),
+      timed ? h('div', { class: 'vp-chap' }, `${idx + 1} / ${slides.length}`) : null);
     capBar.textContent = caps && s.say ? s.say : '';
     capBar.hidden = !(caps && s.say);
     segs.replaceChildren(...slides.map((_, i) => h('button', { type: 'button', class: 'vp-seg' + (i < idx ? ' done' : i === idx ? ' on' : ''), 'aria-label': `Slide ${i + 1}`, onclick: () => go(i) },
-      h('i', { style: i === idx && playing && !narr ? `animation-duration:${dur()}ms` : '' }))));
+      h('i', { style: i === idx && playing && !narr ? `animation-duration:${dur(i)}ms` : '' }))));
     updTime();
   }
   const fmt = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
-  function updTime() { timeEl.textContent = `${fmt(idx * dur())} / ${fmt(total())}`; }
+  function updTime() { let el = 0; for (let j = 0; j < idx; j++) el += dur(j); timeEl.textContent = `${fmt(el)} / ${fmt(total())}`; }
   function speak(text, done) {
     try {
       speechSynthesis.cancel();
@@ -80,7 +97,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
     updateQuotaLine(); dlB.disabled = true; const old = dlB.textContent; dlB.textContent = 'Rendering…';
     try {
       const canvas = h('canvas', { width: ratio === '9:16' ? 1080 : 1920, height: ratio === '9:16' ? 1920 : 1080 });
-      const vs = slides.map(s => ({ kicker: s.k, big: s.t, small: s.s || '' }));
+      const vs = slides.map(s => ({ kicker: s.k, big: s.t, small: s.s || '', num: s.num, chips: s.chips, stats: s.stats, points: s.points, bg: s.bg, inset: s.inset, cls: s.cls, ms: timed ? sceneMs(s) : 4000 }));
       const blob = await Vid.record(canvas, vs, 4);
       const a = h('a', { href: URL.createObjectURL(blob), download: downloadName }); document.body.append(a); a.click(); a.remove();
       toast('Video downloaded');

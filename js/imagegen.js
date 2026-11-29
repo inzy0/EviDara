@@ -62,7 +62,7 @@ function wrap(x, text, maxW) { const ws = String(text).split(/\s+/); const out =
 export function designCover(a, { w = 1280, h = 720, withText = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d');
-  const st = styleFor(a); const r = rng((a.id || a.title || 'x') + st.motif);
+  const st0 = styleFor(a); const st = a.motif ? { ...st0, motif: a.motif } : st0; const r = rng((a.id || a.title || 'x') + st.motif);
   const css = getComputedStyle(document.documentElement); const v = n => css.getPropertyValue(n).trim();
   const H = hueOf((a.journal || '') + st.name);
   const g = x.createLinearGradient(0, 0, w, h);

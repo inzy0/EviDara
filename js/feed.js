@@ -155,6 +155,9 @@ export const FEEDS = [
   { id: 'top', name: 'Top liked', how: 'Most liked by Evidara members in the last 7 days' },
   { id: 'liked', name: 'Liked', how: 'Papers you liked' },
   { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
+  { id: 'sportrxiv', name: 'SportRxiv preprints', how: 'SportRxiv: open sports-science preprints (training, physiology, coaching, injury, rehabilitation), newest first. Preprints are not yet peer reviewed' },
+  { id: 'trials', name: 'Trials registry', how: 'ClinicalTrials.gov: registered trials in your domains (physiotherapy, rehabilitation, sports medicine and more), recently updated first. Includes trials still recruiting' },
+  { id: 'zenodo', name: 'Zenodo repository', how: 'Zenodo (CERN): open-access publications, theses and reports, newest first, each with its licence' },
   { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
@@ -240,7 +243,7 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['liked', 'community', 'top', 'members', 'oa', 'doaj'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -278,6 +281,19 @@ export async function explore() {
       const ws = r.results || [];
       status.textContent = `${(r.meta?.count || 0).toLocaleString()} open-access works in OpenAlex for this feed (last 12 months)`;
       list.replaceChildren(...(ws.length ? ws.map(oaCard) : [h('div', { class: 'empty' }, 'No open-access works found. Try All fields or another domain.')]));
+    } else if (['sportrxiv', 'trials', 'zenodo'].includes(kind)) {
+      const A = await import('./api.js');
+      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const sportsy = st.feeds.some(c => ['PHYS', 'SPRT', 'SPPT', 'SSCI', 'ORTH'].includes(c));
+      const query = st.q || (kind === 'sportrxiv' ? '' : doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || (sportsy ? 'physiotherapy' : ''));
+      const label = { sportrxiv: 'SportRxiv', trials: 'ClinicalTrials.gov', zenodo: 'Zenodo' }[kind];
+      let r;
+      try { r = kind === 'sportrxiv' ? await A.searchSportRxiv(query) : kind === 'trials' ? await A.searchTrials(query) : await A.searchZenodo(query); }
+      catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not reach ${label}: ${e.message}`)); return; }
+      if (my !== gen) return;
+      status.textContent = `${Number(r.total || 0).toLocaleString()} ${kind === 'trials' ? 'registered trials' : kind === 'sportrxiv' ? 'SportRxiv preprints' : 'open-access records'}${query ? ` for ${query}` : ''} · ${label}`;
+      const card = kind === 'trials' ? trialCard : kind === 'sportrxiv' ? preprintCard : zenodoCard;
+      list.replaceChildren(...(r.items.length ? r.items.map(card) : [h('div', { class: 'empty' }, `Nothing found in ${label}. Try a search term.`)]));
     } else if (kind === 'doaj') {
       const { searchDOAJ } = await import('./api.js');
       const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
@@ -401,6 +417,48 @@ function doajCard(a) {
       inside ? h('a', { class: 'act', href: `#paper/${encodeURIComponent(inside)}` }, icon('explore', 18), h('span', {}, 'Open in Evidara')) : null,
       a.url ? h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
       a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. ${a.journal || ''}. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+}
+
+const cleanText = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const clipText = (t, n = 240) => { t = cleanText(t); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+function trialCard(t) {
+  const url = `https://clinicaltrials.gov/study/${t.id}`;
+  const live = /recruiting|enrolling|active/i.test(t.status) && !/not yet|completed|terminated|withdrawn/i.test(t.status);
+  return h('article', { class: 'pcard oacard trialcard' },
+    oaCoverEl({ id: t.id, title: `${t.title} ${t.conditions.join(' ')}`, journal: 'ClinicalTrials.gov', year: (t.start || '').slice(0, 4), keywords: t.conditions }, url, true),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Trial registry'), t.status ? h('span', { class: `chip ${live ? 'ok' : ''}` }, t.status) : null, t.phase ? h('span', { class: 'chip' }, t.phase) : null, t.type ? h('span', { class: 'chip' }, t.type) : null),
+    h('a', { class: 'ptitle', href: url, target: '_blank', rel: 'noopener noreferrer' }, t.title),
+    h('div', { class: 'pmeta' }, [t.id, t.sponsor, t.start ? `start ${t.start}` : '', t.enrolment ? `${t.enrolment} participants` : ''].filter(Boolean).join(' · ')),
+    t.conditions.length ? h('div', { class: 'chips' }, ...t.conditions.slice(0, 4).map(c => h('span', { class: 'chip sm' }, c))) : null,
+    t.interventions.length ? h('div', { class: 'pmeta' }, 'Intervention: ' + t.interventions.slice(0, 3).join(', ')) : null,
+    t.summary ? h('p', { class: 'pdesc' }, clipText(t.summary)) : null,
+    t.countries.length ? h('div', { class: 'pmeta' }, '📍 ' + t.countries.slice(0, 5).join(', ')) : null,
+    h('div', { class: 'actions' }, h('a', { class: 'act', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Open record')),
+      h('button', { class: 'act', type: 'button', onclick: () => copyText(`${t.title}. ClinicalTrials.gov ${t.id}. ${url}`) }, icon('pdf', 18), h('span', {}, 'Cite'))));
+}
+function preprintCard(a) {
+  return h('article', { class: 'pcard oacard' },
+    oaCoverEl({ id: a.id, title: a.title, journal: a.journal, year: a.year, keywords: a.tags }, a.url || '#', true),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Open preprint · SportRxiv'), h('span', { class: 'chip warn' }, 'Not yet peer reviewed'), a.published_doi ? h('span', { class: 'chip ok' }, 'Later published') : null),
+    h('a', { class: 'ptitle', href: a.url || '#', target: '_blank', rel: 'noopener noreferrer' }, a.title),
+    a.authors.length ? h('div', { class: 'pmeta' }, a.authors.slice(0, 4).join(', ') + (a.authors.length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `SportRxiv${a.date ? ' · ' + a.date : ''}`),
+    a.abstract ? h('p', { class: 'pdesc' }, clipText(a.abstract)) : null,
+    a.tags.length ? h('div', { class: 'chips' }, ...a.tags.slice(0, 5).map(c => h('span', { class: 'chip sm' }, c))) : null,
+    h('div', { class: 'actions' }, a.url ? h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      a.published_doi ? h('a', { class: 'act', href: `https://doi.org/${a.published_doi.replace(/^https?:\/\/doi\.org\//, '')}`, target: '_blank', rel: 'noopener noreferrer' }, icon('explore', 18), h('span', {}, 'Published version')) : null,
+      a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. SportRxiv. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+}
+function zenodoCard(a) {
+  return h('article', { class: 'pcard oacard' },
+    oaCoverEl({ id: a.id, title: a.title, journal: a.journal, year: a.year, keywords: a.keywords }, a.url || '#', true),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Open access · Zenodo'), a.license ? h('span', { class: 'chip' }, a.license.toUpperCase()) : null),
+    h('a', { class: 'ptitle', href: a.url || '#', target: '_blank', rel: 'noopener noreferrer' }, a.title),
+    a.authors.length ? h('div', { class: 'pmeta' }, a.authors.slice(0, 4).join(', ') + (a.authors.length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `${a.journal}${a.year ? ' · ' + a.year : ''}`),
+    a.abstract ? h('p', { class: 'pdesc' }, clipText(a.abstract)) : null,
+    h('div', { class: 'actions' }, a.url ? h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. ${a.journal}. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
 }
 
 let postsCache = null;

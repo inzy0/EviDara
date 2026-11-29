@@ -304,6 +304,40 @@ export async function searchDOAJ(query, { page = 1, pageSize = 30 } = {}) {
   });
   return { total: j.total || 0, page: j.page || page, items };
 }
+// ClinicalTrials.gov (US National Library of Medicine registry, public domain, CORS-enabled): trials in progress
+// and completed, e.g. physiotherapy, rehabilitation and sports-medicine interventions.
+export async function searchTrials(query, { pageSize = 25 } = {}) {
+  const q = (query && query.trim()) || 'physiotherapy OR rehabilitation OR "sports medicine"';
+  const f = 'NCTId,BriefTitle,OverallStatus,Phase,StudyType,Condition,InterventionName,StartDate,LeadSponsorName,BriefSummary,EnrollmentCount,LocationCountry';
+  const j = await getJSON(`https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(q)}&pageSize=${pageSize}&sort=LastUpdatePostDate:desc&countTotal=true&fields=${f}`);
+  const items = (j.studies || []).map(st => {
+    const p = st.protocolSection || {};
+    return { id: p.identificationModule?.nctId, title: p.identificationModule?.briefTitle || 'Untitled trial', status: (p.statusModule?.overallStatus || '').replace(/_/g, ' ').toLowerCase(),
+      start: p.statusModule?.startDateStruct?.date || '', phase: (p.designModule?.phases || []).join(', ').replace(/_/g, ' '), type: (p.designModule?.studyType || '').toLowerCase(),
+      enrolment: p.designModule?.enrollmentInfo?.count || null, conditions: p.conditionsModule?.conditions || [],
+      interventions: (p.armsInterventionsModule?.interventions || []).map(x => x.name).filter(Boolean),
+      sponsor: p.sponsorCollaboratorsModule?.leadSponsor?.name || '', summary: p.descriptionModule?.briefSummary || '',
+      countries: [...new Set((p.contactsLocationsModule?.locations || []).map(l => l.country).filter(Boolean))] };
+  });
+  return { total: j.totalCount || items.length, items };
+}
+// Zenodo (CERN open repository): open-access publications only (access_right:open), each with its licence.
+export async function searchZenodo(query, { size = 25 } = {}) {
+  const q = (query && query.trim()) || 'physiotherapy OR "sports science" OR rehabilitation';
+  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${q}) AND access_right:open`)}&size=${size}&type=publication&sort=mostrecent`);
+  const items = (j.hits?.hits || []).map(r => {
+    const m = r.metadata || {};
+    return { id: String(r.id), title: m.title || 'Untitled', authors: (m.creators || []).map(c => c.name).filter(Boolean), year: (m.publication_date || '').slice(0, 4),
+      journal: m.journal?.title || `Zenodo · ${m.resource_type?.title || 'publication'}`, abstract: (m.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+      keywords: m.keywords || [], doi: r.doi || null, url: r.links?.self_html || '', license: m.license?.id || '' };
+  });
+  return { total: j.hits?.total || items.length, items };
+}
+// SportRxiv: sports-science preprints, fetched through the Evidara backend (OSF has no CORS header).
+export async function searchSportRxiv(query, { page = 1 } = {}) {
+  if (!CONFIG.apiUrl) throw new Error('SportRxiv needs the Evidara backend');
+  return getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/sportrxiv?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
+}
 const shortId = u => String(u || '').split('/').pop();
 export async function institutionsGeo(ids) {
   const out = [];

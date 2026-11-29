@@ -13,10 +13,11 @@ import * as P from './prompts.js';
 import { videoPlayer } from './vplayer.js';
 import { updateQuotaLine, vars } from './core.js';
 import { notebookLmCard } from './notebooklm.js';
+import { coverDataUrl } from './imagegen.js';
 
 const PATIENT = [[/\b\d{4}\s?\d{4}\s?\d{4}\b/, 'a 12-digit ID number (Aadhaar-like)'], [/\b(MRN|UHID|IP ?No|OPD ?No|hospital number)\b/i, 'a hospital record number'],
   [/\b(DOB|date of birth)\s*[:\-]/i, 'a date of birth'], [/\b[6-9]\d{9}\b/, 'a phone number'], [/\bpatient name\s*[:\-]/i, 'a patient name field']];
-const HEAD = /^(abstract|summary|background|introduction|aims?|objectives?|methods?|materials and methods|methodology|patients and methods|study design|results?|findings|discussion|conclusions?|limitations?|strengths and limitations|implications|recommendations)\b[\s:.]*$/i;
+const HEAD = /^(abstract|summary|background|introduction|aims?|objectives?|methods?|participants?|subjects|population|settings?|recruitment|interventions?|procedures?|protocol|outcomes?( measures)?|measures|statistical analys[ie]s|data analys[ie]s|analys[ie]s|ethics|safety|adverse events|follow-?up|return to (sport|play)|case presentation|case report|clinical implications|practical applications|future (research|directions)|recommendations|key points|acknowledg?ements|materials and methods|methodology|patients and methods|study design|results?|findings|discussion|conclusions?|limitations?|strengths and limitations|implications|recommendations)\b[\s:.]*$/i;
 
 let pdfjsP = null;
 function pdfjs() {
@@ -61,11 +62,49 @@ async function readPdf(file, onProgress) {
 }
 
 // Frequency-based key concepts from real text (no invented content).
-const NB_STOP = new Set('the a an and or of to in on for with by from as at is are was were be been being this that these those it its their our your they we you have has had not no but if then than so such into over under between within without across about using used use based study studies result results method methods conclusion conclusions background introduction discussion figure table ref also may can could would should will more most less many much per via among during each other both some all one two three new high low data analysis group groups significant total compared associated effects effect patients patient participants however therefore thus while which when what where who whom whose there here only very first second third'.split(/\s+/));
+const NB_STOP = new Set(('the a an and or of to in on for with by from as at is are was were be been being this that these those it its their our your they we you have has had not no but if then than so such into over under between within without across about using used use based study studies result results method methods conclusion conclusions background introduction discussion figure table ref also may can could would should will more most less many much per via among during each other both some all one two three four five six seven eight nine ten new high low data analysis group groups significant total compared associated effects effect patients patient participants however therefore thus while which when what where who whom whose there here only very first second third ' +
+  'test document paper article describes described describe recorded record recorded measured measure measuring showed show shown found find include included including performed perform reported report given given using according following followed per cent percent every across after before since between within whether either neither same different similar several various common commonly overall respectively usually often still further including received taking take taken made make makes need needs needed well like even just because though although yet also additional greater lower higher larger smaller increased decreased improved improve improvement reduced reduce year years week weeks month months day days time times number numbers level levels value values rate rates mean median range score scores type types case cases set sets part parts way ways point points end aim aims objective objectives evidence evaluate evaluated assessment assessed assess outcome outcomes primary secondary main total').split(/\s+/));
+// Key concepts from real text: repeated two-word phrases first ("quadriceps strength", "return sport"), then single terms.
 function topConcepts(text, n = 6) {
-  const freq = new Map();
-  for (const w of String(text).toLowerCase().match(/[a-z][a-z][a-z][a-z-]+/g) || []) { if (NB_STOP.has(w) || w.length > 24) continue; freq.set(w, (freq.get(w) || 0) + 1); }
-  return [...freq.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, n).map(([w]) => w);
+  const toks = (String(text).toLowerCase().match(/[a-z][a-z-]+/g) || []);
+  const ok = w => w.length > 3 && w.length < 25 && !NB_STOP.has(w);
+  const uni = new Map(), bi = new Map();
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i];
+    if (ok(w)) uni.set(w, (uni.get(w) || 0) + 1);
+    const nx = toks[i + 1];
+    if (nx && ok(w) && ok(nx)) { const k = w + ' ' + nx; bi.set(k, (bi.get(k) || 0) + 1); }
+  }
+  const phrases = [...bi.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]);
+  const stem = w => w.replace(/(ies|es|s)$/, '');
+  const out = [], used = new Set();
+  const has = w => used.has(stem(w));
+  for (const [k] of phrases) {
+    if (out.length >= Math.ceil(n * 0.6)) break;
+    const [x, y] = k.split(' ');
+    // chain "anterior cruciate" + "cruciate ligament" into "anterior cruciate ligament"
+    const j = out.findIndex(o => o.split(' ').at(-1) === x && o.split(' ').length < 4);
+    if (j >= 0) { out[j] = `${out[j]} ${y}`; used.add(stem(y)); continue; }
+    const j2 = out.findIndex(o => o.split(' ')[0] === y && o.split(' ').length < 4);
+    if (j2 >= 0) { out[j2] = `${x} ${out[j2]}`; used.add(stem(x)); continue; }
+    if (has(x) && has(y)) continue;
+    out.push(k); used.add(stem(x)); used.add(stem(y));
+  }
+  for (const [w] of [...uni.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1])) { if (out.length >= n) break; if (!has(w)) { out.push(w); used.add(stem(w)); } }
+  return out;
+}
+// Artwork motif per section, so scenes look different and fit their part of the document.
+const MOTIFS = ['bloom', 'streams', 'grid', 'mosaic', 'layers', 'steps', 'rings', 'cells', 'arms'];
+function motifFor(title, i = 0) {
+  const t = String(title).toLowerCase();
+  if (/abstract|summary|overview/.test(t)) return 'rings';
+  if (/intro|background|rationale/.test(t)) return 'streams';
+  if (/method|design|protocol|participant|sample|procedure|measure|statistic/.test(t)) return 'grid';
+  if (/result|finding|outcome|effect/.test(t)) return 'mosaic';
+  if (/discussion|interpret|implication/.test(t)) return 'layers';
+  if (/conclusion|recommend|practice|takeaway/.test(t)) return 'steps';
+  if (/limitation|bias|strength/.test(t)) return 'arms';
+  return MOTIFS[i % MOTIFS.length];
 }
 const sentScore = t => (/\d/.test(t) ? 2 : 0) + (/signif|increas|decreas|reduc|improv|associat|conclud|found|showed|demonstrat|effect|higher|lower|risk|benefit|outcome|evidence|recommend/i.test(t) ? 2 : 0) + Math.min(1, t.length / 300);
 function bestSentence(sec) {
@@ -87,6 +126,20 @@ async function renderPages(file, max = 8, scale = 1.1) {
     if (blob) urls.push(URL.createObjectURL(blob));
   }
   return urls;
+}
+
+async function renderPagesAt(file, nums, scale = 0.9) {
+  const lib = await pdfjs();
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+  const out = new Map();
+  for (const n of [...new Set(nums)].filter(n => n >= 1 && n <= pdf.numPages)) {
+    const page = await pdf.getPage(n);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    out.set(n, c.toDataURL('image/jpeg', 0.82));
+  }
+  return out;
 }
 
 async function readText(file) {
@@ -195,11 +248,14 @@ export function mountNotebook(root) {
   const allSections = () => docs.flatMap(d => d.sections.map(s => ({ title: docs.length > 1 ? `${d.title.slice(0, 40)} · ${s.title}` : s.title, text: s.text })));
   // One strong line per section, spread across the WHOLE document (not just the first pages), capped for huge docs.
   const sectionHighlights = (max = 40) => {
-    const secs = allSections().filter(s => (s.text.match(/\S+/g) || []).length > 25);
+    const all = allSections(); const wc = x => (x.text.match(/\S+/g) || []).length;
+    const totalW = all.reduce((n, x) => n + wc(x), 0) || 1; let run = 0;
+    for (const x of all) { x.pos = run / totalW; run += wc(x); }
+    const secs = all.filter(s => wc(s) > 25);
     if (!secs.length) return [];
     const step = secs.length > max ? secs.length / max : 1;
     const picked = step > 1 ? secs.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)) : secs;
-    return picked.slice(0, max).map(sec => ({ title: sec.title, sentence: bestSentence(sec), concepts: topConcepts(sec.text, 5) }));
+    return picked.slice(0, max).map(sec => ({ title: sec.title, sentence: bestSentence(sec), concepts: topConcepts(sec.text, 5), pos: sec.pos || 0 }));
   };
   const keySentences = () => sectionHighlights(8).map(h => h.sentence);
   // A conceptual map of the whole document: structure, per-section concepts, and the essential/unique points.
@@ -234,15 +290,38 @@ export function mountNotebook(root) {
     const vbox = h('div', {});
     const videoCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '2 · Video'), h('span', { class: 'meta' }, 'A full section-by-section walk through the whole document, narrated')), vbox);
     const buildVideo = async () => {
-      vbox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building a full section-by-section video…'));
-      const hl = sectionHighlights(30);
+      vbox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing a full presentation of the whole document\u2026'));
+      await new Promise(r => setTimeout(r, 30));
+      const hl = sectionHighlights(28);
+      const cm = conceptMap();
+      const title = meta().title;
       const pdfDoc = docs.find(d => d.file);
-      let pageUrls = [];
-      if (pdfDoc) { try { pageUrls = await renderPages(pdfDoc.file, Math.min(hl.length + 1, 20), 1); } catch { /* text-only slides */ } }
-      const slides = [{ k: 'Studio notebook', t: meta().title, s: `${docs.length} source${docs.length > 1 ? 's' : ''} · ${hl.length} sections`, say: meta().title, img: pageUrls[0] ? [pageUrls[0]] : null, cls: 'title' },
-        ...hl.map((x, i) => ({ k: x.title.slice(0, 48), t: x.sentence, s: x.concepts.length ? x.concepts.join(' · ') : 'Quoted from the source', say: x.sentence, img: pageUrls[i + 1] ? [pageUrls[i + 1]] : null, cls: 'quote' })),
-        { k: 'Sources', t: docs.map(d => d.title).join(' · ').slice(0, 220), s: 'Made with Evidara Studio', say: 'Made with Evidara Studio.', cls: 'cite' }];
-      vbox.replaceChildren(videoPlayer({ title: meta().title, slides, aspect: '16:9', downloadName: 'evidara-notebook.webm' }));
+      const pages = pdfDoc ? Math.min(pdfDoc.pages || 1, 400) : 0;
+      // artwork per scene: an abstract cover from that section's own title and concepts (drawn in the browser)
+      const art = (t, concepts = [], i = 0) => coverDataUrl({ id: t + i, title: `${t} ${concepts.join(' ')}`.trim(), journal: title, pubTypes: [], mesh: concepts, motif: motifFor(t, i) }, { w: 1280, h: 720, withText: false });
+      // a document page for every other chapter, taken from where that section sits in the PDF
+      let pageAt = new Map();
+      const want = pdfDoc ? hl.map((x, i) => i % 2 === 0 ? Math.max(1, Math.min(pages, 1 + Math.floor(x.pos * pages))) : 0).filter(Boolean).slice(0, 14) : [];
+      if (pdfDoc) { try { pageAt = await renderPagesAt(pdfDoc.file, [1, ...want], 0.9); } catch { /* artwork only */ } }
+      const pad = n => String(n).padStart(2, '0');
+      const short = t => (t.length > 150 ? t.slice(0, 147).replace(/\s+\S*$/, '') + '\u2026' : t);
+      const slides = [
+        { k: 'Studio presentation', t: title, s: docs.map(d => d.kind).join(' \u00b7 '), cls: 'title', bg: art(title, cm.docConcepts.slice(0, 4)), inset: pageAt.get(1) || null,
+          stats: [[pages ? pages.toLocaleString() : docs.length, pages ? 'pages read' : 'sources'], [cm.total, 'sections'], [cm.words.toLocaleString(), 'words']],
+          say: `${title}. A walk through the whole document: ${cm.total} sections.` },
+        cm.docConcepts.length ? { k: 'Concept map', t: 'The ideas that run through the whole document', chips: cm.docConcepts.slice(0, 12), s: 'Ranked by how often each idea appears in the source', cls: 'concepts', bg: art('concept map ' + title, cm.docConcepts.slice(0, 5)), alt: true,
+          say: `The ideas that run through this document: ${cm.docConcepts.slice(0, 8).join(', ')}.` } : null,
+        ...hl.map((x, i) => {
+          const pg = i % 2 === 0 && pdfDoc ? pageAt.get(Math.max(1, Math.min(pages, 1 + Math.floor(x.pos * pages)))) : null;
+          return { num: `${pad(i + 1)} / ${pad(hl.length)}`, k: x.title.slice(0, 48), t: x.sentence, chips: x.concepts.slice(0, 5), s: pg ? `Quoted from the source \u00b7 around page ${Math.max(1, 1 + Math.floor(x.pos * pages))}` : 'Quoted from the source',
+            cls: 'quote', bg: art(x.title, x.concepts, i), inset: pg || null, alt: i % 4 === 2, say: `Chapter ${i + 1}: ${x.title}. ${x.sentence}` };
+        }),
+        cm.essentials.length ? { k: 'Essential points', t: 'What matters most', points: cm.essentials.slice(0, 4).map(e => short(e.sentence)), s: 'Verbatim from the results and conclusions', cls: 'points', bg: art('essential ' + title, cm.docConcepts.slice(0, 3)),
+          say: `What matters most. ${cm.essentials.slice(0, 4).map(e => e.sentence).join(' ')}` } : null,
+        { k: 'Sources', t: docs.map(d => d.title).join(' \u00b7 ').slice(0, 220), s: 'Made with Evidara Studio \u00b7 every line quoted from the source', say: 'Made with Evidara Studio. Read the full source before applying anything in practice.', cls: 'cite', bg: art('sources ' + title) },
+      ].filter(Boolean);
+      vbox.replaceChildren(videoPlayer({ title, slides, aspect: '16:9', downloadName: 'evidara-presentation.webm' }),
+        h('p', { class: 'meta', style: 'margin-top:8px' }, `${slides.length} scenes: title, concept map, ${hl.length} chapters across the whole document, essential points and sources. Turn on narration (speaker icon) for a voice-over; \u2913 WebM downloads it as a video.`));
     };
     buildVideo();
 

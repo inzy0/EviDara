@@ -110,6 +110,68 @@ async function putDataUrl(env, key, dataUrl, maxBytes) {
   return putBytes(env, key, bin, m[1]);
 }
 
+// ---------- SportRxiv local copy (D1 tables ext_items, ext_sync) ----------
+const xmlText = t => String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ').trim();
+const dcAll = (rec, tag) => [...rec.matchAll(new RegExp(`<dc:${tag}[^>]*>([\\s\\S]*?)</dc:${tag}>`, 'g'))].map(m => xmlText(m[1])).filter(Boolean);
+async function putExtItems(env, items) {
+  for (let i = 0; i < items.length; i += 40) {
+    await env.DB.batch(items.slice(i, i + 40).map(it => env.DB.prepare('INSERT OR REPLACE INTO ext_items (source, id, date, title, text, data) VALUES (?1,?2,?3,?4,?5,?6)')
+      .bind('sportrxiv', it.id, it.date || '', it.title, `${it.abstract} ${it.tags.join(' ')} ${it.authors.join(' ')}`.slice(0, 4000), JSON.stringify(it))));
+  }
+}
+async function syncSportRxiv(env) {
+  const get = k => env.DB.prepare('SELECT * FROM ext_sync WHERE key = ?1').bind(k).first();
+  const set = (k, token, last, done) => env.DB.prepare('INSERT INTO ext_sync (key, token, last, done, at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET token = ?2, last = ?3, done = ?4, at = ?5').bind(k, token, last, done ? 1 : 0, new Date().toISOString()).run();
+  const ua = { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' };
+  // 1) current platform, OAI-PMH. Done + fresh (12 h) = nothing to do; otherwise fetch one page.
+  const o = await get('sportrxiv-oai');
+  const stale = !o || !o.done || (Date.now() - Date.parse(o.at)) > 12 * 3600e3;
+  if (stale) {
+    const base = 'https://sportrxiv.org/index.php/server/oai?verb=ListRecords';
+    const u = o?.token ? `${base}&resumptionToken=${encodeURIComponent(o.token)}` : `${base}&metadataPrefix=oai_dc${o?.last ? '&from=' + o.last.slice(0, 10) : ''}`;
+    const x = await (await fetch(u, { headers: ua })).text();
+    const items = [], gone = [];
+    let last = o?.last || '';
+    for (const m of x.matchAll(/<record>([\s\S]*?)<\/record>/g)) {
+      const rec = m[1];
+      const id = (rec.match(/<identifier>([^<]+)<\/identifier>/) || [])[1]; if (!id) continue;
+      const stamp = (rec.match(/<datestamp>([^<]+)<\/datestamp>/) || [])[1] || ''; if (stamp > last) last = stamp;
+      if (/status="deleted"/.test(rec)) { gone.push(id); continue; }
+      const ids = dcAll(rec, 'identifier');
+      const url = ids.find(v => /^https?:\/\/sportrxiv\.org\/.+\/view\//.test(v)) || ids.find(v => /^https?:/.test(v)) || '';
+      const doi = ids.find(v => /^10\.\d+\//.test(v)) || null;
+      const rights = dcAll(rec, 'rights'); const lic = rights.find(v => /creativecommons/.test(v)) || '';
+      const date = dcAll(rec, 'date')[0] || stamp.slice(0, 10);
+      items.push({ id, title: dcAll(rec, 'title')[0] || 'Untitled', authors: dcAll(rec, 'creator').slice(0, 12), date, year: date.slice(0, 4),
+        abstract: (dcAll(rec, 'description')[0] || '').slice(0, 1500), tags: dcAll(rec, 'subject').slice(0, 8), doi, url,
+        license: lic ? (lic.match(/licenses\/([a-z-]+)\/([\d.]+)/) || []).slice(1).join('-').toUpperCase() || 'CC' : '', published_doi: null, journal: 'SportRxiv' });
+    }
+    if (items.length) await putExtItems(env, items);
+    for (const id of gone) await env.DB.prepare(`DELETE FROM ext_items WHERE source = 'sportrxiv' AND id = ?1`).bind(id).run();
+    const tok = (x.match(/<resumptionToken[^>]*>([^<]*)<\/resumptionToken>/) || [])[1] || '';
+    await set('sportrxiv-oai', tok || null, last, !tok);
+    return;
+  }
+  // 2) the earlier OSF archive (static): harvest once, one page per request.
+  const a = await get('sportrxiv-osf');
+  if (a?.done) return;
+  const pageNo = Number(a?.token || 1);
+  const r = await fetch(`https://api.osf.io/v2/preprints/?filter%5Bprovider%5D=sportrxiv&page%5Bsize%5D=100&page=${pageNo}&embed=contributors`, { headers: { ...ua, Accept: 'application/vnd.api+json' } });
+  if (!r.ok) return;
+  const j = await r.json();
+  const items = (j.data || []).map(d => {
+    const at = d.attributes || {};
+    const date = (at.date_published || at.date_created || '').slice(0, 10);
+    return { id: 'osf:' + d.id, title: at.title || 'Untitled', abstract: String(at.description || '').slice(0, 1500), date, year: date.slice(0, 4),
+      authors: (d.embeds?.contributors?.data || []).filter(c => c.attributes?.bibliographic !== false).map(c => c.embeds?.users?.data?.attributes?.full_name).filter(Boolean).slice(0, 12),
+      doi: (d.links?.preprint_doi || '').replace(/^https?:\/\/doi\.org\//, '') || null, published_doi: at.doi || null, url: d.links?.html || '', tags: (at.tags || []).slice(0, 8), license: '', journal: 'SportRxiv (OSF archive)' };
+  });
+  if (items.length) await putExtItems(env, items);
+  await set('sportrxiv-osf', String(pageNo + 1), '', !j.links?.next);
+}
+
 // ---------- handlers ----------
 async function route(req, env, url, u) {
   const p = url.pathname, M = req.method;
@@ -176,6 +238,23 @@ async function route(req, env, url, u) {
     const res = new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
     if (r.ok) await cache.put(ckey, res.clone());
     return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
+  }
+
+  // SportRxiv (sports-science preprints, CC BY). Kept as a local copy in D1 so search is instant:
+  //  - current platform sportrxiv.org (2022+) via its OAI-PMH feed, refreshed incrementally;
+  //  - the earlier OSF archive (2017-2021), harvested once.
+  // Each request advances the copy by at most one upstream page, so nobody waits for a full harvest.
+  if (p === '/ext/sportrxiv' && M === 'GET') {
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    await syncSportRxiv(env).catch(() => {});
+    const q = clip(url.searchParams.get('q') || '', 120).toLowerCase().trim();
+    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
+    const words = q.split(/\s+/).filter(w => w.length > 2).slice(0, 5);
+    const where = words.map((_, i) => `instr(lower(title || ' ' || text), ?${i + 1}) > 0`).join(' AND ') || '1=1';
+    const total = (await env.DB.prepare(`SELECT COUNT(*) n FROM ext_items WHERE source = 'sportrxiv' AND ${where}`).bind(...words).first())?.n || 0;
+    const rows = (await env.DB.prepare(`SELECT data FROM ext_items WHERE source = 'sportrxiv' AND ${where} ORDER BY date DESC LIMIT 20 OFFSET ${(page - 1) * 20}`).bind(...words).all()).results;
+    const st = (await env.DB.prepare(`SELECT key, done, at FROM ext_sync WHERE key LIKE 'sportrxiv-%'`).all()).results;
+    return { total, page, items: rows.map(r => JSON.parse(r.data)), sync: st };
   }
 
   // auth

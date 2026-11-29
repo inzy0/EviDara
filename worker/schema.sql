@@ -118,3 +118,11 @@ CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status, created_at);
 CREATE TABLE IF NOT EXISTS mod_log (
   id TEXT PRIMARY KEY, admin_email TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, at TEXT NOT NULL
 );
+-- Local copies of external open databases (SportRxiv), for instant search
+CREATE TABLE IF NOT EXISTS ext_items (
+  source TEXT NOT NULL, id TEXT NOT NULL, date TEXT, title TEXT, text TEXT, data TEXT NOT NULL, PRIMARY KEY (source, id)
+);
+CREATE INDEX IF NOT EXISTS ext_items_date ON ext_items (source, date);
+CREATE TABLE IF NOT EXISTS ext_sync (
+  key TEXT PRIMARY KEY, token TEXT, last TEXT, done INTEGER NOT NULL DEFAULT 0, at TEXT
+);
