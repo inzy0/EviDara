@@ -5,13 +5,26 @@ import { CONFIG } from './config.js';
 const EPMC = 'https://www.ebi.ac.uk/europepmc/webservices/rest';
 const cache = new Map();
 
-// OpenAlex shares one small free budget per network IP unless a key is set. The owner may paste their own free
-// key into js/config.js (openAlexKey); it is never created automatically, because that would need their email.
-function withKey(url) {
-  if (CONFIG.openAlexKey && url.startsWith('https://api.openalex.org')) return url + (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(CONFIG.openAlexKey);
+// OpenAlex calls go through the Evidara backend relay (/oa/...) when accounts are connected: the backend adds the
+// owner's private key (a Cloudflare secret), caches results and keeps the key out of public code. Without the
+// backend, calls go straight to OpenAlex (keyless shared budget, or a key in config for local use).
+const OA_HOST = 'https://api.openalex.org';
+export function oaUrl(url) {
+  if (!url.startsWith(OA_HOST)) return url;
+  if (CONFIG.apiUrl) return CONFIG.apiUrl.replace(/\/$/, '') + '/oa' + url.slice(OA_HOST.length);
+  if (CONFIG.openAlexKey) return url + (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(CONFIG.openAlexKey);
   return url;
 }
+const withKey = oaUrl;
 class BudgetError extends Error {}
+// Whether OpenAlex calls run on a key (relay with a server secret, or a local config key). Learned once from /health.
+let relayKey = null;
+export async function hasOpenAlexKey() {
+  if (CONFIG.openAlexKey) return true;
+  if (!CONFIG.apiUrl) return false;
+  if (relayKey === null) { try { relayKey = !!(await (await fetch(CONFIG.apiUrl.replace(/\/$/, '') + '/health')).json()).openalex; } catch { relayKey = false; } }
+  return relayKey;
+}
 async function getJSON(url) {
   if (cache.has(url)) return cache.get(url);
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 60000);

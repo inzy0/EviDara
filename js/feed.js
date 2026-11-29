@@ -262,12 +262,12 @@ export async function explore() {
   async function loadLocal(kind, my) {
     done = true;
     if (kind === 'oa') {
-      const { getSubfield } = await import('./api.js');
+      const { getSubfield, oaUrl } = await import('./api.js');
       const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
       const sfs = (await Promise.all(doms.slice(0, 3).map(d => getSubfield(d[1]).catch(() => null)))).filter(Boolean);
       const topic = sfs.length ? `topics.subfield.id:${sfs.map(s => s.id).join('|')}` : 'topics.domain.id:4';
       const qs = st.q ? `&search=${encodeURIComponent(st.q)}` : '';
-      const r = await fetch(`https://api.openalex.org/works?filter=is_oa:true,${topic},from_publication_date:${new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)}${qs}&sort=publication_date:desc&per-page=30&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`).then(x => x.json());
+      const r = await fetch(oaUrl(`https://api.openalex.org/works?filter=is_oa:true,${topic},from_publication_date:${new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)}${qs}&sort=publication_date:desc&per-page=30&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`)).then(x => x.json());
       if (my !== gen) return;
       const ws = r.results || [];
       status.textContent = `${(r.meta?.count || 0).toLocaleString()} open-access works in OpenAlex for this feed (last 12 months)`;

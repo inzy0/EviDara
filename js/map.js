@@ -285,7 +285,8 @@ const INST_TYPES = [['', 'All kinds'], ['education', 'Universities & colleges'],
 const TYPE_HUE = { education: 210, healthcare: 150, facility: 275, government: 35, nonprofit: 330, company: 20, archive: 190, other: 0 };
 
 async function indiaMap(stage, hint, arg) {
-  const { indiaScanAll, indiaFieldInstitutions, getSubfield, institutionTopAuthors, institutionTopWorks, institutionPeople, institutionWorks, institutionsGeo, institutionCollabs } = await import('./api.js');
+  const { indiaScanAll, indiaFieldInstitutions, getSubfield, institutionTopAuthors, institutionTopWorks, institutionPeople, institutionWorks, institutionsGeo, institutionCollabs, hasOpenAlexKey } = await import('./api.js');
+  const FULL = (await hasOpenAlexKey()) ? 5000 : 800;
   hint.textContent = 'A live scan of Indian institutions from OpenAlex (CC0). Marker size = research score; colour = kind. Click one for its people and studies.';
   stage.replaceChildren();
   const field = h('select', { 'aria-label': 'Field focus' }, h('option', { value: 'ALL' }, 'All fields'), h('option', { value: 'HEALTH' }, 'Health sciences (all)'), ...DOMAINS.map(([c, l]) => h('option', { value: c }, l)));
@@ -310,7 +311,7 @@ async function indiaMap(stage, hint, arg) {
   const layer = L.layerGroup().addTo(map); const lines = L.layerGroup().addTo(map);
   const css = getComputedStyle(document.documentElement);
   const accent2 = css.getPropertyValue('--accent-2').trim() || '#D174D2';
-  let places = [], markers = new Map(), sf = null, fieldMode = false, pillars = null, scanMax = 800;
+  let places = [], markers = new Map(), sf = null, fieldMode = false, pillars = null, scanMax = FULL;
 
   const sizeOf = p => scale.value === 'works' ? (fieldMode ? p.fieldWorks : p.works) : (p.h || 0);
   const scoreLine = p => fieldMode
@@ -382,7 +383,7 @@ async function indiaMap(stage, hint, arg) {
   map.on('move zoom moveend zoomend', () => { if (pillars) draw3d(); });
 
   more.addEventListener('click', () => { scanMax += 1400; run(); });
-  [field, type, scale].forEach(el => el.addEventListener('change', el === scale ? draw : () => { scanMax = 800; run(); }));
+  [field, type, scale].forEach(el => el.addEventListener('change', el === scale ? draw : () => { scanMax = FULL; run(); }));
   small.querySelector('input').addEventListener('change', draw);
   find.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;

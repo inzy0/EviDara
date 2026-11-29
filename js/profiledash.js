@@ -97,7 +97,7 @@ export async function dashboard(memberId) {
 function researchCard(p) {
   const box = h('div', { class: 'card' }, h('h3', {}, 'Research (ORCID)'), h('div', { class: 'meta' }, p.orcid ? 'Loading works…' : 'Add your ORCID iD in Edit profile to show your research here.'));
   if (p.orcid && validOrcid(p.orcid)) {
-    fetch(`https://api.openalex.org/works?filter=author.orcid:${p.orcid}&sort=cited_by_count:desc&per-page=12&select=display_name,doi,publication_year,cited_by_count,primary_location`).then(r => r.json()).then(j => {
+    import('./api.js').then(m => fetch(m.oaUrl(`https://api.openalex.org/works?filter=author.orcid:${p.orcid}&sort=cited_by_count:desc&per-page=12&select=display_name,doi,publication_year,cited_by_count,primary_location`))).then(r => r.json()).then(j => {
       const ws = j.results || [];
       box.replaceChildren(h('h3', {}, `Research (${j.meta?.count || ws.length} works · ORCID)`), ...(ws.length ? ws.map(w => h('div', { class: 'vrow' },
         w.doi ? h('a', { href: `#paper/${encodeURIComponent(w.doi.replace('https://doi.org/', ''))}` }, w.display_name) : h('span', {}, w.display_name),

@@ -156,7 +156,27 @@ async function route(req, env, url, u) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY };
+
+  // OpenAlex relay: the site asks here, and the backend adds the owner's private key (Cloudflare secret
+  // OPENALEX_KEY), so the key never appears in public code. Read-only, allow-listed paths, cached for an hour,
+  // and capped per network per day so nobody can drain the key's budget.
+  if (seg[0] === 'oa' && M === 'GET') {
+    const rest = '/' + seg.slice(1).map(encodeURIComponent).join('/');
+    if (!/^\/(works|institutions|authors|subfields|sources|topics|fields|domains|publishers|funders)(\/[^/?#]+)?$/.test(rest)) fail(400, 'Not an allowed OpenAlex path');
+    const qs = new URLSearchParams(url.search); qs.delete('api_key'); qs.delete('mailto');
+    const upstream = `https://api.openalex.org${rest}${[...qs].length ? '?' + qs.toString() : ''}`;
+    const cache = caches.default, ckey = new Request(upstream);
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
+    await rate(env, 'oa:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const keyed = env.OPENALEX_KEY ? upstream + (upstream.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(env.OPENALEX_KEY) : upstream;
+    const r = await fetch(keyed, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
+    const text = await r.text();
+    const res = new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
+    if (r.ok) await cache.put(ckey, res.clone());
+    return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
+  }
 
   // auth
   if (p === '/auth/google' && M === 'POST') {
