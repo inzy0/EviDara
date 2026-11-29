@@ -333,6 +333,30 @@ export async function searchZenodo(query, { size = 25 } = {}) {
   });
   return { total: j.hits?.total || items.length, items };
 }
+// medRxiv preprints in sports medicine, rehabilitation & physical therapy, and orthopedics (local copy in the backend).
+export async function searchMedrxiv(query, { page = 1 } = {}) {
+  if (!CONFIG.apiUrl) throw new Error('medRxiv needs the Evidara backend');
+  return getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/medrxiv?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
+}
+// Curated open-access journals (each checked in OpenAlex as open access; most also listed in DOAJ).
+export const SPORTS_JOURNALS = [
+  ['S2764939095', 'BMJ Open Sport & Exercise Medicine'], ['S2736513330', 'Sports Medicine – Open'], ['S4210180255', 'Frontiers in Sports and Active Living'],
+  ['S2485047394', 'Journal of Sport and Health Science'], ['S2755168269', 'Orthopaedic Journal of Sports Medicine'], ['S4210191135', 'BMC Sports Science, Medicine and Rehabilitation'],
+  ['S3207227496', 'Journal of the International Society of Sports Nutrition'], ['S48088588', 'Biology of Sport'], ['S2737250551', 'Journal of Functional Morphology and Kinesiology'],
+  ['S67319095', 'Journal of Exercise Science & Fitness'], ['S4210198904', 'Translational Sports Medicine'], ['S18135458', 'European Journal of Sport Science'],
+  ['S2764675490', 'Open Access Journal of Sports Medicine'], ['S4210193185', 'Sports Medicine and Health Science'], ['S2764899391', 'International Journal of Exercise Science'],
+  ['S10326139', 'Journal of Human Sport and Exercise'], ['S143305869', 'Journal of Athletic Training'],
+];
+export const PHYSIO_JOURNALS = [
+  ['S2764559620', 'International Journal of Sports Physical Therapy'], ['S99546260', 'Journal of Physiotherapy'], ['S4210231741', 'Archives of Physiotherapy'],
+  ['S2764528145', 'South African Journal of Physiotherapy'], ['S7991734', 'Hong Kong Physiotherapy Journal'], ['S4210211889', 'Physiotherapy Quarterly'],
+  ['S2764837154', 'Journal of Exercise Rehabilitation'], ['S194730835', 'Chiropractic & Manual Therapies'], ['S125166392', 'Journal of Physical Therapy Science'],
+];
+export async function journalWorks(list, query = '', { perPage = 30 } = {}) {
+  const ids = list.map(x => x[0]).join('|');
+  const qs = query ? `&search=${encodeURIComponent(query)}` : '';
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},is_oa:true${qs}&sort=publication_date:desc&per-page=${perPage}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`);
+}
 // SportRxiv: sports-science preprints, fetched through the Evidara backend (OSF has no CORS header).
 export async function searchSportRxiv(query, { page = 1 } = {}) {
   if (!CONFIG.apiUrl) throw new Error('SportRxiv needs the Evidara backend');

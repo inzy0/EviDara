@@ -1117,3 +1117,11 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .vp-num { opacity: 1; display: flex; align-items: baseline; gap: 4px; margin-bottom: 4px; }
 .vp-num b { font-size: clamp(32px, 6vw, 88px); line-height: .9; opacity: .32; }
 .vp-num span { font-family: var(--font-body); font-size: clamp(11px, 1.3vw, 15px); font-weight: 700; opacity: .7; letter-spacing: .08em; }
+
+/* ================= v1.6 sources list + journal list ================= */
+.srcgroup { margin: 10px 0 14px; }
+.srcgroup > b { display: block; margin-bottom: 4px; }
+.srcgroup ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.jlist { display: inline; }
+.jlist summary { display: inline; cursor: pointer; text-decoration: underline; }
+.jlist[open] .chips { margin-top: 8px; }

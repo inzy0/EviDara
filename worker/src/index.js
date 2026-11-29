@@ -115,10 +115,10 @@ const xmlText = t => String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&')
   .replace(/\s+/g, ' ').trim();
 const dcAll = (rec, tag) => [...rec.matchAll(new RegExp(`<dc:${tag}[^>]*>([\\s\\S]*?)</dc:${tag}>`, 'g'))].map(m => xmlText(m[1])).filter(Boolean);
-async function putExtItems(env, items) {
+async function putExtItems(env, items, source = 'sportrxiv') {
   for (let i = 0; i < items.length; i += 40) {
     await env.DB.batch(items.slice(i, i + 40).map(it => env.DB.prepare('INSERT OR REPLACE INTO ext_items (source, id, date, title, text, data) VALUES (?1,?2,?3,?4,?5,?6)')
-      .bind('sportrxiv', it.id, it.date || '', it.title, `${it.abstract} ${it.tags.join(' ')} ${it.authors.join(' ')}`.slice(0, 4000), JSON.stringify(it))));
+      .bind(source, it.id, it.date || '', it.title, `${it.abstract} ${it.tags.join(' ')} ${it.authors.join(' ')}`.slice(0, 4000), JSON.stringify(it))));
   }
 }
 async function syncSportRxiv(env) {
@@ -170,6 +170,36 @@ async function syncSportRxiv(env) {
   });
   if (items.length) await putExtItems(env, items);
   await set('sportrxiv-osf', String(pageNo + 1), '', !j.links?.next);
+}
+
+// medRxiv preprints in three categories (sports medicine; rehabilitation medicine & physical therapy; orthopedics).
+// The bioRxiv/medRxiv API returns 30 records per call, so each request advances one category by one page.
+const MED_CATS = ['sports_medicine', 'rehabilitation_medicine_and_physical_therapy', 'orthopedics'];
+async function syncMedrxiv(env) {
+  const day = d => d.toISOString().slice(0, 10);
+  for (const cat of MED_CATS) {
+    const key = 'medrxiv-' + cat;
+    const st = await env.DB.prepare('SELECT * FROM ext_sync WHERE key = ?1').bind(key).first();
+    const fresh = st?.done && (Date.now() - Date.parse(st.at)) < 12 * 3600e3;
+    if (fresh) continue;
+    // window start: first run from medRxiv's launch; refreshes re-read the last week to catch late additions
+    const from = st?.done ? day(new Date(Date.now() - 7 * 864e5)) : (st?.last || '2019-06-01');
+    const cursor = st?.done ? 0 : Number(st?.token || 0);
+    const r = await fetch(`https://api.biorxiv.org/details/medrxiv/${from}/${day(new Date())}/${cursor}?category=${cat}`, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
+    if (!r.ok) return;
+    const j = await r.json();
+    const msg = (j.messages || [])[0] || {};
+    const items = (j.collection || []).map(x => ({ id: x.doi, title: x.title || 'Untitled', authors: String(x.authors || '').split(';').map(a => a.trim()).filter(Boolean).slice(0, 12),
+      date: x.date, year: String(x.date || '').slice(0, 4), abstract: String(x.abstract || '').slice(0, 1500), tags: [x.category].filter(Boolean), doi: x.doi,
+      url: `https://www.medrxiv.org/content/${x.doi}v${x.version}`, license: String(x.license || '').replace(/_/g, '-').toUpperCase(),
+      published_doi: x.published && x.published !== 'NA' ? x.published : null, journal: `medRxiv \u00b7 ${x.category}` }));
+    if (items.length) await putExtItems(env, items, 'medrxiv');
+    const next = cursor + Number(msg.count || items.length || 0);
+    const done = !items.length || next >= Number(msg.total || 0);
+    await env.DB.prepare('INSERT INTO ext_sync (key, token, last, done, at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET token = ?2, last = ?3, done = ?4, at = ?5')
+      .bind(key, done ? null : String(next), from, done ? 1 : 0, new Date().toISOString()).run();
+    return; // one upstream page per request
+  }
 }
 
 // ---------- handlers ----------
@@ -244,16 +274,17 @@ async function route(req, env, url, u) {
   //  - current platform sportrxiv.org (2022+) via its OAI-PMH feed, refreshed incrementally;
   //  - the earlier OSF archive (2017-2021), harvested once.
   // Each request advances the copy by at most one upstream page, so nobody waits for a full harvest.
-  if (p === '/ext/sportrxiv' && M === 'GET') {
+  if (seg[0] === 'ext' && ['sportrxiv', 'medrxiv'].includes(seg[1]) && !seg[2] && M === 'GET') {
+    const source = seg[1];
     await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
-    await syncSportRxiv(env).catch(() => {});
+    await (source === 'sportrxiv' ? syncSportRxiv(env) : syncMedrxiv(env)).catch(() => {});
     const q = clip(url.searchParams.get('q') || '', 120).toLowerCase().trim();
     const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
     const words = q.split(/\s+/).filter(w => w.length > 2).slice(0, 5);
-    const where = words.map((_, i) => `instr(lower(title || ' ' || text), ?${i + 1}) > 0`).join(' AND ') || '1=1';
-    const total = (await env.DB.prepare(`SELECT COUNT(*) n FROM ext_items WHERE source = 'sportrxiv' AND ${where}`).bind(...words).first())?.n || 0;
-    const rows = (await env.DB.prepare(`SELECT data FROM ext_items WHERE source = 'sportrxiv' AND ${where} ORDER BY date DESC LIMIT 20 OFFSET ${(page - 1) * 20}`).bind(...words).all()).results;
-    const st = (await env.DB.prepare(`SELECT key, done, at FROM ext_sync WHERE key LIKE 'sportrxiv-%'`).all()).results;
+    const where = words.map((_, i) => `instr(lower(title || ' ' || text), ?${i + 2}) > 0`).join(' AND ') || '1=1';
+    const total = (await env.DB.prepare(`SELECT COUNT(*) n FROM ext_items WHERE source = ?1 AND ${where}`).bind(source, ...words).first())?.n || 0;
+    const rows = (await env.DB.prepare(`SELECT data FROM ext_items WHERE source = ?1 AND ${where} ORDER BY date DESC LIMIT 20 OFFSET ${(page - 1) * 20}`).bind(source, ...words).all()).results;
+    const st = (await env.DB.prepare(`SELECT key, done, at FROM ext_sync WHERE key LIKE ?1`).bind(source + '-%').all()).results;
     return { total, page, items: rows.map(r => JSON.parse(r.data)), sync: st };
   }
 

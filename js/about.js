@@ -8,6 +8,28 @@ import { loadPosts } from './feed.js';
 
 const view = document.getElementById('view');
 
+// Every external source Evidara reads, grouped, with what it supplies. Keep in step with the feeds in feed.js.
+const SOURCES = [
+  ['Research papers', [
+    ['Europe PMC', 'open-access papers and full text (includes PubMed and PubMed Central)', 'https://europepmc.org'],
+    ['OpenAlex', 'CC0 index of 250M+ works: open-access feed, researchers, institutions, India map', 'https://openalex.org'],
+    ['DOAJ', 'Directory of Open Access Journals — every article fully open access', 'https://doaj.org'],
+    ['Zenodo (CERN)', 'open repository: open-access publications, theses and reports', 'https://zenodo.org'],
+    ['PMC Open Access archive (AWS Open Data)', 'figures from open-access papers', 'https://registry.opendata.aws/ncbi-pmc/'],
+  ]],
+  ['Sports science, sports medicine & physiotherapy', [
+    ['17 open-access sports journals', 'BMJ Open Sport & Exercise Medicine, Sports Medicine – Open, Frontiers in Sports and Active Living, Journal of Sport and Health Science, Orthopaedic Journal of Sports Medicine, European Journal of Sport Science and more (via OpenAlex)', 'https://openalex.org'],
+    ['9 open-access physiotherapy journals', 'International Journal of Sports Physical Therapy, Journal of Physiotherapy, Archives of Physiotherapy and more (via OpenAlex)', 'https://openalex.org'],
+    ['SportRxiv', 'sports-science preprints, CC BY (the full archive, 2017 onwards)', 'https://sportrxiv.org'],
+    ['medRxiv', 'preprints in sports medicine, rehabilitation & physical therapy, and orthopedics', 'https://www.medrxiv.org'],
+    ['ClinicalTrials.gov', 'registered trials, including those still recruiting (US National Library of Medicine, public domain)', 'https://clinicaltrials.gov'],
+  ]],
+  ['Maps & tools', [
+    ['OpenStreetMap', 'map tiles, © OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'],
+    ['pdf.js and Leaflet', 'PDF reading (Apache-2.0) and maps (BSD-2-Clause)', 'https://github.com/mozilla/pdf.js'],
+  ]],
+];
+
 export async function publishWithUs() {
   const posts = await loadPosts();
   const released = posts.filter(p => p.articleId).length;
@@ -57,12 +79,11 @@ export function about() {
       block('What "verified" means', h('p', {}, 'A passed check means the record shows it, for example "not marked retracted". It does not mean the findings are correct. Members are verified by the admin against registration and documents.')),
       block('No invented content', h('p', {}, 'Audio, video and reels never add claims. Signposts like "What did they find?" carry no facts; every content line is a sentence from the source.')),
       block('Patient privacy', h('p', {}, 'No patient data, ever. Every text box, upload and document is screened for identifiers, and anything flagged is refused. The screen is a safety net, not a guarantee.')),
-      block('Data sources & licences', h('ul', {}, h('li', {}, 'Europe PMC (papers, full text)'), h('li', {}, 'OpenAlex, CC0 (researchers, institutions, related works)'), h('li', {}, 'PMC Open Access archive on AWS Open Data (figures)'),
-        h('li', {}, 'OpenStreetMap (map tiles, © contributors)'), h('li', {}, 'pdf.js (Apache-2.0), Leaflet (BSD-2-Clause)')), h('p', { class: 'meta' }, 'Each article\'s own licence governs its reuse.')),
-      block('Free, with daily limits', h('p', {}, 'Everything is free. Making audio, video and images has a daily limit per device that refreshes every day at 05:30 IST.')),
-      block('Your data', h('p', {}, 'Profile, library, drafts and notebook documents stay in your browser until accounts arrive. Nothing is sold or shared.')),
-      block('Roadmap', h('p', {}, 'Next: accounts with Google sign-in, shared discussion, community likes, author media uploads and built-in image generation on a free cloud backend.'),
-        h('a', { class: 'btn small ghost', href: 'https://github.com/inzy0/new-not-nammed-/blob/main/docs/ROADMAP.md', target: '_blank', rel: 'noopener noreferrer' }, 'Read the roadmap ↗')))));
+      block('Data sources & licences', ...SOURCES.map(([group, items]) => h('div', { class: 'srcgroup' }, h('b', {}, group),
+        h('ul', {}, ...items.map(([name, what, url]) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, name), ` — ${what}`))))),
+        h('p', { class: 'meta' }, 'Each article\'s own licence governs its reuse. Preprints are not yet peer reviewed and are labelled so. Subscription-only journals are not listed as sources; their open-access articles still appear through OpenAlex, DOAJ and Europe PMC.')),
+      block('Free to read, listen and watch', h('p', {}, 'Reading, listening and watching are free and unlimited. Generating AI images has a daily limit per member that refreshes every day at 05:30 IST.')),
+      block('Your data', h('p', {}, 'Your account keeps your profile, library and learning credits in sync across devices. Studio documents stay in your browser. Nothing is sold or shared. Rules and terms are on the Terms page.')))));
 }
 
 // First visit: pick your fields and a theme (skippable).
