@@ -1165,6 +1165,7 @@ async function route(req, env, url, u) {
     } catch (e) {
       if (e instanceof Anthropic.RateLimitError) fail(429, 'Evidara AI is busy. Try again in a minute.');
       if (e instanceof Anthropic.AuthenticationError) fail(503, 'Evidara AI key is not valid. The owner needs to update it.');
+      if (e instanceof Anthropic.BadRequestError) fail(503, u.admin ? `Claude API says: ${e.message}` : 'Evidara AI is unavailable right now. Please try again later.');
       if (e instanceof Anthropic.APIError) fail(502, `Evidara AI could not answer (${e.status}).`);
       fail(502, 'Evidara AI could not be reached.');
     }
