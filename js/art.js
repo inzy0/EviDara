@@ -115,24 +115,32 @@ export async function articlePage([id]) {
       } catch { /* skip */ }
     })();
   }
-  // Evidara AI on this one study
-  const aiBox = h('textarea', { rows: 2, maxlength: 600, placeholder: 'Ask about this study, e.g. "Who does this apply to, and what are its limits?"' });
-  const aiOut = h('div', { class: 'aiout' });
-  const aiBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
-    const { online, user, openSignIn } = await import('./backend.js');
-    if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
-    if (!user()) { openSignIn(); return; }
-    if (!it.abstract) { toast('This record has no abstract for the AI to read'); return; }
-    const question = aiBox.value.trim() || `Explain this study at ${level} level: what it asked, how it was done, what it found, how strong the evidence is, and what it means in practice.`;
-    aiBtn.disabled = true; aiOut.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Evidara AI is reading the study…'));
+  // Talk to this study: it answers for its authors, from its own text
+  const { talkPanel } = await import('./talk.js');
+  const talk = talkPanel({ mode: 'study', key: it.id, level,
+    sources: [{ ...it, url: full || extUrl, text: [it.title, it.abstract].filter(Boolean).join(' ') }],
+    title: 'Talk to this study',
+    intro: 'Ask the study anything. It answers on behalf of its authors, only from what the paper reports (here: its abstract; papers in Europe PMC are read in full on their page). It says so when the paper does not report something.',
+    starters: ['What did you find, in two sentences?', 'Who took part, and how were they selected?', 'What are the limitations of your study?', 'How should a clinician or coach use this?', 'What should be studied next?'] });
+  levelSeg.addEventListener('click', () => talk.setLevel(level));
+  // Read next: related studies (OpenAlex), each opening in Evidara
+  const readNext = h('div', { class: 'card readnext' }, h('h3', {}, 'Read next'), h('div', { class: 'meta' }, 'Finding related studies…'));
+  (async () => {
     try {
-      const r = await A.askAI(question, [{ title: it.title, journal: it.journal, year: it.year, doi: it.doi, text: String(it.abstract).slice(0, 1800) }], 'standard', level);
-      const { renderAnswer } = await import('./hub.js');
-      aiOut.replaceChildren(renderAnswer(r.answer, [{ ...it, url: full || extUrl }]), h('div', { class: 'meta' }, `AI explanation by ${r.model}${r.cached ? ' · from cache' : ''}. It can make mistakes: check the paper.`));
-    } catch (e) { aiOut.replaceChildren(h('div', { class: 'note' }, e.message)); }
-    aiBtn.disabled = false;
-  } }, 'Explain with Evidara AI');
-
+      let list = [];
+      if ((meta.related_works || []).length) {
+        const ids = meta.related_works.slice(0, 8).map(x => String(x).split('/').pop()).join('|');
+        list = (await (await fetch(A.oaUrl(`https://api.openalex.org/works?filter=openalex:${ids}&select=id,display_name,doi,publication_year,primary_location,ids&per-page=8`))).json()).results || [];
+      } else if (it.title) {
+        list = ((await (await fetch(A.oaUrl(`https://api.openalex.org/works?search=${encodeURIComponent(it.title.split(/[:.?]/)[0].slice(0, 120))}&filter=is_oa:true&per-page=8&select=id,display_name,doi,publication_year,primary_location,ids`))).json()).results || []).filter(w => w.display_name !== it.title);
+      }
+      if (!list.length) { readNext.remove(); return; }
+      readNext.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Related studies to keep building your understanding. Each opens here in Evidara.'),
+        h('ol', { class: 'readlist' }, ...list.map(w => { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; const pmc = w.ids?.pmcid ? String(w.ids.pmcid).split('/').pop() : null;
+          const href = articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, inside: pmc, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: [], dbs: ['OpenAlex'] });
+          return h('li', {}, h('a', { href }, w.display_name), h('span', { class: 'meta' }, ` · ${w.primary_location?.source?.display_name || ''} ${w.publication_year || ''}`)); })));
+    } catch { readNext.remove(); }
+  })();
   view.replaceChildren(h('article', { class: 'section narrow artpage' },
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, it.design), it.preprint ? h('span', { class: 'chip warn' }, 'Preprint: not yet peer reviewed') : h('span', { class: 'oachip' }, 'Open access'),
@@ -148,7 +156,6 @@ export async function articlePage([id]) {
       h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(location.href) }, icon('share', 16), ' Share')),
     h('div', { class: 'rhead', style: 'margin-top:18px' }, h('h2', {}, 'Understand this study'), levelSeg),
     h('p', { class: 'meta' }, 'Easy is one paragraph; Intermediate walks through aim, methods, findings and strength; Advanced lays out the whole abstract with numbers, a quality checklist, impact and related studies. All quoted from the source, no AI.'),
-    body,
-    h('div', { class: 'card', style: 'margin-top:18px' }, h('div', { class: 'rhead' }, h('h3', {}, 'Explain with Evidara AI'), h('span', { class: 'chip' }, 'uses the level above')), aiBox, h('div', { class: 'row' }, aiBtn), aiOut)));
+    body, talk, readNext));
   draw();
 }

@@ -7,6 +7,7 @@ import { online, user } from './backend.js';
 import { articleHref, enlarge } from './art.js';
 import { sections as absSections, numbers as absNumbers, appraisal as absAppraisal, LEVEL_NOTE } from './study.js';
 import { directoryPanel } from './directory.js';
+import { talkPanel } from './talk.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -118,7 +119,7 @@ export async function hubPage() {
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const A = await import('./api.js');
   const picked = new Set();
-  let mode = 'any', items = [], selected = new Set(), aiBox = null, aiSend = null;
+  let mode = 'any', items = [], selected = new Set(), aiPanel = null;
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Your topic, e.g. "hamstring injury" or "concussion in rugby" (or pick umbrella topics below)', value: params.get('q') || '', 'aria-label': 'Topic' });
   const srcBoxes = A.ALL_SOURCES.map(([id, name]) => { const c = h('input', { type: 'checkbox', checked: true, value: id }); return [c, h('label', { class: 'chip pick' }, c, ' ' + name)]; });
   const umb = h('div', { class: 'umbrellas' }, ...UMBRELLAS.map(([group, list]) => h('div', { class: 'umbgroup' }, h('b', {}, group),
@@ -145,7 +146,7 @@ export async function hubPage() {
     items = await A.searchAll(expr, { sources: srcs, onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
     selected = new Set(items.slice(0, 40).map(x => x.id));
     drawResults();
-    if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiBox) { aiBox.value = q.value.trim(); aiSend.click(); ai.scrollIntoView({ behavior: 'smooth' }); } }
+    if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
   }
   const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
   [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => drawList()));
@@ -243,27 +244,13 @@ export async function hubPage() {
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function drawAI(sel) {
-    const srcs = sel.filter(x => x.abstract).slice(0, 12);
-    const box = h('textarea', { rows: 3, maxlength: 800, placeholder: 'Ask about these articles, e.g. "What does the evidence say about eccentric training for hamstring injury prevention?"' });
-    const out = h('div', { class: 'aiout' });
-    let depth = 'standard';
-    const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard · Sonnet 5.5'], ['deep', 'Deep analysis · Opus 5.5']].map(([k, l]) => h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, l)));
-    const send = h('button', { class: 'btn', type: 'button', onclick: async () => {
-      if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
-      if (!user()) { const b = await import('./backend.js'); b.openSignIn(); return; }
-      if (box.value.trim().length < 8) { toast('Ask a full question'); return; }
-      send.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Evidara AI is reading the selected articles…'));
-      try {
-        const r = await A.askAI(box.value.trim(), srcs.map(x => ({ title: x.title, journal: x.journal, year: x.year, doi: x.doi, text: x.abstract.slice(0, 1800) })), depth, level);
-        out.replaceChildren(renderAnswer(r.answer, srcs), h('div', { class: 'meta' }, `${r.depth === 'deep' ? 'Deep analysis' : 'AI answer'} at ${r.level || level} level by ${r.model} from ${r.sources} selected articles${r.cached ? ' · from cache' : ''}${r.engine === 'workers-ai' ? ' · free engine: double-check citations against the papers' : ''}. AI can make mistakes: check the papers before relying on it.`));
-      } catch (e) { out.replaceChildren(h('div', { class: 'note' }, e.message)); }
-      send.disabled = false;
-    } }, 'Ask Evidara AI');
-    aiBox = box; aiSend = send;
-    ai.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Ask Evidara AI'), h('span', { class: 'chip' }, `${level} level`)),
-      h('p', { class: 'meta' }, `Answers only from the ${srcs.length} selected articles that have abstracts, with numbered citations. For professionals; not advice for an individual.`),
-      box, h('div', { class: 'row' }, depthSeg, send), h('p', { class: 'meta' }, 'Answers follow the level chosen above (easy, intermediate, advanced). Standard uses Claude Sonnet 5.5, deep analysis Claude Opus 5.5 (3 a day); when Claude is unavailable, the free Llama 3.3 70B engine answers instead.'), out,
-      srcs.length ? h('details', {}, h('summary', {}, 'Sources sent to the AI'), h('ol', {}, ...srcs.map(x => h('li', {}, x.title)))) : null));
+    const srcs = sel.filter(x => x.abstract).slice(0, 12).map(x => ({ ...x, text: x.abstract.slice(0, 1800) }));
+    const topic = (q.value.trim() || 'the selected studies').slice(0, 80);
+    aiPanel = talkPanel({ mode: 'review', sources: srcs, key: srcs.map(x => x.id).join('|').slice(0, 300), level, postable: true,
+      title: 'Discuss these studies with Evidara AI',
+      intro: `A systematic-review style conversation over the ${srcs.length} selected studies that have abstracts. It cites them as [1], [2]. Ask, challenge, compare, then post your synthesis or idea to Evidara for others to discuss. For professionals; not advice for an individual.`,
+      starters: [`Summarise what these studies show about ${topic}, like a systematic review`, 'Critique the methods: which studies are strongest and weakest, and why?', 'What are the main limitations and risks of bias?', 'Where are the gaps in this evidence?', 'Build a testable research idea from these gaps (population, intervention, comparison, outcome, design)'] });
+    ai.replaceChildren(aiPanel, srcs.length ? h('details', { class: 'card' }, h('summary', {}, `The ${srcs.length} studies in this discussion`), h('ol', {}, ...srcs.map(x => h('li', {}, h('a', { href: articleHref(x) }, x.title))))) : null);
   }
   function downloadReport({ topic, sel, tiles, charts, cons, findings, hierarchy }) {
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Evidara research report</title><meta name="viewport" content="width=device-width,initial-scale=1">

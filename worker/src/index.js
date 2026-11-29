@@ -204,6 +204,15 @@ async function syncMedrxiv(env) {
   }
 }
 
+// Split the trailing "Next questions:" list off an AI answer.
+function splitFollowups(text) {
+  const t = String(text || '');
+  const m = t.match(/\n\s*\**\s*(?:#+\s*)?Next questions\s*:?\**\s*\n([\s\S]*)$/i);
+  if (!m) return { answer: t.trim(), followups: [] };
+  const followups = m[1].split('\n').map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/\*\*/g, '').trim()).filter(l => l.length > 6).slice(0, 4);
+  return { answer: t.slice(0, m.index).trim(), followups };
+}
+
 // ---------- handlers ----------
 async function route(req, env, url, u) {
   const p = url.pathname, M = req.method;
@@ -1129,32 +1138,52 @@ async function route(req, env, url, u) {
     if (question.length < 8) fail(400, 'Ask a full question');
     if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
     const level = ['easy', 'intermediate', 'advanced'].includes(b.level) ? b.level : 'intermediate';
-    const srcs = (Array.isArray(b.sources) ? b.sources : []).slice(0, 12).map((x, i) => ({
+    // Modes: 'answer' (question over the selected articles), 'study' (the article speaks for its authors, multi-turn,
+    // may include full text), 'review' (systematic-review style discussion over several articles, multi-turn).
+    const mode = ['study', 'review'].includes(b.mode) ? b.mode : 'answer';
+    const rawSrcs = (Array.isArray(b.sources) ? b.sources : []).slice(0, 12);
+    const perSource = mode === 'study' && rawSrcs.length === 1 ? 14000 : 1800;
+    const srcs = rawSrcs.map((x, i) => ({
       n: i + 1, title: clip(x.title, 300), journal: clip(x.journal, 120), year: clip(x.year, 8), doi: clip(x.doi, 120),
-      text: clip(String(x.text || '').replace(/\s+/g, ' '), 1800) }));
+      text: clip(String(x.text || '').replace(/[ \t]+/g, ' '), perSource) }));
+    // Earlier turns of this conversation (alternating user/assistant, newest last), trimmed.
+    const history = (Array.isArray(b.history) ? b.history : []).slice(-8).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: clip(String(m.content || ''), 2500) })).filter(m => m.content.trim());
+    while (history.length && history[0].role !== 'user') history.shift();
     if (!srcs.length) fail(400, 'Select at least one article to ask about');
     const deep = b.depth === 'deep';
     const claudeModel = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
-    const key = await sha256([deep ? 'deep' : 'std', level, question.toLowerCase(), ...srcs.map(x => x.doi || x.title)].join('|'));
+    const key = await sha256([deep ? 'deep' : 'std', level, mode, question.toLowerCase(), JSON.stringify(history), ...srcs.map(x => x.doi || x.title)].join('|'));
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
-    if (hit) return { answer: hit.answer, model: hit.model, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level };
+    if (hit) { const sp = splitFollowups(hit.answer); return { answer: sp.answer, followups: sp.followups, model: hit.model, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level, mode }; }
     const day = now().slice(0, 10);
     if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
     if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
     if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
-    const words = deep ? 800 : 450;
+    const words = mode === 'study' ? (deep ? 500 : 300) : mode === 'review' ? (deep ? 800 : 500) : (deep ? 800 : 450);
     const levelText = { easy: 'Write for a student or a coach: plain words, explain any technical term in brackets.',
       intermediate: 'Write for a practising clinician: clear and practical.',
       advanced: 'Write for a researcher: precise, with designs, sample sizes, effect estimates and statistical detail where the sources give them.' }[level];
-    const system = 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
+    const next = ' End with a line "Next questions:" followed by exactly three short follow-up questions a reader could ask next, one per line starting with "- ".';
+    const studySystem = 'You are the research article below, speaking on behalf of its authors in the first person plural ("we recruited", "we found"). ' +
+      'Answer ONLY from the article text provided (title, abstract and any full-text sections). Quote numbers exactly as written and name the section or table they come from when you can. ' +
+      'If the article does not report something, say "Our paper does not report that." and say what the reader could look for instead. Never invent results, numbers or references. ' +
+      'Be candid about the study\'s limitations when asked. This is a discussion for professionals, not advice for an individual patient or athlete. ' +
+      `Keep answers focused, up to ${words} words, in plain paragraphs or short bullets. ` + levelText + next;
+    const reviewSystem = 'You are Evidara AI, leading a systematic-review style discussion of the numbered studies below with a healthcare or sports-science professional. ' +
+      'Use ONLY these studies. Cite every claim with its source number in square brackets, like [2] or [1, 3]. ' +
+      'Depending on what the user asks, you synthesise findings, compare designs and populations, critique methods, list limitations and risk of bias, identify evidence gaps, and propose testable research ideas (state population, intervention or exposure, comparison, outcome and design). ' +
+      'Separate what the studies show from your own suggestions, and label suggestions as ideas. Never invent studies, numbers or citations. ' +
+      `Use short headings where useful, up to ${words} words. ` + levelText + next;
+    const system = mode === 'study' ? studySystem : mode === 'review' ? reviewSystem : 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
       'Answer ONLY from the numbered sources the user provides (titles and abstracts of open-access articles). ' +
       'Cite every claim with its source number in square brackets, like [2] or [1, 3]. ' +
       'If the sources do not answer the question, say so plainly and say what kind of study would. Never invent studies, numbers or citations. ' +
       'This is evidence for professionals, not advice for an individual patient or athlete. ' +
       `Give a detailed, well-organised answer of up to ${words} words using these short headings: Summary; What the studies did; What they found; Strength of the evidence; Gaps and cautions; Practical takeaways. ` +
-      (deep ? 'This is a deep analysis: compare the studies against each other, point out where they agree or conflict, and grade the overall certainty of the evidence. ' : '') + levelText;
+      (deep ? 'This is a deep analysis: compare the studies against each other, point out where they agree or conflict, and grade the overall certainty of the evidence. ' : '') + levelText + next;
     const docs = srcs.map(x => `[${x.n}] ${x.title} (${[x.journal, x.year].filter(Boolean).join(', ')}${x.doi ? ', doi:' + x.doi : ''})\n${x.text || '(no abstract available)'}`).join('\n\n');
-    const userMsg = `Sources:\n\n${docs}\n\nQuestion: ${question}`;
+    const sourcesBlock = (mode === 'study' ? 'The article:\n\n' : 'Sources:\n\n') + docs;
+    const convo = [...history, { role: 'user', content: question }];
     let answer = '', model = '', engine = '', usage = {};
     // 1) Claude, unless it failed in the last 10 minutes (no credit, bad key, outage)
     if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
@@ -1165,8 +1194,8 @@ async function route(req, env, url, u) {
           model: claudeModel, max_tokens: deep ? 6000 : 4000,
           ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
           output_config: { effort: deep ? 'medium' : 'low' },
-          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-          messages: [{ role: 'user', content: userMsg }],
+          system: [{ type: 'text', text: system }, { type: 'text', text: sourcesBlock, cache_control: { type: 'ephemeral' } }],
+          messages: convo,
         });
         if (response.stop_reason !== 'refusal') {
           answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
@@ -1181,7 +1210,7 @@ async function route(req, env, url, u) {
     if (!answer && env.AI) {
       try {
         const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
-          messages: [{ role: 'system', content: system }, { role: 'user', content: userMsg }], max_tokens: deep ? 1800 : 1100, temperature: 0.2 });
+          messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
         answer = String(out?.response || '').trim(); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)'; engine = 'workers-ai';
         usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
@@ -1189,7 +1218,8 @@ async function route(req, env, url, u) {
     if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u.id, question, answer, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
-    return { answer, model, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
+    const sp = splitFollowups(answer);
+    return { answer: sp.answer, followups: sp.followups, mode, model, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
   if (p === '/ai/usage' && M === 'GET') {

@@ -1,0 +1,97 @@
+// Conversations with research: talk to one study (it answers for its authors, from its own text) or discuss many
+// studies like a systematic review (critique, limitations, gaps, ideas), then post the result to Evidara.
+// Multi-turn; follow-up questions after every reply; the conversation survives navigating away (sessionStorage).
+import { h, toast } from './util.js';
+
+const store = { get: k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } } };
+const plain = t => String(t || '').replace(/^#+\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*[-*•]\s+/gm, '• ').trim();
+
+// opts: { mode: 'study'|'review', sources: [{title, journal, year, doi, text, id, url, inside}], key, title, intro, starters: [], postable }
+export function talkPanel(opts) {
+  const { mode, sources, key, title, intro, starters = [], postable = false } = opts;
+  const skey = `evd:talk:${mode}:${key}`;
+  let history = store.get(skey) || [];          // [{role, content, meta?, followups?}]
+  let depth = 'standard', level = opts.level || 'intermediate', busy = false;
+  const log = h('div', { class: 'talklog', 'aria-live': 'polite' });
+  const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
+  const sendB = h('button', { class: 'btn', type: 'button', onclick: () => ask(input.value) }, mode === 'study' ? 'Ask the study' : 'Send');
+  const startersEl = h('div', { class: 'chips talkstarters' });
+  const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard'], ['deep', 'Deep (Opus)']].map(([k, l]) =>
+    h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l)));
+  const postB = postable ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => postSheet() }, 'Post to Evidara') : null;
+  const clearB = h('button', { class: 'linkbtn', type: 'button', onclick: () => { history = []; store.set(skey, history); draw(); } }, 'Clear conversation');
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
+
+  async function draw() {
+    const { renderAnswer } = await import('./hub.js');
+    log.replaceChildren(...history.map((m, i) => m.role === 'user'
+      ? h('div', { class: 'bubble me' }, m.content)
+      : h('div', { class: 'bubble ai' }, renderAnswer(m.content, sources),
+          m.meta ? h('div', { class: 'meta' }, m.meta) : null,
+          i === history.length - 1 && m.followups?.length ? h('div', { class: 'chips followups' }, h('span', { class: 'meta' }, 'Ask next:'), ...m.followups.map(f => h('button', { type: 'button', class: 'chip pick', onclick: () => ask(f) }, f))) : null)));
+    startersEl.hidden = history.length > 0;
+    if (postB) postB.hidden = !history.some(m => m.role === 'assistant');
+    clearB.hidden = !history.length;
+  }
+  startersEl.append(...starters.map(s => h('button', { type: 'button', class: 'chip pick', onclick: () => ask(s) }, s)));
+
+  async function ask(text) {
+    const q = String(text || '').trim();
+    if (busy) return;
+    if (q.length < 4) { toast('Type a question'); return; }
+    const { online, user, openSignIn } = await import('./backend.js');
+    if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
+    if (!user()) { openSignIn(); return; }
+    if (!sources.some(s => s.text)) { toast('These articles have no text the AI can read'); return; }
+    busy = true; sendB.disabled = true; input.value = '';
+    const prior = history.map(m => ({ role: m.role, content: m.content }));
+    history.push({ role: 'user', content: q }); draw();
+    const wait = h('div', { class: 'bubble ai' }, h('span', { class: 'spinner' }), mode === 'study' ? ' The study is answering…' : ' Evidara AI is reading the studies…');
+    log.append(wait); wait.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      const A = await import('./api.js');
+      const r = await A.askAI(q, sources.map(s => ({ title: s.title, journal: s.journal, year: s.year, doi: s.doi, text: s.text })), depth, level, { mode, history: prior });
+      history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
+        meta: `${r.model}${r.cached ? ' · from cache' : ''}${r.engine === 'workers-ai' ? ' · free engine: check citations against the paper' : ''}` });
+    } catch (e) { history.pop(); toast(e.message); input.value = q; }
+    store.set(skey, history); busy = false; sendB.disabled = false; draw();
+  }
+
+  // Turn the discussion into a member post others can comment on and build from.
+  function postSheet() {
+    const lastA = [...history].reverse().find(m => m.role === 'assistant');
+    const lastQ = [...history].reverse().find(m => m.role === 'user');
+    const srcList = sources.slice(0, 12).map((s, i) => `[${i + 1}] ${s.title}${s.doi ? ' doi:' + s.doi : ''}`).join('\n');
+    const titleIn = h('input', { type: 'text', maxlength: 120, value: lastQ ? lastQ.content.slice(0, 120) : (title || 'Research idea') });
+    const body = h('textarea', { rows: 12, maxlength: 2200 });
+    body.value = `${plain(lastA?.content || '')}\n\nSources:\n${srcList}\n\n(Drafted with Evidara AI from the sources above; edited and posted by me.)`.slice(0, 2150);
+    const tags = h('input', { type: 'text', value: '#idea #evidence', placeholder: '#tags' });
+    const ok = h('input', { type: 'checkbox' });
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Post to Evidara' });
+    const close = () => m.remove();
+    m.append(h('div', { class: 'modal-card glass' }, h('div', { class: 'rhead' }, h('h2', {}, 'Post to Evidara'), h('button', { class: 'btn ghost small', type: 'button', onclick: close }, 'Close')),
+      h('p', { class: 'meta' }, 'Share your synthesis, critique or idea so other members can discuss and build on it. Edit it so it says what you mean; it is posted under your name and labelled as drafted with AI.'),
+      h('label', { class: 'f' }, 'Title', titleIn), h('label', { class: 'f' }, 'Post', body), h('label', { class: 'f' }, 'Tags', tags),
+      h('label', { class: 'row agree' }, ok, 'I have checked this against the studies, and no patient can be identified'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+        if (!ok.checked) { toast('Please confirm the check first'); return; }
+        try {
+          const { api } = await import('./backend.js');
+          const caption = `${titleIn.value.trim()}\n\n${body.value.trim()}`.slice(0, 2200);
+          const tg = (tags.value.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)).concat(['evidara-ai']).slice(0, 8);
+          const r = await api('/mposts', { method: 'POST', body: { kind: 'thought', caption, tags: tg, noPatients: true } });
+          toast('Posted. Members can now discuss it.'); close(); location.hash = `#mp/${r.id}`;
+        } catch (e) { toast(e.message); }
+      } }, 'Post'))));
+    m.addEventListener('click', e => { if (e.target === m) close(); });
+    document.body.append(m);
+  }
+
+  const el = h('div', { class: 'card talk' },
+    h('div', { class: 'rhead' }, h('h3', {}, title || (mode === 'study' ? 'Talk to this study' : 'Discuss these studies')), h('div', { class: 'row' }, depthSeg, clearB)),
+    intro ? h('p', { class: 'meta' }, intro) : null,
+    log, startersEl, h('div', { class: 'talkinput' }, input, h('div', { class: 'row' }, sendB, postB)));
+  el.ask = ask; el.setLevel = l => { level = l; };
+  draw();
+  return el;
+}

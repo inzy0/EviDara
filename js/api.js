@@ -130,23 +130,38 @@ function parseJats(xml) {
     return { id: f.getAttribute('id') || '', label: text(f.querySelector('label')), caption: text(f.querySelector('caption')),
       href: g ? (g.getAttributeNS(XLINK, 'href') || g.getAttribute('xlink:href') || '') : '' };
   };
-  const parasOf = el => kids(el, 'p').map(text).filter(Boolean);
+  // Paragraph text without floating objects (some journals put tables and figures inside <p>).
+  const ptext = p => { const c = p.cloneNode(true); c.querySelectorAll('table-wrap, fig, disp-formula, table, graphic').forEach(n => n.remove()); return text(c); };
+  // A table as rows of cells, keeping header rows and merged cells; tables published as images keep their graphic.
+  const tableOf = tw => {
+    const cell = c => ({ t: text(c), h: c.tagName === 'th', cs: Number(c.getAttribute('colspan')) || 1, rs: Number(c.getAttribute('rowspan')) || 1 });
+    const tbl = tw.querySelector('table');
+    const head = tbl ? Array.from(tbl.querySelectorAll('thead > tr')).map(r => Array.from(r.children).filter(c => /^t[hd]$/.test(c.tagName)).map(cell)) : [];
+    const bodyRows = tbl ? Array.from(tbl.querySelectorAll('tbody > tr')) : [];
+    const rows = (bodyRows.length ? bodyRows : (tbl ? Array.from(tbl.querySelectorAll('tr')).filter(r => !r.closest('thead')) : [])).map(r => Array.from(r.children).filter(c => /^t[hd]$/.test(c.tagName)).map(cell));
+    const g = tw.querySelector(':scope > graphic, graphic');
+    return { id: tw.getAttribute('id') || '', label: text(tw.querySelector('label')), caption: text(tw.querySelector('caption')),
+      foot: text(tw.querySelector('table-wrap-foot')), head, rows,
+      href: !tbl && g ? (g.getAttributeNS(XLINK, 'href') || g.getAttribute('xlink:href') || '') : '' };
+  };
+  const parasOf = el => kids(el, 'p').map(ptext).filter(Boolean);
   const secs = root => {
     const out = [];
     if (!root) return out;
     const top = kids(root, 'sec');
     if (!top.length) {
-      const paras = Array.from(root.querySelectorAll('p')).map(text).filter(Boolean);
-      if (paras.length) out.push({ title: 'Text', paras, subs: [], figs: Array.from(root.querySelectorAll('fig')).map(figOf), text: paras.join(' ') });
+      const paras = Array.from(root.querySelectorAll('p')).filter(p => !p.closest('table-wrap, fig')).map(ptext).filter(Boolean);
+      if (paras.length) out.push({ title: 'Text', paras, subs: [], figs: Array.from(root.querySelectorAll('fig')).map(figOf), tables: Array.from(root.querySelectorAll('table-wrap')).map(tableOf), text: paras.join(' ') });
       return out;
     }
     for (const s of top) {
       const title = text(s.querySelector(':scope > title')) || 'Section';
       const paras = parasOf(s);
-      const subs = kids(s, 'sec').map(ss => ({ title: text(ss.querySelector(':scope > title')), paras: Array.from(ss.querySelectorAll('p')).map(text).filter(Boolean) })).filter(x => x.paras.length);
+      const subs = kids(s, 'sec').map(ss => ({ title: text(ss.querySelector(':scope > title')), paras: Array.from(ss.querySelectorAll('p')).filter(p => !p.closest('table-wrap, fig')).map(ptext).filter(Boolean) })).filter(x => x.paras.length);
       const figs = Array.from(s.querySelectorAll('fig')).map(figOf);
+      const tables = Array.from(s.querySelectorAll('table-wrap')).map(tableOf);
       const all = [...paras, ...subs.flatMap(x => x.paras)];
-      if (all.length || figs.length) out.push({ title, paras, subs, figs, text: all.join(' ') });
+      if (all.length || figs.length || tables.length) out.push({ title, paras, subs, figs, tables, text: all.join(' ') });
     }
     return out;
   };
@@ -161,7 +176,7 @@ function parseJats(xml) {
     abstract: absEl ? secs(absEl).map(s => ({ title: s.title === 'Text' ? 'Abstract' : s.title, text: s.text })) : [],
     sections: body,
     figures: Array.from(xml.querySelectorAll('fig')).map(figOf),
-    tables: Array.from(xml.querySelectorAll('table-wrap')).map(t => ({ label: text(t.querySelector('label')), caption: text(t.querySelector('caption')) })),
+    tables: Array.from(xml.querySelectorAll('table-wrap')).map(tableOf),
     affs: Array.from(xml.querySelectorAll('article-meta aff')).map(a => text(a).replace(/^\d+\s*/, '')).filter(Boolean),
     keywords: Array.from(xml.querySelectorAll('article-meta kwd')).map(text).filter(Boolean),
     funding: text(xml.querySelector('funding-group')) || pick(/funding|financial support/i),
@@ -480,10 +495,10 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
 }
 // Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
-export async function askAI(question, sources, depth = 'standard', level = 'intermediate') {
+export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [] } = {}) {
   if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
   const { api } = await import('./backend.js');
-  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level } });
+  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level, mode, history } });
 }
 
 // Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).

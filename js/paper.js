@@ -8,6 +8,7 @@ import { figImg, pdfUrl, figCandidates } from './figures.js';
 import { videoPlayer, paperSlides } from './vplayer.js';
 import { idb } from './idb.js';
 import { completed } from './learning.js';
+import { richPara, tableEl } from './readerfmt.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
@@ -18,7 +19,7 @@ import { authorChips, likes, share, saveToLibrary, toggleLike, refreshLikeCounts
 import { online, user, api, requireVerified } from './backend.js';
 
 const view = document.getElementById('view');
-const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
+const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
 
 export async function paper([key, tabArg]) {
   view.replaceChildren(spinner('Loading paper'));
@@ -71,14 +72,14 @@ export async function paper([key, tabArg]) {
   };
   const draw = () => {
     body.replaceChildren();
-    ({ overview, read, figures, authors, discuss })[tab](body, ctx);
+    ({ overview, read, talk, figures, authors, discuss })[tab](body, ctx);
   };
   drawRail();
   ctx.loadFull = async () => {
     ctx.fullErr = null; ctx.full = null;
     try { ctx.full = await getFullText(a.pmcid); } catch (e) { ctx.fullErr = e.message; }
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
-    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss') draw(); }
+    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && !(tab === 'talk' && ctx.talkEl)) draw(); }
   };
   if (a.pmcid && a.hasFullText) { draw(); await ctx.loadFull(); }
   else { ctx.fullErr = 'This record has no open full text in Europe PMC.'; draw(); }
@@ -277,17 +278,61 @@ function read(box, ctx) {
   const doc = h('article', { class: 'reader' });
   const sid = i => `sec-${i}`;
   if (ctx.abs.length) { toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-abs')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Abstract'));
-    doc.append(h('section', { id: 'sec-abs' }, h('h2', {}, 'Abstract'), ...ctx.abs.map(s => [s.title !== 'Abstract' ? h('h4', {}, s.title) : null, h('p', {}, s.text)]))); }
+    doc.append(h('section', { id: 'sec-abs' }, h('h2', {}, 'Abstract'), ...ctx.abs.map(s => [s.title !== 'Abstract' ? h('h4', {}, s.title) : null, richPara(s.text, doc)]))); }
+  const placed = new Set();
+  const tableImg = t => figImg(a.pmcid, { href: t.href, label: t.label, caption: t.caption });
   full.sections.forEach((s, i) => {
     toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#' + sid(i))?.scrollIntoView({ behavior: 'smooth' }); } }, s.title));
-    doc.append(h('section', { id: sid(i) }, h('h2', {}, s.title), ...s.paras.map(p => h('p', {}, p)),
-      ...s.subs.map(ss => [ss.title ? h('h3', {}, ss.title) : null, ...ss.paras.map(p => h('p', {}, p))]),
-      ...s.figs.filter(f => f.href).map(f => h('figure', { class: 'rfigure' }, figImg(a.pmcid, f), h('figcaption', {}, h('b', {}, f.label || 'Figure'), ' ', f.caption)))));
+    const tbls = (s.tables || []).filter(t => { const k = t.id || t.label + t.caption; if (placed.has(k)) return false; placed.add(k); return true; });
+    doc.append(h('section', { id: sid(i) }, h('h2', {}, s.title), ...s.paras.map(p => richPara(p, doc)),
+      ...s.subs.map(ss => [ss.title ? h('h3', {}, ss.title) : null, ...ss.paras.map(p => richPara(p, doc))]),
+      ...tbls.map(t => tableEl(t, tableImg)),
+      ...s.figs.filter(f => f.href).map(f => { const n = (f.label.match(/(S?\d+)/) || [])[1]; return h('figure', { class: 'rfigure', id: n ? 'fig-' + n : undefined }, figImg(a.pmcid, f), h('figcaption', {}, h('b', {}, f.label || 'Figure'), ' ', f.caption)); })));
   });
-  if (full.tables.length) doc.append(h('section', {}, h('h2', {}, 'Tables'), h('p', { class: 'meta' }, 'Tables are listed by caption. Open the PDF or Europe PMC to see them in full.'),
-    ...full.tables.map(t => h('p', {}, h('b', {}, t.label || 'Table'), ' ', t.caption))));
+  const orphans = full.tables.filter(t => !placed.has(t.id || t.label + t.caption));
+  if (orphans.length) { toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-tables')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Tables'));
+    doc.append(h('section', { id: 'sec-tables' }, h('h2', {}, 'Tables'), ...orphans.map(t => tableEl(t, tableImg)))); }
   doc.append(h('p', { class: 'note' }, `Full text from Europe PMC under ${reuse(a).label}. Shown as written; nothing summarised or changed.`));
   box.append(h('div', { class: 'readwrap' }, toc, doc));
+}
+
+// ---------- Talk to this study (whole paper when the full text is available) ----------
+function paperText(ctx) {
+  const { a, full } = ctx;
+  const parts = [a.title, ...ctx.abs.map(s => `${s.title}: ${s.text}`)];
+  if (full) {
+    // Results and discussion first so the most useful text fits; then methods, then the rest; tables as text.
+    const rank = t => /result|finding/i.test(t) ? 0 : /discussion|conclu|limitation/i.test(t) ? 1 : /method|material|design|participant|statistic/i.test(t) ? 2 : 3;
+    const secs = full.sections.slice().sort((x, y) => rank(x.title) - rank(y.title));
+    for (const s of secs) parts.push(`## ${s.title}\n${s.text}`);
+    for (const t of full.tables) { if (!t.rows.length) continue;
+      const rows = [...t.head, ...t.rows].slice(0, 25).map(r => r.map(c => c.t).join(' | ')).join('\n');
+      parts.push(`## ${t.label} ${t.caption}\n${rows}`); }
+  }
+  return parts.join('\n\n');
+}
+async function talk(box, ctx) {
+  const { a } = ctx;
+  if (!ctx.full && !ctx.fullErr) { box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading the full text so the study can answer from all of it… (Europe PMC can take up to a minute)')); return; }
+  if (!ctx.talkEl) {
+    const { talkPanel } = await import('./talk.js');
+    const k = keyOf(a);
+    ctx.talkEl = talkPanel({ mode: 'study', key: k,
+      sources: [{ id: k, inside: k, title: a.title, journal: a.journal, year: a.year, doi: a.doi, text: paperText(ctx) }],
+      title: 'Talk to this study',
+      intro: ctx.full ? 'Ask the paper anything. It answers on behalf of its authors from the whole paper you can read in "Read paper" (methods, results, discussion and tables), and says so when something is not reported.'
+        : 'Ask the paper anything. It answers on behalf of its authors from the abstract (the full text is not available for this record).',
+      starters: ['What did you find, in plain words?', 'Walk me through your methods and participants.', 'What do the main numbers and tables show?', 'What are your limitations and risks of bias?', 'How should a clinician or coach apply this?', 'What should researchers study next?'] });
+    ctx.readNext = h('div', { class: 'card readnext' }, h('h3', {}, 'Read next'), h('div', { class: 'meta' }, 'Finding related studies…'));
+    if (a.doi) relatedPapers(a.doi).then(rs => {
+      if (!rs?.length) { ctx.readNext.remove(); return; }
+      ctx.readNext.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Related studies to keep building your understanding.'),
+        h('ol', { class: 'readlist' }, ...rs.slice(0, 8).map(w => { const key = w.pmcid || (w.pmid ? 'MED:' + w.pmid : null);
+          const href = key ? `#paper/${encodeURIComponent(key)}` : (w.doi ? `#article/${encodeURIComponent('doi:' + w.doi.toLowerCase())}` : '#');
+          return h('li', {}, h('a', { href }, w.title), h('span', { class: 'meta' }, ` · ${w.year || ''}`)); })));
+    }).catch(() => ctx.readNext.remove()); else ctx.readNext.remove();
+  }
+  box.append(ctx.talkEl, ctx.readNext);
 }
 
 // ---------- Figures ----------
