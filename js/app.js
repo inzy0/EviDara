@@ -13,6 +13,7 @@ import { admin } from './admin.js';
 import { termsPage } from './terms.js';
 import { helpPage } from './help.js';
 import { hubPage } from './hub.js';
+import { articlePage } from './art.js';
 import { mapPage } from './map.js';
 import { publishWithUs, about, onboarding } from './about.js';
 import { loadMe, mountAccount, onAuth } from './backend.js';
@@ -31,14 +32,14 @@ document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
   h('a', { class: 'snav-item', href: `#${r}`, dataset: { nav: r } }, h('span', { class: 'ico' }, icon(ic, 22)), h('span', { class: 'lbl' }, label))));
 document.getElementById('themeIco').append(icon('theme', 22));
 
-const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage,
+const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage,
   profile: async ([sub]) => {
     const me = user();
     if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return dashboard(me.profile.member_id);
     profilePage();
     if (online() && me) { const cards = await editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
-const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed' };
+const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed' };
 let first = true;
 
 function route() {

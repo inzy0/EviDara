@@ -4,6 +4,9 @@
 // Analysis is deterministic and quotes the sources; only the "Ask Evidara AI" box uses a language model.
 import { h, toast } from './util.js';
 import { online, user } from './backend.js';
+import { articleHref, enlarge } from './art.js';
+import { sections as absSections, numbers as absNumbers, appraisal as absAppraisal, LEVEL_NOTE } from './study.js';
+import { directoryPanel } from './directory.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -88,7 +91,26 @@ function barsV(rows, { title = '', width = 560, height = 200 } = {}) {
       return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="#D174D2" opacity=".9"/><text x="${x + bw / 2}" y="${y - 4}" text-anchor="middle" fill="currentColor">${v}</text>` +
         (n <= 16 || i % Math.ceil(n / 16) === 0 ? `<text x="${x + bw / 2}" y="${height - 14}" text-anchor="middle" fill="currentColor">${esc(l)}</text>` : ''); }).join('') + '</svg>';
 }
-const svgEl = str => { const d = h('div', { class: 'hubchart' }); d.innerHTML = str; return d; };
+const svgEl = (str, title = 'Chart') => { const d = h('div', { class: 'hubchart', title: 'Click to enlarge', role: 'button', tabindex: 0, onclick: () => enlarge(str, title), onkeydown: e => { if (e.key === 'Enter') enlarge(str, title); } }); d.innerHTML = str; return d; };
+
+// Render an AI answer: headings (##), bullets (* or -), bold, and [n] citations linking to the article in Evidara.
+export function renderAnswer(text, srcs) {
+  const d = h('div', { class: 'aianswer' });
+  const cite = nums => nums.split(/\s*,\s*/).map(n => { const i = Number(n.split(/[–-]/)[0]); const x = srcs[i - 1];
+    return x ? `<a class="cite" href="${esc(x.inside || x.id || x.doi ? articleHref(x) : (x.url || '#'))}" title="${esc(x.title)}">[${esc(n)}]</a>` : `[${esc(n)}]`; }).join('');
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m, n) => cite(n));
+  const out = []; let list = null;
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trimEnd();
+    if (/^\s*[-*•]\s+/.test(line)) { if (!list) { list = []; } list.push(`<li>${inline(line.replace(/^\s*[-*•]\s+/, ''))}</li>`); continue; }
+    if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; }
+    if (!line.trim()) continue;
+    const hd = line.match(/^\s*#{1,4}\s+(.*)$/) || line.match(/^\s*\*\*([^*]{2,60})\*\*\s*:?\s*$/);
+    out.push(hd ? `<h4>${inline(hd[1])}</h4>` : `<p>${inline(line)}</p>`);
+  }
+  if (list) out.push(`<ul>${list.join('')}</ul>`);
+  d.innerHTML = out.join(''); return d;
+}
 
 // ---------- page ----------
 export async function hubPage() {
@@ -140,7 +162,7 @@ export async function hubPage() {
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => selected.add(x.id)); drawList(); } }, 'Select shown'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
         h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected')),
-      listBox);
+      listBox, directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)));
     drawList();
   }
   function drawList() {
@@ -148,12 +170,13 @@ export async function hubPage() {
     listBox.replaceChildren(h('div', { class: 'meta' }, `${selected.size} selected · showing ${vis.length}`), ...vis.slice(0, 200).map(x => {
       const cb = h('input', { type: 'checkbox', checked: selected.has(x.id), 'aria-label': 'Select article' });
       cb.addEventListener('change', () => { cb.checked ? selected.add(x.id) : selected.delete(x.id); listBox.firstChild.textContent = `${selected.size} selected · showing ${vis.length}`; });
-      const link = x.inside ? h('a', { href: x.url }, x.title) : h('a', { href: x.url || '#', target: '_blank', rel: 'noopener noreferrer' }, x.title);
+      const link = h('a', { href: articleHref(x) }, x.title);
       return h('div', { class: 'hubitem' }, cb, h('div', {}, h('b', {}, link),
         h('div', { class: 'meta' }, [x.authors.slice(0, 3).join(', ') + (x.authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' · ')),
         h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)))));
     }));
   }
+  let level = 'intermediate';
   function analyse() {
     const sel = items.filter(x => selected.has(x.id));
     if (sel.length < 2) { toast('Select at least two articles'); return; }
@@ -166,23 +189,62 @@ export async function hubPage() {
     const tiles = [[sel.length, 'articles'], [years.length ? `${years[0][0]}–${years.at(-1)[0]}` : '–', 'years'], [journals.length, 'journals'], [dbs.length, 'databases'], [withAbs, 'with abstracts'], [pre, 'preprints']];
     const charts = { years: barsV(years, { title: 'Articles per year' }), designs: barsH(designs, { title: 'Study designs' }), journals: barsH(journals, { title: 'Top journals', max: 8 }), dbs: barsH(dbs, { title: 'Found in databases' }) };
     const hierarchy = ['Systematic review / meta-analysis', 'Randomised trial', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey'].map(d => [d, (designs.find(x => x[0] === d) || [, 0])[1]]);
-    analysis.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'rhead' }, h('h3', {}, 'Combined analysis'), h('button', { class: 'btn small', type: 'button', onclick: () => downloadReport({ topic, sel, tiles, charts, cons, findings, hierarchy }) }, 'Download report')),
-      h('p', { class: 'meta' }, 'Built from the selected articles\' titles and abstracts. Counts and quotes come straight from the sources; nothing here is generated by AI.'),
-      h('div', { class: 'hubtiles' }, ...tiles.map(([v, l]) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l)))),
-      h('div', { class: 'hubcharts' }, svgEl(charts.years), svgEl(charts.designs), svgEl(charts.journals), svgEl(charts.dbs)),
-      h('h4', {}, 'Strength of the evidence base'),
-      h('p', { class: 'meta' }, hierarchy.map(([d, n]) => `${d}: ${n}`).join(' · ') + '. Higher-level designs (reviews and randomised trials) give stronger evidence; preprints are not yet peer reviewed.'),
-      h('h4', {}, 'Concepts that run through these articles'),
-      h('div', { class: 'chips' }, ...cons.map(([c, n]) => h('span', { class: 'chip' }, `${c} · ${n}`))),
-      h('h4', {}, 'Key findings, quoted from each abstract'),
-      h('ol', { class: 'hubfindings' }, ...findings.map(f => h('li', {}, h('span', {}, `“${f.s}”`), h('div', { class: 'meta' }, `${f.x.title} — ${f.x.journal}${f.x.year ? ', ' + f.x.year : ''}`))))));
+    const strong = hierarchy[0][1] + hierarchy[1][1];
+    const levelSeg = h('div', { class: 'seg' }, ...[['easy', 'Easy'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([k, l]) =>
+      h('button', { type: 'button', class: k === level ? 'on' : '', onclick: () => { level = k; analyse(); } }, l)));
+    const head = h('div', { class: 'rhead' }, h('h3', {}, 'Combined analysis'), h('div', { class: 'row' }, levelSeg, h('button', { class: 'btn small', type: 'button', onclick: () => downloadReport({ topic, sel, tiles, charts, cons, findings, hierarchy }) }, 'Download report')));
+    const note = h('p', { class: 'meta' }, 'Built from the selected articles\' titles and abstracts. Counts and quotes come straight from the sources; nothing here is generated by AI. Click a chart to enlarge it.');
+    const tilesEl = h('div', { class: 'hubtiles' }, ...tiles.map(([v, l]) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l))));
+    const chartsEl = h('div', { class: 'hubcharts' }, svgEl(charts.years, 'Articles per year'), svgEl(charts.designs, 'Study designs'), svgEl(charts.journals, 'Top journals'), svgEl(charts.dbs, 'Found in databases'));
+    let content;
+    if (level === 'easy') {
+      const topDesign = designs[0] ? designs[0][0].toLowerCase() : 'mixed';
+      content = [h('div', { class: 'easysum' },
+        h('p', {}, `You selected ${sel.length} articles${years.length ? `, published ${years[0][0]}\u2013${years.at(-1)[0]}` : ''}, from ${journals.length} journals. Most are ${topDesign} studies; ${strong} ${strong === 1 ? 'is a' : 'are'} systematic review${strong === 1 ? '' : 's'} or randomised trial${strong === 1 ? '' : 's'}, the strongest kinds of evidence${pre ? `, and ${pre} ${pre === 1 ? 'is a preprint' : 'are preprints'} not yet peer reviewed` : ''}.`),
+        cons.length ? h('p', {}, `The ideas that come up most: ${cons.slice(0, 6).map(c => c[0]).join(', ')}.`) : null,
+        h('p', {}, h('b', {}, 'Three findings, in the authors\u2019 words:')),
+        h('ol', { class: 'hubfindings' }, ...findings.slice(0, 3).map(f => h('li', {}, `“${f.s}”`, h('div', { class: 'meta' }, h('a', { href: articleHref(f.x) }, f.x.title))))),
+        h('p', { class: 'meta' }, 'Want more? Switch to Intermediate for charts and every key finding, or Advanced for a study-by-study breakdown.')), tilesEl];
+    } else {
+      content = [tilesEl, chartsEl,
+        h('h4', {}, 'Strength of the evidence base'),
+        h('p', { class: 'meta' }, hierarchy.map(([d, n]) => `${d}: ${n}`).join(' · ') + '. Higher-level designs (reviews and randomised trials) give stronger evidence; preprints are not yet peer reviewed.'),
+        h('h4', {}, 'Concepts that run through these articles'),
+        h('div', { class: 'chips' }, ...cons.map(([c, n]) => h('span', { class: 'chip' }, `${c} · ${n}`))),
+        h('h4', {}, 'Key findings, quoted from each abstract'),
+        h('ol', { class: 'hubfindings' }, ...findings.map(f => h('li', {}, h('span', {}, `“${f.s}”`), h('div', { class: 'meta' }, h('a', { href: articleHref(f.x) }, f.x.title), ` \u2014 ${f.x.journal}${f.x.year ? ', ' + f.x.year : ''}`))))];
+      if (level === 'advanced') {
+        const rows = sel.map(x => { const txt = `${x.title}. ${x.abstract}`; const N = absNumbers(txt); const AP = absAppraisal(txt); const S = absSections(x.abstract);
+          return { x, N, AP, S, score: AP.filter(a => a[1]).length }; });
+        const order = d => ['Systematic review / meta-analysis', 'Randomised trial', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey'].indexOf(d) === -1 ? 9 : ['Systematic review / meta-analysis', 'Randomised trial', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey'].indexOf(d);
+        rows.sort((a, b) => order(a.x.design) - order(b.x.design) || b.score - a.score);
+        const matrixYears = [...new Set(sel.map(x => x.year).filter(Boolean))].sort();
+        const matrixDesigns = designs.map(d => d[0]);
+        content.push(
+          h('h4', {}, 'Evidence matrix: design \u00d7 year'),
+          h('div', { class: 'matrixwrap' }, h('table', { class: 'arttable matrix' }, h('thead', {}, h('tr', {}, h('th', {}, 'Design'), ...matrixYears.map(y => h('th', {}, y)))),
+            h('tbody', {}, ...matrixDesigns.map(d => h('tr', {}, h('th', {}, d), ...matrixYears.map(y => { const n = sel.filter(x => x.design === d && x.year === y).length; return h('td', { class: n ? 'on' : '' }, n || ''); })))))),
+          h('h4', {}, 'Study by study (strongest designs first)'),
+          h('p', { class: 'meta' }, 'Quality signals are what each abstract mentions (randomised, blinded, control, registered, sample of 100+, follow-up, effect size, limitations). Click a title for the full single-study analysis.'),
+          ...rows.map(({ x, N, AP, S, score }) => h('details', { class: 'studycard' },
+            h('summary', {}, h('b', {}, x.title), h('span', { class: 'meta' }, ` \u2014 ${x.design} · ${x.year || ''} · ${score}/${AP.length} quality signals${N.sample[0] ? ' · ' + N.sample[0] : ''}`)),
+            h('p', { class: 'meta' }, LEVEL_NOTE[x.design] || ''),
+            S.aim[0] ? h('p', {}, h('b', {}, 'Aim: '), S.aim[0]) : null,
+            S.methods[0] ? h('p', {}, h('b', {}, 'Methods: '), S.methods.slice(0, 2).join(' ')) : null,
+            (S.results[0] || keyFinding(x)) ? h('p', {}, h('b', {}, 'Results: '), (S.results.length ? S.results.slice(0, 3).join(' ') : keyFinding(x))) : null,
+            S.conclusion[0] ? h('p', {}, h('b', {}, 'Conclusion: '), S.conclusion[0]) : null,
+            h('div', { class: 'chips' }, ...[...N.sample, ...N.effects, ...N.ci, ...N.pvalues].slice(0, 8).map(v => h('span', { class: 'chip sm' }, v))),
+            h('ul', { class: 'checklist inline' }, ...AP.map(([k, v]) => h('li', { class: v ? 'yes' : 'no' }, `${v ? '\u2713' : '\u2013'} ${k}`))),
+            h('a', { class: 'btn small ghost', href: articleHref(x) }, 'Open the full analysis of this study'))));
+      }
+    }
+    analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content));
     drawAI(sel);
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function drawAI(sel) {
     const srcs = sel.filter(x => x.abstract).slice(0, 12);
-    const box = h('textarea', { rows: 2, maxlength: 600, placeholder: 'Ask about these articles, e.g. "What does the evidence say about eccentric training for hamstring injury prevention?"' });
+    const box = h('textarea', { rows: 3, maxlength: 800, placeholder: 'Ask about these articles, e.g. "What does the evidence say about eccentric training for hamstring injury prevention?"' });
     const out = h('div', { class: 'aiout' });
     let depth = 'standard';
     const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard · Sonnet 5.5'], ['deep', 'Deep analysis · Opus 5.5']].map(([k, l]) => h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, l)));
@@ -190,25 +252,18 @@ export async function hubPage() {
       if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
       if (!user()) { const b = await import('./backend.js'); b.openSignIn(); return; }
       if (box.value.trim().length < 8) { toast('Ask a full question'); return; }
-      send.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Asking Evidara AI (Claude) about the selected articles…'));
+      send.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Evidara AI is reading the selected articles…'));
       try {
-        const r = await A.askAI(box.value.trim(), srcs.map(x => ({ title: x.title, journal: x.journal, year: x.year, doi: x.doi, text: x.abstract.slice(0, 1400) })), depth);
-        out.replaceChildren(renderAnswer(r.answer, srcs), h('div', { class: 'meta' }, `${r.depth === 'deep' ? 'Deep analysis' : 'AI answer'} by Claude (${r.model}) from ${r.sources} selected articles${r.cached ? ' · from cache, no credit used' : ''}. It can make mistakes: check the papers before relying on it.`));
+        const r = await A.askAI(box.value.trim(), srcs.map(x => ({ title: x.title, journal: x.journal, year: x.year, doi: x.doi, text: x.abstract.slice(0, 1800) })), depth, level);
+        out.replaceChildren(renderAnswer(r.answer, srcs), h('div', { class: 'meta' }, `${r.depth === 'deep' ? 'Deep analysis' : 'AI answer'} at ${r.level || level} level by ${r.model} from ${r.sources} selected articles${r.cached ? ' · from cache' : ''}${r.engine === 'workers-ai' ? ' · free engine: double-check citations against the papers' : ''}. AI can make mistakes: check the papers before relying on it.`));
       } catch (e) { out.replaceChildren(h('div', { class: 'note' }, e.message)); }
       send.disabled = false;
     } }, 'Ask Evidara AI');
     aiBox = box; aiSend = send;
-    ai.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Ask Evidara AI'), h('span', { class: 'chip' }, 'Claude')),
+    ai.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Ask Evidara AI'), h('span', { class: 'chip' }, `${level} level`)),
       h('p', { class: 'meta' }, `Answers only from the ${srcs.length} selected articles that have abstracts, with numbered citations. For professionals; not advice for an individual.`),
-      box, h('div', { class: 'row' }, depthSeg, send), h('p', { class: 'meta' }, 'Standard answers suit most questions. Use deep analysis for important questions: it weighs the studies more carefully (3 a day).'), out,
+      box, h('div', { class: 'row' }, depthSeg, send), h('p', { class: 'meta' }, 'Answers follow the level chosen above (easy, intermediate, advanced). Standard uses Claude Sonnet 5.5, deep analysis Claude Opus 5.5 (3 a day); when Claude is unavailable, the free Llama 3.3 70B engine answers instead.'), out,
       srcs.length ? h('details', {}, h('summary', {}, 'Sources sent to the AI'), h('ol', {}, ...srcs.map(x => h('li', {}, x.title)))) : null));
-  }
-  function renderAnswer(text, srcs) {
-    const d = h('div', { class: 'aianswer' });
-    const html = esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g, (m, nums) => nums.split(/\s*,\s*/).map(n => { const i = Number(n.split(/[–-]/)[0]); const s = srcs[i - 1]; return s ? `<a class="cite" href="${esc(s.url || '#')}" ${s.inside ? '' : 'target="_blank" rel="noopener noreferrer"'} title="${esc(s.title)}">[${esc(n)}]</a>` : `[${esc(n)}]`; }).join(''))
-      .split(/\n{2,}/).map(p => /^\s*[-•]\s/m.test(p) ? '<ul>' + p.split('\n').map(l => l.replace(/^\s*[-•]\s*/, '')).filter(Boolean).map(l => `<li>${l}</li>`).join('') + '</ul>' : `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
-    d.innerHTML = html; return d;
   }
   function downloadReport({ topic, sel, tiles, charts, cons, findings, hierarchy }) {
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Evidara research report</title><meta name="viewport" content="width=device-width,initial-scale=1">

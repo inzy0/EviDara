@@ -1167,3 +1167,38 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .aianswer { margin-top: 12px; padding: 14px 16px; border-left: 4px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); line-height: 1.6; }
 .aianswer a.cite { font-weight: 700; text-decoration: none; color: var(--accent); }
 @media (max-width: 760px) { .searchrow .aibtn { right: 56px; padding: 0 10px; } .searchrow .bigsearch { padding-right: 130px; } }
+
+/* ================= v1.9 article page, levels, lightbox, directory ================= */
+.artpage .ptitle-xl { margin: 10px 0 6px; }
+.artactions { flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.artactions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.artsec { margin: 18px 0; }
+.artsec h3 { margin: 0 0 8px; font-size: 17px; }
+.artbody blockquote.quote, .artsec blockquote.quote { margin: 8px 0; padding: 8px 14px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 8px; }
+.absgroup { margin: 8px 0 12px; } .absgroup b { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; margin-bottom: 4px; }
+.absgroup p { margin: 4px 0; }
+.arttable { width: 100%; border-collapse: collapse; font-size: 14px; }
+.arttable th, .arttable td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+.arttable th { width: 30%; font-weight: 700; }
+.checklist { list-style: none; padding: 0; margin: 6px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; }
+.checklist li.yes { color: var(--ok); font-weight: 600; } .checklist li.no { opacity: .6; }
+.checklist.inline { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); font-size: 13px; }
+.easysum p { font-size: 16px; line-height: 1.6; }
+.matrixwrap { overflow-x: auto; }
+.arttable.matrix th, .arttable.matrix td { text-align: center; width: auto; white-space: nowrap; }
+.arttable.matrix tbody th { text-align: left; }
+.arttable.matrix td.on { background: color-mix(in srgb, var(--accent-2) 30%, transparent); font-weight: 700; }
+.studycard { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 14px; margin: 8px 0; background: color-mix(in srgb, var(--glass-bg) 60%, transparent); }
+.studycard summary { cursor: pointer; }
+.studycard p { margin: 6px 0; font-size: 14px; }
+.hubchart { cursor: zoom-in; transition: transform .2s; } .hubchart:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
+.lightbox .modal-card { width: min(1100px, 96vw); max-height: 92vh; }
+.lightbox-body { color: var(--text); } .lightbox-body svg { width: 100%; height: auto; max-height: 76vh; }
+.aianswer h4 { margin: 14px 0 6px; font-size: 15px; color: var(--accent); }
+.aianswer ul { margin: 4px 0 8px; padding-left: 20px; }
+.dirpanel { margin-top: 18px; }
+.dirgroup { margin: 12px 0; } .dirgroup > b { display: block; margin-bottom: 6px; }
+.dirgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.dirrow { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--glass-border); border-radius: 12px; color: var(--text); text-decoration: none; background: color-mix(in srgb, var(--glass-bg) 60%, transparent); }
+.dirrow:hover { border-color: var(--accent); }
+.dirrow span:first-child { display: grid; gap: 2px; } .dirrow .meta { font-size: 12px; }

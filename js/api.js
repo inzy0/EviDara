@@ -480,10 +480,10 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
 }
 // Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
-export async function askAI(question, sources, depth = 'standard') {
+export async function askAI(question, sources, depth = 'standard', level = 'intermediate') {
   if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
   const { api } = await import('./backend.js');
-  return api('/ai/ask', { method: 'POST', body: { question, sources, depth } });
+  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level } });
 }
 
 // Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).

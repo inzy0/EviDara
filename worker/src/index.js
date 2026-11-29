@@ -250,7 +250,7 @@ async function route(req, env, url, u) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, claude: !!env.ANTHROPIC_API_KEY, claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, claude: !!env.ANTHROPIC_API_KEY, claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // OpenAlex relay: the site asks here, and the backend adds the owner's private key (Cloudflare secret
   // OPENALEX_KEY), so the key never appears in public code. Read-only, allow-listed paths, cached for an hour,
@@ -1118,64 +1118,79 @@ async function route(req, env, url, u) {
   }
 
   // Evidara AI: answers a question from the articles the member selected, with [n] citations.
-  // Claude runs only here, with the owner's key (Cloudflare secret ANTHROPIC_API_KEY). Credits are conserved by:
-  // short answers at low effort, sources trimmed to their abstracts, a cached system prompt, an answer cache
-  // (the same question on the same articles is free), and daily caps per member and for the whole site.
+  // Engines, in order: Claude (owner's Anthropic key; Sonnet 5.5 standard, Opus 5.5 deep) while the account can
+  // answer, then the free engine: Meta Llama 3.3 70B on Cloudflare Workers AI (daily free allowance, no key).
+  // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY) fail(503, 'Evidara AI is not switched on yet. The owner needs to add a Claude API key.');
-    const b = await body(80000);
-    const question = clip(b.question, 600).trim();
+    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Evidara AI is not switched on yet.');
+    const b = await body(90000);
+    const question = clip(b.question, 800).trim();
     if (question.length < 8) fail(400, 'Ask a full question');
     if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
+    const level = ['easy', 'intermediate', 'advanced'].includes(b.level) ? b.level : 'intermediate';
     const srcs = (Array.isArray(b.sources) ? b.sources : []).slice(0, 12).map((x, i) => ({
       n: i + 1, title: clip(x.title, 300), journal: clip(x.journal, 120), year: clip(x.year, 8), doi: clip(x.doi, 120),
-      text: clip(String(x.text || '').replace(/\s+/g, ' '), 1400) }));
+      text: clip(String(x.text || '').replace(/\s+/g, ' '), 1800) }));
     if (!srcs.length) fail(400, 'Select at least one article to ask about');
-    // Two tiers: standard answers on Sonnet 5.5 (most questions), deep analysis on Opus 5.5 (important ones, own smaller cap).
     const deep = b.depth === 'deep';
-    const model = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
-    const key = await sha256(model + '|' + question.toLowerCase() + '|' + srcs.map(x => x.doi || x.title).join('|'));
+    const claudeModel = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
+    const key = await sha256([deep ? 'deep' : 'std', level, question.toLowerCase(), ...srcs.map(x => x.doi || x.title)].join('|'));
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
-    if (hit) return { answer: hit.answer, model: hit.model, cached: true, at: hit.at, sources: srcs.length };
+    if (hit) return { answer: hit.answer, model: hit.model, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level };
     const day = now().slice(0, 10);
     if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
-    if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 10)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 10} Evidara AI questions. They refresh at 05:30 IST.`);
-    if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 300)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
+    if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    const words = deep ? 800 : 450;
+    const levelText = { easy: 'Write for a student or a coach: plain words, explain any technical term in brackets.',
+      intermediate: 'Write for a practising clinician: clear and practical.',
+      advanced: 'Write for a researcher: precise, with designs, sample sizes, effect estimates and statistical detail where the sources give them.' }[level];
     const system = 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
       'Answer ONLY from the numbered sources the user provides (titles and abstracts of open-access articles). ' +
       'Cite every claim with its source number in square brackets, like [2] or [1, 3]. ' +
       'If the sources do not answer the question, say so plainly and say what kind of study would. Never invent studies, numbers or citations. ' +
-      'Note the study designs and their limits (for example small samples, preprints not yet peer reviewed). ' +
       'This is evidence for professionals, not advice for an individual patient or athlete. ' +
-      'Be concise: at most 220 words, short paragraphs or a few bullet points, plain English.';
-    const sys2 = deep ? ' This is a deep analysis: you may use up to 400 words; weigh the designs against each other, note conflicts between studies, and end with the overall strength of the evidence.' : '';
+      `Give a detailed, well-organised answer of up to ${words} words using these short headings: Summary; What the studies did; What they found; Strength of the evidence; Gaps and cautions; Practical takeaways. ` +
+      (deep ? 'This is a deep analysis: compare the studies against each other, point out where they agree or conflict, and grade the overall certainty of the evidence. ' : '') + levelText;
     const docs = srcs.map(x => `[${x.n}] ${x.title} (${[x.journal, x.year].filter(Boolean).join(', ')}${x.doi ? ', doi:' + x.doi : ''})\n${x.text || '(no abstract available)'}`).join('\n\n');
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
-    const fallback = !/haiku/.test(model);   // server-side refusal fallback; Haiku has none
-    let response;
-    try {
-      response = await client.beta.messages.create({
-        model, max_tokens: 3000,
-        ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-        output_config: { effort: deep ? 'medium' : 'low' },
-        system: [{ type: 'text', text: system + sys2, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: `Sources:\n\n${docs}\n\nQuestion: ${question}` }],
-      });
-    } catch (e) {
-      if (e instanceof Anthropic.RateLimitError) fail(429, 'Evidara AI is busy. Try again in a minute.');
-      if (e instanceof Anthropic.AuthenticationError) fail(503, 'Evidara AI key is not valid. The owner needs to update it.');
-      if (e instanceof Anthropic.BadRequestError) fail(503, u.admin ? `Claude API says: ${e.message}` : 'Evidara AI is unavailable right now. Please try again later.');
-      if (e instanceof Anthropic.APIError) fail(502, `Evidara AI could not answer (${e.status}).`);
-      fail(502, 'Evidara AI could not be reached.');
+    const userMsg = `Sources:\n\n${docs}\n\nQuestion: ${question}`;
+    let answer = '', model = '', engine = '', usage = {};
+    // 1) Claude, unless it failed in the last 10 minutes (no credit, bad key, outage)
+    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+      try {
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+        const fallback = !/haiku/.test(claudeModel);
+        const response = await client.beta.messages.create({
+          model: claudeModel, max_tokens: deep ? 6000 : 4000,
+          ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+          output_config: { effort: deep ? 'medium' : 'low' },
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+          messages: [{ role: 'user', content: userMsg }],
+        });
+        if (response.stop_reason !== 'refusal') {
+          answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+          model = response.model || claudeModel; engine = 'claude'; usage = response.usage || {};
+        }
+      } catch (e) {
+        if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
+        globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
+      }
     }
-    if (response.stop_reason === 'refusal') fail(422, 'Evidara AI declined this question.');
-    const answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
-    if (!answer) fail(502, 'Evidara AI returned no answer. Try rephrasing.');
-    const usage = response.usage || {};
+    // 2) Free engine: Llama 3.3 70B on Cloudflare Workers AI
+    if (!answer && env.AI) {
+      try {
+        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+          messages: [{ role: 'system', content: system }, { role: 'user', content: userMsg }], max_tokens: deep ? 1800 : 1100, temperature: 0.2 });
+        answer = String(out?.response || '').trim(); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)'; engine = 'workers-ai';
+        usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
-      .bind(key, u.id, question, answer, response.model || model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
-    return { answer, model: response.model || model, depth: deep ? 'deep' : 'standard', cached: false, sources: srcs.length, truncated: response.stop_reason === 'max_tokens' };
+      .bind(key, u.id, question, answer, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
+    return { answer, model, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
+      note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
   if (p === '/ai/usage' && M === 'GET') {
     needPerm(u, 'admins', 'members');

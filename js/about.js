@@ -5,6 +5,7 @@ import { DOMAINS } from './ids.js';
 import { THEMES, applyTheme, profile } from './core.js';
 import { COMPLETED_TYPES } from './publish.js';
 import { loadPosts } from './feed.js';
+import { directoryPanel } from './directory.js';
 
 const view = document.getElementById('view');
 
@@ -88,6 +89,7 @@ export function about() {
       block('Data sources & licences', ...SOURCES.map(([group, items]) => h('div', { class: 'srcgroup' }, h('b', {}, group),
         h('ul', {}, ...items.map(([name, what, url]) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, name), ` — ${what}`))))),
         h('p', { class: 'meta' }, 'Each article\'s own licence governs its reuse. Preprints are not yet peer reviewed and are labelled so. Subscription-only journals are not listed as sources; their open-access articles still appear through OpenAlex, DOAJ and Europe PMC.')),
+      h('div', { class: 'aboutdir' }, directoryPanel('')),
       block('Free to read, listen and watch', h('p', {}, 'Reading, listening and watching are free and unlimited. Generating AI images has a daily limit per member that refreshes every day at 05:30 IST.')),
       block('Your data', h('p', {}, 'Your account keeps your profile, library and learning credits in sync across devices. Studio documents stay in your browser. Nothing is sold or shared. Rules and terms are on the Terms page.')))));
 }
