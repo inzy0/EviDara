@@ -126,3 +126,8 @@ CREATE INDEX IF NOT EXISTS ext_items_date ON ext_items (source, date);
 CREATE TABLE IF NOT EXISTS ext_sync (
   key TEXT PRIMARY KEY, token TEXT, last TEXT, done INTEGER NOT NULL DEFAULT 0, at TEXT
 );
+-- Evidara AI (Claude) answers: cache so the same question on the same articles costs nothing, and token usage
+CREATE TABLE IF NOT EXISTS ai_cache (
+  key TEXT PRIMARY KEY, user_id TEXT, question TEXT, answer TEXT NOT NULL, model TEXT, tokens_in INTEGER, tokens_out INTEGER, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_cache_at ON ai_cache (at);

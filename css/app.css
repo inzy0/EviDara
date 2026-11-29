@@ -1141,3 +1141,29 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .fchip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .fchip.zero { opacity: .5; }
 @media (max-width: 760px) { .foundin { margin-left: 0; } }
+
+/* ================= v1.8 research hub + Ask AI ================= */
+.searchrow .aibtn { position: absolute; right: 60px; top: 50%; transform: translateY(-50%); height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
+.searchrow .aibtn:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.searchrow .bigsearch { padding-right: 150px; }
+.hub .searchrow .bigsearch { padding-right: 64px; }
+.umbrellas { display: grid; gap: 12px; margin: 10px 0; }
+.umbgroup > b { display: block; font-size: 13px; margin-bottom: 6px; }
+.hubsrc { margin: 8px 0; } .hubsrc summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.hubprogress { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hubresults, .hubanalysis, .hubai { margin-top: 18px; }
+.hubfilters { flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.hublist { display: grid; gap: 8px; }
+.hubitem { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: 12px; background: color-mix(in srgb, var(--glass-bg) 60%, transparent); }
+.hubitem input { margin-top: 4px; }
+.hubtiles { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.hubtiles .stat { display: grid; padding: 10px 14px; border: 1px solid var(--glass-border); border-radius: 12px; min-width: 110px; }
+.hubtiles .stat b { font-family: var(--font-display); font-size: 24px; }
+.hubtiles .stat span { font-size: 12px; opacity: .75; }
+.hubcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin: 10px 0 16px; }
+.hubchart { padding: 12px; border: 1px solid var(--glass-border); border-radius: 12px; color: var(--text); }
+.hubfindings li { margin: 10px 0; }
+.hubai textarea { width: 100%; margin: 8px 0; }
+.aianswer { margin-top: 12px; padding: 14px 16px; border-left: 4px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); line-height: 1.6; }
+.aianswer a.cite { font-weight: 700; text-decoration: none; color: var(--accent); }
+@media (max-width: 760px) { .searchrow .aibtn { right: 56px; padding: 0 10px; } .searchrow .bigsearch { padding-right: 130px; } }

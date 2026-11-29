@@ -27,6 +27,9 @@ const SOURCES = [
     ['medRxiv', 'preprints in sports medicine, rehabilitation & physical therapy, and orthopedics', 'https://www.medrxiv.org'],
     ['ClinicalTrials.gov', 'registered trials, including those still recruiting (US National Library of Medicine, public domain)', 'https://clinicaltrials.gov'],
   ]],
+  ['AI', [
+    ['Claude (Anthropic)', 'powers "Ask Evidara AI" in the Research hub: answers only from the articles you select, with numbered citations; analysis and reports themselves use no AI', 'https://www.anthropic.com'],
+  ]],
   ['Maps & tools', [
     ['OpenStreetMap', 'map tiles, © OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'],
     ['pdf.js and Leaflet', 'PDF reading (Apache-2.0) and maps (BSD-2-Clause)', 'https://github.com/mozilla/pdf.js'],

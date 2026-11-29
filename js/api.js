@@ -394,6 +394,98 @@ export async function searchCrossrefCC(query, { rows = 25 } = {}) {
   return { total: j.message?.['total-results'] || 0, items };
 }
 
+// ---------- Search all databases at once (merged, de-duplicated) ----------
+// Study design from title + abstract, so items from every source can be grouped the same way.
+export function designOf(text) {
+  const t = String(text || '').toLowerCase();
+  if (/meta-?analys|systematic review|umbrella review/.test(t)) return 'Systematic review / meta-analysis';
+  if (/randomi[sz]ed|randomly assigned|controlled trial\b|\brct\b/.test(t)) return 'Randomised trial';
+  if (/cohort|longitudinal|prospective|retrospective|follow-?up study/.test(t)) return 'Cohort / longitudinal';
+  if (/cross-?sectional|survey|questionnaire/.test(t)) return 'Cross-sectional / survey';
+  if (/case-?control/.test(t)) return 'Case-control';
+  if (/case report|case series/.test(t)) return 'Case report / series';
+  if (/scoping review|narrative review|\breview\b/.test(t)) return 'Review';
+  if (/protocol/.test(t)) return 'Protocol';
+  if (/guideline|consensus|position statement/.test(t)) return 'Guideline / consensus';
+  if (/qualitative|interview|focus group/.test(t)) return 'Qualitative';
+  return 'Other / not stated';
+}
+const invAbstract = inv => { if (!inv) return ''; const out = []; for (const [w, pos] of Object.entries(inv)) for (const i of pos) out[i] = w; return out.filter(Boolean).join(' '); };
+const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120);
+const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+// Relevance gate: the topic expression as a small boolean test. Every top-level AND group needs at least one of its
+// OR alternatives in the title or abstract; an alternative matches when all its words appear (plural-tolerant).
+export function relevanceTest(expr) {
+  const groups = String(expr || '').split(/\)\s+AND\s+\(|\s+AND\s+/).map(g => g.replace(/[()]/g, ' ').split(/\s+OR\s+/)
+    .map(a => a.replace(/"/g, ' ').toLowerCase().split(/[^a-z0-9'-]+/).filter(w => w.length > 2 && !['and', 'not', 'the'].includes(w)).map(w => w.replace(/(ies|es|s|y)$/, '')))
+    .filter(a => a.length)).filter(g => g.length);
+  if (!groups.length) return () => true;
+  return text => { const t = String(text || '').toLowerCase(); return groups.every(alts => alts.some(words => words.every(w => t.includes(w)))); };
+}
+export const ALL_SOURCES = [
+  ['epmc', 'Europe PMC'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
+  ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
+];
+// Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
+// must match) the first alternative of the expression, e.g. '"Paralympic" OR "para athletes"' -> 'Paralympic'.
+const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
+const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
+async function fetchSource(id, q) {
+  const base = { epmc: 'Europe PMC', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
+  const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
+    journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
+  switch (id) {
+    case 'epmc': {
+      const r = await searchArticles({ query: q, days: 0, pageSize: 25, sort: 'date' });
+      return r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
+        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' }));
+    }
+    case 'openalex': {
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=25&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
+      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? String(w.ids.pmcid).split('/').pop() : null;
+        return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); });
+    }
+    case 'openaire': return (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
+    case 'doaj': return (await searchDOAJ(q, { pageSize: 25 })).items.map(x => one(x));
+    case 'plos': return (await searchPLOS(q)).items.map(x => one(x));
+    case 'crossref': return (await searchCrossrefCC(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
+    case 'zenodo': return (await searchZenodo(q)).items.map(x => one(x));
+    case 'sportrxiv': return ((await searchSportRxiv(firstAlt(q))).items || []).map(x => one(x, { preprint: true }));
+    case 'medrxiv': return ((await searchMedrxiv(firstAlt(q))).items || []).map(x => one(x, { preprint: true }));
+  }
+  return [];
+}
+// onSource(id, n, error) fires as each database answers. Returns merged items (duplicates folded together,
+// with every database that had them listed in .dbs) sorted newest first.
+export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource } = {}) {
+  const q = String(query || '').trim(); if (!q) return [];
+  const map = new Map();
+  await Promise.all(sources.map(async id => {
+    try {
+      const items = await Promise.race([fetchSource(id, q), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
+      for (const it of items) {
+        const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);
+        const cur = map.get(k) || map.get('t:' + normTitle(it.title));
+        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } }
+        else { map.set(k, it); if (it.doi) map.set('t:' + normTitle(it.title), it); }
+      }
+      onSource?.(id, items.length, null);
+    } catch (e) { onSource?.(id, 0, e.message); }
+  }));
+  const test = relevanceTest(q);
+  const titleTest = relevanceTest(q);
+  const uniq = [...new Set(map.values())].filter(it => test(`${it.title} ${it.abstract}`));
+  for (const it of uniq) { it.design = designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (titleTest(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
+  return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
+}
+// Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
+export async function askAI(question, sources) {
+  if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
+  const { api } = await import('./backend.js');
+  return api('/ai/ask', { method: 'POST', body: { question, sources } });
+}
+
 // Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).
 // Each count is that database's own number; a paper can sit in several, so the sum is records, not unique papers.
 export const DATABASES = [

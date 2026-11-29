@@ -1,3 +1,5 @@
+import Anthropic from '@anthropic-ai/sdk';
+
 // Evidara backend: one Cloudflare Worker with D1 (database) and R2 (files). Free plan.
 // Accounts via Google sign-in (ID token checked with Google, audience must be our client ID), sessions as random
 // tokens stored hashed. Roles: member (default), verified member (admin-approved), admin (ADMIN_EMAILS).
@@ -248,7 +250,7 @@ async function route(req, env, url, u) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, claude: !!env.ANTHROPIC_API_KEY, claudeModel: env.ANTHROPIC_API_KEY ? (env.CLAUDE_MODEL || 'claude-opus-5-5') : null };
 
   // OpenAlex relay: the site asks here, and the backend adds the owner's private key (Cloudflare secret
   // OPENALEX_KEY), so the key never appears in public code. Read-only, allow-listed paths, cached for an hour,
@@ -1113,6 +1115,67 @@ async function route(req, env, url, u) {
     if (!a || (!a.pair.split(':').includes(u.id) && !can(u, 'reports'))) fail(404, 'Not found');
     const f = await getFile(env, a.src); if (!f) fail(404, 'Not found');
     return new Response(f.body, { headers: { 'Content-Type': f.mime || 'application/octet-stream', 'Content-Disposition': `inline; filename="${String(a.name || 'file').replace(/[^\w.\- ]/g, '_')}"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
+
+  // Evidara AI: answers a question from the articles the member selected, with [n] citations.
+  // Claude runs only here, with the owner's key (Cloudflare secret ANTHROPIC_API_KEY). Credits are conserved by:
+  // short answers at low effort, sources trimmed to their abstracts, a cached system prompt, an answer cache
+  // (the same question on the same articles is free), and daily caps per member and for the whole site.
+  if (p === '/ai/ask' && M === 'POST') {
+    need(u); allowed(u, 'post');
+    if (!env.ANTHROPIC_API_KEY) fail(503, 'Evidara AI is not switched on yet. The owner needs to add a Claude API key.');
+    const b = await body(80000);
+    const question = clip(b.question, 600).trim();
+    if (question.length < 8) fail(400, 'Ask a full question');
+    if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
+    const srcs = (Array.isArray(b.sources) ? b.sources : []).slice(0, 12).map((x, i) => ({
+      n: i + 1, title: clip(x.title, 300), journal: clip(x.journal, 120), year: clip(x.year, 8), doi: clip(x.doi, 120),
+      text: clip(String(x.text || '').replace(/\s+/g, ' '), 1400) }));
+    if (!srcs.length) fail(400, 'Select at least one article to ask about');
+    const model = env.CLAUDE_MODEL || 'claude-opus-5-5';
+    const key = await sha256(model + '|' + question.toLowerCase() + '|' + srcs.map(x => x.doi || x.title).join('|'));
+    const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
+    if (hit) return { answer: hit.answer, model: hit.model, cached: true, at: hit.at, sources: srcs.length };
+    const day = now().slice(0, 10);
+    if (!u.admin && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 10)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 10} Evidara AI questions. They refresh at 05:30 IST.`);
+    if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 300)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    const system = 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
+      'Answer ONLY from the numbered sources the user provides (titles and abstracts of open-access articles). ' +
+      'Cite every claim with its source number in square brackets, like [2] or [1, 3]. ' +
+      'If the sources do not answer the question, say so plainly and say what kind of study would. Never invent studies, numbers or citations. ' +
+      'Note the study designs and their limits (for example small samples, preprints not yet peer reviewed). ' +
+      'This is evidence for professionals, not advice for an individual patient or athlete. ' +
+      'Be concise: at most 220 words, short paragraphs or a few bullet points, plain English.';
+    const docs = srcs.map(x => `[${x.n}] ${x.title} (${[x.journal, x.year].filter(Boolean).join(', ')}${x.doi ? ', doi:' + x.doi : ''})\n${x.text || '(no abstract available)'}`).join('\n\n');
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+    const fallback = !/haiku/.test(model);   // server-side refusal fallback; Haiku has none
+    let response;
+    try {
+      response = await client.beta.messages.create({
+        model, max_tokens: 3000,
+        ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        output_config: { effort: 'low' },
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+        messages: [{ role: 'user', content: `Sources:\n\n${docs}\n\nQuestion: ${question}` }],
+      });
+    } catch (e) {
+      if (e instanceof Anthropic.RateLimitError) fail(429, 'Evidara AI is busy. Try again in a minute.');
+      if (e instanceof Anthropic.AuthenticationError) fail(503, 'Evidara AI key is not valid. The owner needs to update it.');
+      if (e instanceof Anthropic.APIError) fail(502, `Evidara AI could not answer (${e.status}).`);
+      fail(502, 'Evidara AI could not be reached.');
+    }
+    if (response.stop_reason === 'refusal') fail(422, 'Evidara AI declined this question.');
+    const answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+    if (!answer) fail(502, 'Evidara AI returned no answer. Try rephrasing.');
+    const usage = response.usage || {};
+    await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(key, u.id, question, answer, response.model || model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
+    return { answer, model: response.model || model, cached: false, sources: srcs.length, truncated: response.stop_reason === 'max_tokens' };
+  }
+  if (p === '/ai/usage' && M === 'GET') {
+    needPerm(u, 'admins', 'members');
+    const rows = (await env.DB.prepare(`SELECT substr(at,1,10) AS day, COUNT(*) AS answers, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache GROUP BY day ORDER BY day DESC LIMIT 30`).all()).results;
+    return { days: rows, model: env.CLAUDE_MODEL || 'claude-opus-5-5', perUser: Number(env.AI_PER_USER || 10), global: Number(env.AI_GLOBAL || 300) };
   }
 
   // AI image
