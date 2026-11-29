@@ -161,6 +161,9 @@ export const FEEDS = [
   { id: 'sportrxiv', name: 'SportRxiv preprints', how: 'SportRxiv: open sports-science preprints (training, physiology, coaching, injury, rehabilitation), newest first. Preprints are not yet peer reviewed' },
   { id: 'trials', name: 'Trials registry', how: 'ClinicalTrials.gov: registered trials in your domains (physiotherapy, rehabilitation, sports medicine and more), recently updated first. Includes trials still recruiting' },
   { id: 'zenodo', name: 'Zenodo repository', how: 'Zenodo (CERN): open-access publications, theses and reports, newest first, each with its licence' },
+  { id: 'openaire', name: 'OpenAIRE', how: 'OpenAIRE Graph (EU open science): open-access publications from repositories, journals and publishers worldwide, newest first' },
+  { id: 'plos', name: 'PLOS', how: 'PLOS journals (PLOS One, PLOS Medicine and more): every article CC BY, newest first' },
+  { id: 'crossref', name: 'Crossref CC BY', how: 'Crossref journal articles published under CC BY 4.0 (so every one is open), newest first' },
   { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
@@ -190,7 +193,7 @@ export async function explore() {
   view.replaceChildren(h('div', { class: 'cols' }, center, rail));
 
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search millions of open-access papers, e.g. "sepsis biomarkers in children"', 'aria-label': 'Search papers', value: st.q || '' });
-  const doSearch = () => { st.q = q.value.trim(); save(); load(true); };
+  const doSearch = () => { st.q = q.value.trim(); save(); load(true); drawFoundIn(); };
   q.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
   const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)));
 
@@ -229,7 +232,28 @@ export async function explore() {
   const hero = compactHero();
   const potd = h('div', {});
   drawStories(); drawTabs(); drawFeeds();
-  center.append(searchRow, stories, toolbar, how, filt, newPill, hero.el, potd, status, list, sentinel);
+  const foundIn = h('div', { class: 'foundin', hidden: true });
+  let foundGen = 0;
+  const drawFoundIn = async () => {
+    const my = ++foundGen;
+    if (!st.q) { foundIn.hidden = true; return; }
+    const { DATABASES, databaseCounts } = await import('./api.js');
+    const chips = new Map();
+    foundIn.hidden = false;
+    foundIn.replaceChildren(h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
+      const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
+      chips.set(db.id, c); return c;
+    }));
+    databaseCounts(st.q, (db, n) => {
+      if (my !== foundGen) return;
+      const c = chips.get(db.id); if (!c) return;
+      c.firstChild.textContent = n === null || n === undefined ? '–' : Number(n).toLocaleString();
+      c.classList.toggle('zero', !n); c.classList.toggle('on', db.feed === st.tab);
+    });
+  };
+  addEventListener('evd:feedtab', e => { if (!document.body.contains(list)) return; st.tab = e.detail; save(); drawTabs(); drawStories(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  center.append(searchRow, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
+  drawFoundIn();
   paperOfTheDay(potd, st.feeds);
   communityBlock(potd, st.feeds);
 
@@ -246,7 +270,7 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -294,18 +318,19 @@ export async function explore() {
       status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} open-access articles in ${listJ.length} ${kind === 'sportsj' ? 'sports' : 'physiotherapy'} journals${st.q ? ` for "${st.q}"` : ''} · `,
         h('details', { class: 'jlist' }, h('summary', {}, 'see the journals'), h('div', { class: 'chips' }, ...listJ.map(([, n]) => h('span', { class: 'chip sm' }, n)))));
       list.replaceChildren(...((r.results || []).length ? r.results.map(oaCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
-    } else if (['sportrxiv', 'trials', 'zenodo', 'medrxiv'].includes(kind)) {
+    } else if (['sportrxiv', 'trials', 'zenodo', 'medrxiv', 'openaire', 'plos', 'crossref'].includes(kind)) {
       const A = await import('./api.js');
       const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
       const sportsy = st.feeds.some(c => ['PHYS', 'SPRT', 'SPPT', 'SSCI', 'ORTH'].includes(c));
       const query = st.q || (['sportrxiv', 'medrxiv'].includes(kind) ? '' : doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || (sportsy ? 'physiotherapy' : ''));
-      const label = { sportrxiv: 'SportRxiv', trials: 'ClinicalTrials.gov', zenodo: 'Zenodo', medrxiv: 'medRxiv' }[kind];
+      const label = { sportrxiv: 'SportRxiv', trials: 'ClinicalTrials.gov', zenodo: 'Zenodo', medrxiv: 'medRxiv', openaire: 'OpenAIRE', plos: 'PLOS', crossref: 'Crossref' }[kind];
       let r;
-      try { r = kind === 'sportrxiv' ? await A.searchSportRxiv(query) : kind === 'medrxiv' ? await A.searchMedrxiv(query) : kind === 'trials' ? await A.searchTrials(query) : await A.searchZenodo(query); }
+      const fn = { sportrxiv: A.searchSportRxiv, medrxiv: A.searchMedrxiv, trials: A.searchTrials, zenodo: A.searchZenodo, openaire: A.searchOpenAIRE, plos: A.searchPLOS, crossref: A.searchCrossrefCC }[kind];
+      try { r = await fn(query); }
       catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not reach ${label}: ${e.message}`)); return; }
       if (my !== gen) return;
       status.textContent = `${Number(r.total || 0).toLocaleString()} ${kind === 'trials' ? 'registered trials' : kind === 'sportrxiv' ? 'SportRxiv preprints' : kind === 'medrxiv' ? 'medRxiv preprints (sports medicine, rehabilitation & physical therapy, orthopedics)' : 'open-access records'}${query ? ` for ${query}` : ''} · ${label}`;
-      const card = kind === 'trials' ? trialCard : ['sportrxiv', 'medrxiv'].includes(kind) ? preprintCard : zenodoCard;
+      const card = kind === 'trials' ? trialCard : ['sportrxiv', 'medrxiv'].includes(kind) ? preprintCard : x => zenodoCard(x, label);
       list.replaceChildren(...(r.items.length ? r.items.map(card) : [h('div', { class: 'empty' }, `Nothing found in ${label}. Try a search term.`)]));
     } else if (kind === 'doaj') {
       const { searchDOAJ } = await import('./api.js');
@@ -462,10 +487,10 @@ function preprintCard(a) {
       a.published_doi ? h('a', { class: 'act', href: `https://doi.org/${a.published_doi.replace(/^https?:\/\/doi\.org\//, '')}`, target: '_blank', rel: 'noopener noreferrer' }, icon('explore', 18), h('span', {}, 'Published version')) : null,
       a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. ${String(a.journal || 'Preprint').split(' · ')[0]}. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
 }
-function zenodoCard(a) {
+function zenodoCard(a, label = 'Zenodo') {
   return h('article', { class: 'pcard oacard' },
     oaCoverEl({ id: a.id, title: a.title, journal: a.journal, year: a.year, keywords: a.keywords }, a.url || '#', true),
-    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Open access · Zenodo'), a.license ? h('span', { class: 'chip' }, a.license.toUpperCase()) : null),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open access · ${label}`), a.license ? h('span', { class: 'chip' }, String(a.license).toUpperCase()) : null),
     h('a', { class: 'ptitle', href: a.url || '#', target: '_blank', rel: 'noopener noreferrer' }, a.title),
     a.authors.length ? h('div', { class: 'pmeta' }, a.authors.slice(0, 4).join(', ') + (a.authors.length > 4 ? ' et al.' : '')) : null,
     h('div', { class: 'pmeta' }, `${a.journal}${a.year ? ' · ' + a.year : ''}`),
@@ -520,7 +545,21 @@ function compactHero() {
 
 function buildRail(rail, list) {
   const total = h('b', {}, '…');
-  openAccessTotal().then(n => countUp(total, n)).catch(() => (total.textContent = 'Millions'));
+  const dbList = h('div', { class: 'dblist' });
+  const dbCount = h('span', {});
+  import('./api.js').then(({ DATABASES, databaseCounts }) => {
+    const rows = new Map(); let sum = 0, answered = 0;
+    dbList.replaceChildren(...DATABASES.map(db => {
+      const n = h('b', {}, '…');
+      const row = h('button', { type: 'button', class: 'dbrow' + (db.sum ? '' : ' sub'), title: `Open the ${db.name} feed`, onclick: () => dispatchEvent(new CustomEvent('evd:feedtab', { detail: db.feed })) }, h('span', {}, db.name), n);
+      rows.set(db.id, n); return row;
+    }));
+    dbCount.textContent = `${DATABASES.filter(d => d.sum).length} open databases`;
+    databaseCounts('', (db, n) => {
+      const el = rows.get(db.id); if (el) el.textContent = n === null || n === undefined ? '–' : Number(n).toLocaleString();
+      if (db.sum && n) { sum += Number(n); answered++; countUp(total, sum); }
+    }).then(() => { if (!answered) total.textContent = 'Millions'; });
+  }).catch(() => (total.textContent = 'Millions'));
   const people = h('div', {});
   const drawPeople = () => {
     const seen = new Map();
@@ -539,12 +578,14 @@ function buildRail(rail, list) {
   drawPeople();
   const q = Pod.state();
   rail.append(
-    h('div', { class: 'rcard' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total), h('div', { class: 'meta' }, 'open-access papers in Europe PMC, loaded live as you scroll.')),
+    h('div', { class: 'rcard searchable' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total),
+      h('div', { class: 'meta' }, 'records across ', dbCount, ', counted live. Each database counts its own records, so one paper can be counted in more than one.'),
+      h('details', { class: 'dbdetails' }, h('summary', {}, 'By database'), dbList)),
     h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Researchers in your feed'), h('a', { href: '#people' }, 'See all')), people,
       h('div', { class: 'meta', style: 'margin-top:10px' }, 'Are you a researcher? ', h('a', { href: '#profile' }, 'Create your profile →'))),
     h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Explore more')),
       h('a', { class: 'rlink', href: '#reels' }, icon('reels', 18), ' Reels: papers as short videos'),
       h('a', { class: 'rlink', href: '#podcasts' }, icon('podcast', 18), ` Podcasts${q.queue.length ? ` · ${q.queue.length} queued` : ''}`),
       h('a', { class: 'rlink', href: '#studio' }, icon('studio', 18), ' Studio: prompts for images, video, audio')),
-    h('div', { class: 'rfoot' }, 'Data: Europe PMC, OpenAlex, PMC Open Access archive. Each article\'s licence applies. No patient data, ever.'));
+    h('div', { class: 'rfoot' }, 'Data: Europe PMC, OpenAlex, OpenAIRE, DOAJ, Zenodo, Crossref, PLOS, ClinicalTrials.gov, medRxiv, SportRxiv. ', h('a', { href: '#about' }, 'All sources'), '. Each article\'s licence applies. No patient data, ever.'));
 }

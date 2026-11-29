@@ -15,6 +15,9 @@ const SOURCES = [
     ['OpenAlex', 'CC0 index of 250M+ works: open-access feed, researchers, institutions, India map', 'https://openalex.org'],
     ['DOAJ', 'Directory of Open Access Journals — every article fully open access', 'https://doaj.org'],
     ['Zenodo (CERN)', 'open repository: open-access publications, theses and reports', 'https://zenodo.org'],
+    ['OpenAIRE Graph', 'EU open-science graph: open-access publications from repositories, journals and publishers (CC BY)', 'https://graph.openaire.eu'],
+    ['PLOS', 'PLOS One, PLOS Medicine and the other PLOS journals — every article CC BY', 'https://plos.org'],
+    ['Crossref', 'journal articles registered with a CC BY 4.0 licence (metadata, open)', 'https://www.crossref.org'],
     ['PMC Open Access archive (AWS Open Data)', 'figures from open-access papers', 'https://registry.opendata.aws/ncbi-pmc/'],
   ]],
   ['Sports science, sports medicine & physiotherapy', [

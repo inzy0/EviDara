@@ -357,6 +357,97 @@ export async function journalWorks(list, query = '', { perPage = 30 } = {}) {
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
   return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},is_oa:true${qs}&sort=publication_date:desc&per-page=${perPage}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`);
 }
+// ---------- More open databases ----------
+const stripTags = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const ccBy = 'http://creativecommons.org/licenses/by/4.0/';
+const DEFAULT_Q = 'physiotherapy OR "sports medicine" OR rehabilitation';
+// OpenAIRE Graph (EU open-science graph, CC BY), Graph API v2: open-access publications only. Fast (~1 s).
+const OAIRE = 'https://api.openaire.eu/graph/v2/researchProducts';
+export async function searchOpenAIRE(query, { size = 25 } = {}) {
+  const q = (query && query.trim()) || DEFAULT_Q;
+  const j = await getJSON(`${OAIRE}?search=${encodeURIComponent(q)}&type=publication&bestOpenAccessRightLabel=OPEN&pageSize=${size}&sortBy=${encodeURIComponent('publicationDate DESC')}`);
+  const items = (j.results || []).map(r => {
+    const doi = ((r.pids || []).find(p => p.scheme === 'doi') || {}).value || null;
+    const inst = (r.instances || []).flatMap(i => i.urls || []);
+    return { id: doi || r.id, doi, title: stripTags(r.mainTitle || 'Untitled'), authors: (r.authors || []).map(a => a.fullName).filter(Boolean),
+      year: String(r.publicationDate || '').slice(0, 4), date: r.publicationDate || '', journal: r.container?.name || r.publisher || 'OpenAIRE',
+      abstract: stripTags((r.descriptions || []).join(' ')), keywords: (r.subjects || []).map(x => x.subject?.value).filter(Boolean).slice(0, 6),
+      url: doi ? `https://doi.org/${doi}` : (inst[0] || '') };
+  });
+  return { total: j.header?.numFound || items.length, items };
+}
+// PLOS (every article CC BY).
+export async function searchPLOS(query, { rows = 25 } = {}) {
+  const q = (query && query.trim()) || 'physiotherapy OR "sports medicine" OR "exercise"';
+  const j = await getJSON(`https://api.plos.org/search?q=${encodeURIComponent(`everything:(${q.replace(/[\\:]/g, ' ')})`)}&fq=doc_type:full&rows=${rows}&sort=${encodeURIComponent('publication_date desc')}&fl=id,title_display,journal,publication_date,author_display,abstract,article_type`);
+  const items = (j.response?.docs || []).map(d => ({ id: d.id, doi: d.id, title: stripTags(d.title_display), journal: d.journal || 'PLOS', year: String(d.publication_date || '').slice(0, 4), date: String(d.publication_date || '').slice(0, 10),
+    authors: d.author_display || [], abstract: stripTags((d.abstract || []).join(' ')), keywords: d.article_type ? [d.article_type] : [], url: `https://doi.org/${d.id}`, license: 'CC BY' }));
+  return { total: j.response?.numFound || 0, items };
+}
+// Crossref, limited to journal articles published under CC BY 4.0 (so every one is open).
+export async function searchCrossrefCC(query, { rows = 25 } = {}) {
+  const q = (query && query.trim()) || 'physiotherapy sports medicine rehabilitation';
+  const j = await getJSON(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&filter=license.url:${encodeURIComponent(ccBy)},type:journal-article&rows=${rows}&sort=published&order=desc&select=DOI,title,container-title,published,author,abstract,URL`);
+  const items = (j.message?.items || []).map(w => ({ id: w.DOI, doi: w.DOI, title: stripTags((w.title || [])[0] || 'Untitled'), journal: (w['container-title'] || [])[0] || 'Crossref',
+    year: String((w.published?.['date-parts'] || [[]])[0][0] || ''), date: (w.published?.['date-parts'] || [[]])[0].join('-'), authors: (w.author || []).map(a => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean),
+    abstract: stripTags(w.abstract), keywords: [], url: `https://doi.org/${w.DOI}`, license: 'CC BY 4.0' }));
+  return { total: j.message?.['total-results'] || 0, items };
+}
+
+// Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).
+// Each count is that database's own number; a paper can sit in several, so the sum is records, not unique papers.
+export const DATABASES = [
+  { id: 'epmc', name: 'Europe PMC (open access)', feed: 'all', sum: true },
+  { id: 'openalex', name: 'OpenAlex (open access)', feed: 'oa', sum: true },
+  { id: 'openaire', name: 'OpenAIRE (open access)', feed: 'openaire', sum: true },
+  { id: 'doaj', name: 'DOAJ journals', feed: 'doaj', sum: true },
+  { id: 'zenodo', name: 'Zenodo (open)', feed: 'zenodo', sum: true },
+  { id: 'crossref', name: 'Crossref (CC BY 4.0)', feed: 'crossref', sum: true },
+  { id: 'plos', name: 'PLOS', feed: 'plos', sum: true },
+  { id: 'trials', name: 'ClinicalTrials.gov', feed: 'trials', sum: true },
+  { id: 'medrxiv', name: 'medRxiv sports & rehab', feed: 'medrxiv', sum: true },
+  { id: 'sportrxiv', name: 'SportRxiv', feed: 'sportrxiv', sum: true },
+  { id: 'sportsj', name: '17 sports journals (in OpenAlex)', feed: 'sportsj', sum: false },
+  { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
+];
+async function countOne(id, q) {
+  const enc = encodeURIComponent;
+  const api = CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/$/, '') : '';
+  switch (id) {
+    case 'epmc': return (await getJSON(`${EPMC}/search?query=${enc(q ? `(${q}) AND OPEN_ACCESS:y` : 'OPEN_ACCESS:y')}&format=json&pageSize=1&resultType=idlist`)).hitCount;
+    case 'openalex': return (await getJSON(`${OA_HOST}/works?filter=is_oa:true${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
+    case 'openaire': return (await getJSON(`${OAIRE}?type=publication&bestOpenAccessRightLabel=OPEN&pageSize=1${q ? '&search=' + enc(q) : ''}`)).header.numFound;
+    case 'doaj': return (await getJSON(`${DOAJ}/search/articles/${enc(q || '*')}?pageSize=1`)).total;
+    case 'zenodo': return (await getJSON(`https://zenodo.org/api/records?q=${enc(q ? `(${q}) AND access_right:open` : 'access_right:open')}&type=publication&size=1`)).hits.total;
+    case 'crossref': return (await getJSON(`https://api.crossref.org/works?filter=license.url:${enc(ccBy)},type:journal-article${q ? '&query=' + enc(q) : ''}&rows=0`)).message['total-results'];
+    case 'plos': return (await getJSON(`https://api.plos.org/search?q=${enc(q ? `everything:(${q.replace(/[\\:]/g, ' ')})` : '*:*')}&fq=doc_type:full&rows=0`)).response.numFound;
+    case 'trials': return (await getJSON(`https://clinicaltrials.gov/api/v2/studies?pageSize=1&countTotal=true&fields=NCTId${q ? '&query.term=' + enc(q) : ''}`)).totalCount;
+    case 'medrxiv': if (!api) return null; return (await getJSON(`${api}/ext/medrxiv?q=${enc(q || '')}`)).total;
+    case 'sportrxiv': if (!api) return null; return (await getJSON(`${api}/ext/sportrxiv?q=${enc(q || '')}`)).total;
+    case 'sportsj': return (await journalWorks(SPORTS_JOURNALS, q, { perPage: 1 })).meta.count;
+    case 'physioj': return (await journalWorks(PHYSIO_JOURNALS, q, { perPage: 1 })).meta.count;
+  }
+  return null;
+}
+// onEach(db, count) is called as each database answers. Global totals are cached for 6 hours.
+export async function databaseCounts(query = '', onEach) {
+  const q = (query || '').trim();
+  const key = 'evd:dbcounts';
+  let cache = {};
+  if (!q) { try { cache = JSON.parse(localStorage.getItem(key) || '{}'); } catch { cache = {}; } }
+  const fresh = !q && cache.at && Date.now() - cache.at < 6 * 3600e3;
+  const out = {};
+  await Promise.all(DATABASES.map(async db => {
+    let n = fresh ? cache.n?.[db.id] : undefined;
+    if (n === undefined || n === null) {
+      try { n = await Promise.race([countOne(db.id, q), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 25000))]); } catch { n = null; }
+    }
+    out[db.id] = n; onEach?.(db, n);
+  }));
+  if (!q && !fresh) { try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), n: out })); } catch { /* ignore */ } }
+  return out;
+}
+
 // SportRxiv: sports-science preprints, fetched through the Evidara backend (OSF has no CORS header).
 export async function searchSportRxiv(query, { page = 1 } = {}) {
   if (!CONFIG.apiUrl) throw new Error('SportRxiv needs the Evidara backend');
