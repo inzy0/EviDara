@@ -39,7 +39,9 @@ export async function paper([key, tabArg]) {
   const links = [a.doi && ['DOI', `https://doi.org/${a.doi}`], a.pmcid && ['Europe PMC', `https://europepmc.org/article/PMC/${a.pmcid}`], a.pmid && ['PubMed', `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`]].filter(Boolean);
   const likeB = h('button', { class: 'act' + (likes.has(k) ? ' on' : ''), type: 'button', 'aria-label': 'Like', dataset: { like: k }, onclick: () => toggleLike(k, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
   setTimeout(() => refreshLikeCounts(view), 0);
+  const wall = coverDataUrl(a, { w: 1600, h: 520, withText: false });
   const header = h('header', { class: 'phead' },
+    wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, studyDesign(a)), h('span', { class: 'chip' }, a.journal), h('span', { class: 'chip' }, a.date), h('span', { class: 'chip' }, reuse(a).label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null),
     h('h1', { class: 'ptitle-xl' }, a.title),
     authorChips(a, 8),

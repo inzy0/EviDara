@@ -78,9 +78,15 @@ function pumpLazy() {
     job().finally(() => { lazyActive--; pumpLazy(); });
   }
 }
+// Near the viewport: draw the wallpaper at once (instant, in-browser), then queue the slower figure upgrade,
+// so a slow full-text download never leaves a card without its cover.
 const io = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
-  for (const e of entries) if (e.isIntersecting) { io.unobserve(e.target); const fn = e.target._load; if (fn) { lazyQ.push(fn); pumpLazy(); } }
-}, { rootMargin: '1000px 0px' }) : null;
+  for (const e of entries) if (e.isIntersecting) {
+    io.unobserve(e.target);
+    const t = e.target;
+    Promise.resolve(t._cover?.()).then(pinned => { if (!pinned && t._load) { lazyQ.push(t._load); pumpLazy(); } });
+  }
+}, { rootMargin: '1200px 0px' }) : null;
 
 function mediaFor(a, tall = false) {
   const box = h('div', { class: 'media' + (tall ? ' tall' : '') }, h('div', { class: 'media-ph' }, bloomSVG(), h('span', {}, studyDesign(a))));
@@ -92,9 +98,9 @@ function mediaFor(a, tall = false) {
     if (src) box.replaceChildren(h('img', { class: 'media-img cover-img', src, alt: `${studyDesign(a)} cover` }));
     return choice === 'design';
   };
+  box._cover = cover;
   box._load = async () => {
-    const pinned = await cover();
-    if (pinned || !a.pmcid || !a.hasFullText) return;
+    if (!a.pmcid || !a.hasFullText) return;
     try {
       const full = await getFullText(a.pmcid);
       const fig = full.figures.find(f => f.href);
@@ -103,7 +109,7 @@ function mediaFor(a, tall = false) {
         h('div', { class: 'media-cap' }, h('b', {}, fig.label || 'Figure'), ' ', (fig.caption || '').slice(0, 180) + ((fig.caption || '').length > 180 ? '…' : '')));
     } catch { /* keep placeholder */ }
   };
-  if (io) io.observe(box); else { lazyQ.push(box._load); pumpLazy(); }
+  if (io) io.observe(box); else { cover().then(p => { if (!p) { lazyQ.push(box._load); pumpLazy(); } }); }
   return box;
 }
 
