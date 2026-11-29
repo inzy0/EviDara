@@ -149,6 +149,7 @@ export const FEEDS = [
   { id: 'top', name: 'Top liked', how: 'Most liked by Evidara members in the last 7 days' },
   { id: 'liked', name: 'Liked', how: 'Papers you liked' },
   { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
+  { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
 ];
@@ -233,7 +234,7 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['liked', 'community', 'top', 'members', 'oa'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa', 'doaj'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -271,6 +272,16 @@ export async function explore() {
       const ws = r.results || [];
       status.textContent = `${(r.meta?.count || 0).toLocaleString()} open-access works in OpenAlex for this feed (last 12 months)`;
       list.replaceChildren(...(ws.length ? ws.map(oaCard) : [h('div', { class: 'empty' }, 'No open-access works found. Try All fields or another domain.')]));
+    } else if (kind === 'doaj') {
+      const { searchDOAJ } = await import('./api.js');
+      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const query = st.q || doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
+      let r;
+      try { r = await searchDOAJ(query, { pageSize: 30 }); }
+      catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not reach DOAJ: ${e.message}`)); return; }
+      if (my !== gen) return;
+      status.textContent = `${(r.total || 0).toLocaleString()} open-access articles in DOAJ for "${query}"`;
+      list.replaceChildren(...(r.items.length ? r.items.map(doajCard) : [h('div', { class: 'empty' }, 'No DOAJ articles found. Try a search term or another domain.')]));
     } else if (kind === 'members') {
       if (!online()) { list.replaceChildren(h('div', { class: 'empty' }, 'Member posts appear when Evidara accounts are connected.')); status.textContent = ''; return; }
       const { memberPostCard } = await import('./profiledash.js');
@@ -344,13 +355,23 @@ async function communityBlock(after, feeds) {
   after.after(h('section', { class: 'reelstrip commblock' }, h('div', { class: 'rhead' }, h('b', {}, 'From the Evidara community'), h('a', { href: '#publish-with-us' }, 'Publish with us ›')), ...posts.map(postCard)));
 }
 
+// A design cover (canvas wallpaper) for any open-access article that has no figure of its own.
+function oaCoverEl(obj, href, external) {
+  const src = coverDataUrl({ id: obj.id, title: obj.title, journal: obj.journal, year: obj.year, mesh: obj.keywords || [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 960, h: 540 });
+  const img = src ? h('img', { class: 'media-img cover-img', src, alt: `${obj.title} cover`, loading: 'lazy' }) : h('div', { class: 'media-fallback' });
+  return external
+    ? h('a', { class: 'media-link', href: href || '#', target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open article' }, img)
+    : h('a', { class: 'media-link', href: href || '#', 'aria-label': 'Open article' }, img);
+}
 function oaCard(w) {
   const pmcid = w.ids?.pmcid ? w.ids.pmcid.split('/').pop() : null, pmid = w.ids?.pmid ? w.ids.pmid.split('/').pop() : null, doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
   const inside = pmcid || (pmid ? 'MED:' + pmid : null);
   const loc = w.best_oa_location || w.primary_location || {};
   const read = loc.pdf_url || loc.landing_page_url || w.open_access?.oa_url;
   const authors = (w.authorships || []).slice(0, 4).map(a => a.author?.display_name).filter(Boolean);
+  const cover = { id: w.id, title: w.display_name, journal: w.primary_location?.source?.display_name, year: w.publication_year, keywords: [] };
   return h('article', { class: 'pcard oacard' },
+    oaCoverEl(cover, inside ? `#paper/${encodeURIComponent(inside)}` : (read || (doi ? `https://doi.org/${doi}` : '#')), !inside),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open access · ${w.open_access?.oa_status || 'free'}`), loc.license ? h('span', { class: 'chip' }, String(loc.license).toUpperCase()) : null, w.type ? h('span', { class: 'chip' }, w.type) : null),
     inside ? h('a', { class: 'ptitle', href: `#paper/${encodeURIComponent(inside)}` }, w.display_name) : h('a', { class: 'ptitle', href: read || (doi ? `https://doi.org/${doi}` : '#'), target: '_blank', rel: 'noopener noreferrer' }, w.display_name),
     authors.length ? h('div', { class: 'pmeta' }, authors.join(', ') + ((w.authorships || []).length > 4 ? ' et al.' : '')) : null,
@@ -359,6 +380,21 @@ function oaCard(w) {
       inside ? h('a', { class: 'act', href: `#paper/${encodeURIComponent(inside)}` }, icon('explore', 18), h('span', {}, 'Open in Evidara')) : null,
       read ? h('a', { class: 'act', href: read, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
       doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${authors.slice(0, 6).join(', ')}${authors.length ? '. ' : ''}${w.display_name}. ${w.primary_location?.source?.display_name || ''}. ${w.publication_year}. doi:${doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+}
+function doajCard(a) {
+  const inside = a.pmcid || (a.pmid ? 'MED:' + a.pmid : null);
+  return h('article', { class: 'pcard oacard' },
+    oaCoverEl(a, inside ? `#paper/${encodeURIComponent(inside)}` : (a.url || '#'), !inside),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Open access · DOAJ'), a.doi ? h('span', { class: 'chip' }, 'DOI') : null),
+    inside ? h('a', { class: 'ptitle', href: `#paper/${encodeURIComponent(inside)}` }, a.title)
+      : h('a', { class: 'ptitle', href: a.url || '#', target: '_blank', rel: 'noopener noreferrer' }, a.title),
+    a.authors.length ? h('div', { class: 'pmeta' }, a.authors.slice(0, 4).join(', ') + (a.authors.length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `${a.journal || 'Open-access journal'}${a.year ? ' · ' + a.year : ''}`),
+    a.abstract ? h('p', { class: 'pdesc' }, a.abstract.replace(/<[^>]+>/g, '').slice(0, 220) + (a.abstract.length > 220 ? '…' : '')) : null,
+    h('div', { class: 'actions' },
+      inside ? h('a', { class: 'act', href: `#paper/${encodeURIComponent(inside)}` }, icon('explore', 18), h('span', {}, 'Open in Evidara')) : null,
+      a.url ? h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. ${a.journal || ''}. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
 }
 
 let postsCache = null;

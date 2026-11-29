@@ -394,7 +394,7 @@ export async function editProfileCards() {
   // location (one-time)
   const city = inp(c.location?.city, 'City', v => { c.location = { ...(c.location || {}), city: v }; });
   const country = inp(c.location?.country, 'Country', v => { c.location = { ...(c.location || {}), country: v }; });
-  const locVis = h('select', { 'aria-label': 'Location visibility' }, ...[['members', 'All members'], ['connections', 'Only people I accepted'], ['private', 'Only me (and admin)']].map(([v, t]) => h('option', { value: v, selected: v === (c.location?.vis || 'connections') }, t)));
+  const locVis = h('select', { 'aria-label': 'Location visibility' }, ...[['members', 'All members (show me on the map)'], ['connections', 'Only people I accepted'], ['private', 'Only me (and admin)']].map(([v, t]) => h('option', { value: v, selected: v === (c.location?.vis || 'members') }, t)));
   locVis.addEventListener('change', () => { c.location = { ...(c.location || {}), vis: locVis.value }; });
   const locStatus = h('div', { class: 'meta' }, c.location?.lat != null ? `Saved near ${[c.location.city, c.location.country].filter(Boolean).join(', ') || `${c.location.lat}, ${c.location.lng}`} (rounded to ~5 km)` : 'No location saved.');
   const locBtn = h('button', { class: 'btn small', type: 'button', onclick: () => {

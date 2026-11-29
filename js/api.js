@@ -274,6 +274,23 @@ export async function getSubfield(label) {
   }
   return sf;
 }
+// DOAJ: Directory of Open Access Journals. Everything indexed is open access by definition. Public, CORS-enabled.
+const DOAJ = 'https://doaj.org/api/v3';
+export async function searchDOAJ(query, { page = 1, pageSize = 30 } = {}) {
+  const q = (query && query.trim()) || 'physiotherapy OR "sports science" OR rehabilitation';
+  const j = await getJSON(`${DOAJ}/search/articles/${encodeURIComponent(q)}?page=${page}&pageSize=${pageSize}&sort=created_date:desc`);
+  const items = (j.results || []).map(r => {
+    const b = r.bibjson || {};
+    const ids = b.identifier || [];
+    const doi = (ids.find(i => i.type === 'doi') || {}).id || null;
+    const link = (b.link || []).find(l => l.type === 'fulltext') || (b.link || [])[0] || {};
+    return { id: r.id, title: b.title || 'Untitled', journal: b.journal?.title || '', year: b.year || '',
+      authors: (b.author || []).map(a => a.name).filter(Boolean), abstract: b.abstract || '',
+      keywords: b.keywords || [], doi, url: link.url || (doi ? `https://doi.org/${doi}` : ''),
+      pmcid: (ids.find(i => i.type === 'pmcid') || {}).id || null, pmid: (ids.find(i => i.type === 'pmid') || {}).id || null };
+  });
+  return { total: j.total || 0, page: j.page || page, items };
+}
 const shortId = u => String(u || '').split('/').pop();
 export async function institutionsGeo(ids) {
   const out = [];

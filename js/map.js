@@ -244,7 +244,7 @@ async function articles(stage, hint, arg) {
 
 // ---------- People: where members are, and who you're connected to ----------
 async function peopleMap(stage, hint) {
-  hint.textContent = 'Verified members who shared a location you are allowed to see (rounded to ~5 km). Lines join you to your connections.';
+  hint.textContent = 'Members who shared a location you are allowed to see (rounded to ~5 km). Lines join you to your connections.';
   const panel = h('aside', { class: 'mappanel glass' });
   const mapEl = h('div', { class: 'leaf' + (darkTheme() ? ' dark' : '') });
   const status = h('div', { class: 'mapstatus glass' }, h('span', { class: 'spinner' }), ' Loading members…');

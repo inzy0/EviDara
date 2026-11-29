@@ -826,7 +826,7 @@ async function route(req, env, url, u) {
   const roundLoc = l => {
     const lat = Number(l?.lat), lng = Number(l?.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-    return { lat: Math.round(lat * 20) / 20, lng: Math.round(lng * 20) / 20, city: clip(l.city, 80), country: clip(l.country, 60), vis: ['members', 'connections', 'private'].includes(l.vis) ? l.vis : 'connections', at: now() };
+    return { lat: Math.round(lat * 20) / 20, lng: Math.round(lng * 20) / 20, city: clip(l.city, 80), country: clip(l.country, 60), vis: ['members', 'connections', 'private'].includes(l.vis) ? l.vis : 'members', at: now() };
   };
   const cvOf = async uid2 => { const r = await env.DB.prepare('SELECT * FROM profile_cv WHERE user_id = ?1').bind(uid2).first(); if (!r) return null; const j = k => JSON.parse(r[k] || '[]'); return { experience: j('experience'), education: j('education'), certifications: j('certifications'), achievements: j('achievements'), skills: j('skills'), linkedin: r.linkedin || '', location: r.location ? JSON.parse(r.location) : null }; };
   const canSeeLoc = async (viewer, ownerId, loc) => {
@@ -852,7 +852,7 @@ async function route(req, env, url, u) {
   }
   if (p === '/map/members' && M === 'GET') {
     // Members who shared a location the viewer is allowed to see, plus lines to the viewer's accepted connections.
-    const rows = (await env.DB.prepare(`SELECT c.user_id, c.location, p.member_id, p.name, p.role_title, p.domain, p.verified, x.avatar FROM profile_cv c JOIN profiles p ON p.user_id = c.user_id LEFT JOIN profile_ext x ON x.user_id = c.user_id WHERE c.location IS NOT NULL AND p.verified = 1 LIMIT 2000`).all()).results;
+    const rows = (await env.DB.prepare(`SELECT c.user_id, c.location, p.member_id, p.name, p.role_title, p.domain, p.verified, x.avatar FROM profile_cv c JOIN profiles p ON p.user_id = c.user_id LEFT JOIN profile_ext x ON x.user_id = c.user_id WHERE c.location IS NOT NULL AND p.member_id IS NOT NULL LIMIT 2000`).all()).results;
     const conns = u ? new Set((await env.DB.prepare(`SELECT CASE WHEN from_user = ?1 THEN to_user ELSE from_user END AS other FROM connections WHERE status = 'accepted' AND (from_user = ?1 OR to_user = ?1)`).bind(u.id).all()).results.map(r => r.other)) : new Set();
     const pts = [];
     for (const r of rows) {
@@ -860,7 +860,7 @@ async function route(req, env, url, u) {
       const mine = u && r.user_id === u.id;
       const visible = mine || can(u, 'members') || (loc.vis === 'members' && u) || (loc.vis === 'connections' && conns.has(r.user_id));
       if (!visible) continue;
-      pts.push({ id: r.member_id, name: r.name, role: r.role_title, domain: r.domain, avatar: r.avatar || null, lat: loc.lat, lng: loc.lng, city: loc.city, country: loc.country, me: !!mine, connected: conns.has(r.user_id) });
+      pts.push({ id: r.member_id, name: r.name, role: r.role_title, domain: r.domain, avatar: r.avatar || null, verified: !!r.verified, lat: loc.lat, lng: loc.lng, city: loc.city, country: loc.country, me: !!mine, connected: conns.has(r.user_id) });
     }
     return { points: pts, signedIn: !!u, total: rows.length };
   }
@@ -994,14 +994,18 @@ async function route(req, env, url, u) {
     const day = now().slice(0, 10);
     const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
     const perUser = Number(u ? env.DAILY_PER_USER || 20 : env.DAILY_PER_CLIENT || 5);
-    const n = await bump(env.DB, day, 'ai:' + who, perUser); if (n === null) fail(429, `Daily limit of ${perUser} AI images reached. It refreshes at 05:30 IST.${u ? '' : ' Sign in for more.'}`);
-    if (await bump(env.DB, day, 'ai:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.DAILY_PER_IP || 40)) === null) fail(429, 'Daily image limit reached for this network.');
-    if (await bump(env.DB, day, 'ai:global', Number(env.DAILY_GLOBAL || 400)) === null) fail(429, 'Evidara has used today\'s free image budget. It refreshes at 05:30 IST.');
-    if (env.MOCK_AI === '1') return { image: MOCK_PNG, mime: 'image/png', model: 'mock (local test)', left: perUser - n };
+    // Admins generate without limits; members and signed-out users keep the daily caps.
+    let n = 0;
+    if (!u?.admin) {
+      n = await bump(env.DB, day, 'ai:' + who, perUser); if (n === null) fail(429, `Daily limit of ${perUser} AI images reached. It refreshes at 05:30 IST.${u ? '' : ' Sign in for more.'}`);
+      if (await bump(env.DB, day, 'ai:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.DAILY_PER_IP || 40)) === null) fail(429, 'Daily image limit reached for this network.');
+      if (await bump(env.DB, day, 'ai:global', Number(env.DAILY_GLOBAL || 400)) === null) fail(429, 'Evidara has used today\'s free image budget. It refreshes at 05:30 IST.');
+    }
+    if (env.MOCK_AI === '1') return { image: MOCK_PNG, mime: 'image/png', model: 'mock (local test)', left: u?.admin ? 'unlimited' : perUser - n };
     try {
       const out = await env.AI.run(MODEL, { prompt, steps: Number(env.STEPS || 6) });
       if (!out?.image) throw new Error('none');
-      return { image: out.image, mime: 'image/jpeg', model: 'FLUX.1 schnell (Workers AI)', left: perUser - n };
+      return { image: out.image, mime: 'image/jpeg', model: 'FLUX.1 schnell (Workers AI)', left: u?.admin ? 'unlimited' : perUser - n };
     } catch { fail(502, 'The image model is busy. Try again in a moment.'); }
   }
   fail(404, 'Not found');
