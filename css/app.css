@@ -1398,3 +1398,58 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 }
 @media (max-width: 760px) { .artpage.artwide { margin-top: 8px; } .xsec { padding: 10px 12px; } }
 .artside .linkbtn { color: var(--text); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+
+/* v2.6 tables, charts and figures: enlarge, zoom, chart, mark, draw, explain */
+.vtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; }
+.vbtn { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.vbtn:hover { border-color: var(--accent); } .vbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.vlist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.vlist > *, .vfigure, .vtable { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.vsection .rtable, .vsection .rfigure { margin: 14px 0; }
+.vfigure { margin: 18px 0; padding: 14px; border: 1px solid var(--glass-border); border-radius: 14px; background: color-mix(in srgb, var(--surface) 82%, transparent); scroll-margin-top: 90px; }
+.vfig { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; line-height: 0; }
+.vfig .vimg { display: block; max-width: 100%; height: auto; max-height: 70vh; background: #fff; border-radius: 10px; }
+.vfig.zoomable { cursor: zoom-in; }
+.vdraw { position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 10px; }
+.vfig.editing .vdraw { pointer-events: auto; }
+.vfig.editing.drawing .vdraw { cursor: crosshair; touch-action: none; }
+.vtextin { position: absolute; transform: translateY(-80%); min-width: 160px; padding: 4px 8px; font: 700 14px system-ui, sans-serif; line-height: 1.2; border: 2px solid var(--accent); border-radius: 8px; background: #fff; color: #111; z-index: 2; }
+.vcap { font-size: 14px; line-height: 1.5; margin-top: 10px; }
+.vcap.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.vchartpanel { margin-top: 10px; padding: 12px; border: 1px dashed var(--glass-border); border-radius: 12px; }
+.vcols { margin-bottom: 8px; } .vchip { cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.vchip.on { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: var(--accent); }
+.vchartwrap { cursor: zoom-in; overflow-x: auto; }
+.vchart { width: 100%; min-width: 520px; height: auto; display: block; color: var(--text); }
+.vlightbody .vchart, .vstage .vchart { min-width: 0; }
+.vlab { font: 12px system-ui, sans-serif; fill: var(--text); } .vval { font: 11px system-ui, sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.vtick { font: 10.5px system-ui, sans-serif; fill: var(--muted); } .vaxis { stroke: var(--muted); stroke-width: 1.2; fill: none; } .vcut { stroke: var(--accent-2); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.rtable td.vmark, .rtable th.vmark { position: relative; background: color-mix(in srgb, #fbc02d 34%, transparent) !important; box-shadow: inset 0 0 0 2px #e0a800; }
+.rtable .vmark::after { content: attr(data-n); position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: #e0a800; color: #111; font: 700 10px/16px system-ui, sans-serif; text-align: center; }
+.vstage.marking td, .vstage.marking th { cursor: cell; }
+.vnote { margin-top: 10px; padding: 10px 12px; border-left: 3px solid #e0a800; border-radius: 8px; background: color-mix(in srgb, #fbc02d 10%, transparent); font-size: 14px; }
+.vnote-text { margin: 6px 0 0; white-space: pre-wrap; }
+.vcells { margin: 6px 0 0; padding-left: 22px; font-size: 14px; } .vcells li { margin: 3px 0; }
+.vview .modal-card { width: min(1400px, 97vw); max-height: 95vh; display: flex; flex-direction: column; padding: 18px 20px; }
+.vbar { position: sticky; top: 0; z-index: 3; padding: 6px 0; margin: 4px 0 8px; background: inherit; }
+.vzoom { min-width: 44px; text-align: center; }
+.vsep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+.vswatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; }
+.vswatch.on { box-shadow: 0 0 0 2px var(--accent); }
+.vstagewrap { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.vstage .rtable { margin: 0; border: 0; padding: 0; background: none; } .vstage .tablewrap { max-height: none; } .vstage .rtable table { min-width: 0; }
+.vstage .vfig .vimg { max-height: none; }
+.vpanel { display: grid; gap: 10px; margin-top: 10px; }
+.vcelled { padding: 10px 12px; border: 1px solid #e0a800; border-radius: 10px; display: grid; gap: 6px; }
+.vcelled textarea, .vexplain { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); resize: vertical; }
+.vexplain-l { display: grid; gap: 4px; }
+.vmeters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; margin: 10px 0; }
+.vmeter { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
+.vmeter-top { font-size: 18px; margin-bottom: 6px; }
+.vbarbg { height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.vbarfill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.vpscale { width: 100%; height: auto; display: block; }
+.vq { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.figgrid .vfigure.card { margin: 0; }
+@media (max-width: 760px) { .vview .modal-card { padding: 12px; } .vchart { min-width: 460px; } }
+.rtable td:not(.num), .rtable th { white-space: pre-line; }

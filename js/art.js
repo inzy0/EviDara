@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { coverDataUrl } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { deepRead, termsIn } from './deepread.js';
+import * as V from './visuals.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const MEM = new Map();
@@ -111,9 +112,16 @@ export async function articlePage([id]) {
   let notesApi = null;
   function draw() { drawInner(); notesApi?.apply(); }
   // The full paper (Europe PMC) feeds the deeper levels; loaded once in the background, quoted as written.
-  let DR = deepRead(it.abstract, null), fullState = it.pmcid ? 'loading' : 'none';
-  if (it.pmcid) A.getFullText(it.pmcid).then(f => { DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (level !== 'easy') draw(); })
+  let DR = deepRead(it.abstract, null), FT = null, fullState = it.pmcid ? 'loading' : 'none';
+  const hasVis = () => !!FT && ((FT.tables || []).some(t => t.rows?.length || t.head?.length || t.href) || (FT.figures || []).some(f => f.href));
+  if (it.pmcid) A.getFullText(it.pmcid).then(f => { FT = f; DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (level !== 'easy' || hasVis()) draw(); })
     .catch(() => { fullState = 'fail'; if (level !== 'easy') draw(); });
+  // Tables, charts and figures from the paper (or a plain note saying where they are).
+  const visuals = (max, open = true, title) => hasVis() ? V.visualSection(FT, { pmcid: it.pmcid, key: it.id, max, open, title })
+    : h('details', { class: 'artsec xsec', open }, h('summary', {}, h('h3', {}, title || 'Tables, charts and figures')),
+      h('p', { class: 'meta' }, fullState === 'loading' ? [h('span', { class: 'spinner' }), ' Loading the tables and figures from the full paper…']
+        : fullState === 'ok' ? 'This paper has no tables or figures in its open full text.'
+        : ['The tables and figures are in the full article. Evidara shows them here when Europe PMC has the open full text', extUrl ? [': ', h('a', { href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, 'open the full article ↗')] : '', '.']));
   const qx = x => h('blockquote', { class: 'quote' }, `“${x.s}”`, h('span', { class: 'qfrom' }, x.from === 'Abstract' ? 'Abstract' : `Full paper · ${x.from}`));
   // An expandable section of quotes: shows `max` first, "Show all" for the rest, a plain note when empty.
   const group = (title, list, { open = true, max = 4, empty = '', lead = null } = {}) => {
@@ -156,7 +164,9 @@ export async function articlePage([id]) {
           KF ? h('p', {}, h('b', {}, 'Main finding: '), `“${KF}”`) : null,
           S.conclusion[0] && S.conclusion[0] !== KF ? h('p', {}, h('b', {}, 'Their conclusion: '), `“${S.conclusion[0]}”`) : null,
           h('p', { class: 'meta' }, `How much to trust it: ${LEVEL_NOTE[it.design] || ''} One study rarely settles a question.`)),
-        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'The abstract'), h('span', { class: 'meta' }, 'as published')), absBlock()));
+        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'The abstract'), h('span', { class: 'meta' }, 'as published')), absBlock()),
+        V.numberPictures(it.abstract),
+        hasVis() || fullState === 'loading' ? visuals(2, true, 'Key tables and figures') : null);
     } else if (level === 'intermediate') {
       body.replaceChildren(sourceNote(), expandAll(),
         group('Why they did this study', [...DR.gap, ...DR.background].slice(0, 6), { max: 3, empty: 'The abstract does not say what gap the study fills.' }),
@@ -164,16 +174,19 @@ export async function articlePage([id]) {
         group('Who took part and how', DR.methods, { max: 5, lead: h('div', {}, designLine, N.sample.length ? h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Sample: '), ...N.sample.map(x => h('span', { class: 'chip' }, x))) : null) }),
         group('What they found', DR.results.length ? DR.results : [KF].filter(Boolean).map(x => ({ s: x, from: 'Abstract' })), { max: 6 }),
         h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'Key numbers')), numChips()),
+        V.numberPictures(it.abstract),
+        visuals(4, true, 'Tables, charts and figures'),
         group('What they concluded', DR.conclusion.length ? DR.conclusion : S.conclusion.map(x => ({ s: x, from: 'Abstract' })), { max: 3, empty: 'No separate conclusion sentence found.' }),
         group('Limitations', DR.limits, { max: 4, empty: fullState === 'ok' ? 'The paper does not state limitations in words Evidara can find. Read the Discussion.' : 'Not stated in the abstract. Limitations are usually in the full paper\'s Discussion.' }),
         h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'How strong is this evidence')), signals(), h('p', { class: 'meta' }, LEVEL_NOTE[it.design] || '')));
     } else {
-      const capList = (items, label) => items.length ? h('div', {}, h('b', {}, label), h('ul', { class: 'caplist' }, ...items.map(t => h('li', {}, t)))) : null;
       body.replaceChildren(sourceNote(), expandAll(),
         group('The idea and why it was needed', [...DR.background, ...DR.gap, ...DR.aim], { max: 4, empty: 'The background is not available from the abstract.' }),
         group('What is new or unique', DR.novelty, { max: 4, empty: 'The study does not describe itself as new or first in words Evidara can find.' }),
         group('All results', DR.results.length ? DR.results : S.results.map(x => ({ s: x, from: 'Abstract' })), { max: 8 }),
         h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'Numbers reported (abstract)')), numChips()),
+        V.numberPictures(it.abstract),
+        visuals(99, true, 'All tables, charts and figures'),
         group('Compared with other studies', DR.comparison, { max: 4, empty: fullState === 'ok' ? 'No direct comparison with other studies found.' : 'Comparisons with earlier studies are in the full paper\'s Discussion.' }),
         group('How the authors explain it', DR.explain, { max: 4, open: false, empty: 'No explanation or mechanism sentences found.' }),
         group('Strengths', DR.strengths, { max: 4, open: false, empty: 'No strengths stated in words Evidara can find.' }),
@@ -182,8 +195,6 @@ export async function articlePage([id]) {
         group('What it means in practice', DR.implications, { max: 4, open: false, empty: 'No practical implications stated.' }),
         group('What should be studied next', DR.future, { max: 4, open: false, empty: 'No future research stated.' }),
         group('Methods in detail', DR.methods, { max: 6, open: false, lead: designLine }),
-        DR.tables.length || DR.figures.length ? h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Tables and figures in the paper'), h('span', { class: 'meta' }, `${DR.tables.length + DR.figures.length}`)),
-          capList(DR.tables, 'Tables'), capList(DR.figures, 'Figures'), full ? h('a', { class: 'btn small', href: full }, 'See them in the full text') : null) : null,
         h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Quality checklist (from the abstract)')), h('ul', { class: 'checklist' }, ...AP.map(([k, v]) => h('li', { class: v ? 'yes' : 'no' }, `${v ? '✓' : '–'} ${k}`))), h('p', { class: 'meta' }, '– means "not mentioned in the abstract", not "absent". Check the full paper.'), designLine),
         meta.display_name ? h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Impact and context')), h('div', { class: 'chips' },
           h('span', { class: 'chip' }, `Cited ${Number(meta.cited_by_count || 0).toLocaleString()} times`), h('span', { class: 'chip' }, `${meta.referenced_works_count || 0} references`),

@@ -155,7 +155,8 @@ function parseJats(xml) {
   const ptext = p => { const c = p.cloneNode(true); c.querySelectorAll('table-wrap, fig, disp-formula, table, graphic').forEach(n => n.remove()); return text(c); };
   // A table as rows of cells, keeping header rows and merged cells; tables published as images keep their graphic.
   const tableOf = tw => {
-    const cell = c => ({ t: text(c), h: c.tagName === 'th', cs: Number(c.getAttribute('colspan')) || 1, rs: Number(c.getAttribute('rowspan')) || 1 });
+    // Line breaks inside a cell are kept as line breaks ("Defenders: 4 / Midfielders: 2" stays on separate lines).
+    const cell = c => ({ t: (c.querySelectorAll('break').forEach(b => b.replaceWith('¶¶')), text(c).replace(/\s*¶¶\s*/g, '\n').trim()), h: c.tagName === 'th', cs: Number(c.getAttribute('colspan')) || 1, rs: Number(c.getAttribute('rowspan')) || 1 });
     const tbl = tw.querySelector('table');
     const head = tbl ? Array.from(tbl.querySelectorAll('thead > tr')).map(r => Array.from(r.children).filter(c => /^t[hd]$/.test(c.tagName)).map(cell)) : [];
     const bodyRows = tbl ? Array.from(tbl.querySelectorAll('tbody > tr')) : [];

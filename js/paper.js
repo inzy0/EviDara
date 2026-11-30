@@ -8,7 +8,8 @@ import { figImg, pdfUrl, figCandidates } from './figures.js';
 import { videoPlayer, paperSlides } from './vplayer.js';
 import { idb } from './idb.js';
 import { completed } from './learning.js';
-import { richPara, tableEl } from './readerfmt.js';
+import { richPara } from './readerfmt.js';
+import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
@@ -334,18 +335,17 @@ function read(box, ctx) {
   if (ctx.abs.length) { toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-abs')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Abstract'));
     doc.append(h('section', { id: 'sec-abs' }, h('h2', {}, 'Abstract'), ...ctx.abs.map(s => [s.title !== 'Abstract' ? h('h4', {}, s.title) : null, richPara(s.text, doc)]))); }
   const placed = new Set();
-  const tableImg = t => figImg(a.pmcid, { href: t.href, label: t.label, caption: t.caption });
   full.sections.forEach((s, i) => {
     toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#' + sid(i))?.scrollIntoView({ behavior: 'smooth' }); } }, s.title));
     const tbls = (s.tables || []).filter(t => { const k = t.id || t.label + t.caption; if (placed.has(k)) return false; placed.add(k); return true; });
     doc.append(h('section', { id: sid(i) }, h('h2', {}, s.title), ...s.paras.map(p => richPara(p, doc)),
       ...s.subs.map(ss => [ss.title ? h('h3', {}, ss.title) : null, ...ss.paras.map(p => richPara(p, doc))]),
-      ...tbls.map(t => tableEl(t, tableImg)),
-      ...s.figs.filter(f => f.href).map(f => { const n = (f.label.match(/(S?\d+)/) || [])[1]; return h('figure', { class: 'rfigure', id: n ? 'fig-' + n : undefined }, figImg(a.pmcid, f), h('figcaption', {}, h('b', {}, f.label || 'Figure'), ' ', f.caption)); })));
+      ...tbls.map(t => tableBlock(t, { pmcid: a.pmcid, key: keyOf(a) })),
+      ...s.figs.filter(f => f.href).map(f => figureBlock(f, { pmcid: a.pmcid, key: keyOf(a) }))));
   });
   const orphans = full.tables.filter(t => !placed.has(t.id || t.label + t.caption));
   if (orphans.length) { toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-tables')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Tables'));
-    doc.append(h('section', { id: 'sec-tables' }, h('h2', {}, 'Tables'), ...orphans.map(t => tableEl(t, tableImg)))); }
+    doc.append(h('section', { id: 'sec-tables' }, h('h2', {}, 'Tables'), ...orphans.map(t => tableBlock(t, { pmcid: a.pmcid, key: keyOf(a) })))); }
   doc.append(h('p', { class: 'note' }, `Full text from Europe PMC under ${reuse(a).label}. Shown as written; nothing summarised or changed.`));
   box.append(h('div', { class: 'readwrap' }, toc, doc));
   import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: keyOf(a), title: a.title, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
@@ -397,7 +397,7 @@ function figures(box, ctx) {
   const figs = ctx.full.figures.filter(f => f.href);
   box.append(h('p', { class: 'meta' }, `${figs.length} figure${figs.length === 1 ? '' : 's'}. The explanation under each is the authors' own caption.`));
   if (!figs.length) { box.append(h('div', { class: 'empty' }, 'No figures in this paper\'s full text.')); return; }
-  box.append(h('div', { class: 'figgrid' }, ...figs.map(f => h('figure', { class: 'card' }, figImg(ctx.a.pmcid, f), h('figcaption', {}, h('b', {}, f.label || 'Figure'), ' ', f.caption)))));
+  box.append(h('div', { class: 'figgrid' }, ...figs.map(f => { const el = figureBlock(f, { pmcid: ctx.a.pmcid, key: keyOf(ctx.a) }); el.classList.add('card'); el.removeAttribute('id'); return el; })));
 }
 
 // ---------- Author statements ----------
