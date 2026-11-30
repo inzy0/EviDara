@@ -4,18 +4,26 @@ import { h, toast, download } from './util.js';
 
 const SK = 'evd:hist:search', CK = 'evd:hist:convos';
 const MAX_SEARCH = 200, MAX_CONVOS = 120;
-const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+// Returns the default when the stored value has the wrong shape (list vs object), so one bad key never breaks a page.
+const read = (k, d) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(k) || 'null');
+    if (v === null || v === undefined) return d;
+    if (Array.isArray(d) !== Array.isArray(v) || typeof v !== 'object') return d;
+    return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : v;
+  } catch { return d; }
+};
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
 // ---------- searches ----------
 export function addSearch(q, where = 'explore') {
   q = String(q || '').trim().slice(0, 300);
   if (q.length < 2) return;
-  const list = read(SK, []).filter(x => !(x.q.toLowerCase() === q.toLowerCase() && x.where === where));
+  const list = searches().filter(x => !(x.q.toLowerCase() === q.toLowerCase() && x.where === where));
   list.unshift({ q, where, at: Date.now() });
   write(SK, list.slice(0, MAX_SEARCH));
 }
-export const searches = () => read(SK, []);
+export const searches = () => read(SK, []).filter(x => typeof x.q === 'string');
 export function removeSearch(at) { write(SK, read(SK, []).filter(x => x.at !== at)); }
 export function clearSearches() { write(SK, []); }
 // Recent searches as a native suggestion list under a search box.
@@ -31,8 +39,8 @@ const searchHref = x => x.where === 'hub' ? `#hub?q=${encodeURIComponent(x.q)}` 
 const msgKey = id => `evd:talk:${id}`;
 export function convoId(mode, key) { return `${mode}:${key}`; }
 export function loadMessages(id) {
-  const m = read(msgKey(id), null);
-  if (m) return m;
+  const m = read(msgKey(id), []);
+  if (m.length) return m;
   try { const old = JSON.parse(sessionStorage.getItem(msgKey(id)) || 'null'); if (old) return old; } catch { /* none */ }
   return [];
 }

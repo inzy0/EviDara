@@ -638,7 +638,7 @@ function buildRail(rail, list) {
   drawPeople();
   const q = Pod.state();
   rail.append(
-    followCard(),
+    (() => { try { return followCard(); } catch (e) { console.warn('follow card', e); return null; } })(),
     h('div', { class: 'rcard searchable' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total),
       h('div', { class: 'meta' }, 'records across ', dbCount, ', counted live. Each database counts its own records, so one paper can be counted in more than one.'),
       h('details', { class: 'dbdetails' }, h('summary', {}, 'By database'), dbList)),

@@ -3,7 +3,7 @@
 import { h, toast, download, uid } from './util.js';
 
 const K = 'evd:notes';
-const read = () => { try { return JSON.parse(localStorage.getItem(K) || '[]'); } catch { return []; } };
+const read = () => { try { const v = JSON.parse(localStorage.getItem(K) || '[]'); return Array.isArray(v) ? v.filter(n => n && typeof n.quote === 'string') : []; } catch { return []; } };
 const write = v => { try { localStorage.setItem(K, JSON.stringify(v)); return true; } catch { toast('This device is out of storage for notes'); return false; } };
 export const allNotes = read;
 export const notesFor = key => read().filter(n => n.key === key);

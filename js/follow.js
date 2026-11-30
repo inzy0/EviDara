@@ -3,8 +3,20 @@
 // Kept on this device only.
 import { h, toast } from './util.js';
 
-const K = 'evd:follows';
-const read = () => { try { return JSON.parse(localStorage.getItem(K) || '[]'); } catch { return []; } };
+// Own key: 'evd:follows' belongs to the older journal/author Follow button (an object, not a list).
+const K = 'evd:topics';
+(() => { // one-time repair: topic follows briefly shared 'evd:follows'; move a list found there to 'evd:topics'
+  try {
+    const old = JSON.parse(localStorage.getItem('evd:follows') || 'null');
+    if (Array.isArray(old)) {
+      const mine = JSON.parse(localStorage.getItem(K) || '[]');
+      const topics = old.filter(f => f && typeof f.q === 'string');
+      if (!localStorage.getItem(K) || !mine.length) localStorage.setItem(K, JSON.stringify(topics));
+      localStorage.setItem('evd:follows', '{}');
+    }
+  } catch { /* storage blocked */ }
+})();
+const read = () => { try { const v = JSON.parse(localStorage.getItem(K) || '[]'); return Array.isArray(v) ? v.filter(f => f && typeof f.q === 'string') : []; } catch { return []; } };
 const write = v => { try { localStorage.setItem(K, JSON.stringify(v)); } catch { /* full */ } };
 const today = () => new Date().toISOString().slice(0, 10);
 const norm = q => String(q || '').trim().replace(/\s+/g, ' ');
