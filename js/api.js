@@ -26,13 +26,15 @@ async function fetchVia(url, ms) {
   const tries = [...new Set([withKey(url), url.startsWith(EPMC) ? url : withKey(url)])];
   let last;
   for (const u of tries) {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
+    const isLast = u === tries.at(-1);
+    // The shared relay gets 25 s; then the browser asks Europe PMC itself (the relay keeps caching for the next reader).
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), isLast ? ms : Math.min(ms, 25000));
     try {
       const r = await fetch(u, { signal: ctl.signal });
-      // Only a relay rate limit is worth retrying directly; an upstream error would just repeat.
-      if (r.status !== 429 || u === tries.at(-1)) return r;
+      // A relay rate limit or relay/upstream server error: try the direct route. A 4xx (not found) would just repeat.
+      if (isLast || (r.status !== 429 && r.status < 500)) return r;
       last = new Error(`HTTP ${r.status}`);
-    } catch (e) { last = e; if (e.name === 'AbortError') throw e; } // a timeout would only repeat on the direct route
+    } catch (e) { last = e; if (isLast) throw e; }
     finally { clearTimeout(timer); }
   }
   throw last || new Error('unreachable');

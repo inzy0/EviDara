@@ -214,7 +214,7 @@ function splitFollowups(text) {
 }
 
 // ---------- handlers ----------
-async function route(req, env, url, u) {
+async function route(req, env, url, u, ctx) {
   const p = url.pathname, M = req.method;
   const pubBase = (env.PUBLIC_URL || url.origin).replace(/\/$/, '');
   const body = async (max = 2e6) => { const t = await req.text(); if (t.length > max) fail(413, 'Request too large'); try { return JSON.parse(t || '{}'); } catch { fail(400, 'Bad JSON'); } };
@@ -273,10 +273,17 @@ async function route(req, env, url, u) {
     const hit = await cache.match(ckey);
     if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
     await rate(env, 'epmc:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.EPMC_PER_IP || 4000));
-    const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
-    const text = await r.text();
-    if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } }));
-    return new Response(text, { status: r.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
+    // Keep fetching and caching even if the visitor's browser gives up and goes direct, so the next reader gets it instantly.
+    const job = (async () => {
+      const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' }, signal: AbortSignal.timeout(ft ? 90000 : 45000) });
+      const text = await r.text();
+      if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } }));
+      return { status: r.status, text };
+    })();
+    ctx?.waitUntil?.(job.catch(() => {}));
+    let res;
+    try { res = await job; } catch (e) { fail(504, e?.name === 'TimeoutError' ? 'Europe PMC did not answer in time' : 'Europe PMC could not be reached'); }
+    return new Response(res.text, { status: res.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
   }
 
   // OpenAlex relay: the site asks here, and the backend adds the owner's private key (Cloudflare secret
@@ -1369,7 +1376,7 @@ async function route(req, env, url, u) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const origin = req.headers.get('Origin') || '';
@@ -1380,7 +1387,7 @@ export default {
     if (origin && !okOrigin && !isFile) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
     try {
       const u = await sessionUser(env, req);
-      const out = await route(req, env, url, u);
+      const out = await route(req, env, url, u, ctx);
       if (out instanceof Response) { const r = new Response(out.body, out); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; }
       return new Response(JSON.stringify(out), { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders(okOrigin) } });
     } catch (e) {
