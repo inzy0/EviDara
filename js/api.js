@@ -678,3 +678,37 @@ export async function recentDomainWorks(sfId) {
   const j = await getJSON(`${OA}/works?filter=${tf(sfId)},is_oa:true,from_publication_date:${sinceISO(60)}&sort=cited_by_count:desc&per-page=12&select=display_name,doi,publication_year`);
   return (j.results || []).filter(w => w.doi).map(w => ({ title: w.display_name, doi: w.doi.replace('https://doi.org/', ''), year: w.publication_year }));
 }
+
+// ---------- Notebook: OpenAlex works with abstracts and the facts used for a source's reliability card ----------
+export const abstractFromInverted = inv => invAbstract(inv);
+const oaNorm = w => ({
+  oa: String(w.id || '').split('/').pop(), title: w.display_name || w.title || '', year: w.publication_year || '',
+  doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmcid: w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null, pmid: w.ids?.pmid ? String(w.ids.pmid).split('/').pop() : null,
+  journal: w.primary_location?.source?.display_name || '', inDoaj: !!w.primary_location?.source?.is_in_doaj, type: w.type || '', retracted: !!w.is_retracted,
+  citedBy: w.cited_by_count || 0, oaStatus: w.open_access?.oa_status || '', isOa: !!w.open_access?.is_oa,
+  pdfUrl: w.best_oa_location?.pdf_url || null, landingUrl: w.best_oa_location?.landing_page_url || w.open_access?.oa_url || null,
+  license: w.best_oa_location?.license || w.primary_location?.license || null, abstract: invAbstract(w.abstract_inverted_index),
+  authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), refs: (w.referenced_works || []).map(u => u.split('/').pop()),
+  related: (w.related_works || []).map(u => u.split('/').pop()), topics: (w.topics || []).slice(0, 4).map(t => t.display_name) });
+export async function oaWork(idOrDoi) {
+  const raw = String(idOrDoi).trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:/i, '');
+  const id = /^W\d+$/i.test(raw) ? raw.toUpperCase() : 'doi:' + raw;
+  return oaNorm(await getJSON(`${OA_HOST}/works/${encodeURIComponent(id)}`));
+}
+export async function oaWorksByIds(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 25) {
+    const part = ids.slice(i, i + 25); if (!part.length) break;
+    const j = await getJSON(`${OA_HOST}/works?filter=openalex:${part.join('|')}&per-page=25`);
+    out.push(...(j.results || []).map(oaNorm));
+  }
+  return out;
+}
+export async function oaCiting(oaId, n = 12) {
+  const j = await getJSON(`${OA_HOST}/works?filter=cites:${oaId},has_abstract:true&sort=cited_by_count:desc&per-page=${n}`);
+  return (j.results || []).map(oaNorm);
+}
+export async function oaSearch(q, n = 10) {
+  const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=has_abstract:true&sort=relevance_score:desc&per-page=${n}`);
+  return (j.results || []).map(oaNorm);
+}

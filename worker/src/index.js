@@ -1343,6 +1343,134 @@ async function route(req, env, url, u, ctx) {
     return { answer: sp.answer, followups: sp.followups, mode, model, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
+  // Notebook AI: one route, many tasks (source guide, paragraph explanations, chat, audio overview chapters, joining
+  // the conversation, mind map, reports, flashcards, quiz, related-study stance). The site sends numbered passages
+  // [P1]..[Pn] taken word for word from the member's sources; the model may use only those, must cite them, and the
+  // site checks every citation, number and quotation on its side before showing or speaking anything.
+  if (p === '/ai/nb' && M === 'POST') {
+    need(u); allowed(u, 'post');
+    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Notebook AI is not switched on yet.');
+    const b = await body(260000);
+    const task = String(b.task || '');
+    const prm = b.params && typeof b.params === 'object' ? b.params : {};
+    const level = ['easy', 'intermediate', 'advanced'].includes(prm.level) ? prm.level : 'intermediate';
+    const levelText = { easy: 'The listener or reader is a student or a coach: plain words, explain any technical term the first time it comes up.',
+      intermediate: 'The listener or reader is a practising clinician or sports professional: clear, practical, precise.',
+      advanced: 'The listener or reader is a researcher: precise about designs, samples, effect sizes, confidence intervals and statistical methods.' }[level];
+    const focus = clip(prm.focus, 400).trim();
+    if (focus && screenText(focus)) fail(400, 'Remove patient-identifying details from your instructions');
+    const question = clip(b.question, 1200).trim();
+    if (question && screenText(question)) fail(400, 'Remove patient-identifying details from your question');
+    let budget = 46000;
+    const passages = (Array.isArray(b.passages) ? b.passages : []).slice(0, 90).map(x => ({ id: clip(x.id, 8).replace(/[^PR\d]/g, ''), src: clip(x.src, 160), text: clip(String(x.text || '').replace(/\s+/g, ' '), 4000) }))
+      .filter(x => x.id && x.text && (budget -= x.text.length + 40) > 0);
+    if (!passages.length) fail(400, 'No source passages were sent');
+    const history = (Array.isArray(b.history) ? b.history : []).slice(-6).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: clip(String(m.content || ''), 2500) })).filter(m => m.content.trim());
+    while (history.length && history[0].role !== 'user') history.shift();
+    const RULES = 'Ground rules: use ONLY the numbered passages below. After each sentence that states a fact from them, cite the passage ids in square brackets, like [P4] or [P2, P7]. ' +
+      'Copy every number exactly as the passage writes it (same digits, decimals and units) and never compute, round or convert numbers. Never invent studies, authors, results, quotations or references. ' +
+      'If the passages do not cover something, say so plainly. This is for learning and professional discussion, not advice for an individual patient or athlete. No markdown tables. ';
+    const HUMAN = 'Write the way two real, thoughtful people actually talk: warm, curious and specific. Contractions, short spoken sentences, natural reactions ("Right.", "Hm, that surprised me.", "Wait, so…"), the odd rhetorical question, and plain explanations with everyday comparisons. ' +
+      'No filler stacking, no "um", no stage directions, sound effects or emojis, no markdown. Avoid stock AI phrases such as "delve", "tapestry", "game-changer", "buckle up", "in today\'s fast-paced world", "it\'s important to note". ' +
+      'Read every number out exactly as written in the passage. ';
+    const fmtName = { deep: 'deep-dive', brief: 'brief', critique: 'critique', debate: 'debate' }[prm.format] || 'deep-dive';
+    const ROLE = {
+      deep: 'Host A guides: explains clearly what the sources say and why it matters. Host B is a sharp, curious co-host: asks what a listener would ask, restates things in plain words, connects ideas, and pushes back when something is unclear.',
+      brief: 'Only Host A speaks: a single, clear, engaging narrator. Use "A:" for every line.',
+      critique: 'Host A is an experienced reviewer giving a fair, constructive critique: what is strong, what is weak (design, sample, bias, measurement, statistics, generalisability), and what would make the evidence stronger. Host B probes and plays devil\'s advocate.',
+      debate: 'Host A argues the case the evidence supports; Host B argues the sceptical case, using limitations, conflicting findings and gaps from the passages. Both stay fair and grounded, concede good points, and end on where the evidence really stands.' }[prm.format] || '';
+    const seg = prm.segment && typeof prm.segment === 'object' ? prm.segment : {};
+    const n = Math.max(1, Math.min(30, Number(seg.n) || 1)), of = Math.max(n, Math.min(30, Number(seg.of) || 1));
+    const wordsTarget = Math.max(120, Math.min(700, Number(prm.words) || 350));
+    const covered = (Array.isArray(prm.covered) ? prm.covered : []).slice(-24).map(x => clip(x, 120)).join('; ');
+    const lastLines = clip(prm.lastLines, 700);
+    const T = {
+      guide: { max: 900, sys: 'You write a source guide for one document. ' + RULES + levelText + ' Format exactly:\nSUMMARY: <110-160 words, cited>\nTOPICS: <5-8 key topics separated by semicolons>\nQUESTIONS:\n- <question>\n- <question>\n- <question>' },
+      explain: { max: Math.min(3200, 140 * passages.length + 200), sys: 'You explain a document paragraph by paragraph. For EACH passage, write 1-3 sentences in plain words: what the paragraph says and what it means or why it matters in this document. Add nothing that is not in the passage; keep numbers exactly as written. ' + levelText + ' Format: one line per passage, starting with its id, like:\n[P1] explanation\n[P2] explanation' },
+      chat: { max: 1600, sys: 'You are the notebook assistant. Answer the question from the passages, conversationally but precisely, in short paragraphs or bullets. ' + RULES + levelText + ' End with a line "Next questions:" and three short follow-up questions, one per line starting with "- ".' },
+      dialogue: { max: Math.min(3000, Math.round(wordsTarget * 2.4) + 300), sys: `You are writing part ${n} of ${of} of a ${fmtName} audio conversation about the sources below. ` + ROLE + ' ' + HUMAN + RULES + levelText + ' ' +
+        `This part is about: ${clip(seg.title, 120)}. Goal: ${clip(seg.goal, 400)}. Aim for about ${wordsTarget} spoken words, turns of 1-4 sentences. ` +
+        (n === 1 ? 'This is the opening: start with a hook in the first two lines (a striking finding or question from the passages), then say what the conversation will cover. ' : 'Do not greet the listener or reintroduce the show. ') +
+        (n === of ? 'This is the final part: pull the threads together, give the key takeaways and the open questions, then a short, natural sign-off. ' : 'Do not wrap up or say goodbye; end on a line that leads naturally into what comes next. ') +
+        (covered ? `Already covered earlier (do not repeat): ${covered}. ` : '') + (lastLines ? `The conversation so far ended with:\n${lastLines}\nContinue from there smoothly. ` : '') +
+        (focus ? `The listener asked the hosts to focus on: "${focus}". ` : '') +
+        'Format exactly: first a line "TITLE: <4-8 word chapter title>", then "POINTS:" followed by 2-4 lines "- <slide point of at most 14 words> [P#]", then the conversation, one turn per line, each starting with "A:" or "B:".' },
+      join: { max: 900, sys: 'A listener has just joined the audio conversation and asked the hosts a question. Host A and Host B answer the listener directly ("Great question…"), in 2-6 short turns, from the passages only, then lead back into the conversation in one line. ' + HUMAN + RULES + levelText + ' Format: one turn per line starting with "A:" or "B:".' },
+      mindmap: { max: 1800, sys: 'Build a mind map of the sources: one central topic, 4-7 main branches, each with 2-5 sub-points, and a third level where it helps. Labels of at most 9 words. Every sub-point ends with its citation like [P3]. ' + RULES + ' Format: an indented outline, two spaces per level, every line starting with "- ".' },
+      report: { max: 3000, sys: ({
+        briefing: 'Write a briefing document: ## Executive summary; ## Key themes (each with the evidence and one short quotation in quotation marks copied exactly from a passage); ## Important numbers; ## Where the sources disagree or are uncertain; ## Implications for practice and research.',
+        studyguide: 'Write a study guide: ## Short-answer quiz (10 questions); ## Answer key (2-3 sentences each, cited); ## Essay questions (5, no answers); ## Glossary (key terms defined as the sources use them, cited).',
+        faq: 'Write an FAQ: 8-12 questions a reader would really ask, each as "## <question>" followed by a cited answer of 2-5 sentences.',
+        timeline: 'Write ## Timeline (only events and dates that appear in the passages, in order, each cited) and ## Cast (people, groups and organisations named in the passages, with their role, cited).',
+        explainer: 'Write a plain-language explainer for the public: ## What this is about; ## What was found; ## What it means and what it does not mean; ## What we still do not know. Short sentences, no jargon.',
+      }[prm.kind] || 'Write a briefing document with headings.') + ' Use "## " headings and "- " bullets. ' + RULES + levelText },
+      cards: { max: 1800, sys: 'Write 14-20 flashcards that test the most important facts, terms and findings. One per line, exactly: Q: <question> || A: <answer of at most 30 words> [P#]. ' + RULES },
+      quiz: { max: 2600, sys: `Write a ${Math.max(5, Math.min(15, Number(prm.count) || 10))}-question multiple-choice quiz with one correct answer each and plausible distractors. Format for each question:\nQ: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\nAnswer: <letter> [P#]\nWhy: <one sentence, cited>\n` + RULES },
+      stance: { max: 1800, sys: 'Passages P# are from the MAIN source; passages R# are abstracts of RELATED studies. For each related study, compare what it found with what the main source found. One line per related study, exactly:\nR# | supports / partly supports / contradicts / different question | "<a quotation of 8-40 words copied exactly from that R# abstract that shows its finding>" | <one sentence explaining the relation>\nJudge only from the text given; if unsure, use "different question". ' },
+    }[task];
+    if (!T) fail(400, 'Unknown notebook task');
+    const userText = task === 'chat' || task === 'join' ? question : task === 'dialogue' ? `Write part ${n} of ${of} now.` : task === 'report' ? 'Write it now.' : 'Go.';
+    if ((task === 'chat' || task === 'join') && question.length < 3) fail(400, 'Ask a question');
+    const sourcesBlock = 'Passages:\n\n' + passages.map(x => `[${x.id}] (${x.src})\n${x.text}`).join('\n\n');
+    const deep = prm.depth === 'deep';
+    const key = await sha256(['nb-v2', task, deep ? 'deep' : 'std', JSON.stringify(prm), question.toLowerCase(), JSON.stringify(history), sourcesBlock].join('|'));
+    const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
+    if (hit) return { text: hit.answer, model: hit.model, cached: true, task };
+    const day = now().slice(0, 10);
+    if (!u.admin && await bump(env.DB, day, 'nb:u:' + u.id, Number(env.NB_PER_USER || 150)) === null) fail(429, `You have used today's ${env.NB_PER_USER || 150} notebook AI steps. They refresh at 05:30 IST.`);
+    if (await bump(env.DB, day, 'nb:global', Number(env.NB_GLOBAL || 4000)) === null) fail(429, "Notebook AI has used today's budget. It refreshes at 05:30 IST.");
+    const convo = [...history, { role: 'user', content: userText }];
+    let text = '', model = '', engine = '', usage = {};
+    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+      try {
+        const claudeModel = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+        const fallback = !/haiku/.test(claudeModel);
+        const response = await client.beta.messages.create({
+          model: claudeModel, max_tokens: Math.min(8000, T.max * 2),
+          ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+          output_config: { effort: deep ? 'medium' : 'low' },
+          system: [{ type: 'text', text: T.sys }, { type: 'text', text: sourcesBlock, cache_control: { type: 'ephemeral' } }],
+          messages: convo,
+        });
+        if (response.stop_reason !== 'refusal') { text = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); model = response.model || claudeModel; engine = 'claude'; usage = response.usage || {}; }
+      } catch (e) {
+        if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
+        globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
+      }
+    }
+    if (!text && env.AI) {
+      try {
+        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: T.sys + '\n\n' + sourcesBlock }, ...convo], max_tokens: T.max, temperature: task === 'dialogue' || task === 'join' ? 0.55 : 0.2 });
+        text = String(out?.response || '').trim(); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)'; engine = 'workers-ai';
+        usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    if (!text) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Notebook AI is unavailable right now (the free daily allowance may be used up). Please try again later.');
+    await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(key, u.id, clip(`[nb:${task}] ${question || seg.title || prm.kind || ''}`, 400), text, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
+    return { text, model, engine, cached: false, task };
+  }
+
+  // Web page reader for notebooks: fetches one public page (HTML, text or PDF) for a signed-in member, the way their
+  // own browser would, because browsers may not read other sites directly. Public http(s) only, size and time capped.
+  if (p === '/scrape' && M === 'GET') {
+    need(u);
+    let target; try { target = new URL(url.searchParams.get('url') || ''); } catch { fail(400, 'Not a web address'); }
+    if (!/^https?:$/.test(target.protocol) || target.username || target.password || (target.port && !['80', '443'].includes(target.port))) fail(400, 'Only public http(s) pages can be read');
+    const host = target.hostname.toLowerCase();
+    if (/^(localhost|.*\.local|.*\.internal|.*\.lan)$/.test(host) || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.includes(':') || /workers\.dev$/.test(host)) fail(400, 'That address is not a public website');
+    if (!u.admin) await rate(env, 'scrape:' + u.id, Number(env.SCRAPE_PER_USER || 120));
+    let r;
+    try { r = await fetch(target.href, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EvidaraNotebook/1.0; +https://inzy0.github.io/new-not-nammed-/)', 'Accept': 'text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5' }, signal: AbortSignal.timeout(25000) }); }
+    catch (e) { fail(504, e?.name === 'TimeoutError' ? 'The website did not answer in time' : 'The website could not be reached'); }
+    if (!r.ok) fail(502, `The website answered with an error (HTTP ${r.status})${r.status === 403 ? ': it blocks automated reading. Download the page or PDF and add it as a file instead.' : ''}`);
+    const type = (r.headers.get('content-type') || '').toLowerCase();
+    if (!/text\/html|application\/xhtml|text\/plain|text\/markdown|application\/pdf|application\/xml|text\/xml/.test(type)) fail(415, `This kind of content (${type.split(';')[0] || 'unknown'}) cannot be read`);
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength > 25 * 1048576) fail(413, 'The page is larger than 25 MB');
+    return new Response(buf, { headers: { 'Content-Type': r.headers.get('content-type') || 'text/html', 'X-Final-URL': r.url || target.href, 'Access-Control-Expose-Headers': 'X-Final-URL', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
   if (p === '/ai/usage' && M === 'GET') {
     needPerm(u, 'admins', 'members');
     const rows = (await env.DB.prepare(`SELECT substr(at,1,10) AS day, COUNT(*) AS answers, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache GROUP BY day ORDER BY day DESC LIMIT 30`).all()).results;

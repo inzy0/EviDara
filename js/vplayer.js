@@ -1,12 +1,13 @@
 // Video player for paper/document videos. Slides are animated live (no pre-render), with:
 // play/pause, previous/next, scrub, time, speed, narration (built-in voices) on/off, captions on/off,
 // 16:9 / 9:16, fullscreen, keyboard control and WebM download.
-import { h, toast } from './util.js';
+import { h, toast, store } from './util.js';
 import { icon } from './icons.js';
 import * as Vid from './video.js';
 import * as Lib from './library.js';
 import { updateQuotaLine, bloomSVG } from './core.js';
 import { pickVoices, voicePref } from './podcast.js';
+import * as Voice from './voice.js';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
@@ -15,7 +16,7 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 //   stats [[value, label]], points [lines revealed one by one], alt (mirror layout) }]
 const wordsIn = x => String(x || '').split(/\s+/).filter(Boolean).length;
 // Each scene stays up as long as its text needs to be read (no flat 5 s for a long quote).
-export const sceneMs = s => Math.max(4200, Math.min(11000, 2400 + wordsIn(s.t) * 210 + wordsIn((s.points || []).join(' ')) * 170 + (s.chips?.length || 0) * 120));
+export const sceneMs = s => s.lines?.length ? Math.max(6000, wordsIn(s.lines.filter(l => !l.skip).map(l => l.t).join(' ')) * 400) : Math.max(4200, Math.min(11000, 2400 + wordsIn(s.t) * 210 + wordsIn((s.points || []).join(' ')) * 170 + (s.chips?.length || 0) * 120));
 export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, downloadName = 'evidara-video.webm', onComplete = null }) {
   let idx = 0, playing = false, timer = null, speed = 1, narr = 'speechSynthesis' in window, caps = true, startedAt = 0, elapsedBefore = 0, ratio = aspect;
   const stage = h('div', { class: 'vp-stage' });
@@ -24,7 +25,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
   const timeEl = h('span', { class: 'vp-time' });
   const playB = h('button', { class: 'vp-btn big', type: 'button', 'aria-label': 'Play' }, icon('play', 22));
   const root = h('div', { class: `vp ratio-${ratio.replace(':', 'x')}`, tabindex: 0, 'aria-label': `Video: ${title}` });
-  const timed = slides.some(x => x.bg || x.chips || x.points || x.stats);
+  const timed = slides.some(x => x.bg || x.chips || x.points || x.stats || x.lines);
   const dur = (i = idx) => (timed ? sceneMs(slides[i] || {}) : baseMs) / speed;
   const total = () => slides.reduce((n, _, i) => n + dur(i), 0);
 
@@ -50,7 +51,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
       s.inset ? h('div', { class: 'vp-inset' }, h('img', { src: s.inset, alt: '' })) : null,
       slideEl, h('div', { class: 'vp-brand' }, 'EVIDARA'),
       timed ? h('div', { class: 'vp-chap' }, `${idx + 1} / ${slides.length}`) : null);
-    capBar.textContent = caps && s.say ? s.say : '';
+    capBar.textContent = caps ? (s.say || '') : '';
     capBar.hidden = !(caps && s.say);
     segs.replaceChildren(...slides.map((_, i) => h('button', { type: 'button', class: 'vp-seg' + (i < idx ? ' done' : i === idx ? ' on' : ''), 'aria-label': `Slide ${i + 1}`, onclick: () => go(i) },
       h('i', { style: i === idx && playing && !narr ? `animation-duration:${dur(i)}ms` : '' }))));
@@ -59,29 +60,41 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
   const fmt = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   function updTime() { let el = 0; for (let j = 0; j < idx; j++) el += dur(j); timeEl.textContent = `${fmt(el)} / ${fmt(total())}`; }
   let lastU = null;
-  function speak(text, done) {
-    let finished = false;
+  // Narration: a scene can carry a two-host conversation (lines [{who, t}]) or a single line (say).
+  // Natural voices for the listener's region, spoken sentence by sentence with natural pauses.
+  function speak(text, done, lines = null) {
+    let finished = false, started = false;
     const fin = () => { if (finished) return; finished = true; clearTimeout(guard); done(); };
-    // If speech never starts (no voice on the device), fall back to the slide timer so the video keeps going.
-    const guard = setTimeout(() => { if (!started) fin(); }, 6000);
-    let started = false;
-    try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text); u.rate = speed * 0.96; u.volume = 1;
-      const v = pickVoices(); const pref = voicePref(); const voice = pref === 'device' ? null : pref === 'male' ? v.male : v.female;
+    const guard = setTimeout(() => { if (!started) fin(); }, 6000); // no voice on the device: the slide timer takes over
+    const v = pickVoices(); const pref = voicePref();
+    const turns = (lines && lines.length ? lines.filter(l => !l.skip) : [{ who: 'A', t: text }])
+      .flatMap(l => Voice.chunks(Voice.speakable(l.t), 200).map((t, k, arr) => ({ who: l.who, t, end: k === arr.length - 1 })));
+    let i = 0;
+    const next = () => {
+      if (finished || !playing) return;
+      if (i >= turns.length) { fin(); return; }
+      const tr = turns[i++];
+      const u = new SpeechSynthesisUtterance(tr.t); u.rate = speed * Number(store.get('voiceRate', 1)); u.volume = 1;
+      if (lines && caps) { capBar.textContent = tr.t; capBar.hidden = false; }
+      const voice = pref === 'device' ? null : pref === 'male' ? v.male : pref === 'female' ? v.female : (tr.who === 'B' ? v.male : v.female);
       if (voice) { u.voice = voice; u.lang = voice.lang; }
+      if (v.sameVoice && pref === 'both') u.pitch = tr.who === 'B' ? 0.9 : 1.06;
       u.onstart = () => { started = true; };
-      u.onend = fin; u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') fin(); };
+      const nx = turns[i];
+      u.onend = () => setTimeout(next, !nx ? 0 : nx.who !== tr.who ? 380 : tr.end ? 220 : 130);
+      u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') setTimeout(next, 60); };
       lastU = u; // keep a reference so Chrome keeps firing its events
-      setTimeout(() => { try { if (speechSynthesis.paused) speechSynthesis.resume(); speechSynthesis.speak(u); } catch { fin(); } }, 80); // speak() right after cancel() is dropped in Chrome
-    } catch { fin(); }
+      try { speechSynthesis.speak(u); } catch { fin(); }
+    };
+    try { speechSynthesis.cancel(); } catch {}
+    setTimeout(() => { try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {} next(); }, 80); // speak() right after cancel() is dropped in Chrome
   }
   function schedule() {
     clearTimeout(timer);
     if (!playing) return;
     const s = slides[idx];
     const advance = () => { if (!playing) return; if (idx < slides.length - 1) { idx++; draw(); schedule(); } else { pause(); idx = 0; draw(); onComplete?.(); } };
-    if (narr && s.say) speak(s.say, () => { timer = setTimeout(advance, 400); });
+    if (narr && (s.say || s.lines?.length)) speak(s.say, () => { timer = setTimeout(advance, 400); }, s.lines);
     else timer = setTimeout(advance, dur());
   }
   function play() { import('./stats.js').then(S => S.track('video', 'play')).catch(() => {}); playing = true; playB.replaceChildren(icon('pause', 22)); playB.setAttribute('aria-label', 'Pause'); draw(); schedule(); }

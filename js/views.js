@@ -147,7 +147,7 @@ export function studio() {
       h('p', { class: 'note' }, 'Opening lines that stay honest: none of them promise an outcome.'),
       h('div', { class: 'grid' }, ...P.HOOKS.map((t, i) => promptCard(`Hook ${String(i + 1).padStart(2, '0')}`, P.fill(t, vv), 'hook'))));
     else body.replaceChildren(
-      h('p', { class: 'note' }, 'Audio is made from a paper: open any paper in the Feed and use its Audio overview. Formats:'),
+      h('p', { class: 'note' }, 'The full audio overview (two hosts, up to about 30 minutes, with related studies and a Join button) is in the Notebook tab. Papers in the Feed also have a quick quoted Audio overview. Formats:'),
       h('div', { class: 'grid' }, ...P.AUDIO_CONCEPTS.map(c => h('div', { class: 'card' }, h('h3', {}, c.name), h('div', { class: 'meta' }, c.note)))));
   }
   view.append(h('section', { class: 'section' },

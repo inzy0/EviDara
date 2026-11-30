@@ -11,6 +11,7 @@ import { figCandidates } from './figures.js';
 import { updateQuotaLine } from './core.js';
 import { completed } from './learning.js';
 import { studyDesign } from './verify.js';
+import * as Voice from './voice.js';
 
 const bar = document.getElementById('player');
 const S = { queue: [], idx: -1, line: 0, playing: false, rate: store.get('rate', 1), volume: store.get('podVolume', 1), token: 0, showTranscript: false, showQueue: false, expanded: false, u: null, errors: 0 };
@@ -22,24 +23,14 @@ const listeners = new Set();
 export const onChange = fn => (listeners.add(fn), () => listeners.delete(fn));
 const emit = () => { render(); listeners.forEach(fn => { try { fn(S); } catch {} }); };
 export const state = () => S;
+export const refresh = () => emit();
 
-// ---------- voices: Indian English first, female + male hosts ----------
-// Uses the device's built-in voices (instant, free, offline). Windows: Heera / Neerja / Ravi / Prabhat (en-IN);
-// Android / Chrome: "English (India)". Falls back to the best English voice when no Indian voice is installed.
-const FEMALE = /heera|neerja|swara|kalpana|veena|isha|aditi|raveena|priya|female|woman|zira|aria|jenny|samantha|google.*(uk english female|us english)/i;
-const MALE = /ravi|prabhat|hemant|madhur|kunal|male|man\b|david|guy|ryan|george|google uk english male/i;
-export const VOICE_PREFS = { both: 'Indian · female + male', female: 'Indian · female', male: 'Indian · male', device: 'Device default' };
+// ---------- voices: the clearest natural female + male voices for the listener's region (js/voice.js) ----------
+export const VOICE_PREFS = { both: 'Female + male hosts', female: 'Female voice only', male: 'Male voice only', device: 'Device default' };
 export const voicePref = () => store.get('voicePref', 'both');
 export function pickVoices() {
-  let vs = []; try { vs = speechSynthesis.getVoices().filter(v => !badVoices.has(v.name)); } catch {}
-  const en = vs.filter(v => /^en/i.test(v.lang));
-  const india = en.filter(v => /en[-_]IN/i.test(v.lang) || /india/i.test(v.name));
-  const pool = india.length ? india : en;
-  const natural = v => (/natural|neural|online/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1); // prefer the smoother neural voices
-  const sorted = [...pool].sort((x, y) => natural(y) - natural(x));
-  const fem = sorted.find(v => FEMALE.test(v.name)), mal = sorted.find(v => MALE.test(v.name));
-  const any = sorted[0] || en[0] || vs[0] || null;
-  return { female: fem || any, male: mal || sorted.find(v => v !== (fem || any)) || any, indian: india.length > 0, sameVoice: !(fem && mal) };
+  const hs = Voice.hosts(badVoices);
+  return { female: hs.A, male: hs.B, indian: hs.region === 'IN', sameVoice: hs.same, region: hs.region, natural: hs.natural };
 }
 function voicesAB() {
   const pref = voicePref(), v = pickVoices();
@@ -49,7 +40,7 @@ function voicesAB() {
   return [v.female, v.male, v];
 }
 const words = t => (t.match(/\S+/g) || []).length;
-const lineSecs = l => (words(l.t) / 2.6) / S.rate; // ~156 words per minute at 1x
+const lineSecs = l => (words(l.t) / 2.5) / S.rate; // ~150 words per minute at 1x
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const cur = () => S.queue[S.idx];
 
@@ -93,6 +84,8 @@ function speak(token) {
   if (token !== S.token || !S.playing) return;
   const ep = cur();
   if (!ep) return;
+  // An audio overview still being written: wait for the next chapter instead of ending.
+  if (S.line >= ep.lines.length && ep.pending) { setTimeout(() => speak(token), 700); return; }
   if (S.line >= ep.lines.length) {
     completed({ kind: 'listen', key: ep.key, title: ep.title, design: ep.design, sentences: ep.lines.filter(l => l.src && !/^(Record|Publication type|Verification card|Check:|Funding|Conflicts|Document)/.test(l.src)).map(l => l.t), progress: 100 });
     if (S.idx + 1 < S.queue.length) { S.idx++; S.line = 0; emit(); speak(token); }
@@ -100,25 +93,30 @@ function speak(token) {
     return;
   }
   const ln = ep.lines[S.line];
+  // Lines removed by the source check are shown in the transcript but never spoken.
+  if (ln.skip) { S.line++; S.part = 0; emit(); setTimeout(() => speak(token), 0); return; }
+  const parts = Voice.chunks(Voice.speakable(ln.t), 200);
+  if (!parts.length || !parts[0]) { S.line++; S.part = 0; emit(); setTimeout(() => speak(token), 0); return; }
+  const part = Math.min(S.part || 0, parts.length - 1);
   const [va, vb, info] = voicesAB();
-  const u = new SpeechSynthesisUtterance(ln.t);
+  const u = new SpeechSynthesisUtterance(parts[part]);
   const isB = ln.who === 'B';
   if (va || vb) u.voice = isB ? (vb || va) : (va || vb);
   if (u.voice) u.lang = u.voice.lang;
-  // Humanised delivery: a warmer, slightly slower pace; findings and conclusions land a touch slower;
-  // a tiny natural variation line to line; if only one voice exists, pitch separates the two hosts.
-  const key = /result|finding|conclusion|limitation/i.test(ln.src || '');
-  const vary = ((S.line * 37) % 7 - 3) / 100;
-  u.rate = Math.max(0.5, S.rate * (key ? 0.9 : 0.96) * (1 + vary / 2));
+  // Natural delivery: a natural voice keeps its own pitch and pace (bending them is what sounds robotic).
+  // Only when the device has a single voice are the two hosts told apart by a gentle pitch difference.
+  u.rate = Math.max(0.5, S.rate * Number(store.get('voiceRate', 1)));
   const samePitch = info?.sameVoice && voicePref() === 'both';
-  u.pitch = Math.max(0.6, Math.min(1.4, (isB ? (samePitch ? 0.86 : 0.98) : (samePitch ? 1.12 : 1.04)) + vary));
+  u.pitch = samePitch ? (isB ? 0.9 : 1.06) : 1;
   u.volume = Math.max(0, Math.min(1, S.volume));
-  const next = ep.lines[S.line + 1];
-  const pause = !next ? 0 : next.who !== ln.who ? 520 : /[.?!]$/.test(ln.t) ? 260 : 120;
+  const lastPart = part >= parts.length - 1;
+  const next = ep.lines.slice(S.line + 1).find(l => !l.skip);
+  // Breathing room: a short beat between sentences, a longer one when the other host takes over.
+  const pause = !lastPart ? 150 : !next ? 0 : next.who !== ln.who ? 420 : 240;
   let started = false, watch = null;
   const fail = msg => { S.playing = false; emit(); toast(msg); };
   u.onstart = () => { started = true; S.errors = 0; };
-  u.onend = () => { if (token !== S.token) return; clearTimeout(watch); S.line++; emit(); setTimeout(() => speak(token), pause); };
+  u.onend = () => { if (token !== S.token) return; clearTimeout(watch); if (lastPart) { S.line++; S.part = 0; emit(); } else S.part = part + 1; setTimeout(() => speak(token), pause); };
   u.onerror = e => {
     if (token !== S.token || e.error === 'interrupted' || e.error === 'canceled') return;
     clearTimeout(watch);
@@ -142,7 +140,8 @@ function speak(token) {
 }
 
 // Chrome cuts online voices off after ~15 s of continuous speech; a periodic pause/resume keeps them going.
-setInterval(() => { try { if (S.playing && speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } } catch {} }, 12000);
+// Only Chrome's Google network voices have this limit; natural Edge/Safari voices are left alone (no hiccups).
+setInterval(() => { try { if (S.playing && /^google/i.test(S.u?.voice?.name || '') && speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } } catch {} }, 12000);
 
 async function voicesReady() {
   if (speechSynthesis.getVoices().length) return;
@@ -161,7 +160,10 @@ async function start() {
 }
 export function pause() { S.playing = false; S.token++; try { speechSynthesis.cancel(); } catch {} emit(); }
 export function toggle() { if (!cur()) return; S.playing ? pause() : start(); }
-export function seekLine(n) { const ep = cur(); if (!ep) return; S.line = Math.max(0, Math.min(ep.lines.length - 1, n)); if (S.playing) start(); else emit(); }
+export function seekLine(n) { const ep = cur(); if (!ep) return; S.line = Math.max(0, Math.min(ep.lines.length - 1, n)); S.part = 0; if (S.playing) start(); else emit(); }
+// Interactive mode: insert lines right after the one playing (a listener's question and the hosts' answer).
+export function insertAfterCurrent(lines) { const ep = cur(); if (!ep || !lines?.length) return; ep.lines.splice(S.line + 1, 0, ...lines); emit(); }
+export function playFromNext() { const ep = cur(); if (!ep) return; S.line = Math.min(ep.lines.length - 1, S.line + 1); S.part = 0; start(); }
 function skipSecs(d) {
   const ep = cur(); if (!ep) return;
   let acc = 0, i = S.line;
@@ -203,12 +205,87 @@ function btn(name, label, onclick, extra = '') {
   return h('button', { class: 'pbtn ' + extra, type: 'button', 'aria-label': label, title: label, onclick }, icon(name, 20));
 }
 
+// Interactive mode: the listener asks a question; the hosts answer it from the sources, then carry on.
+function joinBox(ep) {
+  const q = h('input', { type: 'text', maxlength: 400, placeholder: 'Ask the hosts something…', 'aria-label': 'Your question to the hosts' });
+  const status = h('span', { class: 'meta' });
+  const go = async () => {
+    const text = q.value.trim(); if (text.length < 4) { q.focus(); return; }
+    pause(); status.replaceChildren(h('span', { class: 'spinner' }), ' The hosts are looking it up in your sources…');
+    try {
+      const lines = await ep.onJoin(text, S.line);
+      insertAfterCurrent([{ who: 'L', t: text, joined: true, skip: 'your question (shown, not spoken)' }, ...lines.map(l => ({ ...l, joined: true }))]);
+      q.value = ''; status.textContent = ''; S.joinOpen = false; playFromNext();
+    } catch (e) { status.textContent = e.message; }
+  };
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = SR ? h('button', { class: 'btn small ghost', type: 'button', title: 'Speak your question', onclick: () => {
+    try {
+      const r = new SR(); r.lang = Voice.hosts().A?.lang || 'en-US'; r.interimResults = false;
+      r.onresult = e => { q.value = e.results[0][0].transcript; go(); };
+      r.onerror = () => { status.textContent = ''; toast('Could not hear you. Type the question instead.'); };
+      pause(); r.start(); status.textContent = 'Listening…';
+    } catch { toast('Voice input is not available in this browser.'); }
+  } }, '🎤') : null;
+  const box = h('div', { class: 'joinbox' + (S.joinOpen ? ' open' : '') }, h('b', {}, '✋ Join the conversation'),
+    h('div', { class: 'meta' }, 'Pause and ask. The hosts answer from your sources, then continue where they left off.'),
+    h('div', { class: 'row' }, q, mic, h('button', { class: 'btn small', type: 'button', onclick: go }, 'Ask')), status);
+  if (S.joinOpen) setTimeout(() => q.focus(), 50);
+  return box;
+}
+
+// Voice settings: region (auto-detected), the two hosts, pace, with a sample of each voice.
+export async function voiceSheet() {
+  await Voice.ready();
+  document.querySelector('.voicesheet')?.remove();
+  const det = Voice.detectRegion();
+  const regSel = h('select', { 'aria-label': 'Region' }, h('option', { value: 'auto' }, `Automatic (${Voice.REGIONS[det] || det})`), ...Object.entries(Voice.REGIONS).map(([k, n]) => h('option', { value: k }, n)));
+  regSel.value = store.get('voiceRegion', 'auto');
+  const selA = h('select', { 'aria-label': 'Host A voice' }), selB = h('select', { 'aria-label': 'Host B voice' });
+  const rate = h('input', { type: 'range', min: 0.85, max: 1.15, step: 0.05, value: store.get('voiceRate', 1), 'aria-label': 'Speaking pace' });
+  const info = h('p', { class: 'meta' });
+  const label = x => `${x.v.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*English.*$/, '')} · ${x.v.lang}${x.g === 'F' ? ' · female' : x.g === 'M' ? ' · male' : ''}${x.q >= 60 ? ' · natural' : ''}`;
+  const fill = () => {
+    const list = Voice.ranked();
+    selA.replaceChildren(h('option', { value: '' }, 'Best female voice for the region'), ...list.map(x => h('option', { value: x.v.name }, label(x))));
+    selB.replaceChildren(h('option', { value: '' }, 'Best male voice for the region'), ...list.map(x => h('option', { value: x.v.name }, label(x))));
+    selA.value = store.get('voiceA', ''); selB.value = store.get('voiceB', '');
+    const hs = Voice.hosts(badVoices);
+    info.textContent = `Now: Host A ${hs.A ? hs.A.name : 'device default'} · Host B ${hs.B ? hs.B.name : 'device default'}. ` + (hs.natural
+      ? 'Natural (neural) voices are in use.'
+      : 'This device has no natural voices. Microsoft Edge has the most natural free voices on Windows and Android (named "Online (Natural)"); on iPhone or Mac, download an Enhanced or Premium voice in Settings > Accessibility > Spoken Content.');
+  };
+  fill();
+  let stopSample = null;
+  const sample = who => { stopSample?.(); stopSample = Voice.say(who === 'A' ? 'Hi, and welcome in. Today we are going through this research together, one paragraph at a time.' : 'And I will ask the questions you are probably already thinking. So, where do we start?', { who }); };
+  regSel.onchange = () => { store.set('voiceRegion', regSel.value); fill(); };
+  selA.onchange = () => { store.set('voiceA', selA.value); fill(); };
+  selB.onchange = () => { store.set('voiceB', selB.value); fill(); };
+  rate.oninput = () => store.set('voiceRate', Number(rate.value));
+  const close = () => { stopSample?.(); sheet.remove(); if (S.playing) start(); else render(); };
+  const sheet = h('div', { class: 'modal voicesheet', role: 'dialog', 'aria-label': 'Voices', onclick: e => { if (e.target === sheet) close(); } },
+    h('div', { class: 'modal-card' },
+      h('div', { class: 'rhead' }, h('h3', {}, 'Voices'), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 18))),
+      h('p', { class: 'meta' }, 'By default Evidara picks the clearest natural voices on your device for your region: a female host and a male host. Natural voices keep their own pitch and pace, so they sound like people talking.'),
+      h('label', { class: 'field' }, h('span', {}, 'Region'), regSel),
+      h('div', { class: 'field' }, h('span', {}, 'Host A (leads the conversation)'), h('div', { class: 'row' }, selA, h('button', { class: 'btn small ghost', type: 'button', onclick: () => sample('A') }, '▶ Sample'))),
+      h('div', { class: 'field' }, h('span', {}, 'Host B (asks the questions)'), h('div', { class: 'row' }, selB, h('button', { class: 'btn small ghost', type: 'button', onclick: () => sample('B') }, '▶ Sample'))),
+      h('label', { class: 'field' }, h('span', {}, 'Speaking pace'), rate),
+      info,
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Done'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => { store.set('voiceRegion', 'auto'); store.set('voiceA', ''); store.set('voiceB', ''); store.set('voiceRate', 1); regSel.value = 'auto'; rate.value = 1; fill(); } }, 'Reset to defaults'))));
+  document.body.append(sheet);
+}
+
 function render() {
   const ep = cur();
   if (!ep) { bar.hidden = true; document.body.classList.remove('has-player'); return; }
   bar.hidden = false; document.body.classList.add('has-player');
-  const total = ep.lines.reduce((s, l) => s + lineSecs(l), 0);
-  const done = ep.lines.slice(0, S.line).reduce((s, l) => s + lineSecs(l), 0);
+  const total = ep.lines.reduce((s, l) => s + (l.skip ? 0 : lineSecs(l)), 0);
+  const done = ep.lines.slice(0, S.line).reduce((s, l) => s + (l.skip ? 0 : lineSecs(l)), 0);
+  const href = ep.href || `#paper/${encodeURIComponent(ep.key)}`;
+  const names = ep.hosts || { A: 'Host A', B: 'Host B' };
   const prog = h('div', { class: 'prog', role: 'slider', 'aria-label': 'Seek', 'aria-valuemin': 0, 'aria-valuemax': ep.lines.length, 'aria-valuenow': S.line, tabindex: 0,
     onclick: e => { const r = e.currentTarget.getBoundingClientRect(); seekLine(Math.floor(((e.clientX - r.left) / r.width) * ep.lines.length)); },
     onkeydown: e => { if (e.key === 'ArrowRight') skipSecs(15); if (e.key === 'ArrowLeft') skipSecs(-15); } },
@@ -225,16 +302,18 @@ function render() {
     h('div', { class: 'pl-x-head' }, h('b', {}, 'Now playing'), h('button', { class: 'pbtn', type: 'button', 'aria-label': 'Collapse player', title: 'Collapse', onclick: () => { S.expanded = false; render(); } }, icon('close', 20))),
     h('div', { class: 'pl-x-body' },
       h('div', { class: 'pl-x-side' }, coverEl(ep, 'cover lg'), h('h3', {}, ep.title), h('div', { class: 'meta' }, `${ep.formatName} · ${ep.journal || ''} ${ep.year || ''}`),
-        ep.key ? h('a', { class: 'btn small', href: `#paper/${encodeURIComponent(ep.key)}`, onclick: () => { S.expanded = false; render(); } }, 'Open the study') : null,
-        h('p', { class: 'meta' }, `Script basis: ${ep.basis || 'article'}. Content lines are the paper's own sentences; tap a line to jump to it.`)),
-      h('ol', { class: 'pl-x-lines' }, ...ep.lines.map((l, i) => h('li', { class: (i === S.line ? 'on ' : '') + (l.who === 'B' ? 'b' : 'a'), onclick: () => seekLine(i) },
-        h('span', { class: 'who' }, l.who === 'B' ? 'Host B' : 'Host A'), ' ', l.t, l.src ? h('span', { class: 'src' }, ` · ${l.src}`) : null))))) : null;
+        ep.key ? h('a', { class: 'btn small', href, onclick: () => { S.expanded = false; render(); } }, ep.href ? 'Open the notebook' : 'Open the study') : null,
+        ep.onJoin ? joinBox(ep) : null,
+        h('p', { class: 'meta' }, ep.note || `Script basis: ${ep.basis || 'article'}. Content lines are the paper's own sentences; tap a line to jump to it.`)),
+      h('ol', { class: 'pl-x-lines' }, ...ep.lines.map((l, i) => h('li', { class: (i === S.line ? 'on ' : '') + (l.who === 'B' ? 'b' : 'a') + (l.skip ? ' skip' : '') + (l.joined ? ' joined' : '') + (l.chapter ? ' chapstart' : ''), onclick: () => seekLine(i), title: l.skip ? `Not spoken: ${l.skip}` : '' },
+        l.chapter ? h('span', { class: 'chap' }, l.chapter) : null,
+        h('span', { class: 'who' }, l.who === 'L' ? 'You' : (l.who === 'B' ? names.B : names.A)), ' ', l.t, l.src ? h('span', { class: 'src' }, ` · ${l.src}`) : null, l.skip ? h('span', { class: 'src warn' }, ` · ${l.skip}`) : null))))) : null;
   bar.classList.toggle('expanded', S.expanded);
   bar.replaceChildren(
     big || '',
     panel || '',
     h('div', { class: 'pl-main' },
-      h('a', { class: 'pl-info', href: `#paper/${encodeURIComponent(ep.key)}` }, coverEl(ep, 'cover sm'),
+      h('a', { class: 'pl-info', href }, coverEl(ep, 'cover sm'),
         h('div', { class: 'pl-text' }, h('div', { class: 'pl-title' }, ep.title), h('div', { class: 'pl-sub' }, `${ep.formatName} · ${ep.journal} ${ep.year}`))),
       h('div', { class: 'pl-center' },
         h('div', { class: 'pl-controls' },
@@ -244,7 +323,8 @@ function render() {
         h('div', { class: 'pl-time' }, h('span', {}, fmt(done)), prog, h('span', {}, fmt(total)))),
       h('div', { class: 'pl-right' },
         h('button', { class: 'pbtn rate', type: 'button', 'aria-label': 'Playback speed', onclick: cycleRate }, `${S.rate}×`),
-        h('button', { class: 'pbtn rate vbtn', type: 'button', title: 'Voice', 'aria-label': 'Voice', onclick: () => { const ks = Object.keys(VOICE_PREFS); const nx = ks[(ks.indexOf(voicePref()) + 1) % ks.length]; store.set('voicePref', nx); toast(`Voice: ${VOICE_PREFS[nx]}${pickVoices().indian || nx === 'device' ? '' : ' (no Indian voice on this device; using the closest English voice)'}`); if (S.playing) start(); else render(); } }, voicePref() === 'device' ? '🔊' : voicePref() === 'female' ? '🇮🇳 F' : voicePref() === 'male' ? '🇮🇳 M' : '🇮🇳 F+M'),
+        ep.onJoin ? h('button', { class: 'pbtn rate joinbtn', type: 'button', title: 'Join the conversation: ask the hosts a question', 'aria-label': 'Join the conversation', onclick: () => { S.expanded = true; S.joinOpen = true; render(); } }, '✋ Join') : null,
+        h('button', { class: 'pbtn rate vbtn', type: 'button', title: 'Voices', 'aria-label': 'Voice settings', onclick: () => voiceSheet() }, '🎙 Voice'),
         volBox,
         btn('queue', 'Queue', () => { S.showQueue = !S.showQueue; render(); }, S.showQueue ? 'on' : ''),
         btn('expand', S.expanded ? 'Collapse player' : 'Expand player', () => { S.expanded = !S.expanded; render(); }, S.expanded ? 'on' : ''),

@@ -1,377 +1,483 @@
-// Studio notebook (NotebookLM-style): add documents → get one audio track, one video and images.
-// NotebookLM has no public API, so the same idea runs here, entirely in your browser: files are read locally
-// (PDF via pdf.js, Apache-2.0, served from this site), nothing is uploaded anywhere.
-import { h, toast, splitSentences, uid, download } from './util.js';
+// Evidara Notebook: add sources (PDF, Word, web pages, papers, pasted text, related studies), read them paragraph by
+// paragraph with plain-words explanations, chat with clickable citations, explore their words, and make an audio
+// overview (two hosts, up to ~30 minutes, joinable), a video overview, a mind map, reports, flashcards and a quiz.
+// Files are read in your browser. AI steps send only the passages needed, and every AI sentence is checked against
+// the passage it cites before it is shown or spoken.
+import { h, toast, store, uid, download, copyText } from './util.js';
 import { icon } from './icons.js';
 import { idb } from './idb.js';
-import { getArticle, getFullText, abstractSections, keyOf } from './api.js';
-import { reuse } from './verify.js';
+import * as S from './nbsrc.js';
+import * as AI from './nbai.js';
+import * as St from './nbstudio.js';
+import * as Classic from './nbclassic.js';
+import * as Voice from './voice.js';
 import * as Audio from './audio.js';
-import * as Pod from './podcast.js';
-import * as Lib from './library.js';
-import * as P from './prompts.js';
-import { videoPlayer } from './vplayer.js';
-import { updateQuotaLine, vars } from './core.js';
+import { termsIn } from './deepread.js';
 import { notebookLmCard } from './notebooklm.js';
-import { coverDataUrl } from './imagegen.js';
 
-const PATIENT = [[/\b\d{4}\s?\d{4}\s?\d{4}\b/, 'a 12-digit ID number (Aadhaar-like)'], [/\b(MRN|UHID|IP ?No|OPD ?No|hospital number)\b/i, 'a hospital record number'],
-  [/\b(DOB|date of birth)\s*[:\-]/i, 'a date of birth'], [/\b[6-9]\d{9}\b/, 'a phone number'], [/\bpatient name\s*[:\-]/i, 'a patient name field']];
-const HEAD = /^(abstract|summary|background|introduction|aims?|objectives?|methods?|participants?|subjects|population|settings?|recruitment|interventions?|procedures?|protocol|outcomes?( measures)?|measures|statistical analys[ie]s|data analys[ie]s|analys[ie]s|ethics|safety|adverse events|follow-?up|return to (sport|play)|case presentation|case report|clinical implications|practical applications|future (research|directions)|recommendations|key points|acknowledg?ements|materials and methods|methodology|patients and methods|study design|results?|findings|discussion|conclusions?|limitations?|strengths and limitations|implications|recommendations)\b[\s:.]*$/i;
-
-let pdfjsP = null;
-function pdfjs() {
-  if (pdfjsP) return pdfjsP;
-  pdfjsP = new Promise((resolve, reject) => {
-    if (window.pdfjsLib) { resolve(window.pdfjsLib); return; }
-    const s = document.createElement('script'); s.src = 'vendor/pdfjs/pdf.min.js';
-    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js'; resolve(window.pdfjsLib); };
-    s.onerror = () => { pdfjsP = null; reject(new Error('Could not load the PDF reader')); };
-    document.head.append(s);
-  });
-  return pdfjsP;
-}
-
-function toSections(lines) {
-  const out = []; let cur = { title: 'Opening', text: '' };
-  for (const raw of lines) {
-    const ln = raw.replace(/\s+/g, ' ').trim(); if (!ln) continue;
-    const plainHead = ln.replace(/^\d+(\.\d+)*\.?\s+/, '');
-    if (/^(references|bibliography|acknowledg)/i.test(plainHead) && ln.length < 40) break;
-    if (ln.length < 60 && HEAD.test(plainHead)) { if (cur.text.trim()) out.push(cur); cur = { title: plainHead.replace(/[:.]$/, ''), text: '' }; continue; }
-    cur.text += (cur.text && !/[-‐]$/.test(cur.text) ? ' ' : '') + ln.replace(/[-‐]$/, '');
-  }
-  if (cur.text.trim()) out.push(cur);
-  return out.map(s => ({ title: s.title, text: s.text.replace(/\s+/g, ' ').trim() })).filter(s => s.text.length > 20);
-}
-
-async function readPdf(file, onProgress) {
-  const lib = await pdfjs();
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-  const lines = []; const pages = pdf.numPages; const cap = Math.min(pages, 400);
-  for (let i = 1; i <= cap; i++) {
-    const page = await pdf.getPage(i);
-    const tc = await page.getTextContent();
-    let line = '';
-    for (const it of tc.items) { line += it.str; if (it.hasEOL) { lines.push(line); line = ''; } else if (it.str && !it.str.endsWith(' ')) line += ' '; }
-    if (line) lines.push(line);
-    if (i % 5 === 0 || i === cap) { onProgress?.(i, cap, pages); await new Promise(r => setTimeout(r)); }
-  }
-  const meta = await pdf.getMetadata().catch(() => null);
-  return { pages, read: cap, sections: toSections(lines), title: meta?.info?.Title || '' };
-}
-
-// Frequency-based key concepts from real text (no invented content).
-const NB_STOP = new Set(('the a an and or of to in on for with by from as at is are was were be been being this that these those it its their our your they we you have has had not no but if then than so such into over under between within without across about using used use based study studies result results method methods conclusion conclusions background introduction discussion figure table ref also may can could would should will more most less many much per via among during each other both some all one two three four five six seven eight nine ten new high low data analysis group groups significant total compared associated effects effect patients patient participants however therefore thus while which when what where who whom whose there here only very first second third ' +
-  'test document paper article describes described describe recorded record recorded measured measure measuring showed show shown found find include included including performed perform reported report given given using according following followed per cent percent every across after before since between within whether either neither same different similar several various common commonly overall respectively usually often still further including received taking take taken made make makes need needs needed well like even just because though although yet also additional greater lower higher larger smaller increased decreased improved improve improvement reduced reduce year years week weeks month months day days time times number numbers level levels value values rate rates mean median range score scores type types case cases set sets part parts way ways point points end aim aims objective objectives evidence evaluate evaluated assessment assessed assess outcome outcomes primary secondary main total').split(/\s+/));
-// Key concepts from real text: repeated two-word phrases first ("quadriceps strength", "return sport"), then single terms.
-function topConcepts(text, n = 6) {
-  const toks = (String(text).toLowerCase().match(/[a-z][a-z-]+/g) || []);
-  const ok = w => w.length > 3 && w.length < 25 && !NB_STOP.has(w);
-  const uni = new Map(), bi = new Map();
-  for (let i = 0; i < toks.length; i++) {
-    const w = toks[i];
-    if (ok(w)) uni.set(w, (uni.get(w) || 0) + 1);
-    const nx = toks[i + 1];
-    if (nx && ok(w) && ok(nx)) { const k = w + ' ' + nx; bi.set(k, (bi.get(k) || 0) + 1); }
-  }
-  const phrases = [...bi.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]);
-  const stem = w => w.replace(/(ies|es|s)$/, '');
-  const out = [], used = new Set();
-  const has = w => used.has(stem(w));
-  for (const [k] of phrases) {
-    if (out.length >= Math.ceil(n * 0.6)) break;
-    const [x, y] = k.split(' ');
-    // chain "anterior cruciate" + "cruciate ligament" into "anterior cruciate ligament"
-    const j = out.findIndex(o => o.split(' ').at(-1) === x && o.split(' ').length < 4);
-    if (j >= 0) { out[j] = `${out[j]} ${y}`; used.add(stem(y)); continue; }
-    const j2 = out.findIndex(o => o.split(' ')[0] === y && o.split(' ').length < 4);
-    if (j2 >= 0) { out[j2] = `${x} ${out[j2]}`; used.add(stem(x)); continue; }
-    if (has(x) && has(y)) continue;
-    out.push(k); used.add(stem(x)); used.add(stem(y));
-  }
-  for (const [w] of [...uni.entries()].filter(e => e[1] > 1).sort((a, b) => b[1] - a[1])) { if (out.length >= n) break; if (!has(w)) { out.push(w); used.add(stem(w)); } }
-  return out;
-}
-// Artwork motif per section, so scenes look different and fit their part of the document.
-const MOTIFS = ['bloom', 'streams', 'grid', 'mosaic', 'layers', 'steps', 'rings', 'cells', 'arms'];
-function motifFor(title, i = 0) {
-  const t = String(title).toLowerCase();
-  if (/abstract|summary|overview/.test(t)) return 'rings';
-  if (/intro|background|rationale/.test(t)) return 'streams';
-  if (/method|design|protocol|participant|sample|procedure|measure|statistic/.test(t)) return 'grid';
-  if (/result|finding|outcome|effect/.test(t)) return 'mosaic';
-  if (/discussion|interpret|implication/.test(t)) return 'layers';
-  if (/conclusion|recommend|practice|takeaway/.test(t)) return 'steps';
-  if (/limitation|bias|strength/.test(t)) return 'arms';
-  return MOTIFS[i % MOTIFS.length];
-}
-const sentScore = t => (/\d/.test(t) ? 2 : 0) + (/signif|increas|decreas|reduc|improv|associat|conclud|found|showed|demonstrat|effect|higher|lower|risk|benefit|outcome|evidence|recommend/i.test(t) ? 2 : 0) + Math.min(1, t.length / 300);
-function bestSentence(sec) {
-  const cands = splitSentences(sec.text).filter(t => t.length > 55 && t.length < 340);
-  if (!cands.length) return (splitSentences(sec.text)[0] || sec.text).slice(0, 220);
-  return cands.slice().sort((a, b) => sentScore(b) - sentScore(a))[0];
-}
-
-async function renderPages(file, max = 8, scale = 1.1) {
-  const lib = await pdfjs();
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-  const urls = [];
-  for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
-    const page = await pdf.getPage(i);
-    const vp = page.getViewport({ scale });
-    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
-    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-    if (blob) urls.push(URL.createObjectURL(blob));
-  }
-  return urls;
-}
-
-async function renderPagesAt(file, nums, scale = 0.9) {
-  const lib = await pdfjs();
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
-  const out = new Map();
-  for (const n of [...new Set(nums)].filter(n => n >= 1 && n <= pdf.numPages)) {
-    const page = await pdf.getPage(n);
-    const vp = page.getViewport({ scale });
-    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
-    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    out.set(n, c.toDataURL('image/jpeg', 0.82));
-  }
-  return out;
-}
-
-async function readText(file) {
-  const text = await file.text();
-  const isHtml = /\.html?$/i.test(file.name);
-  const plain = isHtml ? (new DOMParser().parseFromString(text, 'text/html').body.textContent || '') : text;
-  const lines = plain.split(/\r?\n/).map(l => l.replace(/^#+\s*/, ''));
-  return { pages: 1, sections: toSections(lines), title: '' };
-}
-
-function screen(sections) {
-  const all = sections.map(s => s.text).join(' ');
-  return PATIENT.filter(([re]) => re.test(all)).map(([, what]) => what);
-}
-
-// Quote card image (1080×1350) drawn with the current theme.
-function quoteCard(text, title) {
-  const c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
-  const x = c.getContext('2d'); const css = getComputedStyle(document.documentElement); const v = n => css.getPropertyValue(n).trim();
-  const g = x.createLinearGradient(0, 0, 1080, 1350); g.addColorStop(0, v('--accent-3')); g.addColorStop(.65, v('--deep')); g.addColorStop(1, '#140c1c');
-  x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
-  x.globalAlpha = .5; const rg = x.createRadialGradient(860, 220, 20, 860, 220, 420); rg.addColorStop(0, v('--petal-b')); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, 1080, 1350); x.globalAlpha = 1;
-  const disp = v('--font-display'), body = v('--font-body');
-  x.fillStyle = v('--accent'); x.font = `800 150px ${disp}`; x.fillText('“', 80, 250);
-  x.fillStyle = '#fff';
-  let size = 58; let lines;
-  const wrap = (t, w) => { const ws = t.split(/\s+/); const out = []; let cur = ''; for (const wd of ws) { const tt = cur ? cur + ' ' + wd : wd; if (x.measureText(tt).width > w && cur) { out.push(cur); cur = wd; } else cur = tt; } if (cur) out.push(cur); return out; };
-  do { x.font = `700 ${size}px ${body}`; lines = wrap(text, 900); size -= 2; } while (lines.length * size * 1.3 > 760 && size > 26);
-  lines.forEach((l, i) => x.fillText(l, 90, 340 + i * (size + 2) * 1.3));
-  x.fillStyle = 'rgba(255,255,255,.75)'; x.font = `500 30px ${body}`;
-  wrap(title, 900).slice(0, 2).forEach((l, i) => x.fillText(l, 90, 1180 + i * 40));
-  x.fillStyle = '#fff'; x.font = `800 30px ${disp}`; x.fillText('EVIDARA', 90, 1290);
-  x.font = `500 22px ${body}`; x.fillStyle = 'rgba(255,255,255,.6)'; x.fillText('Quoted word for word from the source document', 330, 1290);
-  return c;
-}
+const K = { books: 'nb:books', idx: b => `nb:b:${b}:index`, out: b => `nb:b:${b}:out`, doc: id => 'nb:doc:' + id, exp: id => 'nb:exp:' + id };
 
 export function mountNotebook(root) {
-  let docs = [];      // {id, name, kind, pages, sections, title, file?, article?}
-  let activeFmt = 'short';
-  const srcList = h('div', { class: 'nbsrcs' });
-  const out = h('div', { class: 'nbout' });
-  const input = h('input', { type: 'file', multiple: true, accept: '.pdf,.txt,.md,.html,.htm,application/pdf,text/plain,text/markdown,text/html', hidden: true });
-  const paperId = h('input', { type: 'text', placeholder: 'Or add a paper by PMCID / DOI / PMID, e.g. PMC13789448', 'aria-label': 'Paper ID' });
-  const paste = h('textarea', { placeholder: 'Or paste text (notes, a protocol, an abstract)…', 'aria-label': 'Pasted text' });
+  let books = [], bookId = null, docs = [], outs = { chat: [], notes: [], items: [], guides: {} };
+  let midTab = store.get('nbMid', 'chat'), readerDoc = null, mobile = store.get('nbPane', 'mid');
+  const busyMsg = h('div', { class: 'nbbusy', 'aria-live': 'polite' });
 
-  const persist = async () => {
-    await idb.set('nb:index', docs.map(d => d.id));
-    for (const d of docs) await idb.set('nb:doc:' + d.id, { ...d, urls: undefined });
-  };
-  const restore = async () => {
-    const ids = (await idb.get('nb:index')) || [];
-    docs = (await Promise.all(ids.map(id => idb.get('nb:doc:' + id)))).filter(Boolean);
-    drawSources(); drawOut();
+  // ---------- storage ----------
+  async function loadBooks() {
+    books = (await idb.get(K.books)) || [];
+    if (!books.length) {
+      const old = (await idb.get('nb:index')) || []; // the earlier single notebook
+      books = [{ id: uid(), name: 'My notebook', at: Date.now() }];
+      await idb.set(K.books, books); await idb.set(K.idx(books[0].id), old);
+    }
+    bookId = books.find(b => b.id === store.get('nbBook', ''))?.id || books[0].id;
+    await openBook(bookId);
+  }
+  async function openBook(id) {
+    bookId = id; store.set('nbBook', id);
+    const ids = (await idb.get(K.idx(id))) || [];
+    docs = (await Promise.all(ids.map(x => idb.get(K.doc(x))))).filter(Boolean).map(S.upgrade);
+    outs = Object.assign({ chat: [], notes: [], items: [], guides: {} }, (await idb.get(K.out(id))) || {});
+    readerDoc = docs[0]?.id || null;
+    drawAll();
+  }
+  const persist = async () => { await idb.set(K.idx(bookId), docs.map(d => d.id)); for (const d of docs) await idb.set(K.doc(d.id), d); };
+  const saveOuts = () => idb.set(K.out(bookId), outs);
+  const book = () => books.find(b => b.id === bookId) || { name: 'Notebook' };
+
+  // ---------- context shared with the Studio ----------
+  const included = () => docs.filter(d => d.on !== false);
+  const ctx = {
+    docs: () => docs, included, bookId: () => bookId, persist,
+    title: () => { const inc = included(); const main = inc.filter(d => !d.meta?.relation); const d = main[0] || inc[0]; return !d ? book().name : main.length > 1 ? `${d.title} and ${main.length - 1} more source${main.length > 2 ? 's' : ''}` : d.title; },
+    addDocs: async list => { for (const d of list) { const hits = S.screen(d); if (hits.length) { toast(`${d.title.slice(0, 40)}: looks like patient information (${hits.join(', ')}); not added`); continue; } docs.push(d); } await persist(); drawSources(); },
+    save: (kind, item) => { outs.items.unshift({ ...item, kind }); outs.items = outs.items.slice(0, 60); saveOuts(); drawStudio(); },
+    openRef: ref => { if (!ref) return; if (ref.s < 0) { toast('That comes from the reliability card of the source.'); return; } readerDoc = ref.doc; setMid('read'); requestAnimationFrame(() => readerGoto(ref.s, ref.p)); },
+    show: (title, node) => showOutput(title, node),
   };
 
+  // ---------- layout ----------
+  const head = h('div', { class: 'nbtop' });
+  const colSrc = h('section', { class: 'nbcol nbsrccol', 'aria-label': 'Sources' });
+  const colMid = h('section', { class: 'nbcol nbmidcol', 'aria-label': 'Chat and reader' });
+  const colStu = h('section', { class: 'nbcol nbstucol', 'aria-label': 'Studio' });
+  const panes = h('div', { class: 'seg nbpanes' }, ...[['src', 'Sources'], ['mid', 'Chat & read'], ['stu', 'Studio']].map(([k, l]) => h('button', { type: 'button', 'data-k': k, onclick: () => { mobile = k; store.set('nbPane', k); app.dataset.pane = k; panes.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); } }, l)));
+  const app = h('div', { class: 'nbapp', 'data-pane': mobile }, head, panes, h('div', { class: 'nbcols' }, colSrc, colMid, colStu));
+  panes.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === mobile));
+  root.append(app, notebookLmCard(() => included().map(d => ({ ...d, sections: d.sections.map(s => ({ title: s.title, text: s.paras.join('\n\n') })) }))));
+
+  function drawAll() { drawHead(); drawSources(); drawMid(); drawStudio(); }
+
+  function drawHead() {
+    const sel = h('select', { 'aria-label': 'Notebook', onchange: e => openBook(e.target.value) }, ...books.map(b => h('option', { value: b.id, selected: b.id === bookId }, b.name)));
+    const signed = (() => { try { return !!store.get('session', null)?.token; } catch { return false; } })();
+    head.replaceChildren(
+      h('div', { class: 'nbtitle' }, h('span', { class: 'chip ok' }, 'Notebook'), sel,
+        h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const n = prompt('Rename notebook', book().name); if (!n) return; book().name = n.slice(0, 80); await idb.set(K.books, books); drawHead(); } }, 'Rename'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const n = prompt('Name of the new notebook', 'New notebook'); if (!n) return; const b = { id: uid(), name: n.slice(0, 80), at: Date.now() }; books.push(b); await idb.set(K.books, books); await idb.set(K.idx(b.id), []); openBook(b.id); } }, '+ New notebook'),
+        books.length > 1 ? h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the notebook "${book().name}" with its sources, chat and outputs? This cannot be undone.`)) return; for (const d of docs) { await idb.del(K.doc(d.id)); await idb.del(K.exp(d.id)); } await idb.del(K.idx(bookId)); await idb.del(K.out(bookId)); books = books.filter(b => b.id !== bookId); await idb.set(K.books, books); openBook(books[0].id); } }, 'Delete') : null),
+      h('div', { class: 'meta' }, 'Files are read in your browser. AI steps send only the passages they need, and every AI sentence is checked against the passage it cites.', signed ? '' : ' Sign in to use the AI features (free daily allowance); the reader, words, concept map and quoted audio work without signing in.'),
+      busyMsg);
+  }
+
+  // ---------- sources ----------
+  const fileIn = h('input', { type: 'file', multiple: true, accept: '.pdf,.docx,.txt,.md,.markdown,.html,.htm,.csv,application/pdf,text/plain,text/markdown,text/html', hidden: true });
+  fileIn.addEventListener('change', () => { addFiles([...fileIn.files]); fileIn.value = ''; });
+  const busy = (t) => { busyMsg.replaceChildren(...(t ? [h('span', { class: 'spinner' }), ' ', t] : [])); };
+  async function addResult(r, extra = {}) {
+    if (!r.sections.length) throw new Error('no readable text (a scanned PDF needs OCR, which is not built in)');
+    const d = S.makeDoc(r, extra);
+    const hits = S.screen(d); if (hits.length) throw new Error(`it seems to contain patient information (${hits.join(', ')}). Remove it and try again`);
+    docs.push(d); readerDoc = readerDoc || d.id; await persist(); drawSources(); drawMid(); drawStudio();
+    toast(`Added: ${d.title.slice(0, 60)} · ${S.docWords(d).toLocaleString()} words, ${d.sections.reduce((n, s) => n + s.paras.length, 0)} paragraphs`);
+    return d;
+  }
   async function addFiles(files) {
     for (const f of files) {
       if (f.size > 60 * 1048576) { toast(`${f.name} is over 60 MB`); continue; }
-      const busy = h('div', { class: 'nbsrc' }, h('span', { class: 'spinner' }), ` Reading ${f.name}…`); srcList.append(busy);
-      try {
-        const isPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
-        const r = isPdf ? await readPdf(f, (i, cap, total) => { busy.replaceChildren(h('span', { class: 'spinner' }), ` Reading ${f.name}… page ${i} of ${total > cap ? cap + ' of ' + total : total}`); }) : await readText(f);
-        if (!r.sections.length) throw new Error('no readable text (scanned PDFs need OCR, which is not built in yet)');
-        const hits = screen(r.sections);
-        if (hits.length) throw new Error(`it seems to contain patient information (${hits.join(', ')}). Remove it and try again`);
-        const junk = !r.title || r.title.length < 4 || /^(data:|https?:|file:|microsoft word|untitled|document\d*$)/i.test(r.title) || /\.(docx?|pdf|txt)$/i.test(r.title);
-        const firstLine = (r.sections[0]?.title !== 'Opening' ? '' : (splitSentences(r.sections[0].text)[0] || '')).slice(0, 100);
-        docs.push({ id: uid(), name: f.name, kind: isPdf ? 'PDF' : 'Text', pages: r.pages, sections: r.sections, title: junk ? (firstLine.length > 8 ? firstLine : f.name.replace(/\.[^.]+$/, '')) : r.title, file: isPdf ? f : null });
-      } catch (e) { toast(`${f.name}: ${e.message}`); }
-      busy.remove();
+      try { busy(`Reading ${f.name}…`); await addResult(await S.readFile(f, (i, cap, total) => busy(`Reading ${f.name}… page ${i} of ${total > cap ? cap + ' (of ' + total + ')' : total}`)), { name: f.name }); }
+      catch (e) { toast(`${f.name}: ${e.message}`); }
     }
-    await persist(); drawSources(); drawOut();
+    busy('');
   }
-  async function addPaper() {
-    const id = paperId.value.trim(); if (!id) return;
-    try {
-      const a = await getArticle(id); if (!a) throw new Error('not found');
-      if (!reuse(a).derivatives) throw new Error(`its licence (${reuse(a).label || 'none'}) does not allow adapted versions`);
-      let secs = abstractSections(a.abstractHtml);
-      if (a.pmcid && a.hasFullText) { try { const f = await getFullText(a.pmcid); secs = [...(secs.length ? secs : f.abstract), ...f.sections.map(s => ({ title: s.title, text: s.text }))]; } catch { /* abstract only */ } }
-      docs.push({ id: uid(), name: a.title, kind: 'Paper', pages: 0, sections: secs, title: a.title, article: keyOf(a), by: a.authorString });
-      paperId.value = ''; await persist(); drawSources(); drawOut();
-    } catch (e) { toast(`Could not add: ${e.message}`); }
-  }
-  async function addPaste() {
-    const t = paste.value.trim(); if (t.length < 80) { toast('Paste at least a paragraph'); return; }
-    const sections = toSections(t.split(/\r?\n/));
-    const hits = screen(sections); if (hits.length) { toast(`Looks like patient information (${hits.join(', ')}). Remove it first.`); return; }
-    docs.push({ id: uid(), name: 'Pasted text', kind: 'Text', pages: 1, sections, title: splitSentences(t)[0]?.slice(0, 90) || 'Pasted text' });
-    paste.value = ''; await persist(); drawSources(); drawOut();
-  }
-  input.addEventListener('change', () => { addFiles([...input.files]); input.value = ''; });
+  async function addUrl(v) { try { busy('Reading the web page…'); await addResult(await S.readUrl(v), {}); } catch (e) { toast(`Could not read that page: ${e.message}`); } busy(''); }
+  async function addPaper(v) { try { busy('Fetching the paper (full text when it is open access)…'); await addResult(await S.readPaper(v), {}); } catch (e) { toast(`Could not add: ${e.message}`); } busy(''); }
+  async function addPaste(t, title) { if (t.trim().length < 80) { toast('Paste at least a paragraph'); return false; } try { await addResult({ kind: 'Text', ...S.readPlain(t), title: title || '' }, { name: title || 'Pasted text' }); return true; } catch (e) { toast(e.message); return false; } }
 
+  let addOpen = !docs.length, addMode = 'file';
+  function addPanel() {
+    const modes = [['file', 'Files'], ['url', 'Website'], ['paper', 'Paper'], ['paste', 'Paste'], ['discover', 'Discover']];
+    const seg = h('div', { class: 'seg small nbaddseg' }, ...modes.map(([k, l]) => h('button', { type: 'button', class: k === addMode ? 'on' : '', onclick: () => { addMode = k; drawSources(); } }, l)));
+    let body;
+    if (addMode === 'file') body = h('div', { class: 'dropzone', tabindex: 0, role: 'button', 'aria-label': 'Add files', onclick: () => fileIn.click(),
+      onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } },
+      ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
+      ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove('over'); addFiles([...e.dataTransfer.files]); } },
+      icon('pdf', 28), h('b', {}, 'Drop PDF, Word, HTML, Markdown or text files'), h('span', { class: 'meta' }, 'Up to 60 MB and 400 pages each, read in full, paragraph by paragraph. Read in your browser.'));
+    else if (addMode === 'url') { const i = h('input', { type: 'url', placeholder: 'https://… a web page, article or PDF link', 'aria-label': 'Web address' }); body = h('div', {}, h('div', { class: 'row' }, i, h('button', { class: 'btn small', type: 'button', onclick: () => i.value.trim() && addUrl(i.value.trim()) }, 'Add')), h('p', { class: 'meta' }, 'The Evidara server fetches the page for you (sign-in needed) and Evidara keeps its main text: headings, paragraphs, lists and tables. Some sites block automated reading; save those as PDF and add the file.')); }
+    else if (addMode === 'paper') { const i = h('input', { type: 'text', placeholder: 'PMCID, PMID or DOI, e.g. PMC13789448 or 10.1038/…', 'aria-label': 'Paper ID' }); body = h('div', {}, h('div', { class: 'row' }, i, h('button', { class: 'btn small', type: 'button', onclick: () => i.value.trim() && addPaper(i.value.trim()) }, 'Add')), h('p', { class: 'meta' }, 'Open-access papers come in full (every section, table, figure and declaration) from Europe PMC; otherwise the abstract, plus the legal open-access copy when one exists.')); }
+    else if (addMode === 'paste') { const t = h('input', { type: 'text', placeholder: 'Title (optional)', 'aria-label': 'Title' }); const ta = h('textarea', { rows: 6, placeholder: 'Paste notes, a protocol, an abstract, a transcript…', 'aria-label': 'Pasted text' }); body = h('div', {}, t, ta, h('button', { class: 'btn small', type: 'button', onclick: async () => { if (await addPaste(ta.value, t.value.trim())) { ta.value = ''; t.value = ''; } } }, 'Add text')); }
+    else body = discoverPanel();
+    return h('div', { class: 'nbadd' }, seg, body, fileIn);
+  }
+  function discoverPanel() {
+    const papers = docs.filter(d => !d.meta?.relation && (d.meta?.doi || d.meta?.oa || /paper|preprint/i.test(d.kind)));
+    const res = h('div', { class: 'nbdisc' });
+    const q = h('input', { type: 'search', placeholder: 'Or search a topic for studies with abstracts', 'aria-label': 'Topic' });
+    const show = list => {
+      const picked = new Set(list.map((_, i) => i));
+      res.replaceChildren(...(list.length ? [
+        ...list.map((x, i) => h('label', { class: 'nbdiscrow' }, h('input', { type: 'checkbox', checked: true, onchange: e => e.target.checked ? picked.add(i) : picked.delete(i) }),
+          h('div', {}, h('b', {}, x.title), h('div', { class: 'meta' }, [x.rel, x.journal, x.year, `${(x.citedBy || 0).toLocaleString()} citations`, x.retracted ? 'RETRACTED' : ''].filter(Boolean).join(' · ')), h('div', { class: 'meta clamp2' }, x.abstract.slice(0, 260) + '…')))),
+        h('button', { class: 'btn small', type: 'button', onclick: async () => { const ds = list.filter((_, i) => picked.has(i)).map(S.relatedDoc); await ctx.addDocs(ds); toast(`Added ${ds.length} stud${ds.length === 1 ? 'y' : 'ies'}`); res.replaceChildren(); drawMid(); drawStudio(); } }, 'Add selected as sources')]
+        : [h('div', { class: 'empty' }, 'Nothing with an abstract was found.')]));
+    };
+    const run = async fn => { res.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Searching OpenAlex…')); try { show(await fn()); } catch (e) { res.replaceChildren(h('div', { class: 'empty' }, e.message)); } };
+    return h('div', {},
+      h('p', { class: 'meta' }, 'Studies connected to your paper: what it cites, what cites it, and close matches (OpenAlex). Each comes in with its abstract; the audio overview compares them with your paper and keeps a "supports / contradicts" label only when its quotation is found word for word in that study.'),
+      papers.length ? h('div', { class: 'chips' }, ...papers.map(d => h('button', { type: 'button', class: 'chip pick', onclick: () => run(() => S.discoverRelated(d, { max: 12 })) }, `Related to: ${d.title.slice(0, 50)}`))) : h('p', { class: 'meta' }, 'Add a paper first, or search a topic.'),
+      h('div', { class: 'row' }, q, h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (!q.value.trim()) return; const { oaSearch } = await import('./api.js'); run(async () => (await oaSearch(q.value.trim(), 12)).map(x => ({ ...x, rel: 'Topic search' }))); } }, 'Search')), res);
+  }
+  const openInfo = new Map();
   function drawSources() {
-    srcList.replaceChildren(...(docs.length ? docs.map(d => h('div', { class: 'nbsrc' },
-      h('span', { class: 'chip' }, d.kind), h('b', {}, d.title),
-      h('div', { class: 'meta' }, `${d.pages ? d.pages + ' pages · ' : ''}${d.sections.reduce((n, s) => n + (s.text.match(/\S+/g) || []).length, 0).toLocaleString()} words · ${d.sections.length} section${d.sections.length === 1 ? '' : 's'}: ${d.sections.map(s => s.title).slice(0, 6).join(', ')}`),
-      h('button', { class: 'linkbtn', type: 'button', onclick: async () => { docs = docs.filter(x => x !== d); await idb.del('nb:doc:' + d.id); await persist(); drawSources(); drawOut(); } }, 'Remove')))
-      : [h('div', { class: 'empty' }, 'Add one or more sources: PDFs, text or Markdown files, a paper from Evidara, or pasted text.')]));
+    const total = included().reduce((n, d) => n + S.docWords(d), 0);
+    const allOn = docs.length && docs.every(d => d.on !== false);
+    colSrc.replaceChildren(
+      h('div', { class: 'rhead' }, h('h3', {}, 'Sources'), h('button', { class: 'btn small', type: 'button', onclick: () => { addOpen = !addOpen; drawSources(); } }, addOpen ? 'Close' : '+ Add')),
+      addOpen ? addPanel() : null,
+      docs.length ? h('label', { class: 'nbselall meta' }, h('input', { type: 'checkbox', checked: allOn, onchange: async e => { docs.forEach(d => { d.on = e.target.checked; }); await persist(); drawSources(); drawStudio(); } }), ` Use all sources · ${included().length} of ${docs.length} selected · ${total.toLocaleString()} words`) : h('div', { class: 'empty' }, 'Add PDFs, Word files, web pages, papers or text. Everything you make here comes only from these sources.'),
+      ...docs.map(d => {
+        const info = openInfo.get(d.id);
+        const rel = d.meta?.relation;
+        return h('div', { class: 'nbsrc' + (d.on === false ? ' off' : '') + (d.meta?.retracted ? ' retracted' : '') },
+          h('div', { class: 'nbsrcrow' },
+            h('input', { type: 'checkbox', checked: d.on !== false, 'aria-label': 'Use this source', onchange: async e => { d.on = e.target.checked; await persist(); drawSources(); drawStudio(); } }),
+            h('div', { class: 'nbsrcmain' },
+              h('button', { type: 'button', class: 'nbsrctitle', onclick: () => { readerDoc = d.id; setMid('read'); } }, d.title),
+              h('div', { class: 'meta' }, h('span', { class: 'chip sm' }, d.kind), ' ', [rel, d.meta?.stance ? (d.meta.stance.ok ? d.meta.stance.stance : 'comparison not verified') : '', d.meta?.retracted ? 'RETRACTED' : '', `${S.docWords(d).toLocaleString()} words`, `${d.sections.reduce((n, s) => n + s.paras.length, 0)} paragraphs`].filter(Boolean).join(' · '))),
+            h('div', { class: 'nbsrcbtns' },
+              h('button', { class: 'linkbtn', type: 'button', onclick: () => { openInfo.set(d.id, info === 'guide' ? null : 'guide'); drawSources(); } }, 'Guide'),
+              h('button', { class: 'linkbtn', type: 'button', onclick: () => { openInfo.set(d.id, info === 'rel' ? null : 'rel'); drawSources(); } }, 'Reliability'),
+              h('button', { class: 'linkbtn danger', type: 'button', 'aria-label': 'Remove source', onclick: async () => { if (!confirm(`Remove "${d.title.slice(0, 60)}" from this notebook?`)) return; docs = docs.filter(x => x !== d); await idb.del(K.doc(d.id)); await idb.del(K.exp(d.id)); delete outs.guides[d.id]; await persist(); saveOuts(); drawAll(); } }, '✕'))),
+          info === 'rel' ? reliabilityCard(d) : info === 'guide' ? guideCard(d) : null);
+      }));
   }
-
-  function meta() {
-    const d = docs[0];
-    return { title: docs.length > 1 ? `${d.title} and ${docs.length - 1} more source${docs.length > 2 ? 's' : ''}` : d.title, by: d.by || '', source: docs.map(x => x.kind).join(', ') };
+  function reliabilityCard(d) {
+    const rows = S.reliability(d);
+    return h('div', { class: 'nbrel' }, h('b', {}, 'Reliability: the facts'),
+      h('p', { class: 'meta' }, 'Taken from the record and the text, each with where it came from. Evidara does not invent an overall score: weigh these yourself.'),
+      h('table', { class: 'nbreltab' }, ...rows.map(r => h('tr', { class: r.tone }, h('th', {}, r.label), h('td', {}, r.value, h('div', { class: 'meta' }, r.how))))),
+      d.meta?.stance ? h('div', { class: 'nbstance' }, h('b', {}, `Compared with your main source: ${d.meta.stance.ok ? d.meta.stance.stance : 'not verified'}`),
+        d.meta.stance.ok ? h('blockquote', {}, `"${d.meta.stance.quote}"`) : h('p', { class: 'meta' }, 'The AI\'s supporting quotation was not found word for word in this study\'s abstract, so its label was not kept.'),
+        h('p', { class: 'meta' }, d.meta.stance.why || '')) : null,
+      d.meta?.doi ? h('a', { class: 'linkbtn', href: 'https://doi.org/' + d.meta.doi, target: '_blank', rel: 'noopener' }, 'Open the publisher page ↗') : d.url ? h('a', { class: 'linkbtn', href: d.url, target: '_blank', rel: 'noopener' }, 'Open the web page ↗') : null);
   }
-  const allSections = () => docs.flatMap(d => d.sections.map(s => ({ title: docs.length > 1 ? `${d.title.slice(0, 40)} · ${s.title}` : s.title, text: s.text })));
-  // One strong line per section, spread across the WHOLE document (not just the first pages), capped for huge docs.
-  const sectionHighlights = (max = 40) => {
-    const all = allSections(); const wc = x => (x.text.match(/\S+/g) || []).length;
-    const totalW = all.reduce((n, x) => n + wc(x), 0) || 1; let run = 0;
-    for (const x of all) { x.pos = run / totalW; run += wc(x); }
-    const secs = all.filter(s => wc(s) > 25);
-    if (!secs.length) return [];
-    const step = secs.length > max ? secs.length / max : 1;
-    const picked = step > 1 ? secs.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)) : secs;
-    return picked.slice(0, max).map(sec => ({ title: sec.title, sentence: bestSentence(sec), concepts: topConcepts(sec.text, 5), pos: sec.pos || 0 }));
-  };
-  const keySentences = () => sectionHighlights(8).map(h => h.sentence);
-  // A conceptual map of the whole document: structure, per-section concepts, and the essential/unique points.
-  const conceptMap = () => {
-    const secs = allSections();
-    const allText = secs.map(s => s.text).join(' ');
-    const docConcepts = topConcepts(allText, 16);
-    const words = secs.reduce((n, s) => n + (s.text.match(/\S+/g) || []).length, 0);
-    const ess = secs.filter(s => /result|finding|conclusion|recommend|implication|significance|key/i.test(s.title));
-    return { total: secs.length, words,
-      docConcepts,
-      essentials: (ess.length ? ess : secs).slice(0, 6).map(s => ({ title: s.title, sentence: bestSentence(s) })),
-      sections: secs.map(s => ({ title: s.title, words: (s.text.match(/\S+/g) || []).length, concepts: topConcepts(s.text, 4) })) };
-  };
-
-  function drawOut() {
-    if (!docs.length) { out.replaceChildren(); return; }
-    const fmtSeg = h('div', { class: 'seg' });
-    const drawFmt = () => fmtSeg.replaceChildren(...Object.entries(Audio.FORMATS).map(([id, f]) => h('button', { type: 'button', class: id === activeFmt ? 'on' : '', onclick: () => { activeFmt = id; drawFmt(); } }, f.name)));
-    drawFmt();
-    const audioCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '1 · Audio track'), h('span', { class: 'meta' }, 'Two hosts, the whole document in its own words')),
-      fmtSeg,
-      h('div', { class: 'row', style: 'margin-top:12px' },
-        h('button', { class: 'playbig', type: 'button', 'aria-label': 'Generate and play audio', onclick: () => {
-          const s = Audio.buildDocScript(meta(), allSections(), activeFmt);
-          if (s.lines.length < 3) { toast('Not enough text to make audio'); return; }
-          Pod.enqueueEpisode({ key: 'doc:' + docs.map(d => d.id).join('+'), title: meta().title, journal: 'Studio notebook', year: '', format: activeFmt, formatName: Audio.FORMATS[activeFmt].name, lines: s.lines, basis: s.basis, cover: [] });
-          Lib.add({ kind: 'audio', title: `${Audio.FORMATS[activeFmt].name}: ${meta().title}`, status: 'made', script: s.lines.map(l => l.t).join('\n') });
-        } }, icon('play', 26)),
-        h('span', { class: 'meta' }, 'Generates instantly and plays in the bar below. Added to your Library.')));
-
-    const vbox = h('div', {});
-    const videoCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '2 · Video'), h('span', { class: 'meta' }, 'A full section-by-section walk through the whole document, narrated')), vbox);
-    const buildVideo = async () => {
-      vbox.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing a full presentation of the whole document\u2026'));
-      await new Promise(r => setTimeout(r, 30));
-      const hl = sectionHighlights(28);
-      const cm = conceptMap();
-      const title = meta().title;
-      const pdfDoc = docs.find(d => d.file);
-      const pages = pdfDoc ? Math.min(pdfDoc.pages || 1, 400) : 0;
-      // artwork per scene: an abstract cover from that section's own title and concepts (drawn in the browser)
-      const art = (t, concepts = [], i = 0) => coverDataUrl({ id: t + i, title: `${t} ${concepts.join(' ')}`.trim(), journal: title, pubTypes: [], mesh: concepts, motif: motifFor(t, i) }, { w: 1280, h: 720, withText: false });
-      // a document page for every other chapter, taken from where that section sits in the PDF
-      let pageAt = new Map();
-      const want = pdfDoc ? hl.map((x, i) => i % 2 === 0 ? Math.max(1, Math.min(pages, 1 + Math.floor(x.pos * pages))) : 0).filter(Boolean).slice(0, 14) : [];
-      if (pdfDoc) { try { pageAt = await renderPagesAt(pdfDoc.file, [1, ...want], 0.9); } catch { /* artwork only */ } }
-      const pad = n => String(n).padStart(2, '0');
-      const short = t => (t.length > 150 ? t.slice(0, 147).replace(/\s+\S*$/, '') + '\u2026' : t);
-      const slides = [
-        { k: 'Studio presentation', t: title, s: docs.map(d => d.kind).join(' \u00b7 '), cls: 'title', bg: art(title, cm.docConcepts.slice(0, 4)), inset: pageAt.get(1) || null,
-          stats: [[pages ? pages.toLocaleString() : docs.length, pages ? 'pages read' : 'sources'], [cm.total, 'sections'], [cm.words.toLocaleString(), 'words']],
-          say: `${title}. A walk through the whole document: ${cm.total} sections.` },
-        cm.docConcepts.length ? { k: 'Concept map', t: 'The ideas that run through the whole document', chips: cm.docConcepts.slice(0, 12), s: 'Ranked by how often each idea appears in the source', cls: 'concepts', bg: art('concept map ' + title, cm.docConcepts.slice(0, 5)), alt: true,
-          say: `The ideas that run through this document: ${cm.docConcepts.slice(0, 8).join(', ')}.` } : null,
-        ...hl.map((x, i) => {
-          const pg = i % 2 === 0 && pdfDoc ? pageAt.get(Math.max(1, Math.min(pages, 1 + Math.floor(x.pos * pages)))) : null;
-          return { num: `${pad(i + 1)} / ${pad(hl.length)}`, k: x.title.slice(0, 48), t: x.sentence, chips: x.concepts.slice(0, 5), s: pg ? `Quoted from the source \u00b7 around page ${Math.max(1, 1 + Math.floor(x.pos * pages))}` : 'Quoted from the source',
-            cls: 'quote', bg: art(x.title, x.concepts, i), inset: pg || null, alt: i % 4 === 2, say: `Chapter ${i + 1}: ${x.title}. ${x.sentence}` };
-        }),
-        cm.essentials.length ? { k: 'Essential points', t: 'What matters most', points: cm.essentials.slice(0, 4).map(e => short(e.sentence)), s: 'Verbatim from the results and conclusions', cls: 'points', bg: art('essential ' + title, cm.docConcepts.slice(0, 3)),
-          say: `What matters most. ${cm.essentials.slice(0, 4).map(e => e.sentence).join(' ')}` } : null,
-        { k: 'Sources', t: docs.map(d => d.title).join(' \u00b7 ').slice(0, 220), s: 'Made with Evidara Studio \u00b7 every line quoted from the source', say: 'Made with Evidara Studio. Read the full source before applying anything in practice.', cls: 'cite', bg: art('sources ' + title) },
-      ].filter(Boolean);
-      vbox.replaceChildren(videoPlayer({ title, slides, aspect: '16:9', downloadName: 'evidara-presentation.webm' }),
-        h('p', { class: 'meta', style: 'margin-top:8px' }, `${slides.length} scenes: title, concept map, ${hl.length} chapters across the whole document, essential points and sources. Turn on narration (speaker icon) for a voice-over; \u2913 WebM downloads it as a video.`));
-    };
-    buildVideo();
-
-    const imgGrid = h('div', { class: 'imggrid' });
-    const imagesCard = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, '3 · Images'), h('span', { class: 'meta' }, 'A quote card for each section, page images, and a tailored AI prompt per section')), imgGrid);
-    const buildImages = async () => {
-      const hl = sectionHighlights(12);
-      const cards = hl.map(x => {
-        const c = quoteCard(x.sentence, `${meta().title} — ${x.title}`.slice(0, 120));
-        return h('figure', { class: 'imgcard' }, c, h('figcaption', {}, h('span', { class: 'meta' }, x.title.slice(0, 40)), h('button', { class: 'btn small', type: 'button', onclick: () => {
-          if (!Lib.spend('image')) { toast('Daily free image limit reached. It refreshes tomorrow.'); return; }
-          updateQuotaLine(); c.toBlob(b => { const a = h('a', { href: URL.createObjectURL(b), download: 'evidara-quote.png' }); document.body.append(a); a.click(); a.remove(); }, 'image/png');
-        } }, 'Download PNG')));
-      });
-      imgGrid.replaceChildren(...cards);
-      const pdfDoc = docs.find(d => d.file);
-      if (pdfDoc) {
+  function guideCard(d) {
+    const g = outs.guides[d.id]; const box = h('div', { class: 'nbguide' });
+    const sections = h('div', { class: 'meta' }, `Sections: ${d.sections.map(s => s.title).slice(0, 14).join(' · ')}${d.sections.length > 14 ? ' …' : ''}`);
+    const terms = h('div', { class: 'chips' }, ...Classic.topConcepts(d.sections.map(s => s.paras.join(' ')).join(' '), 8).map(t => h('span', { class: 'chip sm' }, t)));
+    if (g) {
+      const map = new Map(g.refs.map(r => [r.id, r]));
+      const sum = AI.renderCited(g.summary, map, ctx.openRef);
+      box.append(h('b', {}, 'Source guide'), sum, AI.checkBadge(sum.stats), h('div', { class: 'chips' }, ...g.topics.map(t => h('button', { type: 'button', class: 'chip pick', onclick: () => chatAsk(`Tell me about "${t}" in ${d.title.slice(0, 60)}`) }, t))),
+        h('div', { class: 'nbqs' }, ...g.questions.map(q => h('button', { type: 'button', class: 'linkbtn', onclick: () => chatAsk(q) }, '→ ' + q))), h('div', { class: 'meta' }, `Written by ${g.model || 'Evidara AI'}`));
+    } else {
+      const b = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        b.disabled = true; b.replaceChildren(h('span', { class: 'spinner' }), ' Reading the source…');
         try {
-          const urls = await renderPages(pdfDoc.file, 6, 0.8);
-          urls.forEach((u, i) => imgGrid.append(h('figure', { class: 'imgcard page' }, h('img', { src: u, alt: `Page ${i + 1}` }), h('figcaption', {}, h('a', { class: 'btn small ghost', href: u, download: `page-${i + 1}.png` }, `Page ${i + 1} PNG`)))));
-        } catch { /* skip */ }
-      }
-      const prompts = hl.slice(0, 8).map((x, i) => { const st = P.IMAGE_STYLES[i % P.IMAGE_STYLES.length]; return { label: x.title, text: P.fill(st.p, vars({ topic: (x.concepts.join(', ') || x.title).slice(0, 90) })) }; });
-      imgGrid.append(h('div', { class: 'imgcard prompts' }, h('b', {}, 'AI image prompts, one per section'), h('p', { class: 'meta' }, 'Each is tailored to that section\'s concepts. Paste into any image generator (admins can generate unlimited images in the feed). Label the results as illustrations.'),
-        ...prompts.map(pr => h('div', { class: 'secprompt' }, h('span', { class: 'chip' }, pr.label.slice(0, 40)), h('pre', { class: 'mono', style: 'white-space:pre-wrap' }, pr.text)))));
-    };
-    buildImages();
-    const cm = conceptMap();
-    const conceptCard = h('div', { class: 'card nbconcept' },
-      h('div', { class: 'rhead' }, h('h3', {}, '0 · Concept map'), h('span', { class: 'meta' }, `${cm.total} sections · ${cm.words.toLocaleString()} words read`)),
-      h('p', { class: 'meta' }, 'The whole document, mapped: its main ideas, each section with its own concepts, and the essential points — all taken from the source text, nothing invented.'),
-      h('div', { class: 'cmtop' }, h('b', {}, 'Main concepts across the document'), h('div', { class: 'chips' }, ...(cm.docConcepts.length ? cm.docConcepts.map(c => h('span', { class: 'chip' }, c)) : [h('span', { class: 'meta' }, 'Not enough repeated terms to rank.')]))),
-      h('div', { class: 'cmgrid' }, ...cm.sections.map(sx => h('div', { class: 'cmnode' }, h('b', {}, sx.title), h('div', { class: 'meta' }, `${sx.words.toLocaleString()} words`), sx.concepts.length ? h('div', { class: 'chips' }, ...sx.concepts.map(c => h('span', { class: 'chip sm' }, c))) : null))),
-      h('div', { class: 'cmess' }, h('b', {}, 'Essential points'), ...cm.essentials.map(e => h('div', { class: 'cmessrow' }, h('span', { class: 'chip ok' }, e.title.slice(0, 32)), h('span', {}, e.sentence)))));
-    out.replaceChildren(conceptCard, audioCard, videoCard, imagesCard);
+          const P = AI.passagesOf([d]); const { sent, map } = AI.pack(St.overview(P, 26000), 26000);
+          const res = await AI.ask('guide', { passages: sent });
+          const pg = AI.parseGuide(res.text);
+          outs.guides[d.id] = { summary: pg.summary || res.text, topics: pg.topics, questions: pg.questions, model: res.model, refs: [...map].map(([id, p]) => ({ id, doc: p.doc, s: p.s, p: p.p, src: p.src, text: p.text })) };
+          saveOuts(); drawSources();
+        } catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Write the source guide'; }
+      } }, 'Write the source guide (AI)');
+      box.append(h('b', {}, 'Source guide'), h('p', { class: 'meta' }, 'A short cited summary, the key topics and questions to ask.'), b);
+    }
+    box.append(h('div', { class: 'nbguidefacts' }, h('b', {}, 'Key terms (no AI)'), terms, sections));
+    return box;
   }
 
-  root.append(
-    h('div', { class: 'card nbhead' },
-      h('div', { class: 'rhead' }, h('h3', {}, 'Notebook'), h('span', { class: 'chip ok' }, 'Runs in your browser · nothing uploaded')),
-      h('p', { class: 'meta' }, 'Add documents — even a 300-page PDF, read in full, paragraph by paragraph. Studio maps the whole thing, then builds a concept map, a complete section-by-section video, a full audio track and an image set, choosing what fits each part. Every spoken and quoted line comes from your sources; documents with patient information are refused.'),
-      h('div', { class: 'dropzone', tabindex: 0, role: 'button', 'aria-label': 'Add files', onclick: () => input.click(),
-        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } },
-        ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
-        ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove('over'); addFiles([...e.dataTransfer.files]); } },
-        icon('pdf', 30), h('b', {}, 'Drop PDFs, .txt, .md or .html here'), h('span', { class: 'meta' }, 'or click to choose files · up to 60 MB and ~400 pages each, read in full')), input,
-      h('div', { class: 'row', style: 'margin-top:10px' }, paperId, h('button', { class: 'btn small', type: 'button', onclick: addPaper }, 'Add paper')),
-      h('div', { style: 'margin-top:10px' }, paste), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: addPaste }, 'Add pasted text'))),
-    h('div', { class: 'card' }, h('h3', {}, 'Sources'), srcList),
-    out,
-    notebookLmCard(() => docs));
-  restore();
+  // ---------- middle column: chat, reader, words, notes, studio output ----------
+  let outputView = null;
+  function setMid(t) { midTab = t; store.set('nbMid', t); outputView = null; drawMid(); if (window.innerWidth < 1100) { mobile = 'mid'; app.dataset.pane = 'mid'; panes.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === 'mid')); } }
+  function showOutput(title, node) { outputView = { title, node }; drawMid(); if (window.innerWidth < 1100) { mobile = 'mid'; app.dataset.pane = 'mid'; panes.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === 'mid')); } colMid.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  function drawMid() {
+    const tabs = h('div', { class: 'tabs nbtabs' }, ...[['chat', 'Chat'], ['read', 'Read'], ['words', 'Words'], ['notes', `Notes${outs.notes.length ? ' · ' + outs.notes.length : ''}`]].map(([k, l]) => h('button', { type: 'button', class: 'tab' + (k === midTab && !outputView ? ' on' : ''), onclick: () => setMid(k) }, l)));
+    let body;
+    if (outputView) body = h('div', { class: 'nbout' }, h('div', { class: 'rhead' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => { outputView = null; drawMid(); } }, '← Back'), h('h3', {}, outputView.title)), outputView.node);
+    else if (!docs.length) body = h('div', { class: 'empty' }, 'Add a source to start.');
+    else body = midTab === 'read' ? readerView() : midTab === 'words' ? wordsView() : midTab === 'notes' ? notesView() : chatView();
+    colMid.replaceChildren(tabs, body);
+  }
+
+  // Chat
+  let chatBusy = false; let chatLog = null; let chatInput = null;
+  function chatAsk(q) { setMid('chat'); requestAnimationFrame(() => { if (chatInput) { chatInput.value = q; sendChat(); } }); }
+  async function sendChat() {
+    const q = chatInput.value.trim(); if (!q || chatBusy) return;
+    chatBusy = true; chatInput.value = '';
+    outs.chat.push({ role: 'user', content: q }); drawChatLog(); chatLog.append(h('div', { class: 'bubble ai' }, h('span', { class: 'spinner' }), ' Reading your sources…'));
+    try {
+      const P = AI.passagesOf(included());
+      const last = outs.chat.filter(m => m.role === 'user').slice(-2).map(m => m.content).join(' ');
+      let picked = AI.rank(P, last, 22); if (picked.length < 6) picked = [...picked, ...St.overview(P, 12000).filter(p => !picked.includes(p))];
+      const { sent, map } = AI.pack(picked, 30000);
+      const history = outs.chat.slice(0, -1).slice(-6).map(m => ({ role: m.role, content: m.content }));
+      const res = await AI.ask('chat', { passages: sent, question: q, history });
+      const sp = AI.splitFollow(res.text);
+      outs.chat.push({ role: 'assistant', content: sp.body, follow: sp.follow, model: res.model, refs: [...map].map(([id, p]) => ({ id, doc: p.doc, s: p.s, p: p.p, src: p.src, text: p.text })) });
+    } catch (e) { outs.chat.push({ role: 'assistant', content: e.message, error: true }); }
+    outs.chat = outs.chat.slice(-60); saveOuts(); chatBusy = false; drawChatLog();
+  }
+  function drawChatLog() {
+    if (!chatLog) return;
+    chatLog.replaceChildren(...outs.chat.map((m, i) => {
+      if (m.role === 'user') return h('div', { class: 'bubble me' }, m.content);
+      if (m.error) return h('div', { class: 'bubble ai err' }, m.content);
+      const map = new Map((m.refs || []).map(r => [r.id, r]));
+      const body = AI.renderCited(m.content, map, ctx.openRef);
+      return h('div', { class: 'bubble ai' }, body, AI.checkBadge(body.stats),
+        h('div', { class: 'row nbmsgbtns' }, h('span', { class: 'meta' }, m.model || ''),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => { outs.notes.unshift({ id: uid(), at: Date.now(), title: outs.chat[i - 1]?.content.slice(0, 80) || 'Chat answer', text: m.content, refs: m.refs, from: 'chat' }); saveOuts(); toast('Saved to notes'); drawMid(); } }, 'Save to note'),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => Voice.say(m.content) }, '▶ Listen'),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => copyText(m.content) }, 'Copy')),
+        i === outs.chat.length - 1 && m.follow?.length ? h('div', { class: 'chips followups' }, ...m.follow.map(f => h('button', { type: 'button', class: 'chip pick', onclick: () => chatAsk(f) }, f))) : null);
+    }));
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+  function chatView() {
+    chatLog = h('div', { class: 'talklog nbchat', 'aria-live': 'polite' });
+    chatInput = h('textarea', { rows: 2, maxlength: 1200, placeholder: 'Ask your sources anything: methods, numbers, how two studies compare, what a paragraph means…' });
+    chatInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } });
+    const qs = [...new Set(Object.values(outs.guides).flatMap(g => g.questions || []))].slice(0, 4);
+    const starters = qs.length ? qs : ['Summarise the main findings with their numbers', 'What are the limitations, and how much do they matter?', 'Explain the methods in plain words', 'Where do these sources agree and disagree?'];
+    drawChatLog();
+    return h('div', { class: 'nbchatwrap' },
+      outs.chat.length ? null : h('div', { class: 'nbwelcome' }, h('b', {}, `Chat with ${included().length} source${included().length === 1 ? '' : 's'}`), h('p', { class: 'meta' }, 'Answers come only from your sources. Each numbered chip opens the paragraph it came from; a ⚠ marks a number that was not found in the cited paragraph.')),
+      chatLog,
+      h('div', { class: 'chips' }, ...starters.map(s => h('button', { type: 'button', class: 'chip pick', onclick: () => chatAsk(s) }, s))),
+      h('div', { class: 'talkin' }, chatInput, h('button', { class: 'btn', type: 'button', onclick: sendChat }, 'Send')),
+      outs.chat.length ? h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (!confirm('Clear this chat?')) return; outs.chat = []; saveOuts(); drawMid(); } }, 'Clear chat') : null);
+  }
+
+  // Reader: paragraph by paragraph, with explanations
+  let readerGoto = () => {};
+  function readerView() {
+    const d = docs.find(x => x.id === readerDoc) || docs[0]; readerDoc = d.id;
+    const sel = h('select', { 'aria-label': 'Source', onchange: e => { readerDoc = e.target.value; drawMid(); } }, ...docs.map(x => h('option', { value: x.id, selected: x.id === d.id }, x.title.slice(0, 90))));
+    const find = h('input', { type: 'search', placeholder: 'Find in this source', 'aria-label': 'Find in this source' });
+    const level = h('select', { 'aria-label': 'Explanation level' }, ...[['easy', 'Easy'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([k, l]) => h('option', { value: k, selected: k === store.get('nbLevel', 'intermediate') }, l)));
+    level.onchange = () => store.set('nbLevel', level.value);
+    const toc = h('nav', { class: 'nbtoc' }, ...d.sections.map((s, si) => h('button', { type: 'button', class: 'linkbtn', onclick: () => readerGoto(si, 0) }, `${s.title} · ${s.paras.length}`)));
+    const body = h('div', { class: 'nbread' });
+    let exp = {}; let stop = false; let speakStop = null;
+    const progress = h('span', { class: 'meta' });
+    const paraEls = [];
+    idb.get(K.exp(d.id)).then(e => { exp = e || {}; paint(); });
+    const expEl = (si, pi) => {
+      const e = exp[`${si}.${pi}`]; if (!e) return null;
+      const c = AI.check(e.t, new Map([['P1', { text: d.sections[si].paras[pi] }]]));
+      return h('div', { class: 'nbexp' + (c.badNums.length ? ' warn' : '') }, h('span', { class: 'chip sm' }, 'Explained by AI'), ' ', e.t.replace(/\s*\[P\d+\]/g, ''),
+        c.badNums.length ? h('span', { class: 'nbflag', title: 'Not in the paragraph: ' + c.badNums.join(', ') }, ' ⚠ check: ' + c.badNums.join(', ') + ' is not in the paragraph') : null);
+    };
+    async function explain(list) {
+      const lv = level.value;
+      const todo = list.filter(([si, pi]) => !exp[`${si}.${pi}`] && S.words(d.sections[si].paras[pi]) >= 8);
+      if (!todo.length) { toast('Already explained'); return; }
+      stop = false;
+      for (let i = 0; i < todo.length && !stop; i += 10) {
+        const chunk = todo.slice(i, i + 10);
+        progress.replaceChildren(h('span', { class: 'spinner' }), ` Explaining paragraphs ${i + 1}–${Math.min(todo.length, i + 10)} of ${todo.length}… `, h('button', { class: 'linkbtn', type: 'button', onclick: () => { stop = true; } }, 'Stop'));
+        const sent = chunk.map(([si, pi], k) => ({ id: 'P' + (k + 1), src: `${d.sections[si].title} ¶${pi + 1}`, text: d.sections[si].paras[pi].slice(0, 3500) }));
+        try {
+          const res = await AI.ask('explain', { passages: sent, params: { level: lv } });
+          const m = AI.parseExplain(res.text);
+          chunk.forEach(([si, pi], k) => { const t = m.get('P' + (k + 1)); if (t) exp[`${si}.${pi}`] = { t, at: Date.now(), level: lv }; });
+          await idb.set(K.exp(d.id), exp); paint();
+        } catch (e) { toast(e.message); break; }
+      }
+      progress.textContent = stop ? 'Stopped.' : '';
+    }
+    function paint() {
+      const f = find.value.trim().toLowerCase();
+      paraEls.length = 0;
+      body.replaceChildren(...d.sections.map((s, si) => h('section', { class: 'nbrsec', id: `nbs-${si}` },
+        h('div', { class: 'rhead' }, h('h4', {}, s.title), h('button', { class: 'linkbtn', type: 'button', onclick: () => explain(s.paras.map((_, pi) => [si, pi])) }, 'Explain this section')),
+        ...s.paras.map((p, pi) => {
+          if (f && !p.toLowerCase().includes(f)) return null;
+          const el = h('div', { class: 'nbpara', id: `nbp-${si}-${pi}` },
+            h('div', { class: 'nbpnum' }, `¶${pi + 1}${s.pg ? ' · p.' + s.pg[pi] : ''}`),
+            h('p', {}, p),
+            expEl(si, pi),
+            h('div', { class: 'nbpbtns' },
+              exp[`${si}.${pi}`] ? null : h('button', { class: 'linkbtn', type: 'button', onclick: () => explain([[si, pi]]) }, 'Explain'),
+              h('button', { class: 'linkbtn', type: 'button', onclick: () => { speakStop?.(); const e = exp[`${si}.${pi}`]; speakStop = Voice.say(p, { who: 'A', onend: () => { if (e) speakStop = Voice.say(e.t, { who: 'B' }); } }); } }, '▶ Listen'),
+              h('button', { class: 'linkbtn', type: 'button', onclick: () => chatAsk(`What does this paragraph mean, and how does it fit the rest of "${d.title.slice(0, 60)}"? Paragraph: "${p.slice(0, 400)}"`) }, 'Ask about it'),
+              h('button', { class: 'linkbtn', type: 'button', onclick: () => { outs.notes.unshift({ id: uid(), at: Date.now(), title: `${s.title} ¶${pi + 1}`, text: p, quote: true, refs: [{ id: 'P1', doc: d.id, s: si, p: pi, src: `${d.title.slice(0, 40)} · ${s.title} ¶${pi + 1}`, text: p }] }); saveOuts(); toast('Saved to notes'); } }, 'Save quote')));
+          paraEls.push(el); return el;
+        }))));
+      if (target) requestAnimationFrame(go);
+    }
+    let target = null;
+    const go = () => { if (!target) return; const [si, pi] = target; const el = body.querySelector(`#nbp-${si}-${pi}`) || body.querySelector(`#nbs-${si}`); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => { el.classList.remove('flash'); }, 2600); } };
+    readerGoto = (si, pi) => { target = [si, pi]; if (find.value) { find.value = ''; paint(); } go(); setTimeout(() => { target = null; }, 1500); };
+    find.addEventListener('input', () => paint());
+    paint();
+    const nPara = d.sections.reduce((n, s) => n + s.paras.length, 0);
+    return h('div', { class: 'nbreader' },
+      h('div', { class: 'row nbreadbar' }, sel, find, level,
+        h('button', { class: 'btn small ghost', type: 'button', title: 'Explain every paragraph, in order', onclick: () => { if (nPara > 60 && !confirm(`Explain all ${nPara} paragraphs? This takes about ${Math.ceil(nPara / 10)} AI steps of your daily allowance.`)) return; explain(d.sections.flatMap((s, si) => s.paras.map((_, pi) => [si, pi]))); } }, 'Explain every paragraph'),
+        progress),
+      h('div', { class: 'meta' }, `${d.kind} · ${S.docWords(d).toLocaleString()} words · ${nPara} paragraphs${d.basis ? ' · read: ' + d.basis : ''}. Paragraphs are shown exactly as written; explanations are labelled and checked: a number that is not in the paragraph is flagged.`),
+      h('div', { class: 'nbreadgrid' }, toc, body));
+  }
+
+  // Words: key terms, every sentence they appear in, the terms they appear with, plain definitions
+  function wordsView() {
+    const P = AI.passagesOf(included());
+    const terms = Classic.termIndex(P);
+    const detail = h('div', { class: 'nbworddetail' }, h('div', { class: 'empty' }, 'Pick a term to see every sentence it appears in and the terms it appears with.'));
+    const pick = t => {
+      const r = Classic.termDetail(P, t, terms); const defs = termsIn(t);
+      detail.replaceChildren(h('h4', {}, t),
+        defs.length ? h('div', { class: 'nbdef' }, ...defs.map(x => h('p', {}, h('b', {}, x.term + ': '), x.def, h('span', { class: 'meta' }, ' (standard definition)')))) : null,
+        r.together.length ? h('div', {}, h('b', {}, 'Appears together with'), h('div', { class: 'chips' }, ...r.together.map(([w, n]) => h('button', { type: 'button', class: 'chip pick', onclick: () => pick(w) }, `${w} · ${n}`)))) : null,
+        h('b', {}, `In ${r.hits.length} sentence${r.hits.length === 1 ? '' : 's'}`),
+        h('ol', { class: 'nbkwic' }, ...r.hits.slice(0, 200).map(x => h('li', {}, h('span', {}, ...hl(x.s, t)), ' ', h('button', { type: 'button', class: 'cite nbcite', title: x.p.src, onclick: () => ctx.openRef(x.p) }, '¶')))),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => chatAsk(`Explain "${t}" as it is used in my sources, and how it connects to the other main ideas.`) }, `Ask the chat about "${t}" →`));
+    };
+    const hl = (s, t) => { const i = s.toLowerCase().indexOf(t); return i < 0 ? [s] : [s.slice(0, i), h('mark', {}, s.slice(i, i + t.length)), s.slice(i + t.length)]; };
+    return h('div', { class: 'nbwords' },
+      h('p', { class: 'meta' }, 'Key terms in the selected sources, counted in the text (no AI). Pick one to read every sentence it appears in, word for word, and see which ideas it interacts with.'),
+      h('div', { class: 'chips nbtermlist' }, ...terms.map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => pick(x.term) }, `${x.term} · ${x.count}`))),
+      detail);
+  }
+
+  // Notes
+  function notesView() {
+    const ta = h('textarea', { rows: 3, placeholder: 'Write a note…' });
+    return h('div', { class: 'nbnotes' },
+      h('div', { class: 'talkin' }, ta, h('button', { class: 'btn small', type: 'button', onclick: () => { if (!ta.value.trim()) return; outs.notes.unshift({ id: uid(), at: Date.now(), title: ta.value.trim().slice(0, 60), text: ta.value.trim(), own: true }); saveOuts(); drawMid(); } }, 'Add note')),
+      outs.notes.length ? null : h('div', { class: 'empty' }, 'Save chat answers, quotes and your own thoughts here. A note can become a source.'),
+      ...outs.notes.map(n => {
+        const map = new Map((n.refs || []).map(r => [r.id, r]));
+        return h('div', { class: 'card nbnote' }, h('div', { class: 'rhead' }, h('b', {}, n.title), h('span', { class: 'meta' }, `${n.own ? 'Your note' : n.quote ? 'Quote' : 'Saved answer'} · ${new Date(n.at).toLocaleDateString()}`)),
+          n.own || n.quote ? h('p', {}, n.text) : AI.renderCited(n.text, map, ctx.openRef),
+          h('div', { class: 'row' },
+            h('button', { class: 'linkbtn', type: 'button', onclick: async () => { await addResult({ kind: 'Note', ...S.readPlain(n.text), title: n.title }, { name: n.title }); toast('The note is now a source'); } }, 'Use as a source'),
+            h('button', { class: 'linkbtn', type: 'button', onclick: () => copyText(n.text) }, 'Copy'),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { outs.notes = outs.notes.filter(x => x !== n); saveOuts(); drawMid(); } }, 'Delete')));
+      }),
+      outs.notes.length ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => download('evidara-notes.md', outs.notes.map(n => `## ${n.title}\n\n${n.text}`).join('\n\n'), 'text/markdown') }, 'Download all notes') : null);
+  }
+
+  // ---------- Studio column ----------
+  let audioOpt = Object.assign({ format: 'deep', length: 'normal', level: 'intermediate', focus: '', related: true, depth: 'standard' }, store.get('nbAudioOpt', {}));
+  const audioProgress = h('div', { class: 'nbprog' }); let audioBusy = false;
+  function drawStudio() {
+    const none = !included().length;
+    const segOf = (obj, key, list) => h('div', { class: 'seg small' }, ...Object.entries(list).map(([k, v]) => h('button', { type: 'button', class: audioOpt[key] === k ? 'on' : '', title: v.desc || '', onclick: () => { audioOpt[key] = k; store.set('nbAudioOpt', audioOpt); drawStudio(); } }, typeof v === 'string' ? v : v.name)));
+    const focus = h('textarea', { rows: 2, maxlength: 400, placeholder: 'What should the hosts focus on? e.g. "the methods, for physiotherapy students" (optional)', value: audioOpt.focus });
+    focus.oninput = () => { audioOpt.focus = focus.value; store.set('nbAudioOpt', audioOpt); };
+    // The progress panel lives outside the redraw, so it survives the Studio panel being drawn again.
+    const progress = audioProgress;
+    const genB = h('button', { class: 'btn', type: 'button', disabled: none || audioBusy, onclick: async () => {
+      audioBusy = true; genB.disabled = true;
+      const steps = h('div', { class: 'meta' }); const list = h('ol', { class: 'nbchaps' });
+      progress.replaceChildren(steps, list);
+      const ui = {
+        step: t => { steps.textContent = t; },
+        plan: chs => { steps.textContent = `Writing ${chs.length} chapters. It starts playing as soon as the first is ready.`; list.replaceChildren(...chs.map(c => h('li', { id: 'nbch-' + c.n }, h('b', {}, c.title), ' ', h('span', { class: 'meta' }, 'waiting')))); },
+        chapter: (n, st, title) => { const li = list.querySelector('#nbch-' + n); if (li) li.replaceChildren(h('b', {}, title || li.querySelector('b')?.textContent || ''), ' ', h('span', { class: 'meta' }, st === 'writing' ? '' : st), st === 'writing' ? h('span', { class: 'spinner' }) : null); },
+        playing: () => toast('Your audio overview is playing in the bar below'),
+      };
+      try { const out = await St.makeAudio(ctx, audioOpt, ui); steps.textContent = `Done: ${out.chapters.length} chapters. Saved below.`; }
+      catch (e) { steps.textContent = e.message; }
+      audioBusy = false; drawSources(); drawStudio();
+    } }, audioBusy ? 'Writing the audio overview…' : 'Generate audio overview');
+    const items = outs.items;
+    const itemRow = it => h('div', { class: 'nbitem' },
+      h('button', { type: 'button', class: 'nbitemmain', onclick: () => openItem(it) }, h('span', { class: 'chip sm' }, { audio: '🎧 Audio', video: '🎬 Video', mindmap: '🧠 Mind map', report: '📄 Report', cards: '🃏 Flashcards', quiz: '✅ Quiz' }[it.kind] || it.kind), ' ', h('b', {}, it.label || it.title), h('div', { class: 'meta' }, `${new Date(it.at).toLocaleString()}${it.chapters ? ' · ' + it.chapters.length + ' chapters' : ''}`)),
+      it.kind === 'audio' ? h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Play', onclick: () => St.playSaved(ctx, it) }, icon('play', 16)) : null,
+      h('button', { class: 'linkbtn danger', type: 'button', 'aria-label': 'Delete', onclick: () => { outs.items = outs.items.filter(x => x !== it); saveOuts(); drawStudio(); } }, '✕'));
+    const tool = (emoji, name, desc, fn) => h('button', { type: 'button', class: 'nbtool', disabled: none, onclick: fn }, h('span', { class: 'nbtoolic' }, emoji), h('b', {}, name), h('span', { class: 'meta' }, desc));
+    colStu.replaceChildren(
+      h('div', { class: 'rhead' }, h('h3', {}, 'Studio'), h('button', { class: 'linkbtn', type: 'button', onclick: () => import('./podcast.js').then(m => m.voiceSheet()) }, '🎙 Voices')),
+      h('div', { class: 'card nbaudio' },
+        h('div', { class: 'rhead' }, h('b', {}, '🎧 Audio overview'), h('span', { class: 'meta' }, FORMATS_DESC())),
+        segOf(audioOpt, 'format', St.FORMATS),
+        h('div', { class: 'seg small' }, ...Object.entries(St.LENGTHS).map(([k, v]) => h('button', { type: 'button', class: audioOpt.length === k ? 'on' : '', onclick: () => { audioOpt.length = k; store.set('nbAudioOpt', audioOpt); drawStudio(); } }, `${v.name} ${audioOpt.format === 'brief' ? v.brief : v.mins}`))),
+        segOf(audioOpt, 'level', { easy: 'Easy', intermediate: 'Intermediate', advanced: 'Advanced' }),
+        focus,
+        h('label', { class: 'meta nbopt' }, h('input', { type: 'checkbox', checked: audioOpt.related, onchange: e => { audioOpt.related = e.target.checked; store.set('nbAudioOpt', audioOpt); } }), ' Bring in related studies that support or contradict (papers)'),
+        h('label', { class: 'meta nbopt' }, h('input', { type: 'checkbox', checked: audioOpt.depth === 'deep', onchange: e => { audioOpt.depth = e.target.checked ? 'deep' : 'standard'; store.set('nbAudioOpt', audioOpt); } }), ' Deep analysis (strongest model when available)'),
+        genB, progress,
+        h('p', { class: 'meta' }, 'Natural female and male voices for your region. While it plays, press ✋ Join in the player to ask the hosts a question.')),
+      h('div', { class: 'nbtools' },
+        tool('🎬', 'Video overview', 'Narrated slides from your latest audio overview', () => openVideo()),
+        tool('🧠', 'Mind map', 'Topics and sub-points, each cited', () => makeSimple('mindmap')),
+        tool('📄', 'Briefing doc', 'Themes, quotes, numbers, disagreements', () => makeSimple('report', 'briefing')),
+        tool('🎓', 'Study guide', 'Quiz, answer key, essay questions, glossary', () => makeSimple('report', 'studyguide')),
+        tool('❓', 'FAQ', 'The questions a reader would ask', () => makeSimple('report', 'faq')),
+        tool('🗓', 'Timeline', 'Events, dates and who is who', () => makeSimple('report', 'timeline')),
+        tool('🗣', 'Plain explainer', 'For the public, no jargon', () => makeSimple('report', 'explainer')),
+        tool('🃏', 'Flashcards', 'Turn-over cards, checked', () => makeSimple('cards')),
+        tool('✅', 'Quiz', 'Multiple choice with explanations', () => makeSimple('quiz')),
+        tool('🗺', 'Concept map', 'No AI: ideas and sections', () => showOutput('Concept map', Classic.conceptCard(included()))),
+        tool('🖼', 'Images', 'Figures, quote cards, pages, prompts', async () => { showOutput('Images', h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Preparing…')); showOutput('Images', await St.imagesView(ctx)); }),
+        tool('📜', 'Quoted audio & video', 'No AI: the sources\' own sentences', () => showOutput('Quoted audio and presentation (no AI)', quotedPanel()))),
+      h('div', { class: 'rhead' }, h('h4', {}, 'Made in this notebook'), h('span', { class: 'meta' }, items.length ? `${items.length}` : '')),
+      items.length ? h('div', { class: 'nbitems' }, ...items.map(itemRow)) : h('div', { class: 'empty' }, 'Your audio overviews, videos, maps and reports appear here.'));
+  }
+  const FORMATS_DESC = () => St.FORMATS[audioOpt.format]?.desc || '';
+  function quotedPanel() {
+    return h('div', {}, h('p', { class: 'meta' }, 'These use no AI at all: every spoken or shown line is a sentence from your sources.'),
+      h('div', { class: 'chips' }, ...Object.entries(Audio.FORMATS).map(([k, f]) => h('button', { type: 'button', class: 'chip pick', onclick: () => St.quotedAudio(ctx, k) }, `▶ ${f.name} audio`))),
+      St.quotedVideo(ctx));
+  }
+
+  async function makeSimple(task, kind) {
+    const name = { mindmap: 'Mind map', cards: 'Flashcards', quiz: 'Quiz', report: { briefing: 'Briefing doc', studyguide: 'Study guide', faq: 'FAQ', timeline: 'Timeline', explainer: 'Plain explainer' }[kind] }[task];
+    showOutput(name, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ` Writing the ${name.toLowerCase()} from your sources…`));
+    try {
+      const P = St.allPassages(included());
+      const { sent, map } = AI.pack(St.overview(P, 32000), 32000);
+      const res = await AI.ask(task, { passages: sent, params: { kind, level: store.get('nbLevel', 'intermediate'), count: 10 } });
+      const it = { id: uid(), at: Date.now(), label: name, sub: kind, text: res.text, model: res.model, refs: [...map].map(([id, p]) => ({ id, doc: p.doc, s: p.s, p: p.p, src: p.src, text: p.text })) };
+      ctx.save(task, it); openItem({ ...it, kind: task });
+    } catch (e) { showOutput(name, h('div', { class: 'empty' }, e.message)); }
+  }
+  function openItem(it) {
+    const map = new Map((it.refs || []).map(r => [r.id, r]));
+    const foot = h('p', { class: 'meta' }, `Written by ${it.model || 'Evidara AI'} from your sources · ${new Date(it.at).toLocaleString()}`);
+    if (it.kind === 'audio') return showOutput(`Audio overview · ${St.FORMATS[it.format]?.name || ''}`, St.transcriptView(ctx, it));
+    if (it.kind === 'video') return openVideo(it.src);
+    if (it.kind === 'mindmap') return showOutput('Mind map', h('div', {}, St.mindMapView(ctx, AI.parseOutline(it.text), map, q => chatAsk(`Tell me about "${q}" in my sources`)), foot));
+    if (it.kind === 'cards') return showOutput('Flashcards', h('div', {}, St.cardsView(ctx, AI.parseCards(it.text), map), foot));
+    if (it.kind === 'quiz') return showOutput('Quiz', h('div', {}, St.quizView(ctx, AI.parseQuiz(it.text), map), foot));
+    const body = AI.renderCited(it.text, map, ctx.openRef);
+    // quotations in the report must be word for word in a source
+    const srcText = [...map.values()].map(p => p.text).join(' ');
+    const quotes = [...it.text.matchAll(/(?:^|[\s(:])[“"]([^”"\n]{20,400})[”"]/gm)].map(m => m[1]).filter(q => !/\[P\d|^\s/.test(q)); const badQ = quotes.filter(q => !AI.quoteFound(q, srcText));
+    return showOutput(it.label, h('div', { class: 'nbreport' }, AI.checkBadge(body.stats),
+      quotes.length ? h('div', { class: 'nbcheck ' + (badQ.length ? 'warn' : 'ok') }, badQ.length ? `⚠ ${badQ.length} of ${quotes.length} quotations not found word for word in the sources: ${badQ.map(q => '"' + q.slice(0, 60) + '…"').join('; ')}` : `✓ All ${quotes.length} quotations found word for word in the sources`) : null,
+      body, foot,
+      h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`evidara-${(it.sub || it.kind)}.md`, `# ${it.label}\n\n${it.text}\n\n---\nSources:\n${[...map.values()].map(r => `[${r.id}] ${r.src}`).join('\n')}`, 'text/markdown') }, 'Download'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => copyText(it.text) }, 'Copy'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { outs.notes.unshift({ id: uid(), at: Date.now(), title: it.label, text: it.text, refs: it.refs }); saveOuts(); toast('Saved to notes'); } }, 'Save to notes'))));
+  }
+  async function openVideo(srcId) {
+    const audio = outs.items.find(x => x.kind === 'audio' && (!srcId || x.id === srcId));
+    if (!audio) { showOutput('Video overview', h('div', {}, h('p', {}, 'The video overview is built from an audio overview: the same chapters, as narrated slides with slide points, artwork and the pages they come from.'), h('p', { class: 'meta' }, 'Generate an audio overview first (Studio, top right). Or watch the quoted presentation, which needs no AI:'), St.quotedVideo(ctx))); return; }
+    let full = false;
+    const holder = h('div', {});
+    const draw = async () => { holder.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing the video…')); holder.replaceChildren(await St.videoFrom(ctx, audio, { full })); };
+    const seg = h('div', { class: 'seg small' }, ...[[false, 'Summary narration (shorter)'], [true, 'Full conversation']].map(([k, l]) => h('button', { type: 'button', class: k === full ? 'on' : '', onclick: e => { full = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); draw(); } }, l)));
+    showOutput('Video overview', h('div', {}, h('p', { class: 'meta' }, `From "${audio.title}" (${audio.chapters.length} chapters). Turn on the speaker for two-voice narration; ⤓ saves a WebM (visuals; browsers cannot record their own voices).`), seg, holder));
+    if (!outs.items.some(x => x.kind === 'video' && x.src === audio.id)) ctx.save('video', { id: uid(), at: Date.now(), label: 'Video overview', src: audio.id, title: audio.title });
+    draw();
+  }
+
+  loadBooks();
 }
