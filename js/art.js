@@ -1,7 +1,8 @@
 // Article page: every article opens inside Evidara first, in our format, then links to the full text.
 // Items found anywhere (feeds, hub, search-all) are kept in memory/sessionStorage by id so the page can render
 // them; DOIs are enriched from OpenAlex (abstract, citations, topics, related work, legal free copy, PMCID).
-import { h, toast, copyText } from './util.js';
+import { h, toast, copyText, download } from './util.js';
+import { STYLES as CITE, recordFromNames } from './cite.js';
 import { icon } from './icons.js';
 import { coverDataUrl } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
@@ -80,7 +81,23 @@ export async function articlePage([id]) {
   const oa = meta.best_oa_location || {};
   const extUrl = oa.pdf_url || oa.landing_page_url || (it.doi ? `https://doi.org/${it.doi}` : it.url) || '';
   const wall = coverDataUrl({ id: it.id, title: it.title, journal: it.journal, year: it.year, mesh: [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 1600, h: 520, withText: false });
-  const cite = `${(it.authors || []).slice(0, 6).join(', ')}${(it.authors || []).length > 6 ? ' et al.' : ''}. ${it.title}. ${it.journal || ''}${it.year ? '. ' + it.year : ''}${it.doi ? '. doi:' + it.doi : ''}`;
+  // Cite in six styles, with volume/issue/pages from OpenAlex when it has them.
+  const bib = meta.biblio || {};
+  const rec = recordFromNames({ title: it.title, journal: it.journal, year: it.year, doi: it.doi, authors: it.authors || [], volume: bib.volume, issue: bib.issue, pages: [bib.first_page, bib.last_page].filter(Boolean).join('-') });
+  const citeCard = h('div', { class: 'card citecard', hidden: true });
+  const toggleCite = () => {
+    if (!citeCard.hidden) { citeCard.hidden = true; return; }
+    if (!rec.title) { citeCard.replaceChildren(h('p', { class: 'meta' }, 'This record has too few details (no title) to build a citation. Use the DOI link instead.')); citeCard.hidden = false; return; }
+    const out = h('pre', { class: 'mono cite-out' }, CITE.APA(rec));
+    const tabs = h('div', { class: 'seg small' }, ...Object.keys(CITE).map(s => h('button', { type: 'button', class: s === 'APA' ? 'on' : '', onclick: e => {
+      out.textContent = CITE[s](rec); tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, s)));
+    citeCard.replaceChildren(h('div', { class: 'rhead' }, h('b', {}, 'Cite this study'), h('button', { class: 'linkbtn', type: 'button', onclick: () => { citeCard.hidden = true; } }, 'Close')),
+      tabs, out, h('div', { class: 'row' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(out.textContent) }, 'Copy'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`${(rec.authors[0]?.last || 'ref').replace(/\W/g, '')}${rec.year}.bib`, CITE.BibTeX(rec)) }, '.bib'),
+        rec.authors.length ? null : h('span', { class: 'meta' }, 'No author list in the record; add authors before submitting.')));
+    citeCard.hidden = false; citeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
 
   const body = h('div', { class: 'artbody' });
   let level = 'easy';
@@ -172,8 +189,9 @@ export async function articlePage([id]) {
     h('div', { class: 'actions artactions' },
       full ? h('a', { class: 'btn', href: full }, icon('explore', 16), ' Read the full text in Evidara') : null,
       extUrl ? h('a', { class: full ? 'btn ghost' : 'btn', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), it.trial ? ' Full trial record' : ' Full article') : null,
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(cite) }, icon('pdf', 16), ' Cite'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: toggleCite }, icon('pdf', 16), ' Cite'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(location.href) }, icon('share', 16), ' Share')),
+    citeCard,
     meta.open_access && meta.open_access.is_oa === false ? h('div', { class: 'note paywall' }, h('b', {}, 'This article is behind a subscription. '),
       'Legal ways to read it free: check the "Read next" list and OpenAlex for an author-accepted copy; ask the corresponding author for a copy (authors may share their own papers); use your institution or hospital library, or an interlibrary loan; many national libraries give free access to members. Evidara never links unlicensed copies.') : null,
     h('div', { class: 'rhead', style: 'margin-top:18px' }, h('h2', {}, 'Understand this study'), levelSeg),

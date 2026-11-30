@@ -95,7 +95,7 @@ function normalize(r) {
   const ji = r.journalInfo || {};
   const authors = (r.authorList?.author || []).map(a => ({
     name: a.fullName || [a.firstName, a.lastName].filter(Boolean).join(' ') || a.collectiveName || '',
-    last: a.lastName || a.collectiveName || '', initials: a.initials || '',
+    last: a.lastName || a.collectiveName || '', first: a.firstName || '', initials: a.initials || '',
     orcid: a.authorId?.type === 'ORCID' ? a.authorId.value : null,
   }));
   return {

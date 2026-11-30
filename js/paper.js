@@ -348,6 +348,7 @@ function read(box, ctx) {
     doc.append(h('section', { id: 'sec-tables' }, h('h2', {}, 'Tables'), ...orphans.map(t => tableEl(t, tableImg)))); }
   doc.append(h('p', { class: 'note' }, `Full text from Europe PMC under ${reuse(a).label}. Shown as written; nothing summarised or changed.`));
   box.append(h('div', { class: 'readwrap' }, toc, doc));
+  import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: keyOf(a), title: a.title, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
   import('./notes.js').then(N => doc.prepend(N.enableNotes(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi }))).catch(() => {});
 }
 

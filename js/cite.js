@@ -15,19 +15,22 @@ function authorsAPA(a) {
 }
 
 const vip = a => [a.volume, a.issue ? `(${a.issue})` : ''].join('') + (a.pages ? `:${a.pages}` : '');
+// Title with exactly one closing mark: "Title." / "Does it work?" (never "Title.." or "work?.").
+const ttl = a => { const t = String(a.title || '').trim().replace(/\.+$/, ''); return /[?!]$/.test(t) ? t : t + '.'; };
+const bare = a => ttl(a).replace(/\.$/, '');
 
 export function vancouver(a) {
-  return `${authorsVancouver(a)} ${a.title}. ${a.journalAbbr || a.journal}. ${a.year}${a.volume ? ';' + vip(a) : ''}.` +
+  return `${authorsVancouver(a)} ${ttl(a)} ${a.journalAbbr || a.journal}. ${a.year}${a.volume ? ';' + vip(a) : ''}.` +
     (a.doi ? ` doi:${a.doi}` : '') + (a.pmid ? ` PMID: ${a.pmid}.` : '');
 }
 
 export function ama(a) {
-  return `${authorsVancouver(a).replace(/\.$/, '')}. ${a.title}. ${a.journalAbbr || a.journal}. ${a.year}${a.volume ? ';' + vip(a) : ''}.` +
+  return `${authorsVancouver(a).replace(/\.$/, '')}. ${ttl(a)} ${a.journalAbbr || a.journal}. ${a.year}${a.volume ? ';' + vip(a) : ''}.` +
     (a.doi ? ` doi:${a.doi}` : '');
 }
 
 export function apa(a) {
-  return `${authorsAPA(a)} (${a.year}). ${a.title}. ${a.journal}${a.volume ? `, ${a.volume}` : ''}${a.issue ? `(${a.issue})` : ''}${a.pages ? `, ${a.pages}` : ''}.` +
+  return `${authorsAPA(a)} (${a.year}). ${ttl(a)} ${a.journal}${a.volume ? `, ${a.volume}` : ''}${a.issue ? `(${a.issue})` : ''}${a.pages ? `, ${a.pages}` : ''}.` +
     (a.doi ? ` https://doi.org/${a.doi}` : '');
 }
 
@@ -44,4 +47,34 @@ export function bibtex(a) {
   return `@article{${key},\n${f.join(',\n')}\n}`;
 }
 
-export const STYLES = { Vancouver: vancouver, AMA: ama, APA: apa, BibTeX: bibtex };
+// Harvard (Cite Them Right): Smith, J.A., Lee, K. and Wong, B. (2024) 'Title', Journal, 12(3), pp. 45-67. doi.
+export function harvard(a) {
+  const list = a.authors.map(x => x.last ? `${x.last}, ${(x.initials || '').split('').map(c => c + '.').join('')}` : x.name).filter(Boolean);
+  const au = !list.length ? (a.authorString || '').replace(/\.$/, '') : list.length === 1 ? list[0] : list.length <= 3 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] + ' et al.';
+  return `${au} (${a.year}) '${bare(a)}', ${a.journal}${a.volume ? `, ${a.volume}` : ''}${a.issue ? `(${a.issue})` : ''}${a.pages ? `, pp. ${a.pages}` : ''}.` +
+    (a.doi ? ` doi:${a.doi}.` : '');
+}
+
+// MLA 9: Smith, Jane A., et al. "Title." Journal, vol. 12, no. 3, 2024, pp. 45-67, https://doi.org/...
+export function mla(a) {
+  const nm = x => x.last ? (x.first ? `${x.last}, ${x.first}` : `${x.last}, ${x.initials || ''}`.replace(/,\s*$/, '')) : x.name;
+  const fwd = x => x.last && x.first ? `${x.first} ${x.last}` : x.name;
+  const n = a.authors.length;
+  const au = !n ? (a.authorString || '').replace(/\.$/, '') : n === 1 ? nm(a.authors[0]) : n === 2 ? `${nm(a.authors[0])}, and ${fwd(a.authors[1])}` : `${nm(a.authors[0])}, et al`;
+  const parts = [a.journal, a.volume && `vol. ${a.volume}`, a.issue && `no. ${a.issue}`, a.year, a.pages && `pp. ${a.pages}`, a.doi && `https://doi.org/${a.doi}`].filter(Boolean);
+  return `${au ? au.replace(/\.$/, '') + '. ' : ''}"${ttl(a)}" ${parts.join(', ')}.`;
+}
+
+export const STYLES = { Vancouver: vancouver, AMA: ama, APA: apa, Harvard: harvard, MLA: mla, BibTeX: bibtex };
+
+// Build a cite record from plain author names ("Jane A. Smith") for pages that do not have Europe PMC's structured authors.
+export function recordFromNames({ title, journal, year, doi, authors = [], volume, issue, pages }) {
+  return {
+    title: title || '', journal: journal || '', journalAbbr: '', year: year || 'n.d.', doi: doi || '', volume: volume || '', issue: issue || '', pages: pages || '',
+    authors: authors.filter(Boolean).map(name => {
+      const p = String(name).trim().split(/\s+/); const last = p.length > 1 ? p.pop() : p[0];
+      const first = p.join(' ');
+      return { name, last, first, initials: p.map(w => w.replace(/[^A-Za-zÀ-ÿ]/g, '')[0] || '').join('').toUpperCase() };
+    }),
+  };
+}

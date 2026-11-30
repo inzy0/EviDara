@@ -4,21 +4,22 @@ import { h } from './util.js';
 
 const PAGES = [['feed', 'Explore'], ['hub', 'Research hub'], ['history/conversations', 'History: AI conversations'], ['history/searches', 'History: searches'], ['history/following', 'Topics I follow'],
   ['history/notes', 'Highlights & notes'], ['reels', 'Reels'], ['podcasts', 'Podcasts'], ['messages', 'Messages'], ['learn', 'Learn'], ['map', 'Map'], ['studio', 'Studio'], ['publish-with-us', 'Publish with us'],
-  ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['admin', 'Admin portal']];
+  ['shortcuts', 'Keyboard shortcuts'], ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['admin', 'Admin portal']];
 let open = null;
 
 async function items(q) {
-  const H = await import('./history.js'); const F = await import('./follow.js'); const N = await import('./notes.js');
+  const H = await import('./history.js'); const F = await import('./follow.js'); const N = await import('./notes.js'); const R = await import('./reader.js');
   const t = q.trim(), low = t.toLowerCase();
   const match = s => !low || s.toLowerCase().includes(low);
   const out = [];
-  const pages = PAGES.filter(([, l]) => match(l)).map(([r, l]) => ({ group: 'Go to', label: l, href: '#' + r }));
+  const pages = PAGES.filter(([, l]) => match(l)).map(([r, l]) => r === 'shortcuts' ? { group: 'Go to', label: l, hint: '?', run: () => shortcutSheet() } : { group: 'Go to', label: l, href: '#' + r });
   if (low && pages.length) out.push(...pages); // a page name typed: jump there first
   if (t.length >= 2) out.push(
     { group: 'Search', label: `Search papers for “${t}”`, href: `#feed?q=${encodeURIComponent(t)}`, run: () => H.addSearch(t, 'explore') },
     { group: 'Search', label: `Gather from every database in the Research hub: “${t}”`, href: `#hub?q=${encodeURIComponent(t)}` },
     { group: 'Search', label: `Ask Evidara AI: “${t}”`, href: `#hub?q=${encodeURIComponent(t)}&ask=1` });
   if (!(low && pages.length)) out.push(...pages);
+  out.push(...R.unfinished().filter(x => match(x.title)).slice(0, 4).map(x => ({ group: 'Continue reading', label: x.title, hint: `${Math.round(x.frac * 100)}% read · ${R.ago(x.at)}`, href: x.href })));
   out.push(...F.follows().filter(f => match(f.q)).slice(0, 5).map(f => ({ group: 'Topics you follow', label: f.q, hint: f.newCount ? `${f.newCount} new` : '', href: `#feed?q=${encodeURIComponent(f.q)}`, run: () => F.markSeen(f.q) })));
   out.push(...[...new Map(H.searches().filter(s => match(s.q)).map(s => [s.q.toLowerCase() + s.where, s])).values()].slice(0, 6).map(s => ({ group: 'Recent searches', label: s.q, hint: s.where === 'hub' ? 'Research hub' : 'Explore', href: s.where === 'hub' ? `#hub?q=${encodeURIComponent(s.q)}` : `#feed?q=${encodeURIComponent(s.q)}` })));
   out.push(...H.conversations().filter(c => match(`${c.subject} ${c.title} ${c.first}`)).slice(0, 5).map(c => ({ group: 'Conversations', label: c.subject || c.title, hint: `${c.n} messages`, href: c.mode === 'study' && c.href ? c.href : `#history/conversations/${encodeURIComponent(c.id)}` })));
@@ -32,7 +33,7 @@ export function openPalette(initial = '') {
   const list = h('div', { class: 'pal-list', role: 'listbox' });
   let cur = [], idx = 0;
   const close = () => { m.remove(); open = null; document.removeEventListener('keydown', onKey, true); };
-  const go = it => { if (!it) return; close(); it.run?.(); location.hash = it.href; };
+  const go = it => { if (!it) return; close(); it.run?.(); if (it.href) location.hash = it.href; };
   const draw = async () => {
     const q = input.value; cur = await items(q); if (input.value !== q) return; idx = Math.min(idx, Math.max(0, cur.length - 1));
     let last = '';
@@ -57,10 +58,29 @@ export function openPalette(initial = '') {
   import('./stats.js').then(S => S.track('feature', 'command palette')).catch(() => {});
 }
 
+// "?" anywhere: every keyboard shortcut on one sheet.
+export function shortcutSheet() {
+  if (document.querySelector('.kbd-sheet')) return;
+  const k = (...keys) => h('td', {}, ...keys.map(x => h('kbd', {}, x)));
+  const row = (keys, what) => h('tr', {}, k(...keys), h('td', {}, what));
+  const close = () => { m.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const m = h('div', { class: 'kbd-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts', onclick: e => { if (e.target === m) close(); } },
+    h('div', { class: 'card kbd-card' }, h('div', { class: 'rhead' }, h('h2', {}, 'Keyboard shortcuts'), h('button', { class: 'linkbtn', type: 'button', onclick: () => close() }, 'Close')),
+      h('h3', {}, 'Anywhere'), h('table', {}, h('tbody', {}, row(['Ctrl', 'K'], 'Quick search: pages, papers, Evidara AI, recent searches, notes, continue reading'), row(['/'], 'Quick search (when you are not typing)'), row(['?'], 'Show or hide this sheet'), row(['Esc'], 'Close a dialog'))),
+      h('h3', {}, 'Paper reader'), h('table', {}, h('tbody', {}, row(['J'], 'Next section'), row(['K'], 'Previous section'), row(['F'], 'Focus mode: hide menus and side panels'), row(['+'], 'Larger text'), row(['−'], 'Smaller text'), row(['Esc'], 'Leave focus mode'))),
+      h('h3', {}, 'Quick search'), h('table', {}, h('tbody', {}, row(['↑', '↓'], 'Move'), row(['Enter'], 'Open'))),
+      h('p', { class: 'meta' }, 'On a Mac, use ⌘ instead of Ctrl.')));
+  document.body.append(m); document.addEventListener('keydown', onKey, true);
+  m.querySelector('button')?.focus();
+  import('./stats.js').then(S => S.track('feature', 'keyboard shortcuts')).catch(() => {});
+}
+
 export function installPalette() {
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
     else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openPalette(); }
+    else if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.palette')) { e.preventDefault(); shortcutSheet(); }
   });
 }
