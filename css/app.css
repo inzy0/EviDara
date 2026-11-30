@@ -1361,3 +1361,39 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .kbd-card td:first-child { white-space: nowrap; width: 1%; padding-right: 16px; }
 .kbd-card h3 { margin: 14px 0 4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 @media (max-width: 1100px) { body.focusread .side { display: none !important; } }
+
+/* v2.5 article page: full width, auto-fitting, expandable levels */
+.artpage.artwide { max-width: 1560px; width: 100%; margin: 20px auto 40px; padding: 0 clamp(0px, 1.5vw, 24px); box-sizing: border-box; }
+.artpage.artwide .ptitle-xl { font-size: clamp(24px, 2.1vw, 38px); line-height: 1.15; max-width: 70ch; overflow-wrap: anywhere; hyphens: auto; }
+.artpage.artwide > .meta { max-width: 120ch; }
+.artgrid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 24vw, 380px); gap: clamp(16px, 2vw, 32px); align-items: start; margin-top: 18px; }
+.artmain { min-width: 0; }
+.artside { position: sticky; top: 16px; display: grid; gap: 14px; max-height: calc(100vh - 32px - var(--player-h)); overflow: auto; scrollbar-width: thin; }
+.levelhead { flex-wrap: wrap; gap: 12px; }
+.levelhead h2 { font-size: clamp(22px, 2vw, 32px); margin: 0; }
+.factgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.fact { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; overflow-wrap: anywhere; }
+.fact > b { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.fact:first-child { grid-column: 1 / -1; }
+.xsec { border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; background: var(--surface); margin: 12px 0; }
+.xsec > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.xsec > summary::-webkit-details-marker { display: none; }
+.xsec > summary h3 { margin: 0; font-size: 17px; }
+.xsec > summary h3::before { content: '▸'; display: inline-block; width: 1.1em; color: var(--accent); transition: transform .15s; }
+.xsec[open] > summary h3::before { transform: rotate(90deg); }
+.xsec[open] > summary { margin-bottom: 8px; }
+.qfrom { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; font-style: normal; }
+.srcnote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.xtools { justify-content: flex-end; gap: 8px; margin: 8px 0 0; }
+.caplist { margin: 6px 0 12px; padding-left: 20px; font-size: 14px; }
+.glance { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.glance > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.gloss { margin: 8px 0 0; display: grid; gap: 2px; font-size: 14px; }
+.gloss dt { font-weight: 700; margin-top: 8px; }
+.gloss dd { margin: 0; color: var(--muted); line-height: 1.5; }
+.artmain .artsec.plain p { line-height: 1.7; }
+@media (max-width: 1180px) {
+  .artgrid { grid-template-columns: minmax(0, 1fr); }
+  .artside { position: static; max-height: none; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+}
+@media (max-width: 760px) { .artpage.artwide { margin-top: 8px; } .xsec { padding: 10px 12px; } }

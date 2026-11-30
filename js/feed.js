@@ -15,6 +15,7 @@ import { profile, bloomSVG } from './core.js';
 import { countUp } from './anim.js';
 import { online, user, api, requireSignedIn, requireVerified } from './backend.js';
 
+const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const view = document.getElementById('view');
 
 // ---------- small shared pieces ----------
@@ -465,7 +466,7 @@ function oaCoverEl(obj, href, external) {
     : h('a', { class: 'media-link', href: href || '#', 'aria-label': 'Open article' }, img);
 }
 function oaCard(w) {
-  const pmcid = w.ids?.pmcid ? w.ids.pmcid.split('/').pop() : null, pmid = w.ids?.pmid ? w.ids.pmid.split('/').pop() : null, doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+  const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null, pmid = w.ids?.pmid ? w.ids.pmid.split('/').pop() : null, doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
   const inside = pmcid || (pmid ? 'MED:' + pmid : null);
   const loc = w.best_oa_location || w.primary_location || {};
   const read = loc.pdf_url || loc.landing_page_url || w.open_access?.oa_url;

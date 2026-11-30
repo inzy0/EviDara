@@ -2,6 +2,7 @@
 import { plain } from './util.js';
 import { CONFIG } from './config.js';
 
+const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const EPMC = 'https://www.ebi.ac.uk/europepmc/webservices/rest';
 const cache = new Map();
 
@@ -240,7 +241,7 @@ export async function getResearcher(id) {
   const recent = await getJSON(`${OA}/works?filter=author.id:${oid}&sort=publication_date:desc&per-page=12`);
   const mapW = w => ({ title: w.display_name || w.title || '(untitled)', year: w.publication_year, cites: w.cited_by_count,
     doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmid: w.ids?.pmid ? w.ids.pmid.split('/').pop() : null,
-    pmcid: w.ids?.pmcid ? w.ids.pmcid.split('/').pop() : null, retracted: !!w.is_retracted, type: w.type,
+    pmcid: w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null, retracted: !!w.is_retracted, type: w.type,
     venue: w.primary_location?.source?.display_name || '' });
   return {
     id: oid, name: a.display_name, orcid: a.orcid ? a.orcid.split('/').pop() : null, works: a.works_count, cites: a.cited_by_count,
@@ -259,7 +260,7 @@ export async function relatedPapers(doi) {
   if (!ids.length) return [];
   const j = await getJSON(`${OA}/works?filter=openalex:${ids.join('|')}&select=id,display_name,doi,ids,publication_year,primary_location,cited_by_count&per-page=8`);
   return (j.results || []).map(x => ({ title: x.display_name, year: x.publication_year, cites: x.cited_by_count,
-    doi: x.doi ? x.doi.replace('https://doi.org/', '') : null, pmcid: x.ids?.pmcid ? x.ids.pmcid.split('/').pop() : null,
+    doi: x.doi ? x.doi.replace('https://doi.org/', '') : null, pmcid: x.ids?.pmcid ? pmcNorm(x.ids.pmcid) : null,
     pmid: x.ids?.pmid ? x.ids.pmid.split('/').pop() : null, venue: x.primary_location?.source?.display_name || '' }));
 }
 
@@ -486,7 +487,7 @@ async function fetchSource(id, q) {
     }
     case 'openalex': {
       const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=25&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
-      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? String(w.ids.pmcid).split('/').pop() : null;
+      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); });
     }

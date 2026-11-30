@@ -6,7 +6,9 @@ import { STYLES as CITE, recordFromNames } from './cite.js';
 import { icon } from './icons.js';
 import { coverDataUrl } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
+import { deepRead, termsIn } from './deepread.js';
 
+const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const MEM = new Map();
 const SKEY = 'evd:arts';
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,7 +55,7 @@ export async function articlePage([id]) {
         it = { ...it, title: it.title || w.display_name, authors: it.authors?.length ? it.authors : (w.authorships || []).map(a => a.author?.display_name).filter(Boolean),
           year: it.year || String(w.publication_year || ''), journal: it.journal || w.primary_location?.source?.display_name || '',
           abstract: it.abstract || inv(w.abstract_inverted_index) };
-        const pmcid = w.ids?.pmcid ? String(w.ids.pmcid).split('/').pop() : null;
+        const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         if (pmcid) it.pmcid = pmcid;
       }
     } catch { /* OpenAlex unavailable: show what we have */ }
@@ -108,30 +110,82 @@ export async function articlePage([id]) {
   const sec = (title, ...kids) => h('div', { class: 'artsec' }, h('h3', {}, title), ...kids.filter(Boolean));
   let notesApi = null;
   function draw() { drawInner(); notesApi?.apply(); }
+  // The full paper (Europe PMC) feeds the deeper levels; loaded once in the background, quoted as written.
+  let DR = deepRead(it.abstract, null), fullState = it.pmcid ? 'loading' : 'none';
+  if (it.pmcid) A.getFullText(it.pmcid).then(f => { DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (level !== 'easy') draw(); })
+    .catch(() => { fullState = 'fail'; if (level !== 'easy') draw(); });
+  const qx = x => h('blockquote', { class: 'quote' }, `“${x.s}”`, h('span', { class: 'qfrom' }, x.from === 'Abstract' ? 'Abstract' : `Full paper · ${x.from}`));
+  // An expandable section of quotes: shows `max` first, "Show all" for the rest, a plain note when empty.
+  const group = (title, list, { open = true, max = 4, empty = '', lead = null } = {}) => {
+    const box = h('details', { class: 'artsec xsec', open }, h('summary', {}, h('h3', {}, title), h('span', { class: 'meta' }, list.length ? `${list.length} quoted` : '')));
+    if (lead) box.append(lead);
+    if (!list.length) { box.append(h('p', { class: 'meta' }, empty || 'Not found in what Evidara could read.')); return box; }
+    const shown = h('div', {}, ...list.slice(0, max).map(qx)); box.append(shown);
+    if (list.length > max) { const more = h('button', { class: 'linkbtn', type: 'button', onclick: () => { shown.replaceChildren(...list.map(qx)); more.remove(); } }, `Show all ${list.length}`); box.append(more); }
+    return box;
+  };
+  const sourceNote = () => h('div', { class: 'note srcnote' }, fullState === 'ok' ? `Drawn from the abstract and the full paper (Europe PMC), every line quoted as written and labelled with its section.`
+    : fullState === 'loading' ? [h('span', { class: 'spinner' }), ' Reading the full paper from Europe PMC… limitations, comparisons and explanations will fill in.']
+    : fullState === 'fail' ? 'The full paper could not be loaded right now, so this shows what the abstract says. Try again later or open the full article.'
+    : ['Only the abstract is available inside Evidara for this study. Limitations, comparisons with other studies and the authors\' explanations are usually in the full article', extUrl ? [': ', h('a', { href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, 'open it ↗')] : '', '.']);
+  const fact = (k, v) => v ? h('div', { class: 'fact' }, h('b', {}, k), typeof v === 'string' ? h('span', {}, v) : v) : null;
+  const allAuthors = () => { const a = it.authors || []; if (a.length <= 8) return a.join(', ') || null; const more = h('button', { class: 'linkbtn', type: 'button', onclick: e => { e.currentTarget.parentElement.replaceChildren(a.join(', ')); } }, `+ ${a.length - 8} more`); return h('span', {}, a.slice(0, 8).join(', ') + ', ', more); };
+  const facts = () => h('div', { class: 'factgrid' },
+    fact('Authors', allAuthors()), fact('Published in', it.journal), fact('Year', it.year),
+    fact('Study type', h('span', {}, h('b', {}, it.design), h('br'), h('span', { class: 'meta' }, LEVEL_NOTE[it.design] || ''))),
+    fact('Participants', N.sample.length ? N.sample.join(' · ') : 'Not stated in the abstract'),
+    fact('Peer review', it.preprint ? 'Preprint: not yet peer reviewed' : 'Published article'),
+    fact('Access', meta.open_access ? (meta.open_access.is_oa ? `Open access${meta.open_access.oa_status ? ' (' + meta.open_access.oa_status + ')' : ''}` : 'Subscription') : null),
+    fact('Cited by', meta.display_name ? `${Number(meta.cited_by_count || 0).toLocaleString()} works` : null),
+    fact('DOI', it.doi ? h('a', { href: `https://doi.org/${it.doi}`, target: '_blank', rel: 'noopener noreferrer' }, it.doi) : null));
+  const absBlock = () => h('div', {}, ...['aim', 'methods', 'results', 'conclusion', 'other'].filter(k => S[k].length).map(k => h('div', { class: 'absgroup' }, h('b', {}, { aim: 'Background and aim', methods: 'Methods', results: 'Results', conclusion: 'Conclusion', other: 'Other' }[k]), ...S[k].map(x => h('p', {}, x)))));
+  const signals = () => h('p', {}, `${AP.filter(a => a[1]).length} of ${AP.length} quality signals are mentioned in the abstract: `, AP.filter(a => a[1]).map(a => a[0]).join(', ') || 'none', '.');
+  const numChips = () => { const rows = [['Sample', N.sample], ['p-values', N.pvalues], ['95% CI', N.ci], ['Effect sizes', N.effects], ['Percentages', N.percents]].filter(r => r[1].length);
+    return rows.length ? h('table', { class: 'arttable' }, h('tbody', {}, ...rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v.join(' · ')))))) : h('p', { class: 'meta' }, 'No numbers in the abstract.'); };
+  const expandAll = () => h('div', { class: 'row xtools' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => body.querySelectorAll('details.xsec').forEach(d => { d.open = true; }) }, 'Expand all'),
+    h('button', { class: 'btn ghost small', type: 'button', onclick: () => body.querySelectorAll('details.xsec').forEach(d => { d.open = false; }) }, 'Collapse all'));
   function drawInner() {
-    if (!it.abstract) { body.replaceChildren(h('div', { class: 'note' }, 'No abstract is available for this record, so it cannot be analysed here. Open the full article below.')); return; }
+    if (!it.abstract) { body.replaceChildren(h('div', { class: 'factgrid' }), h('div', { class: 'note' }, 'No abstract is available for this record, so it cannot be analysed here. Open the full article.')); body.firstChild.replaceWith(facts()); return; }
     const designLine = h('p', {}, h('b', {}, it.design), ` — ${LEVEL_NOTE[it.design] || ''}`);
     if (level === 'easy') {
-      body.replaceChildren(sec('In plain words',
-        h('p', {}, `This is a ${it.design.toLowerCase()}${it.journal ? `, published in ${it.journal}` : ''}${it.year ? ` (${it.year})` : ''}. Here is what it says, in its own words:`),
-        S.aim[0] ? h('p', {}, h('b', {}, 'What they wanted to know: '), `“${S.aim[0]}”`) : null,
-        KF ? h('p', {}, h('b', {}, 'Main finding: '), `“${KF}”`) : null,
-        S.conclusion[0] && S.conclusion[0] !== KF ? h('p', {}, h('b', {}, 'Their conclusion: '), `“${S.conclusion[0]}”`) : null,
-        h('p', { class: 'meta' }, `How much to trust it: ${LEVEL_NOTE[it.design] || ''} One study rarely settles a question.`)));
+      body.replaceChildren(
+        h('div', { class: 'artsec' }, h('h3', {}, 'Key details'), facts()),
+        h('div', { class: 'artsec plain' }, h('h3', {}, 'In plain words'),
+          h('p', {}, `This is a ${it.design.toLowerCase()}${it.journal ? `, published in ${it.journal}` : ''}${it.year ? ` (${it.year})` : ''}. Here is what it says, in its own words:`),
+          S.aim[0] ? h('p', {}, h('b', {}, 'What they wanted to know: '), `“${S.aim[0]}”`) : null,
+          KF ? h('p', {}, h('b', {}, 'Main finding: '), `“${KF}”`) : null,
+          S.conclusion[0] && S.conclusion[0] !== KF ? h('p', {}, h('b', {}, 'Their conclusion: '), `“${S.conclusion[0]}”`) : null,
+          h('p', { class: 'meta' }, `How much to trust it: ${LEVEL_NOTE[it.design] || ''} One study rarely settles a question.`)),
+        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'The abstract'), h('span', { class: 'meta' }, 'as published')), absBlock()));
     } else if (level === 'intermediate') {
-      body.replaceChildren(
-        sec('What they wanted to know', ...(S.aim.length ? S.aim.slice(0, 2).map(q) : [h('p', { class: 'meta' }, 'Not stated separately in the abstract.')])),
-        sec('How they studied it', designLine, ...(S.methods.slice(0, 3).map(q)), N.sample.length ? h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Sample: '), ...N.sample.map(x => h('span', { class: 'chip' }, x))) : null),
-        sec('What they found', ...((S.results.length ? S.results : [KF].filter(Boolean)).slice(0, 4).map(q))),
-        sec('What they concluded', ...(S.conclusion.length ? S.conclusion.slice(0, 2).map(q) : [h('p', { class: 'meta' }, 'No separate conclusion sentence in the abstract.')])),
-        sec('How strong is this evidence', h('p', {}, `${AP.filter(a => a[1]).length} of ${AP.length} quality signals are mentioned in the abstract: `, AP.filter(a => a[1]).map(a => a[0]).join(', ') || 'none', '.'), h('p', { class: 'meta' }, LEVEL_NOTE[it.design] || '')));
+      body.replaceChildren(sourceNote(), expandAll(),
+        group('Why they did this study', [...DR.gap, ...DR.background].slice(0, 6), { max: 3, empty: 'The abstract does not say what gap the study fills.' }),
+        group('What they wanted to know', DR.aim.length ? DR.aim : S.aim.map(x => ({ s: x, from: 'Abstract' })), { max: 2, empty: 'Not stated separately in the abstract.' }),
+        group('Who took part and how', DR.methods, { max: 5, lead: h('div', {}, designLine, N.sample.length ? h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Sample: '), ...N.sample.map(x => h('span', { class: 'chip' }, x))) : null) }),
+        group('What they found', DR.results.length ? DR.results : [KF].filter(Boolean).map(x => ({ s: x, from: 'Abstract' })), { max: 6 }),
+        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'Key numbers')), numChips()),
+        group('What they concluded', DR.conclusion.length ? DR.conclusion : S.conclusion.map(x => ({ s: x, from: 'Abstract' })), { max: 3, empty: 'No separate conclusion sentence found.' }),
+        group('Limitations', DR.limits, { max: 4, empty: fullState === 'ok' ? 'The paper does not state limitations in words Evidara can find. Read the Discussion.' : 'Not stated in the abstract. Limitations are usually in the full paper\'s Discussion.' }),
+        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'How strong is this evidence')), signals(), h('p', { class: 'meta' }, LEVEL_NOTE[it.design] || '')));
     } else {
-      const tbl = rows => h('table', { class: 'arttable' }, h('tbody', {}, ...rows.filter(r => r[1].length).map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v.join(' · '))))));
-      body.replaceChildren(
-        sec('The whole abstract, sorted', ...['aim', 'methods', 'results', 'conclusion', 'other'].filter(k => S[k].length).map(k => h('div', { class: 'absgroup' }, h('b', {}, { aim: 'Aim', methods: 'Methods', results: 'Results', conclusion: 'Conclusion', other: 'Other' }[k]), ...S[k].map(s => h('p', {}, s))))),
-        sec('Numbers reported', tbl([['Sample', N.sample], ['p-values', N.pvalues], ['95% CI', N.ci], ['Effect sizes', N.effects], ['Percentages', N.percents]]) , !Object.values(N).some(a => a.length) ? h('p', { class: 'meta' }, 'No numbers in the abstract.') : null),
-        sec('Quality checklist (from the abstract)', h('ul', { class: 'checklist' }, ...AP.map(([k, v]) => h('li', { class: v ? 'yes' : 'no' }, `${v ? '✓' : '–'} ${k}`))), h('p', { class: 'meta' }, '– means "not mentioned in the abstract", not "absent". Check the full paper.'), designLine),
-        meta.display_name ? sec('Impact and context', h('div', { class: 'chips' },
+      const capList = (items, label) => items.length ? h('div', {}, h('b', {}, label), h('ul', { class: 'caplist' }, ...items.map(t => h('li', {}, t)))) : null;
+      body.replaceChildren(sourceNote(), expandAll(),
+        group('The idea and why it was needed', [...DR.background, ...DR.gap, ...DR.aim], { max: 4, empty: 'The background is not available from the abstract.' }),
+        group('What is new or unique', DR.novelty, { max: 4, empty: 'The study does not describe itself as new or first in words Evidara can find.' }),
+        group('All results', DR.results.length ? DR.results : S.results.map(x => ({ s: x, from: 'Abstract' })), { max: 8 }),
+        h('details', { class: 'artsec xsec', open: true }, h('summary', {}, h('h3', {}, 'Numbers reported (abstract)')), numChips()),
+        group('Compared with other studies', DR.comparison, { max: 4, empty: fullState === 'ok' ? 'No direct comparison with other studies found.' : 'Comparisons with earlier studies are in the full paper\'s Discussion.' }),
+        group('How the authors explain it', DR.explain, { max: 4, open: false, empty: 'No explanation or mechanism sentences found.' }),
+        group('Strengths', DR.strengths, { max: 4, open: false, empty: 'No strengths stated in words Evidara can find.' }),
+        group('Limitations', DR.limits, { max: 5, empty: 'No limitations found in what Evidara could read. That does not mean there are none.' }),
+        group('Conclusion', DR.conclusion.length ? DR.conclusion : S.conclusion.map(x => ({ s: x, from: 'Abstract' })), { max: 4 }),
+        group('What it means in practice', DR.implications, { max: 4, open: false, empty: 'No practical implications stated.' }),
+        group('What should be studied next', DR.future, { max: 4, open: false, empty: 'No future research stated.' }),
+        group('Methods in detail', DR.methods, { max: 6, open: false, lead: designLine }),
+        DR.tables.length || DR.figures.length ? h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Tables and figures in the paper'), h('span', { class: 'meta' }, `${DR.tables.length + DR.figures.length}`)),
+          capList(DR.tables, 'Tables'), capList(DR.figures, 'Figures'), full ? h('a', { class: 'btn small', href: full }, 'See them in the full text') : null) : null,
+        h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Quality checklist (from the abstract)')), h('ul', { class: 'checklist' }, ...AP.map(([k, v]) => h('li', { class: v ? 'yes' : 'no' }, `${v ? '✓' : '–'} ${k}`))), h('p', { class: 'meta' }, '– means "not mentioned in the abstract", not "absent". Check the full paper.'), designLine),
+        meta.display_name ? h('details', { class: 'artsec xsec' }, h('summary', {}, h('h3', {}, 'Impact and context')), h('div', { class: 'chips' },
           h('span', { class: 'chip' }, `Cited ${Number(meta.cited_by_count || 0).toLocaleString()} times`), h('span', { class: 'chip' }, `${meta.referenced_works_count || 0} references`),
           meta.open_access?.oa_status ? h('span', { class: 'chip ok' }, `Open access: ${meta.open_access.oa_status}`) : null, oa.license ? h('span', { class: 'chip' }, String(oa.license).toUpperCase()) : null,
           meta.is_retracted ? h('span', { class: 'chip bad' }, 'RETRACTED') : null, ...(meta.topics || []).slice(0, 4).map(t => h('span', { class: 'chip sm' }, t.display_name)))) : null,
@@ -172,12 +226,22 @@ export async function articlePage([id]) {
       }
       if (!list.length) { readNext.remove(); return; }
       readNext.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Related studies to keep building your understanding. Each opens here in Evidara.'),
-        h('ol', { class: 'readlist' }, ...list.map(w => { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; const pmc = w.ids?.pmcid ? String(w.ids.pmcid).split('/').pop() : null;
+        h('ol', { class: 'readlist' }, ...list.map(w => { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; const pmc = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
           const href = articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, inside: pmc, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: [], dbs: ['OpenAlex'] });
           return h('li', {}, h('a', { href }, w.display_name), h('span', { class: 'meta' }, ` · ${w.primary_location?.source?.display_name || ''} ${w.publication_year || ''}`)); })));
     } catch { readNext.remove(); }
   })();
-  view.replaceChildren(h('article', { class: 'section narrow artpage' },
+  const terms = termsIn(`${it.title} ${it.abstract || ''}`);
+  const jump = (label, fn) => h('button', { class: 'linkbtn', type: 'button', onclick: fn }, label);
+  const side = h('aside', { class: 'artside' },
+    h('div', { class: 'rcard' }, h('b', {}, 'At a glance'), h('div', { class: 'glance' },
+      h('div', {}, h('span', { class: 'meta' }, 'Design'), h('b', {}, it.design)), it.year ? h('div', {}, h('span', { class: 'meta' }, 'Year'), h('b', {}, it.year)) : null,
+      N.sample.length ? h('div', {}, h('span', { class: 'meta' }, 'Sample'), h('b', {}, N.sample[0])) : null,
+      meta.display_name ? h('div', {}, h('span', { class: 'meta' }, 'Cited'), h('b', {}, Number(meta.cited_by_count || 0).toLocaleString())) : null),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:8px' }, jump('Talk to the study', () => talk.scrollIntoView({ behavior: 'smooth' })), ' · ', jump('Read next', () => readNext.scrollIntoView({ behavior: 'smooth' })))),
+    terms.length ? h('div', { class: 'rcard' }, h('b', {}, 'Words in this study, explained'), h('dl', { class: 'gloss' }, ...terms.flatMap(t => [h('dt', {}, t.term), h('dd', {}, t.def)])),
+      h('p', { class: 'meta' }, 'Standard research definitions, not claims about this study.')) : null);
+  view.replaceChildren(h('article', { class: 'section artpage artwide' },
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, it.design), it.preprint ? h('span', { class: 'chip warn' }, 'Preprint: not yet peer reviewed') : h('span', { class: 'oachip' }, 'Open access'),
       ...(it.dbs || []).map(d => h('span', { class: 'chip sm' }, d)), it.trial ? h('span', { class: 'chip ok' }, 'Registered trial') : null),
@@ -194,9 +258,10 @@ export async function articlePage([id]) {
     citeCard,
     meta.open_access && meta.open_access.is_oa === false ? h('div', { class: 'note paywall' }, h('b', {}, 'This article is behind a subscription. '),
       'Legal ways to read it free: check the "Read next" list and OpenAlex for an author-accepted copy; ask the corresponding author for a copy (authors may share their own papers); use your institution or hospital library, or an interlibrary loan; many national libraries give free access to members. Evidara never links unlicensed copies.') : null,
-    h('div', { class: 'rhead', style: 'margin-top:18px' }, h('h2', {}, 'Understand this study'), levelSeg),
-    h('p', { class: 'meta' }, 'Easy is one paragraph; Intermediate walks through aim, methods, findings and strength; Advanced lays out the whole abstract with numbers, a quality checklist, impact and related studies. All quoted from the source, no AI.'),
-    body, talk, readNext));
+    h('div', { class: 'artgrid' }, h('div', { class: 'artmain' },
+      h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
+      h('p', { class: 'meta' }, 'Easy: key details, the abstract and the main finding. Intermediate: everything you need to read the study (why, who, how, results, conclusion, limitations, strength). Advanced: every result, what is new, comparisons with other studies, explanations, strengths, limitations, implications and future research, from the full paper when Europe PMC has it. Every line is quoted from the source; no AI writes the content.'),
+      body, talk, readNext), side)));
   draw();
   import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); body.before(notesApi); }).catch(() => {});
 }
