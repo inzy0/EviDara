@@ -1397,3 +1397,4 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
   .artside { position: static; max-height: none; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 }
 @media (max-width: 760px) { .artpage.artwide { margin-top: 8px; } .xsec { padding: 10px 12px; } }
+.artside .linkbtn { color: var(--text); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
