@@ -79,12 +79,14 @@ const when = t => { const d = (Date.now() - t) / 1000; return d < 60 ? 'just now
 
 export async function historyPage([tab, openId]) {
   const view = document.getElementById('view');
-  tab = ['searches', 'conversations'].includes(tab) ? tab : 'conversations';
+  tab = ['searches', 'conversations', 'following', 'notes'].includes(tab) ? tab : 'conversations';
   const body = h('div', {});
-  const seg = h('div', { class: 'seg' }, ...[['conversations', 'AI conversations'], ['searches', 'Searches']].map(([k, l]) => h('a', { class: k === tab ? 'on' : '', href: `#history/${k}` }, l)));
+  const seg = h('div', { class: 'seg' }, ...[['conversations', 'AI conversations'], ['searches', 'Searches'], ['following', 'Topics I follow'], ['notes', 'Highlights & notes']].map(([k, l]) => h('a', { class: k === tab ? 'on' : '', href: `#history/${k}` }, l)));
   view.replaceChildren(h('div', { class: 'section narrow' }, h('h1', {}, 'History'),
-    h('p', { class: 'meta' }, 'Your searches and AI conversations, kept only on this device. Delete any of them, or save a conversation to keep it pinned and download it.'), seg, body));
+    h('p', { class: 'meta' }, 'Your searches, AI conversations, followed topics and reading notes, kept only on this device. Delete any of them, or save a conversation to keep it pinned and download it.'), seg, body));
 
+  if (tab === 'following') { (await import('./follow.js')).followingPanel(body); return; }
+  if (tab === 'notes') { (await import('./notes.js')).notesPanel(body); return; }
   if (tab === 'searches') {
     const draw = () => {
       const list = searches();

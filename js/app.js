@@ -31,6 +31,11 @@ const NAV = [
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
   h('a', { class: 'snav-item', href: `#${r}`, dataset: { nav: r } }, h('span', { class: 'ico' }, icon(ic, 22)), h('span', { class: 'lbl' }, label))));
 document.getElementById('themeIco').append(icon('theme', 22));
+// Command palette: Ctrl/Cmd+K or "/" anywhere, plus a button in the sidebar.
+import('./palette.js').then(P => {
+  P.installPalette();
+  document.querySelector('.side-foot')?.prepend(h('button', { class: 'snav-item', type: 'button', title: 'Search anything (Ctrl K)', onclick: () => P.openPalette() }, h('span', { class: 'ico' }, icon('search', 22)), h('span', { class: 'lbl' }, 'Quick search ', h('kbd', {}, 'Ctrl K'))));
+}).catch(() => {});
 
 const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, history: async r => (await import('./history.js')).historyPage(r),
   profile: async ([sub]) => {

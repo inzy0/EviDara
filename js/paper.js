@@ -25,6 +25,20 @@ export async function paper([key, tabArg]) {
   view.replaceChildren(spinner('Loading paper'));
   let a;
   try { a = await getArticle(key); } catch (e) {
+    // Europe PMC down or too slow: open the same paper as an Evidara article page built from OpenAlex.
+    if (/^PMC\d+$/i.test(key) || /^MED:\d+$/i.test(key)) {
+      try {
+        const { oaUrl } = await import('./api.js'); const { articleHref } = await import('./art.js');
+        const id = /^PMC/i.test(key) ? `pmcid:${key.toUpperCase()}` : `pmid:${key.split(':')[1]}`;
+        const w = await (await fetch(oaUrl(`https://api.openalex.org/works/${id}?select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
+        if (w?.display_name) {
+          toast('Europe PMC is not answering right now, so this paper opens from OpenAlex.');
+          const d = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+          location.replace(articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }));
+          return;
+        }
+      } catch { /* show the error below */ }
+    }
     view.replaceChildren(h('div', { class: 'empty' }, `Could not load this paper: ${e.message}. `, h('button', { class: 'btn small', type: 'button', onclick: () => paper([key, tabArg]) }, 'Retry'))); return;
   }
   if (!a) { view.replaceChildren(h('div', { class: 'empty' }, 'Paper not found in Europe PMC.')); return; }
@@ -334,6 +348,7 @@ function read(box, ctx) {
     doc.append(h('section', { id: 'sec-tables' }, h('h2', {}, 'Tables'), ...orphans.map(t => tableEl(t, tableImg)))); }
   doc.append(h('p', { class: 'note' }, `Full text from Europe PMC under ${reuse(a).label}. Shown as written; nothing summarised or changed.`));
   box.append(h('div', { class: 'readwrap' }, toc, doc));
+  import('./notes.js').then(N => doc.prepend(N.enableNotes(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi }))).catch(() => {});
 }
 
 // ---------- Talk to this study (whole paper when the full text is available) ----------

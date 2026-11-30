@@ -89,7 +89,9 @@ export async function articlePage([id]) {
   const S = sections(it.abstract), N = numbers(`${it.title}. ${it.abstract || ''}`), AP = appraisal(`${it.title}. ${it.abstract || ''}`), KF = keyFinding(it.abstract);
   const q = s => h('blockquote', { class: 'quote' }, `“${s}”`);
   const sec = (title, ...kids) => h('div', { class: 'artsec' }, h('h3', {}, title), ...kids.filter(Boolean));
-  function draw() {
+  let notesApi = null;
+  function draw() { drawInner(); notesApi?.apply(); }
+  function drawInner() {
     if (!it.abstract) { body.replaceChildren(h('div', { class: 'note' }, 'No abstract is available for this record, so it cannot be analysed here. Open the full article below.')); return; }
     const designLine = h('p', {}, h('b', {}, it.design), ` — ${LEVEL_NOTE[it.design] || ''}`);
     if (level === 'easy') {
@@ -178,4 +180,5 @@ export async function articlePage([id]) {
     h('p', { class: 'meta' }, 'Easy is one paragraph; Intermediate walks through aim, methods, findings and strength; Advanced lays out the whole abstract with numbers, a quality checklist, impact and related studies. All quoted from the source, no AI.'),
     body, talk, readNext));
   draw();
+  import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); body.before(notesApi); }).catch(() => {});
 }

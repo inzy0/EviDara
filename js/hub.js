@@ -154,6 +154,15 @@ export async function hubPage() {
   const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
   [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => drawList()));
   const listBox = h('div', { class: 'hublist' });
+  const cmpBox = h('div', {});
+  async function compareSel() {
+    const sel = items.filter(x => selected.has(x.id));
+    if (sel.length < 2) { toast('Select 2 to 6 studies to compare'); return; }
+    if (sel.length > 6) toast('Comparing the first 6 selected studies');
+    cmpBox.replaceChildren((await import('./compare.js')).compareTable(sel));
+    import('./stats.js').then(S => S.track('feature', 'compared studies')).catch(() => {});
+    cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint));
   function drawResults() {
     if (!items.length) { results.replaceChildren(h('div', { class: 'empty' }, 'Nothing found. Try a broader topic or fewer umbrella topics with "All".')); return; }
@@ -165,8 +174,11 @@ export async function hubPage() {
       h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre,
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => selected.add(x.id)); drawList(); } }, 'Select shown'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
-        h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected')),
-      listBox, directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)));
+        h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected'),
+        h('button', { class: 'btn small ghost', type: 'button', title: 'Put 2 to 6 selected studies side by side', onclick: compareSel }, 'Compare selected'),
+        h('select', { class: 'btn small ghost', 'aria-label': 'Export citations', onchange: async e => { const f = e.target.value; e.target.value = ''; if (!f) return; (await import('./compare.js')).exportCitations(items.filter(x => selected.has(x.id)), f); } },
+          h('option', { value: '' }, 'Export citations…'), h('option', { value: 'ris' }, 'RIS (Zotero, Mendeley, EndNote)'), h('option', { value: 'bib' }, 'BibTeX'))),
+      cmpBox, listBox, directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)));
     drawList();
   }
   function drawList() {
@@ -271,10 +283,12 @@ export async function hubPage() {
   }
   q.addEventListener('keydown', e => { if (e.key === 'Enter') gather(); });
   const histDl = (await import('./history.js')).attachSuggestions(q, 'hub');
+  const hubFollow = (await import('./follow.js')).followButton(() => q.value.trim());
+  q.addEventListener('input', () => hubFollow.repaint());
   view.replaceChildren(h('section', { class: 'section wide hub' },
     h('div', { class: 'kicker' }, 'RESEARCH HUB'), h('h2', {}, 'Gather, select, analyse, understand'),
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
-    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→')),
+    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow),
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
       umb,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),

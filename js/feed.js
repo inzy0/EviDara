@@ -2,6 +2,7 @@
 import { h, store, toast, copyText, splitSentences } from './util.js';
 import { icon } from './icons.js';
 import { DOMAINS, domainByCode } from './ids.js';
+import { followCard } from './follow.js';
 import { searchArticles, getArticle, getFullText, abstractSections, keyOf, openAccessTotal } from './api.js';
 import { checks, score, studyDesign, reuse } from './verify.js';
 import { STYLES as CITE } from './cite.js';
@@ -201,7 +202,10 @@ export async function explore() {
   const doSearch = () => { st.q = q.value.trim(); if (st.q) { import('./history.js').then(H => H.addSearch(st.q, 'explore')); import('./stats.js').then(S => S.track('search', st.q)).catch(() => {}); } save(); load(true); drawFoundIn(); };
   q.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
   const { attachSuggestions } = await import('./history.js');
-  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)), attachSuggestions(q, 'explore'));
+  const F = await import('./follow.js');
+  const followB = F.followButton(() => q.value.trim() || st.q || '');
+  q.addEventListener('input', () => followB.repaint());
+  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)), attachSuggestions(q, 'explore'), followB);
 
   const stories = h('div', { class: 'stories', role: 'list', 'aria-label': 'Domains' });
   const tabs = h('div', { class: 'seg feeds', role: 'tablist' });
@@ -312,6 +316,10 @@ export async function explore() {
       cursor = r.next;
     } catch (e) {
       if (my !== gen) return;
+      // Europe PMC down or too slow: show the same domains from OpenAlex instead of an error.
+      if (reset && !['liked', 'community', 'top', 'members'].includes(st.tab)) {
+        try { await loadLocal('oa', my); if (my === gen) status.textContent = `Europe PMC is not answering right now, so this feed comes from OpenAlex (open access, last 12 months). ${status.textContent}`; return; } catch { /* fall through to the error */ }
+      }
       const retry = h('button', { class: 'btn small', type: 'button', onclick: () => { err.remove(); load(reset); } }, 'Retry');
       const err = h('div', { class: 'empty' }, `Could not load papers: ${e.message}. `, retry);
       if (reset) list.replaceChildren(err); else list.append(err);
@@ -630,6 +638,7 @@ function buildRail(rail, list) {
   drawPeople();
   const q = Pod.state();
   rail.append(
+    followCard(),
     h('div', { class: 'rcard searchable' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total),
       h('div', { class: 'meta' }, 'records across ', dbCount, ', counted live. Each database counts its own records, so one paper can be counted in more than one.'),
       h('details', { class: 'dbdetails' }, h('summary', {}, 'By database'), dbList)),

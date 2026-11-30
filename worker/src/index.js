@@ -261,6 +261,24 @@ async function route(req, env, url, u) {
 
   if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, claude: !!env.ANTHROPIC_API_KEY, claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
+  // Europe PMC relay with a shared cache: Europe PMC can take 20-60 s per request, so a paper's full text is kept
+  // for 7 days and feed searches for 15 minutes; after the first reader, everyone gets it from Cloudflare's cache.
+  if (seg[0] === 'epmc' && M === 'GET') {
+    const rest = '/' + seg.slice(1).map(encodeURIComponent).join('/');
+    const ft = /^\/PMC\d+\/fullTextXML$/.test(rest);
+    if (rest !== '/search' && !ft) fail(400, 'Not an allowed Europe PMC path');
+    const upstream = `https://www.ebi.ac.uk/europepmc/webservices/rest${rest}${url.search}`;
+    const type = ft ? 'application/xml' : 'application/json';
+    const cache = caches.default, ckey = new Request(upstream);
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
+    await rate(env, 'epmc:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.EPMC_PER_IP || 4000));
+    const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
+    const text = await r.text();
+    if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } }));
+    return new Response(text, { status: r.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
+  }
+
   // OpenAlex relay: the site asks here, and the backend adds the owner's private key (Cloudflare secret
   // OPENALEX_KEY), so the key never appears in public code. Read-only, allow-listed paths, cached for an hour,
   // and capped per network per day so nobody can drain the key's budget.

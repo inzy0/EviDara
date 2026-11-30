@@ -15,7 +15,28 @@ export function oaUrl(url) {
   if (CONFIG.openAlexKey) return url + (url.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(CONFIG.openAlexKey);
   return url;
 }
-const withKey = oaUrl;
+// Europe PMC through the backend's shared cache when the backend is on (falls back to Europe PMC directly).
+export function epmcUrl(url) {
+  if (!CONFIG.apiUrl || !url.startsWith(EPMC)) return url;
+  return CONFIG.apiUrl.replace(/\/$/, '') + '/epmc' + url.slice(EPMC.length);
+}
+const withKey = url => epmcUrl(oaUrl(url));
+// Fetch with a timeout; when the relay cannot be reached or is rate-limited, try the original host directly.
+async function fetchVia(url, ms) {
+  const tries = [...new Set([withKey(url), url.startsWith(EPMC) ? url : withKey(url)])];
+  let last;
+  for (const u of tries) {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(u, { signal: ctl.signal });
+      // Only a relay rate limit is worth retrying directly; an upstream error would just repeat.
+      if (r.status !== 429 || u === tries.at(-1)) return r;
+      last = new Error(`HTTP ${r.status}`);
+    } catch (e) { last = e; if (e.name === 'AbortError') throw e; } // a timeout would only repeat on the direct route
+    finally { clearTimeout(timer); }
+  }
+  throw last || new Error('unreachable');
+}
 class BudgetError extends Error {}
 // Whether OpenAlex calls run on a key (relay with a server secret, or a local config key). Learned once from /health.
 let relayKey = null;
@@ -27,11 +48,10 @@ export async function hasOpenAlexKey() {
 }
 async function getJSON(url) {
   if (cache.has(url)) return cache.get(url);
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 60000);
+  const slow = url.startsWith(EPMC) ? 90000 : 60000;
   let r;
-  try { r = await fetch(withKey(url), { signal: ctl.signal }); }
-  catch (e) { throw new Error(e.name === 'AbortError' ? `${new URL(url).host} took over 60 s to answer` : `cannot reach ${new URL(url).host}`); }
-  finally { clearTimeout(timer); }
+  try { r = await fetchVia(url, slow); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? `${new URL(url).host} took over ${slow / 1000} s to answer` : `cannot reach ${new URL(url).host}`); }
   if (!r.ok) {
     if ((r.status === 401 || r.status === 429 || r.status === 403) && url.startsWith('https://api.openalex.org') && !CONFIG.openAlexKey)
       throw new BudgetError("OpenAlex's free budget for this network is used up for now. Try again shortly, or the owner can add a free OpenAlex key in config.");
@@ -105,11 +125,9 @@ export function getFullText(pmcid) {
   if (cache.has(url)) return Promise.resolve(cache.get(url));
   if (inflight.has(url)) return inflight.get(url);
   const p = (async () => {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 60000);
     let r;
-    try { r = await fetch(url, { signal: ctl.signal }); }
-    catch (e) { throw new Error(e.name === 'AbortError' ? 'Full text took over 60 s' : 'Full text not available yet'); }
-    finally { clearTimeout(timer); }
+    try { r = await fetchVia(url, 120000); }
+    catch (e) { throw new Error(e.name === 'AbortError' ? 'Europe PMC took over 2 minutes to send the full text' : 'Full text not available yet'); }
     if (!r.ok) throw new Error(`Full text not available (HTTP ${r.status})`);
     const xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
     if (xml.querySelector('parsererror')) throw new Error('Full text could not be read');
