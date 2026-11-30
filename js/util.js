@@ -1,5 +1,14 @@
 // Small helpers. All user/remote text goes in via textContent, never innerHTML.
 
+// Native DOM insertion turns null/undefined/false into the text "null"/"undefined"/"false". Every view builds
+// optional parts as `cond ? el : null`, so empty slots are dropped site-wide instead of printed.
+(() => {
+  const keep = x => x !== null && x !== undefined && x !== false;
+  for (const P of [Element.prototype, DocumentFragment.prototype, Document.prototype])
+    for (const m of ['append', 'prepend', 'replaceChildren']) { const f = P[m]; if (f && !f.__evd) { const g = function (...a) { return f.apply(this, a.filter(keep)); }; g.__evd = true; P[m] = g; } }
+  for (const m of ['before', 'after', 'replaceWith']) { const f = Element.prototype[m]; if (f && !f.__evd) { const g = function (...a) { return f.apply(this, a.filter(keep)); }; g.__evd = true; Element.prototype[m] = g; } }
+})();
+
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {

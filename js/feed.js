@@ -206,7 +206,7 @@ export async function explore() {
   const F = await import('./follow.js');
   const followB = F.followButton(() => q.value.trim() || st.q || '');
   q.addEventListener('input', () => followB.repaint());
-  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)), attachSuggestions(q, 'explore'), followB);
+  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)), attachSuggestions(q, 'explore'));
 
   const stories = h('div', { class: 'stories', role: 'list', 'aria-label': 'Domains' });
   const tabs = h('div', { class: 'seg feeds', role: 'tablist' });
@@ -267,7 +267,8 @@ export async function explore() {
     const { DATABASES, databaseCounts } = await import('./api.js');
     const chips = new Map();
     foundIn.hidden = false;
-    foundIn.replaceChildren(h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
+    followB.repaint();
+    foundIn.replaceChildren(followB, h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
       const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
       chips.set(db.id, c); return c;
     }));

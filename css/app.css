@@ -1453,3 +1453,10 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .figgrid .vfigure.card { margin: 0; }
 @media (max-width: 760px) { .vview .modal-card { padding: 12px; } .vchart { min-width: 460px; } }
 .rtable td:not(.num), .rtable th { white-space: pre-line; }
+/* v2.6.1 Explore alignment: Follow topic sits at the start of the "found in" line; no native datalist arrow */
+.foundin { margin: 0 0 14px 0; }
+.foundin .followbtn { margin: 0 4px 0 0; }
+.searchrow .bigsearch::-webkit-calendar-picker-indicator { display: none !important; opacity: 0; }
+.searchrow .bigsearch::-webkit-search-cancel-button { margin-right: 6px; cursor: pointer; }
+.searchrow .bigsearch { padding-right: 168px; }
+@media (max-width: 760px) { .searchrow .bigsearch { padding-right: 140px; } }
