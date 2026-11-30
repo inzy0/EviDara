@@ -13,7 +13,10 @@ import { completed } from './learning.js';
 import { studyDesign } from './verify.js';
 
 const bar = document.getElementById('player');
-const S = { queue: [], idx: -1, line: 0, playing: false, rate: store.get('rate', 1), token: 0, showTranscript: false, showQueue: false };
+const S = { queue: [], idx: -1, line: 0, playing: false, rate: store.get('rate', 1), volume: store.get('podVolume', 1), token: 0, showTranscript: false, showQueue: false, expanded: false, u: null, errors: 0 };
+// Voices that failed on this device (e.g. an online voice with no connection) are skipped from then on.
+const badVoices = new Set(store.get('badVoices', []));
+const markBad = v => { if (!v) return; badVoices.add(v.name); store.set('badVoices', [...badVoices].slice(-20)); };
 const RATES = [0.8, 1, 1.25, 1.5, 2];
 const listeners = new Set();
 export const onChange = fn => (listeners.add(fn), () => listeners.delete(fn));
@@ -28,7 +31,7 @@ const MALE = /ravi|prabhat|hemant|madhur|kunal|male|man\b|david|guy|ryan|george|
 export const VOICE_PREFS = { both: 'Indian · female + male', female: 'Indian · female', male: 'Indian · male', device: 'Device default' };
 export const voicePref = () => store.get('voicePref', 'both');
 export function pickVoices() {
-  let vs = []; try { vs = speechSynthesis.getVoices(); } catch {}
+  let vs = []; try { vs = speechSynthesis.getVoices().filter(v => !badVoices.has(v.name)); } catch {}
   const en = vs.filter(v => /^en/i.test(v.lang));
   const india = en.filter(v => /en[-_]IN/i.test(v.lang) || /india/i.test(v.name));
   const pool = india.length ? india : en;
@@ -109,20 +112,52 @@ function speak(token) {
   u.rate = Math.max(0.5, S.rate * (key ? 0.9 : 0.96) * (1 + vary / 2));
   const samePitch = info?.sameVoice && voicePref() === 'both';
   u.pitch = Math.max(0.6, Math.min(1.4, (isB ? (samePitch ? 0.86 : 0.98) : (samePitch ? 1.12 : 1.04)) + vary));
-  u.volume = 1;
+  u.volume = Math.max(0, Math.min(1, S.volume));
   const next = ep.lines[S.line + 1];
   const pause = !next ? 0 : next.who !== ln.who ? 520 : /[.?!]$/.test(ln.t) ? 260 : 120;
-  u.onend = () => { if (token !== S.token) return; S.line++; emit(); setTimeout(() => speak(token), pause); };
-  u.onerror = e => { if (token !== S.token || e.error === 'interrupted' || e.error === 'canceled') return; S.line++; speak(token); };
+  let started = false, watch = null;
+  const fail = msg => { S.playing = false; emit(); toast(msg); };
+  u.onstart = () => { started = true; S.errors = 0; };
+  u.onend = () => { if (token !== S.token) return; clearTimeout(watch); S.line++; emit(); setTimeout(() => speak(token), pause); };
+  u.onerror = e => {
+    if (token !== S.token || e.error === 'interrupted' || e.error === 'canceled') return;
+    clearTimeout(watch);
+    // A voice that cannot speak (an online voice without connection, a missing voice pack): drop it and retry the line.
+    if (u.voice && ['synthesis-failed', 'synthesis-unavailable', 'voice-unavailable', 'network', 'language-unavailable'].includes(e.error)) markBad(u.voice);
+    if (++S.errors >= 4) { fail('Your device could not play speech. Check the system volume, or install an English voice (Windows: Settings > Time & language > Speech).'); return; }
+    setTimeout(() => speak(token), 150);
+  };
+  // Some browsers drop an utterance silently; if it has not started within 6 s, retry with another voice.
+  watch = setTimeout(() => {
+    if (token !== S.token || started || !S.playing) return;
+    if (u.voice) markBad(u.voice);
+    try { speechSynthesis.cancel(); } catch {}
+    if (++S.errors >= 4) { fail('No speech came out. Install an English voice in your system settings, then try again.'); return; }
+    setTimeout(() => speak(token), 120);
+  }, 6000);
+  S.u = u; // keep a reference: Chrome stops firing events for utterances that get garbage collected
   emit();
+  try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
   speechSynthesis.speak(u);
 }
 
-function start() {
+// Chrome cuts online voices off after ~15 s of continuous speech; a periodic pause/resume keeps them going.
+setInterval(() => { try { if (S.playing && speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } } catch {} }, 12000);
+
+async function voicesReady() {
+  if (speechSynthesis.getVoices().length) return;
+  await new Promise(r => { const t = setTimeout(r, 1500); speechSynthesis.addEventListener('voiceschanged', () => { clearTimeout(t); r(); }, { once: true }); });
+}
+async function start() {
+  if (!('speechSynthesis' in window)) { toast('This browser has no speech voices. Try Chrome, Edge or Safari.'); return; }
   try { speechSynthesis.cancel(); } catch {}
-  if (!('speechSynthesis' in window)) { toast('This browser has no speech voices.'); return; }
-  if (!speechSynthesis.getVoices().length) toast('No speech voices found yet on this device. If you hear nothing, install a voice in your system settings.');
-  S.playing = true; S.token++; mediaSession(); speak(S.token);
+  S.playing = true; S.errors = 0; const token = ++S.token; emit();
+  await voicesReady();
+  if (token !== S.token) return;
+  if (!speechSynthesis.getVoices().length) toast('No speech voices found on this device yet; trying the default voice.');
+  mediaSession();
+  import('./stats.js').then(S => S.track('listen', cur()?.formatName || 'episode')).catch(() => {});
+  setTimeout(() => speak(token), 80); // speaking straight after cancel() is silently dropped in Chrome
 }
 export function pause() { S.playing = false; S.token++; try { speechSynthesis.cancel(); } catch {} emit(); }
 export function toggle() { if (!cur()) return; S.playing ? pause() : start(); }
@@ -182,7 +217,21 @@ function render() {
       ...S.queue.map((e, i) => h('div', { class: 'qrow' + (i === S.idx ? ' on' : '') }, coverEl(e, 'cover xs'),
         h('button', { class: 'qtitle', type: 'button', onclick: () => playAt(i) }, h('b', {}, e.formatName), ' ', e.title),
         btn('close', 'Remove from queue', () => removeAt(i))))) : null;
+  const vol = h('input', { type: 'range', class: 'pl-vol', min: 0, max: 1, step: 0.05, value: S.volume, 'aria-label': 'Volume', title: 'Volume',
+    onchange: e => { S.volume = +e.target.value; store.set('podVolume', S.volume); if (S.playing) start(); else render(); } });
+  const volBox = h('div', { class: 'pl-volbox' }, h('button', { class: 'pbtn', type: 'button', 'aria-label': S.volume ? 'Mute' : 'Unmute', title: 'Mute / unmute',
+    onclick: () => { S.volume = S.volume ? 0 : 1; store.set('podVolume', S.volume); if (S.playing) start(); else render(); } }, icon(S.volume ? 'volume' : 'mute', 20)), vol);
+  const big = S.expanded ? h('div', { class: 'pl-expanded' },
+    h('div', { class: 'pl-x-head' }, h('b', {}, 'Now playing'), h('button', { class: 'pbtn', type: 'button', 'aria-label': 'Collapse player', title: 'Collapse', onclick: () => { S.expanded = false; render(); } }, icon('close', 20))),
+    h('div', { class: 'pl-x-body' },
+      h('div', { class: 'pl-x-side' }, coverEl(ep, 'cover lg'), h('h3', {}, ep.title), h('div', { class: 'meta' }, `${ep.formatName} · ${ep.journal || ''} ${ep.year || ''}`),
+        ep.key ? h('a', { class: 'btn small', href: `#paper/${encodeURIComponent(ep.key)}`, onclick: () => { S.expanded = false; render(); } }, 'Open the study') : null,
+        h('p', { class: 'meta' }, `Script basis: ${ep.basis || 'article'}. Content lines are the paper's own sentences; tap a line to jump to it.`)),
+      h('ol', { class: 'pl-x-lines' }, ...ep.lines.map((l, i) => h('li', { class: (i === S.line ? 'on ' : '') + (l.who === 'B' ? 'b' : 'a'), onclick: () => seekLine(i) },
+        h('span', { class: 'who' }, l.who === 'B' ? 'Host B' : 'Host A'), ' ', l.t, l.src ? h('span', { class: 'src' }, ` · ${l.src}`) : null))))) : null;
+  bar.classList.toggle('expanded', S.expanded);
   bar.replaceChildren(
+    big || '',
     panel || '',
     h('div', { class: 'pl-main' },
       h('a', { class: 'pl-info', href: `#paper/${encodeURIComponent(ep.key)}` }, coverEl(ep, 'cover sm'),
@@ -196,7 +245,9 @@ function render() {
       h('div', { class: 'pl-right' },
         h('button', { class: 'pbtn rate', type: 'button', 'aria-label': 'Playback speed', onclick: cycleRate }, `${S.rate}×`),
         h('button', { class: 'pbtn rate vbtn', type: 'button', title: 'Voice', 'aria-label': 'Voice', onclick: () => { const ks = Object.keys(VOICE_PREFS); const nx = ks[(ks.indexOf(voicePref()) + 1) % ks.length]; store.set('voicePref', nx); toast(`Voice: ${VOICE_PREFS[nx]}${pickVoices().indian || nx === 'device' ? '' : ' (no Indian voice on this device; using the closest English voice)'}`); if (S.playing) start(); else render(); } }, voicePref() === 'device' ? '🔊' : voicePref() === 'female' ? '🇮🇳 F' : voicePref() === 'male' ? '🇮🇳 M' : '🇮🇳 F+M'),
+        volBox,
         btn('queue', 'Queue', () => { S.showQueue = !S.showQueue; render(); }, S.showQueue ? 'on' : ''),
+        btn('expand', S.expanded ? 'Collapse player' : 'Expand player', () => { S.expanded = !S.expanded; render(); }, S.expanded ? 'on' : ''),
         btn('close', 'Close player', () => { pause(); S.queue = []; S.idx = -1; emit(); }))));
 }
 

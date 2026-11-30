@@ -173,7 +173,9 @@ export const FEEDS = [
 
 function feedQuery(st, domains) {
   const doms = domains.map(c => domainByCode(c)).filter(Boolean);
-  let base = doms.length ? doms.map(d => `(${d[2]})`).join(' OR ') : 'medicine OR health OR clinical OR disease OR patients';
+  // Every domain selected: one broad health query is faster than OR-ing 40+ domain queries and finds the same papers.
+  const allOn = doms.length >= DOMAINS.length;
+  let base = allOn ? 'medicine OR health OR clinical OR disease OR patients OR nursing OR physiotherapy OR sport OR exercise OR "public health" OR rehabilitation' : doms.length ? doms.map(d => `(${d[2]})`).join(' OR ') : 'medicine OR health OR clinical OR disease OR patients';
   if (st.q) base = `(${base}) AND (${st.q})`;
   const f = st.tab;
   if (f === 'all') return { query: st.q || 'medicine OR health OR clinical OR disease OR patients OR nursing OR "public health"', days: st.days, sort: 'date' };
@@ -188,6 +190,7 @@ function feedQuery(st, domains) {
 export async function explore() {
   const pr = profile();
   const st = store.get('explore', {});
+  { const qp = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (qp) st.q = qp; }
   Object.assign(st, { tab: st.tab || 'foryou', design: st.design || 'any', preprints: st.preprints ?? true, days: st.days ?? 30, feeds: st.feeds?.length ? st.feeds : [pr.domain] });
   if (!FEEDS.some(f => f.id === st.tab)) st.tab = 'foryou';
   const save = () => store.set('explore', st);
@@ -195,15 +198,20 @@ export async function explore() {
   view.replaceChildren(h('div', { class: 'cols' }, center, rail));
 
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search millions of open-access papers, e.g. "sepsis biomarkers in children"', 'aria-label': 'Search papers', value: st.q || '' });
-  const doSearch = () => { st.q = q.value.trim(); save(); load(true); drawFoundIn(); };
+  const doSearch = () => { st.q = q.value.trim(); if (st.q) { import('./history.js').then(H => H.addSearch(st.q, 'explore')); import('./stats.js').then(S => S.track('search', st.q)).catch(() => {}); } save(); load(true); drawFoundIn(); };
   q.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)));
+  const { attachSuggestions } = await import('./history.js');
+  const searchRow = h('div', { class: 'searchrow' }, q, h('button', { class: 'aibtn', type: 'button', title: 'Ask Evidara AI: gathers articles from every database and answers from them, with citations', onclick: () => { const t = q.value.trim(); if (t.length < 3) { toast('Type a question or topic first'); return; } location.hash = `#hub?q=${encodeURIComponent(t)}&ask=1`; } }, 'Ask AI'), h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search', onclick: doSearch }, icon('search', 20)), attachSuggestions(q, 'explore'));
 
   const stories = h('div', { class: 'stories', role: 'list', 'aria-label': 'Domains' });
   const tabs = h('div', { class: 'seg feeds', role: 'tablist' });
   const how = h('div', { class: 'how' });
   const drawStories = () => stories.replaceChildren(
     h('a', { class: 'story reelstory', href: '#reels', role: 'listitem' }, h('span', { class: 'ring2' }, icon('reels', 26)), h('span', { class: 'st-l' }, 'Reels')),
+    h('button', { class: 'story' + (st.tab === 'foryou' && st.feeds.length >= DOMAINS.length ? ' on' : ''), type: 'button', role: 'listitem', title: 'All domains together', onclick: () => setFeeds(DOMAINS.map(d => d[0])) },
+      h('span', { class: 'ring2' }, h('b', {}, 'ALL')), h('span', { class: 'st-l' }, 'All domains')),
+    st.feeds.length > 1 && st.feeds.length < DOMAINS.length ? h('button', { class: 'story' + (st.tab === 'foryou' ? ' on' : ''), type: 'button', role: 'listitem', title: 'Your combined selection: ' + st.feeds.map(c => domainByCode(c)?.[1]).join(', '), onclick: () => setFeeds(st.feeds) },
+      h('span', { class: 'ring2' }, h('b', {}, '+' + st.feeds.length)), h('span', { class: 'st-l' }, 'Combined')) : null,
     ...[...new Set([...st.feeds, ...DOMAINS.map(d => d[0])])].slice(0, 18).map(c => {
       const d = domainByCode(c); const on = st.tab === 'foryou' && st.feeds.length === 1 && st.feeds[0] === c;
       return h('button', { class: 'story' + (on ? ' on' : ''), type: 'button', role: 'listitem', title: d[1], onclick: () => { st.feeds = [c]; st.tab = 'foryou'; save(); drawTabs(); drawStories(); load(true); paperOfTheDay(potd, st.feeds); } },
@@ -218,11 +226,22 @@ export async function explore() {
   const days = h('select', { 'aria-label': 'Time window' }, ...[[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year'], [0, 'Any time']].map(([v, l]) => h('option', { value: v, selected: v === st.days }, l)));
   const pp = h('input', { type: 'checkbox', checked: st.preprints, 'aria-label': 'Include preprints' });
   const feedsBox = h('div', { class: 'chips' });
-  const drawFeeds = () => feedsBox.replaceChildren(...DOMAINS.map(([c, l]) => h('button', { type: 'button', class: 'chip pick' + (st.feeds.includes(c) ? ' on' : ''), onclick: () => {
-    st.feeds = st.feeds.includes(c) ? st.feeds.filter(x => x !== c) : [...st.feeds, c]; if (!st.feeds.length) st.feeds = [pr.domain]; save(); drawFeeds(); drawStories(); } }, l)));
+  const feedsInfo = h('span', { class: 'meta' });
+  // Select one domain, combine any number, or take all of them; the feed reloads straight away.
+  function setFeeds(list) { st.feeds = list.length ? [...new Set(list)] : [pr.domain]; st.tab = ['foryou', 'trending', 'mustread', 'gems', 'preprints', 'india'].includes(st.tab) ? st.tab : 'foryou'; save(); drawTabs(); drawFeeds(); drawStories(); load(true); paperOfTheDay(potd, st.feeds); }
+  const drawFeeds = () => {
+    feedsInfo.textContent = st.feeds.length >= DOMAINS.length ? `All ${DOMAINS.length} domains selected` : st.feeds.length === 1 ? `1 domain selected: ${domainByCode(st.feeds[0])?.[1] || st.feeds[0]}` : `${st.feeds.length} domains combined`;
+    feedsBox.replaceChildren(...DOMAINS.map(([c, l]) => h('button', { type: 'button', class: 'chip pick' + (st.feeds.includes(c) ? ' on' : ''), 'aria-pressed': String(st.feeds.includes(c)), onclick: () => {
+      setFeeds(st.feeds.includes(c) ? st.feeds.filter(x => x !== c) : [...st.feeds, c]); } }, l)));
+  };
+  const feedsTools = h('div', { class: 'row feedtools' },
+    h('button', { class: 'btn small', type: 'button', onclick: () => setFeeds(DOMAINS.map(d => d[0])) }, 'Select all'),
+    h('button', { class: 'btn ghost small', type: 'button', onclick: () => setFeeds([pr.domain]) }, 'Only my domain'),
+    h('button', { class: 'btn ghost small', type: 'button', title: 'Clear, then tap the domains you want to combine', onclick: () => { st.feeds = []; feedsInfo.textContent = 'Tap the domains to combine'; feedsBox.querySelectorAll('.chip').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); st.feeds = []; } }, 'Clear'),
+    feedsInfo);
   filt.append(h('div', { class: 'row' }, design, days, h('label', { class: 'row', style: 'gap:6px' }, pp, 'Include preprints'),
     h('button', { class: 'btn small', type: 'button', onclick: () => { st.design = design.value; st.days = +days.value; st.preprints = pp.checked; save(); filt.hidden = true; drawTabs(); load(true); } }, 'Apply')),
-    h('div', { class: 'meta', style: 'margin:12px 0 6px' }, 'Your domains (used by For you, Trending, Must-read, Underrated gems, Preprints and India focus):'), feedsBox);
+    h('div', { class: 'meta', style: 'margin:12px 0 6px' }, 'Your domains (used by For you, Trending, Must-read, Underrated gems, Preprints and India focus). Tap one, combine several, or select all:'), feedsTools, feedsBox);
   const toolbar = h('div', { class: 'toolbar' },
     h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Filters and domains', title: 'Filters and domains', onclick: () => (filt.hidden = !filt.hidden) }, icon('filter', 18)),
     tabs);
@@ -230,6 +249,7 @@ export async function explore() {
   const status = h('div', { class: 'meta', style: 'margin:6px 2px 10px' });
   const newPill = h('button', { class: 'newpill', type: 'button', hidden: true, onclick: () => { newPill.hidden = true; load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
   const list = h('div', { class: 'plist' });
+  import('./translate.js').then(T => T.watchTitles(list)).catch(() => {});
   const sentinel = h('div', { class: 'sentinel' }, h('span', { class: 'spinner' }));
   const hero = compactHero();
   const potd = h('div', {});

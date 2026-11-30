@@ -285,6 +285,78 @@ async function route(req, env, url, u) {
   //  - current platform sportrxiv.org (2022+) via its OAI-PMH feed, refreshed incrementally;
   //  - the earlier OSF archive (2017-2021), harvested once.
   // Each request advances the copy by at most one upstream page, so nobody waits for a full harvest.
+  // Site analytics: anonymous, aggregated counters only (no user ids, no IPs stored). A visitor is a daily hash
+  // of network + browser + a server salt, so uniques can be counted without being able to identify anyone.
+  if (p === '/t' && M === 'POST') {
+    const ip = req.headers.get('CF-Connecting-IP') || 'local';
+    const day = now().slice(0, 10);
+    if (await bump(env.DB, day, 't:' + ip, 4000) === null) return { ok: true };
+    const b = await body(12000);
+    const ua = req.headers.get('User-Agent') || '';
+    const vh = (await sha256([day, ip, ua, env.STATS_SALT || 'evidara-stats'].join('|'))).slice(0, 24);
+    const up = (kind, label) => env.DB.prepare('INSERT INTO stats_ev (day, kind, label, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(day, kind, label) DO UPDATE SET n = n + 1').bind(day, kind, clip(label, 80));
+    const stmts = [];
+    const fresh = await env.DB.prepare('INSERT OR IGNORE INTO stats_vis (day, vh) VALUES (?1, ?2) RETURNING vh').bind(day, vh).first();
+    if (fresh) {
+      stmts.push(up('device', /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : /iPad|Tablet/i.test(ua) ? 'tablet' : 'desktop'));
+      stmts.push(up('browser', /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Other'));
+      stmts.push(up('country', String(req.cf?.country || 'unknown')));
+      let ref = 'direct'; try { if (b.ref) ref = new URL(String(b.ref)).hostname.replace(/^www\./, '') || 'direct'; } catch { /* keep */ }
+      stmts.push(up('ref', ref));
+    }
+    const KINDS = new Set(['view', 'search', 'ai', 'listen', 'video', 'translate', 'open', 'dbfail', 'feature', 'error']);
+    for (const e of (Array.isArray(b.e) ? b.e : []).slice(0, 25)) {
+      if (!e || !KINDS.has(e.k)) continue;
+      let l = String(e.l || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80) || '-';
+      if (e.k === 'search' && (screenText(l) || /\d{6,}|@/.test(l))) l = '(hidden: looked personal)';
+      stmts.push(up(e.k, l));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return { ok: true };
+  }
+
+  // Translation into English on Cloudflare Workers AI (free allowance, no key): Llama 3.3 70B as a strict translator. Cached, so a
+  // paper translated once is free for everyone after. Per-network and global daily caps protect the allowance.
+  const TR_NAMES = { es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', ar: 'Arabic', fa: 'Persian', he: 'Hebrew', hi: 'Hindi', cs: 'Czech', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', hu: 'Hungarian', ro: 'Romanian', el: 'Greek', id: 'Indonesian', th: 'Thai', vi: 'Vietnamese', hr: 'Croatian', sr: 'Serbian', sk: 'Slovak', sl: 'Slovenian', bg: 'Bulgarian', lt: 'Lithuanian', ca: 'Catalan', ms: 'Malay' };
+  if (p === '/translate' && M === 'POST') {
+    if (!env.AI) fail(503, 'Translation is not switched on yet.');
+    const b = await body(60000);
+    const from = String(b.from || '').toLowerCase();
+    if (!/^[a-z]{2}$/.test(from) || from === 'en') fail(400, 'Unknown source language');
+    const texts = (Array.isArray(b.texts) ? b.texts : []).slice(0, 10).map(t => clip(String(t || ''), 8000));
+    const ip = req.headers.get('CF-Connecting-IP') || 'local';
+    const day = now().slice(0, 10);
+    // Split long text at sentence ends so each piece stays well inside the model's window.
+    const pieces = t => { const out = []; let cur = ''; for (const sn of t.split(/(?<=[.!?。])\s+/)) { if ((cur + ' ' + sn).length > 700 && cur) { out.push(cur); cur = sn; } else cur = cur ? cur + ' ' + sn : sn; } if (cur) out.push(cur); return out.flatMap(x => x.length > 1400 ? x.match(/[\s\S]{1,1200}/g) : [x]); };
+    const out = [];
+    for (const t of texts) {
+      if (!t.trim()) { out.push(''); continue; }
+      const key = await sha256('v2|' + from + '|' + t);
+      const hit = await env.DB.prepare('SELECT out FROM tr_cache WHERE key = ?1').bind(key).first();
+      if (hit) { out.push(hit.out); continue; }
+      if (await bump(env.DB, day, 'tr:ip:' + ip, Number(env.TR_PER_IP || 600)) === null) fail(429, 'Daily translation limit reached for this network. It refreshes at 05:30 IST.');
+      if (await bump(env.DB, day, 'tr:all', Number(env.TR_GLOBAL || 20000)) === null) fail(429, 'Evidara has used today\'s free translation allowance. It refreshes at 05:30 IST.');
+      const parts = [];
+      for (const pc of pieces(t)) {
+        // Llama 3.3 70B keeps medical terms right (M2M100 turned "esclerose múltipla" into "M. lithium sclerosis");
+        // it is told to translate only. M2M100 is the fallback if the large model is unavailable.
+        let en = '';
+        try {
+          const r = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [
+            { role: 'system', content: `You are a professional medical translator. Translate the user's text from ${TR_NAMES[from] || from} into English. Output ONLY the English translation: no notes, no quotes, no explanations. Keep every number, unit, statistic, abbreviation and reference marker exactly as written. Use standard English medical terminology. Do not add, remove or summarise anything.` },
+            { role: 'user', content: pc }], max_tokens: Math.min(2000, Math.ceil(pc.length / 2) + 200), temperature: 0 });
+          en = String(r?.response || '').trim().replace(/^(here is|here's) the (english )?translation:?\s*/i, '');
+        } catch { /* fall back */ }
+        if (!en) { const r = await env.AI.run('@cf/meta/m2m100-1.2b', { text: pc, source_lang: from, target_lang: 'en' }); en = String(r?.translated_text || '').trim(); }
+        parts.push(en);
+      }
+      const en = parts.join(' ').trim();
+      if (en) await env.DB.prepare('INSERT OR REPLACE INTO tr_cache (key, src, out, at) VALUES (?1, ?2, ?3, ?4)').bind(key, from, en, now()).run();
+      out.push(en);
+    }
+    return { texts: out, from, model: 'Meta Llama 3.3 70B translator (Workers AI)' };
+  }
+
   if (seg[0] === 'ext' && ['sportrxiv', 'medrxiv'].includes(seg[1]) && !seg[2] && M === 'GET') {
     const source = seg[1];
     await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
@@ -579,6 +651,30 @@ async function route(req, env, url, u) {
     if (p === '/admin/log' && M === 'GET') {
       needPerm(u, 'moderate', 'admins');
       return { log: (await env.DB.prepare('SELECT admin_email, action, target, detail, at FROM mod_log ORDER BY at DESC LIMIT 200').all()).results.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })) };
+    }
+    if (p === '/admin/analytics' && M === 'GET') {
+      const days = Math.max(1, Math.min(90, Number(url.searchParams.get('days')) || 30));
+      const since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
+      const all = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
+      const one = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).first())?.n || 0;
+      const daily = await all(`SELECT day, SUM(CASE WHEN kind = 'view' THEN n ELSE 0 END) AS views, SUM(CASE WHEN kind = 'search' THEN n ELSE 0 END) AS searches, SUM(CASE WHEN kind = 'ai' THEN n ELSE 0 END) AS ai,
+        SUM(CASE WHEN kind = 'listen' THEN n ELSE 0 END) AS listens, SUM(CASE WHEN kind = 'open' THEN n ELSE 0 END) AS opens FROM stats_ev WHERE day >= ?1 GROUP BY day ORDER BY day`, since);
+      const vis = await all('SELECT day, COUNT(*) AS n FROM stats_vis WHERE day >= ?1 GROUP BY day', since);
+      const vmap = Object.fromEntries(vis.map(r => [r.day, r.n]));
+      const top = async (kind, lim = 15) => all('SELECT label, SUM(n) AS n FROM stats_ev WHERE kind = ?1 AND day >= ?2 GROUP BY label ORDER BY n DESC LIMIT ?3', kind, since, lim);
+      const out = { days, since,
+        daily: daily.map(r => ({ ...r, visitors: vmap[r.day] || 0 })),
+        visitors: await one('SELECT COUNT(*) n FROM stats_vis WHERE day >= ?1', since),
+        totals: Object.fromEntries((await all('SELECT kind, SUM(n) AS n FROM stats_ev WHERE day >= ?1 GROUP BY kind', since)).map(r => [r.kind, r.n])),
+        pages: await top('view', 25), searches: await top('search', 30), ai: await top('ai'), features: await top('feature', 25), opens: await top('open'), dbfail: await top('dbfail'), errors: await top('error', 20),
+        devices: await top('device'), browsers: await top('browser'), countries: await top('country', 20), refs: await top('ref', 15), translate: await top('translate'),
+        signups: await all(`SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users WHERE substr(created_at, 1, 10) >= ?1 GROUP BY day ORDER BY day`, since),
+        aiEngines: await all(`SELECT model, COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache WHERE substr(at, 1, 10) >= ?1 GROUP BY model ORDER BY n DESC`, since),
+        content: { users: await one('SELECT COUNT(*) n FROM users'), verified: await one('SELECT COUNT(*) n FROM profiles WHERE verified = 1'), memberPosts: await one('SELECT COUNT(*) n FROM mposts WHERE deleted = 0'),
+          aiPosts: await one(`SELECT COUNT(*) n FROM mposts WHERE deleted = 0 AND tags LIKE '%evidara-ai%'`), comments: await one('SELECT COUNT(*) n FROM comments WHERE deleted = 0'), messages: await one('SELECT COUNT(*) n FROM messages'),
+          aiAnswers: await one('SELECT COUNT(*) n FROM ai_cache'), translations: await one('SELECT COUNT(*) n FROM tr_cache'), preprints: await one('SELECT COUNT(*) n FROM ext_items') },
+        limits: await all(`SELECT who, n FROM quota WHERE day = ?1 AND (who LIKE 'tr:all' OR who LIKE 'ai:global%' OR who LIKE 'claude:global%') ORDER BY n DESC`, now().slice(0, 10)) };
+      return out;
     }
     if (p === '/admin/stats' && M === 'GET') {
       const one = async sql => (await env.DB.prepare(sql).first())?.n || 0;

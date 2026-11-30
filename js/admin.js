@@ -222,7 +222,7 @@ async function adminOnline() {
   if (!u.admin) { view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Admin portal'), h('div', { class: 'empty' }, 'This account is not an admin.'))); return; }
   const { sheet, openPost } = await import('./profiledash.js');
   const P = new Set(u.perms || []); const has = (...ps) => ps.some(x => P.has(x));
-  const TABS = [['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']],
+  const TABS = [['analytics', 'Analytics', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']],
     ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
   let tab = store.get('adminTab2', TABS[0]?.[0]); if (!TABS.some(t => t[0] === tab)) tab = TABS[0]?.[0];
   const body = h('div', {}); const tabs = h('div', { class: 'seg wide' }); const stats = h('div', { class: 'grid statgrid' });
@@ -282,6 +282,7 @@ async function adminOnline() {
 
   async function draw() {
     if (!tab) { body.replaceChildren(h('div', { class: 'empty' }, 'No permissions on this admin account yet.')); return; }
+    if (tab === 'analytics') { (await import('./analytics.js')).analyticsPanel(body); return; }
     if (tab === 'verif') {
       body.replaceChildren(...(q.verifications.length ? q.verifications.map(v => {
         const note = h('input', { type: 'text', placeholder: 'Reason (shown to the member if rejected)' });

@@ -46,7 +46,7 @@ export async function articlePage([id]) {
   let meta = {};
   if (it.doi) {
     try {
-      const w = await (await fetch(A.oaUrl(`https://api.openalex.org/works/doi:${encodeURIComponent(it.doi)}?select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,cited_by_count,referenced_works_count,topics,related_works,is_retracted,type,biblio`))).json();
+      const w = await (await fetch(A.oaUrl(`https://api.openalex.org/works/doi:${encodeURIComponent(it.doi)}?select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,cited_by_count,referenced_works_count,topics,related_works,is_retracted,type,biblio,language`))).json();
       if (w && w.display_name) {
         meta = w;
         it = { ...it, title: it.title || w.display_name, authors: it.authors?.length ? it.authors : (w.authorships || []).map(a => a.author?.display_name).filter(Boolean),
@@ -57,7 +57,24 @@ export async function articlePage([id]) {
       }
     } catch { /* OpenAlex unavailable: show what we have */ }
   }
+  import('./stats.js').then(S => S.track('open', (it.dbs || [])[0] || 'article')).catch(() => {});
   it.journal = String(it.journal || '').replace(/[\s.;,]+$/, '');
+  // Another language: translate the title and abstract into English before analysing them.
+  let trNote = null;
+  {
+    const TR = await import('./translate.js');
+    const lang = TR.languageOf(`${it.title} ${it.abstract || ''}`.slice(0, 2000), meta.language || it.language);
+    if (lang !== 'en' && (it.title || it.abstract)) {
+      view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ` Translating from ${TR.langName(lang)} into English…`)));
+      try {
+        const [t, ab] = await TR.translate([it.title || '', it.abstract || ''], lang);
+        const orig = { title: it.title, abstract: it.abstract };
+        it = { ...it, title: t || it.title, abstract: ab || it.abstract };
+        trNote = h('details', { class: 'trnote' }, h('summary', {}, `Machine-translated from ${TR.langName(lang)} into English (Evidara AI translator). Check key numbers against the original. Show the original`),
+          h('p', {}, h('b', {}, orig.title || '')), orig.abstract ? h('p', {}, orig.abstract) : null);
+      } catch (e) { trNote = h('div', { class: 'trnote' }, `This study is in ${TR.langName(lang)}. Automatic translation is unavailable right now (${e.message}).`); }
+    }
+  }
   it.design = it.design || A.designOf(`${it.title} ${String(it.abstract || '').slice(0, 600)}`);
   const full = it.pmcid ? `#paper/${it.pmcid}` : null;
   const oa = meta.best_oa_location || {};
@@ -146,6 +163,7 @@ export async function articlePage([id]) {
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, it.design), it.preprint ? h('span', { class: 'chip warn' }, 'Preprint: not yet peer reviewed') : h('span', { class: 'oachip' }, 'Open access'),
       ...(it.dbs || []).map(d => h('span', { class: 'chip sm' }, d)), it.trial ? h('span', { class: 'chip ok' }, 'Registered trial') : null),
     h('h1', { class: 'ptitle-xl' }, it.title || 'Untitled'),
+    trNote,
     (it.authors || []).length ? h('div', { class: 'meta' }, it.authors.slice(0, 10).join(', ') + (it.authors.length > 10 ? ' et al.' : '')) : null,
     h('div', { class: 'meta' }, [it.journal, it.year, it.doi ? 'doi:' + it.doi : ''].filter(Boolean).join(' · ')),
     it.trial ? h('div', { class: 'chips' }, ...['status', 'phase', 'start', 'sponsor'].filter(k => it.trial[k]).map(k => h('span', { class: 'chip' }, `${k}: ${it.trial[k]}`))) : null,
@@ -154,6 +172,8 @@ export async function articlePage([id]) {
       extUrl ? h('a', { class: full ? 'btn ghost' : 'btn', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), it.trial ? ' Full trial record' : ' Full article') : null,
       h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(cite) }, icon('pdf', 16), ' Cite'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(location.href) }, icon('share', 16), ' Share')),
+    meta.open_access && meta.open_access.is_oa === false ? h('div', { class: 'note paywall' }, h('b', {}, 'This article is behind a subscription. '),
+      'Legal ways to read it free: check the "Read next" list and OpenAlex for an author-accepted copy; ask the corresponding author for a copy (authors may share their own papers); use your institution or hospital library, or an interlibrary loan; many national libraries give free access to members. Evidara never links unlicensed copies.') : null,
     h('div', { class: 'rhead', style: 'margin-top:18px' }, h('h2', {}, 'Understand this study'), levelSeg),
     h('p', { class: 'meta' }, 'Easy is one paragraph; Intermediate walks through aim, methods, findings and strength; Advanced lays out the whole abstract with numbers, a quality checklist, impact and related studies. All quoted from the source, no AI.'),
     body, talk, readNext));

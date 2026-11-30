@@ -30,7 +30,25 @@ export async function paper([key, tabArg]) {
   if (!a) { view.replaceChildren(h('div', { class: 'empty' }, 'Paper not found in Europe PMC.')); return; }
   const k = keyOf(a);
   let tab = TABS.some(t => t[0] === tabArg) ? tabArg : 'overview';
+  import('./stats.js').then(S => S.track('open', 'Europe PMC')).catch(() => {});
   const ctx = { a, full: null, fullErr: null, abs: abstractSections(a.abstractHtml) };
+  // Studies in another language are translated into English automatically (title, abstract, then the full text).
+  const TR = await import('./translate.js');
+  ctx.lang = TR.languageOf(`${a.title} ${ctx.abs.map(x => x.text).join(' ')}`.slice(0, 2000), a.language);
+  let trNote = null;
+  if (ctx.lang !== 'en') {
+    view.replaceChildren(spinner(`Translating this study from ${TR.langName(ctx.lang)} into English`));
+    try {
+      const src = [a.title, ...ctx.abs.flatMap(x => [x.title || '', x.text])];
+      const en = await TR.translate(src, ctx.lang);
+      ctx.original = { title: a.title, abs: ctx.abs.map(x => ({ ...x })) };
+      a.title = en[0] || a.title;
+      ctx.abs = ctx.abs.map((x, i) => ({ ...x, title: en[1 + i * 2] || x.title, text: en[2 + i * 2] || x.text }));
+      trNote = h('details', { class: 'trnote' }, h('summary', {}, `Machine-translated from ${TR.langName(ctx.lang)} into English (Evidara AI translator). Check key numbers against the original. Show the original`),
+        h('p', {}, h('b', {}, ctx.original.title)), ...ctx.original.abs.map(x => h('p', {}, x.title ? h('b', {}, x.title + ': ') : null, x.text)));
+      import('./stats.js').then(S => S.track('feature', 'translated paper')).catch(() => {});
+    } catch (e) { trNote = h('div', { class: 'trnote' }, `This study is in ${TR.langName(ctx.lang)}. Automatic translation is unavailable right now (${e.message}).`); }
+  }
   const body = h('div', { class: 'ptab' });
   const railCard = h('div', { class: 'rcard' });
   const tabsEl = h('div', { class: 'seg wide', role: 'tablist' }, ...TABS.map(([id, l]) => h('button', { type: 'button', role: 'tab', class: id === tab ? 'on' : '', onclick: () => {
@@ -45,6 +63,7 @@ export async function paper([key, tabArg]) {
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, studyDesign(a)), h('span', { class: 'chip' }, a.journal), h('span', { class: 'chip' }, a.date), h('span', { class: 'chip' }, reuse(a).label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null),
     h('h1', { class: 'ptitle-xl' }, a.title),
+    trNote,
     authorChips(a, 8),
     h('div', { class: 'actions' }, likeB,
       h('button', { class: 'act', type: 'button', onclick: () => saveToLibrary(a) }, icon('bookmark', 18), h('span', {}, 'Save')),
@@ -78,11 +97,32 @@ export async function paper([key, tabArg]) {
   ctx.loadFull = async () => {
     ctx.fullErr = null; ctx.full = null;
     try { ctx.full = await getFullText(a.pmcid); } catch (e) { ctx.fullErr = e.message; }
+    if (ctx.full && !ctx.full._en) { const sample = (ctx.full.sections || []).slice(0, 3).map(x => x.text).join(' ').slice(0, 2000); ctx.fullLang = TR.languageOf(sample, a.language); }
+    if (ctx.full && ctx.fullLang && ctx.fullLang !== 'en' && !ctx.full._en) translateFull(ctx).then(() => { if (document.body.contains(body) && tab === 'read') draw(); }).catch(() => {});
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
     if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && !(tab === 'talk' && ctx.talkEl)) draw(); }
   };
   if (a.pmcid && a.hasFullText) { draw(); await ctx.loadFull(); }
   else { ctx.fullErr = 'This record has no open full text in Europe PMC.'; draw(); }
+}
+
+// Translate the full text in place (section titles, paragraphs, sub-sections, table captions) once it has loaded.
+async function translateFull(ctx) {
+  const TR = await import('./translate.js');
+  const f = ctx.full; const strs = []; const set = [];
+  const add = (get, put) => { const v = get(); if (v && v.trim()) { strs.push(v); set.push(put); } };
+  for (const sec of f.sections || []) {
+    add(() => sec.title, v => { sec.title = v; });
+    (sec.paras || []).forEach((p, i) => add(() => p, v => { sec.paras[i] = v; }));
+    for (const sub of sec.subs || []) { add(() => sub.title, v => { sub.title = v; }); (sub.paras || []).forEach((p, i) => add(() => p, v => { sub.paras[i] = v; })); }
+    for (const t of sec.tables || []) add(() => t.caption, v => { t.caption = v; });
+    for (const g of sec.figs || []) add(() => g.caption, v => { g.caption = v; });
+  }
+  for (const x of f.abstract || []) { add(() => x.title, v => { x.title = v; }); add(() => x.text, v => { x.text = v; }); }
+  const en = await TR.translate(strs.slice(0, 400), ctx.fullLang);
+  en.forEach((v, i) => set[i](v));
+  for (const sec of f.sections || []) sec.text = [...(sec.paras || []), ...(sec.subs || []).flatMap(x => x.paras || [])].join(' ');
+  f._en = true;
 }
 
 const waitFull = (box, ctx) => {

@@ -24,6 +24,8 @@ const P = {
   queue: '<path d="M4 6h12M4 12h12M4 18h8M18 15v6l4-3z"/>',
   transcript: '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
   pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
   check: '<path d="m5 12 4 4 10-10"/>',

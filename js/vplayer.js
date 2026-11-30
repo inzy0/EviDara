@@ -17,7 +17,7 @@ const wordsIn = x => String(x || '').split(/\s+/).filter(Boolean).length;
 // Each scene stays up as long as its text needs to be read (no flat 5 s for a long quote).
 export const sceneMs = s => Math.max(4200, Math.min(11000, 2400 + wordsIn(s.t) * 210 + wordsIn((s.points || []).join(' ')) * 170 + (s.chips?.length || 0) * 120));
 export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, downloadName = 'evidara-video.webm', onComplete = null }) {
-  let idx = 0, playing = false, timer = null, speed = 1, narr = false, caps = true, startedAt = 0, elapsedBefore = 0, ratio = aspect;
+  let idx = 0, playing = false, timer = null, speed = 1, narr = 'speechSynthesis' in window, caps = true, startedAt = 0, elapsedBefore = 0, ratio = aspect;
   const stage = h('div', { class: 'vp-stage' });
   const capBar = h('div', { class: 'vp-cap' });
   const segs = h('div', { class: 'vp-segs', role: 'slider', 'aria-label': 'Seek', tabindex: 0 });
@@ -58,14 +58,23 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
   }
   const fmt = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   function updTime() { let el = 0; for (let j = 0; j < idx; j++) el += dur(j); timeEl.textContent = `${fmt(el)} / ${fmt(total())}`; }
+  let lastU = null;
   function speak(text, done) {
+    let finished = false;
+    const fin = () => { if (finished) return; finished = true; clearTimeout(guard); done(); };
+    // If speech never starts (no voice on the device), fall back to the slide timer so the video keeps going.
+    const guard = setTimeout(() => { if (!started) fin(); }, 6000);
+    let started = false;
     try {
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text); u.rate = speed * 0.96;
+      const u = new SpeechSynthesisUtterance(text); u.rate = speed * 0.96; u.volume = 1;
       const v = pickVoices(); const pref = voicePref(); const voice = pref === 'device' ? null : pref === 'male' ? v.male : v.female;
       if (voice) { u.voice = voice; u.lang = voice.lang; }
-      u.onend = done; u.onerror = done; speechSynthesis.speak(u);
-    } catch { done(); }
+      u.onstart = () => { started = true; };
+      u.onend = fin; u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') fin(); };
+      lastU = u; // keep a reference so Chrome keeps firing its events
+      setTimeout(() => { try { if (speechSynthesis.paused) speechSynthesis.resume(); speechSynthesis.speak(u); } catch { fin(); } }, 80); // speak() right after cancel() is dropped in Chrome
+    } catch { fin(); }
   }
   function schedule() {
     clearTimeout(timer);
@@ -75,7 +84,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
     if (narr && s.say) speak(s.say, () => { timer = setTimeout(advance, 400); });
     else timer = setTimeout(advance, dur());
   }
-  function play() { playing = true; playB.replaceChildren(icon('pause', 22)); playB.setAttribute('aria-label', 'Pause'); draw(); schedule(); }
+  function play() { import('./stats.js').then(S => S.track('video', 'play')).catch(() => {}); playing = true; playB.replaceChildren(icon('pause', 22)); playB.setAttribute('aria-label', 'Pause'); draw(); schedule(); }
   function pause() { playing = false; clearTimeout(timer); try { if (narr) speechSynthesis.cancel(); } catch {} playB.replaceChildren(icon('play', 22)); playB.setAttribute('aria-label', 'Play'); draw(); }
   function go(i) { idx = Math.max(0, Math.min(slides.length - 1, i)); try { if (narr) speechSynthesis.cancel(); } catch {} draw(); if (playing) schedule(); }
   playB.addEventListener('click', () => (playing ? pause() : play()));
@@ -83,7 +92,7 @@ export function videoPlayer({ title, slides, aspect = '16:9', baseMs = 5000, dow
 
   const speedB = h('button', { class: 'vp-btn txt', type: 'button', 'aria-label': 'Speed' }, '1×');
   speedB.addEventListener('click', () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; speedB.textContent = `${speed}×`; draw(); if (playing) schedule(); });
-  const narrB = h('button', { class: 'vp-btn', type: 'button', 'aria-label': 'Narration off', title: 'Narration (built-in voice)' }, icon('mute', 20));
+  const narrB = h('button', { class: 'vp-btn', type: 'button', 'aria-label': narr ? 'Narration on' : 'Narration off', title: 'Narration (built-in voice)' }, icon(narr ? 'volume' : 'mute', 20));
   narrB.addEventListener('click', () => { narr = !narr; narrB.replaceChildren(icon(narr ? 'volume' : 'mute', 20)); narrB.setAttribute('aria-label', narr ? 'Narration on' : 'Narration off'); if (!narr) { try { speechSynthesis.cancel(); } catch {} } if (playing) schedule(); });
   const capB = h('button', { class: 'vp-btn txt on', type: 'button', 'aria-label': 'Captions' }, 'CC');
   capB.addEventListener('click', () => { caps = !caps; capB.classList.toggle('on', caps); draw(); });

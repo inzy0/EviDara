@@ -2,15 +2,16 @@
 // studies like a systematic review (critique, limitations, gaps, ideas), then post the result to Evidara.
 // Multi-turn; follow-up questions after every reply; the conversation survives navigating away (sessionStorage).
 import { h, toast } from './util.js';
-
-const store = { get: k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } } };
+import * as Hist from './history.js';
 const plain = t => String(t || '').replace(/^#+\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*[-*•]\s+/gm, '• ').trim();
 
 // opts: { mode: 'study'|'review', sources: [{title, journal, year, doi, text, id, url, inside}], key, title, intro, starters: [], postable }
 export function talkPanel(opts) {
   const { mode, sources, key, title, intro, starters = [], postable = false } = opts;
-  const skey = `evd:talk:${mode}:${key}`;
-  let history = store.get(skey) || [];          // [{role, content, meta?, followups?}]
+  const cid = Hist.convoId(mode, key);
+  const metaFor = () => ({ mode, title: opts.subject ? `${opts.subject}` : undefined, subject: opts.subject || (mode === 'study' ? sources[0]?.title : ''), href: opts.href || (mode === 'study' ? location.hash.split('?')[0] : ''), sources });
+  let history = Hist.loadMessages(cid);          // [{role, content, meta?, followups?}]
+  const persist = () => Hist.saveConversation(cid, history, metaFor());
   let depth = 'standard', level = opts.level || 'intermediate', busy = false;
   const log = h('div', { class: 'talklog', 'aria-live': 'polite' });
   const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
@@ -19,7 +20,9 @@ export function talkPanel(opts) {
   const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard'], ['deep', 'Deep (Opus)']].map(([k, l]) =>
     h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l)));
   const postB = postable ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => postSheet() }, 'Post to Evidara') : null;
-  const clearB = h('button', { class: 'linkbtn', type: 'button', onclick: () => { history = []; store.set(skey, history); draw(); } }, 'Clear conversation');
+  const clearB = h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (!confirm('Delete this conversation? This cannot be undone.')) return; history = []; Hist.deleteConversation(cid); draw(); toast('Conversation deleted'); } }, 'Delete conversation');
+  const saveB = h('button', { class: 'linkbtn', type: 'button', title: 'Keep it pinned in History and download it as a Markdown file', onclick: () => { persist(); Hist.exportConversation(cid); toast('Saved: pinned in History and downloaded'); } }, 'Save');
+  const histA = h('a', { class: 'linkbtn', href: '#history/conversations', title: 'All your searches and AI conversations' }, 'History');
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
 
   async function draw() {
@@ -31,7 +34,7 @@ export function talkPanel(opts) {
           i === history.length - 1 && m.followups?.length ? h('div', { class: 'chips followups' }, h('span', { class: 'meta' }, 'Ask next:'), ...m.followups.map(f => h('button', { type: 'button', class: 'chip pick', onclick: () => ask(f) }, f))) : null)));
     startersEl.hidden = history.length > 0;
     if (postB) postB.hidden = !history.some(m => m.role === 'assistant');
-    clearB.hidden = !history.length;
+    clearB.hidden = saveB.hidden = !history.length;
   }
   startersEl.append(...starters.map(s => h('button', { type: 'button', class: 'chip pick', onclick: () => ask(s) }, s)));
 
@@ -44,6 +47,7 @@ export function talkPanel(opts) {
     if (!user()) { openSignIn(); return; }
     if (!sources.some(s => s.text)) { toast('These articles have no text the AI can read'); return; }
     busy = true; sendB.disabled = true; input.value = '';
+    import('./stats.js').then(S => S.track('ai', `${mode} · ${depth}`)).catch(() => {});
     const prior = history.map(m => ({ role: m.role, content: m.content }));
     history.push({ role: 'user', content: q }); draw();
     const wait = h('div', { class: 'bubble ai' }, h('span', { class: 'spinner' }), mode === 'study' ? ' The study is answering…' : ' Evidara AI is reading the studies…');
@@ -54,7 +58,7 @@ export function talkPanel(opts) {
       history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
         meta: `${r.model}${r.cached ? ' · from cache' : ''}${r.engine === 'workers-ai' ? ' · free engine: check citations against the paper' : ''}` });
     } catch (e) { history.pop(); toast(e.message); input.value = q; }
-    store.set(skey, history); busy = false; sendB.disabled = false; draw();
+    persist(); busy = false; sendB.disabled = false; draw();
   }
 
   // Turn the discussion into a member post others can comment on and build from.
@@ -80,7 +84,7 @@ export function talkPanel(opts) {
           const caption = `${titleIn.value.trim()}\n\n${body.value.trim()}`.slice(0, 2200);
           const tg = (tags.value.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)).concat(['evidara-ai']).slice(0, 8);
           const r = await api('/mposts', { method: 'POST', body: { kind: 'thought', caption, tags: tg, noPatients: true } });
-          toast('Posted. Members can now discuss it.'); close(); location.hash = `#mp/${r.id}`;
+          import('./stats.js').then(S => S.track('feature', 'posted AI discussion')).catch(() => {}); toast('Posted. Members can now discuss it.'); close(); location.hash = `#mp/${r.id}`;
         } catch (e) { toast(e.message); }
       } }, 'Post'))));
     m.addEventListener('click', e => { if (e.target === m) close(); });
@@ -88,7 +92,7 @@ export function talkPanel(opts) {
   }
 
   const el = h('div', { class: 'card talk' },
-    h('div', { class: 'rhead' }, h('h3', {}, title || (mode === 'study' ? 'Talk to this study' : 'Discuss these studies')), h('div', { class: 'row' }, depthSeg, clearB)),
+    h('div', { class: 'rhead' }, h('h3', {}, title || (mode === 'study' ? 'Talk to this study' : 'Discuss these studies')), h('div', { class: 'row' }, depthSeg, saveB, clearB, histA)),
     intro ? h('p', { class: 'meta' }, intro) : null,
     log, startersEl, h('div', { class: 'talkinput' }, input, h('div', { class: 'row' }, sendB, postB)));
   el.ask = ask; el.setLevel = l => { level = l; };

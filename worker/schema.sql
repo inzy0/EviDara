@@ -131,3 +131,15 @@ CREATE TABLE IF NOT EXISTS ai_cache (
   key TEXT PRIMARY KEY, user_id TEXT, question TEXT, answer TEXT NOT NULL, model TEXT, tokens_in INTEGER, tokens_out INTEGER, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_cache_at ON ai_cache (at);
+
+-- Translations into English (Workers AI M2M100), cached per source text
+CREATE TABLE IF NOT EXISTS tr_cache (
+  key TEXT PRIMARY KEY, src TEXT, out TEXT NOT NULL, at TEXT NOT NULL
+);
+-- Site analytics: aggregated daily counters, and daily hashed visitors (no ids or IPs stored)
+CREATE TABLE IF NOT EXISTS stats_ev (
+  day TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, label)
+);
+CREATE TABLE IF NOT EXISTS stats_vis (
+  day TEXT NOT NULL, vh TEXT NOT NULL, PRIMARY KEY (day, vh)
+);

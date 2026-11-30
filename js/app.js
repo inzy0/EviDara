@@ -26,13 +26,13 @@ import { syncLibrary } from './library.js';
 const view = document.getElementById('view');
 const NAV = [
   ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['map', 'Map', 'globe'], ['studio', 'Studio', 'studio'],
-  ['publish-with-us', 'Publish with us', 'pdf'], ['people', 'People', 'people'], ['library', 'My Library', 'library'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'chat'], ['about', 'About', 'info'],
+  ['publish-with-us', 'Publish with us', 'pdf'], ['people', 'People', 'people'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'chat'], ['about', 'About', 'info'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
   h('a', { class: 'snav-item', href: `#${r}`, dataset: { nav: r } }, h('span', { class: 'ico' }, icon(ic, 22)), h('span', { class: 'lbl' }, label))));
 document.getElementById('themeIco').append(icon('theme', 22));
 
-const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage,
+const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, history: async r => (await import('./history.js')).historyPage(r),
   profile: async ([sub]) => {
     const me = user();
     if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return dashboard(me.profile.member_id);
@@ -45,6 +45,7 @@ let first = true;
 function route() {
   const [name, ...rest] = (location.hash.slice(1).split('?')[0] || 'feed').split('/');
   const fn = routes[name] || explore;
+  import('./stats.js').then(S => S.track('view', name in routes ? name : 'feed')).catch(() => {});
   const navKey = name === 'u' && rest[0] && rest[0] === user()?.profile?.member_id ? 'profile' : (parent[name] || name);
   const run = () => {
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));

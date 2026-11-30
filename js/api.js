@@ -337,9 +337,18 @@ export async function searchTrials(query, { pageSize = 25 } = {}) {
   return { total: j.totalCount || items.length, items };
 }
 // Zenodo (CERN open repository): open-access publications only (access_right:open), each with its licence.
+// Zenodo treats words as OR by default (a 6-word query matched 2.3 million records); require every
+// meaningful word unless the query already uses operators or quotes.
+const ZSTOP = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'to', 'for', 'and', 'or', 'with', 'by', 'at', 'from', 'is', 'are', 'vs', 'versus']);
+export function zenodoQ(q) {
+  q = String(q || '').trim();
+  if (!q || /["()]|\b(AND|OR|NOT)\b|[+:]/.test(q)) return q;
+  const w = q.split(/\s+/).filter(x => x.length > 1 && !ZSTOP.has(x.toLowerCase())).map(x => '+' + x.replace(/[^\p{L}\p{N}-]/gu, '')).filter(x => x.length > 1);
+  return w.length ? w.join(' ') : q;
+}
 export async function searchZenodo(query, { size = 25 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy OR "sports science" OR rehabilitation';
-  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${q}) AND access_right:open`)}&size=${size}&type=publication&sort=mostrecent`);
+  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${zenodoQ(q)}) AND access_right:open`)}&size=${size}&type=publication&sort=mostrecent`);
   const items = (j.hits?.hits || []).map(r => {
     const m = r.metadata || {};
     return { id: String(r.id), title: m.title || 'Untitled', authors: (m.creators || []).map(c => c.name).filter(Boolean), year: (m.publication_date || '').slice(0, 4),
@@ -486,7 +495,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
         else { map.set(k, it); if (it.doi) map.set('t:' + normTitle(it.title), it); }
       }
       onSource?.(id, items.length, null);
-    } catch (e) { onSource?.(id, 0, e.message); }
+    } catch (e) { onSource?.(id, 0, e.message); import('./stats.js').then(S => S.track('dbfail', id)).catch(() => {}); }
   }));
   const test = relevanceTest(q);
   const titleTest = relevanceTest(q);
@@ -525,7 +534,7 @@ async function countOne(id, q) {
     case 'openalex': return (await getJSON(`${OA_HOST}/works?filter=is_oa:true${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
     case 'openaire': return (await getJSON(`${OAIRE}?type=publication&bestOpenAccessRightLabel=OPEN&pageSize=1${q ? '&search=' + enc(q) : ''}`)).header.numFound;
     case 'doaj': return (await getJSON(`${DOAJ}/search/articles/${enc(q || '*')}?pageSize=1`)).total;
-    case 'zenodo': return (await getJSON(`https://zenodo.org/api/records?q=${enc(q ? `(${q}) AND access_right:open` : 'access_right:open')}&type=publication&size=1`)).hits.total;
+    case 'zenodo': return (await getJSON(`https://zenodo.org/api/records?q=${enc(q ? `(${zenodoQ(q)}) AND access_right:open` : 'access_right:open')}&type=publication&size=1`)).hits.total;
     case 'crossref': return (await getJSON(`https://api.crossref.org/works?filter=license.url:${enc(ccBy)},type:journal-article${q ? '&query=' + enc(q) : ''}&rows=0`)).message['total-results'];
     case 'plos': return (await getJSON(`https://api.plos.org/search?q=${enc(q ? `everything:(${q.replace(/[\\:]/g, ' ')})` : '*:*')}&fq=doc_type:full&rows=0`)).response.numFound;
     case 'trials': return (await getJSON(`https://clinicaltrials.gov/api/v2/studies?pageSize=1&countTotal=true&fields=NCTId${q ? '&query.term=' + enc(q) : ''}`)).totalCount;

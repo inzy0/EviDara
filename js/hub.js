@@ -127,6 +127,7 @@ export async function hubPage() {
   const modeSeg = h('div', { class: 'seg small' }, ...[['any', 'Any picked topic'], ['all', 'All picked topics']].map(([k, l]) => h('button', { type: 'button', class: k === mode ? 'on' : '', onclick: e => { mode = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, l)));
   const progress = h('div', { class: 'hubprogress' });
   const results = h('div', { class: 'hubresults' });
+  import('./translate.js').then(T => T.watchTitles(results)).catch(() => {});
   const analysis = h('div', { class: 'hubanalysis' });
   const ai = h('div', { class: 'hubai' });
   const exprFor = () => {
@@ -139,6 +140,8 @@ export async function hubPage() {
     const expr = exprFor();
     if (!expr) { toast('Type a topic or pick at least one umbrella topic'); return; }
     const srcs = srcBoxes.filter(([c]) => c.checked).map(([c]) => c.value);
+    import('./history.js').then(H => H.addSearch(q.value.trim() || expr.slice(0, 200), 'hub'));
+    import('./stats.js').then(S => S.track('search', q.value.trim() || expr.slice(0, 80))).catch(() => {});
     analysis.replaceChildren(); ai.replaceChildren();
     const state = new Map(srcs.map(s => [s, '…']));
     const drawProg = () => progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...srcs.map(s => h('span', { class: 'chip sm' + (state.get(s) === '…' ? '' : /^\d/.test(state.get(s)) ? ' ok' : ' warn') }, `${A.ALL_SOURCES.find(x => x[0] === s)[1]} ${state.get(s)}`)));
@@ -267,10 +270,11 @@ export async function hubPage() {
     document.body.append(a); a.click(); a.remove(); toast('Report downloaded. Open it to read or print to PDF.');
   }
   q.addEventListener('keydown', e => { if (e.key === 'Enter') gather(); });
+  const histDl = (await import('./history.js')).attachSuggestions(q, 'hub');
   view.replaceChildren(h('section', { class: 'section wide hub' },
     h('div', { class: 'kicker' }, 'RESEARCH HUB'), h('h2', {}, 'Gather, select, analyse, understand'),
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
-    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→')),
+    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→')),
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
       umb,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
