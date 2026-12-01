@@ -117,9 +117,9 @@ export function idLookup([raw]) {
 // ---------------- STUDIO ----------------
 export function studio() {
   const pr = profile();
-  let tab = store.get('studioTab', 'notebook');
+  let tab = store.get('studioTab', 'create');
   const body = h('div', {});
-  const tabs = h('div', { class: 'tabs' }, ...[['notebook', 'Notebook'], ['image', 'Image prompts'], ['video', 'Video formats'], ['hooks', 'Hooks'], ['audio', 'Audio formats']].map(([k, l]) =>
+  const tabs = h('div', { class: 'tabs' }, ...[['create', 'Create (AI pipeline)'], ['notebook', 'Notebook'], ['image', 'Image prompts'], ['video', 'Video formats'], ['hooks', 'Hooks'], ['audio', 'Audio formats']].map(([k, l]) =>
     h('button', { class: 'tab' + (k === tab ? ' on' : ''), type: 'button', onclick: e => { tab = k; store.set('studioTab', k); tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === e.target)); render(); } }, l)));
   const topic = h('input', { type: 'text', placeholder: 'Topic (defaults to your domain)', 'aria-label': 'Topic', value: store.get('studioTopic', '') });
   topic.addEventListener('input', () => { store.set('studioTopic', topic.value); if (tab !== 'notebook') render(); });
@@ -135,8 +135,9 @@ export function studio() {
   }
   function render() {
     const vv = v();
-    topic.hidden = tab === 'notebook';
-    if (tab === 'notebook') { body.replaceChildren(); mountNotebook(body); }
+    topic.hidden = tab === 'notebook' || tab === 'create';
+    if (tab === 'create') { body.replaceChildren(h('p', { class: 'meta' }, 'Loading the Studio pipeline…')); import('./studiopipe.js').then(M => M.mountPipeline(body)).catch(e => body.replaceChildren(h('p', { class: 'note' }, 'Studio pipeline failed to load: ' + e.message))); }
+    else if (tab === 'notebook') { body.replaceChildren(); mountNotebook(body); }
     else if (tab === 'image') body.replaceChildren(
       h('p', { class: 'note' }, 'Paste into any image generator. Built-in free image generation (daily limit) switches on when the cloud step is set up. Every prompt forbids real patients, identifiable people and written claims.'),
       h('div', { class: 'grid' }, ...P.IMAGE_STYLES.map(s => promptCard(s.name, P.fill(s.p, vv), 'image'))));

@@ -1452,6 +1452,116 @@ async function route(req, env, url, u, ctx) {
     return { text, model, engine, cached: false, task };
   }
 
+  // Studio pipeline: one brief -> hooks, scenes (narration, on-screen text, image prompt, video/camera prompt, sound),
+  // voice direction, music prompt, caption, hashtags. Grounded in the source text the member sends (a paper's verbatim
+  // sentences, their notes); numbers must be copied from it. Claude first when switched on, else the free Workers AI model.
+  if (p === '/ai/studio' && M === 'POST') {
+    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Studio AI is not switched on yet.');
+    const b = await body(60000);
+    const brief = b.brief && typeof b.brief === 'object' ? b.brief : {};
+    const s = k => clip(String(brief[k] ?? ''), 600).trim();
+    const topic = s('topic'); if (topic.length < 3) fail(400, 'Give the piece a topic');
+    const source = clip(String(b.source || ''), 14000).replace(/\s+/g, ' ').trim();
+    for (const t of [topic, s('angle'), source]) if (t && screenText(t)) fail(400, 'Remove patient-identifying details first');
+    if (BLOCK.test(topic + ' ' + s('angle'))) fail(400, 'This topic is not allowed on Evidara');
+    const day = now().slice(0, 10);
+    const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
+    if (!u?.admin) {
+      const cap = Number(u ? env.STUDIO_PER_USER || 40 : env.STUDIO_PER_CLIENT || 6);
+      if (await bump(env.DB, day, 'st:' + who, cap) === null) fail(429, `Daily limit of ${cap} Studio scripts reached. It refreshes at 05:30 IST.${u ? '' : ' Sign in for more.'}`);
+      if (await bump(env.DB, day, 'st:global', Number(env.STUDIO_GLOBAL || 1500)) === null) fail(429, 'Studio has used today\'s free AI budget. It refreshes at 05:30 IST.');
+    }
+    const scenes = Math.max(3, Math.min(12, Number(brief.scenes) || 6));
+    const secs = Math.max(15, Math.min(600, Number(brief.seconds) || 60));
+    const sys = 'You are the creative director of Evidara Studio, making short, honest, high-quality health-science media (reels, explainers, carousels, podcasts). ' +
+      'Write for the audience and tone given. ' +
+      (source ? 'FACTS: use only facts in the SOURCE text below; copy every number exactly as it is written there (same digits, decimals and units), never compute or round. If the source does not support a point, leave it out. ' : 'FACTS: there is no source text, so make no specific factual claims, numbers, study results or statistics; explain concepts in general, well-established terms and invite the viewer to read the evidence. ') +
+      'Never promise outcomes; avoid words like cure, miracle, guaranteed, breakthrough, proven, secret, instant, detox. No advice to an individual patient. ' +
+      'Hooks: three different, honest scroll-stopping opening lines (a question, a surprising-but-true contrast, a direct promise of what the viewer will learn), each under 14 words. ' +
+      'Narration: spoken, warm, specific, short sentences, no stock AI phrases ("delve", "tapestry", "game-changer", "buckle up", "in today\'s world"). ' +
+      'Image prompts: one vivid, concrete visual per scene for a text-to-image model: subject, composition, lighting, lens or medium, mood, colour palette; NO text, letters, logos, real or identifiable people, patients, gore; if a person is needed, describe a faceless clay mannequin, a silhouette from behind, or only hands or the body part concerned. ' +
+      'Video prompts: for a text-to-video model: the same scene with camera movement, subject motion, duration in seconds, pacing and transition. ' +
+      'Output ONLY one JSON object, no markdown, with keys: title (string), hooks (array of 3 strings), scenes (array of objects with keys secs (number), narration (string), on_screen (string, max 8 words), image_prompt (string), video_prompt (string), camera (one of push-in, pull-out, pan-left, pan-right, tilt-up, static), sfx (string)), ' +
+      'voice_direction (string), music_prompt (string: genre, tempo in BPM, instruments, mood, no vocals), caption (string), hashtags (array of up to 8 strings without #), cta (string).';
+    const user = [
+      `TOPIC: ${topic}`, s('angle') ? `ANGLE / WHAT TO STRESS: ${s('angle')}` : '',
+      `FORMAT: ${s('format') || 'reel'} · aspect ${s('aspect') || '9:16'} · about ${secs} seconds · exactly ${scenes} scenes`,
+      `AUDIENCE: ${s('audience') || 'students and clinicians'} · TONE: ${s('tone') || 'calm expert'} · LANGUAGE: ${s('language') || 'English'}`,
+      s('style') ? `VISUAL STYLE (use it in every image and video prompt): ${s('style')}` : '', s('hook') ? `HOOK FORMULA TO FOLLOW: ${s('hook')}` : '',
+      s('refnote') ? `REFERENCE IMAGES THE CREATOR UPLOADED (match their look): ${s('refnote')}` : '',
+      source ? `SOURCE (verbatim, the only facts allowed):\n${source}` : '',
+    ].filter(Boolean).join('\n');
+    const key = 'st-v1:' + await sha256(sys + user);
+    const hit = await env.DB.prepare('SELECT answer, model FROM ai_cache WHERE key = ?1').bind(key).first();
+    if (hit) return { plan: JSON.parse(hit.answer), model: hit.model, cached: true };
+    const parse = t => { const m = String(t || '').match(/\{[\s\S]*\}/); if (!m) return null; try { const j = JSON.parse(m[0]); return Array.isArray(j.scenes) && j.scenes.length ? j : null; } catch { return null; } };
+    let plan = null, model = '';
+    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+      try {
+        const claudeModel = env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+        const r = await client.messages.create({ model: claudeModel, max_tokens: 6000, system: sys, messages: [{ role: 'user', content: user }] });
+        if (r.stop_reason !== 'refusal') { plan = parse(r.content.filter(c => c.type === 'text').map(c => c.text).join('')); model = r.model || claudeModel; }
+      } catch (e) { globalThis.__claudeLastError = String(e?.message || e); }
+    }
+    for (let i = 0; !plan && env.AI && i < 2; i++) {
+      try {
+        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
+        plan = parse(out?.response); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)';
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    if (!plan) fail(503, 'Studio AI could not write the script right now. Try again in a moment.');
+    await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(key, u?.id || 0, clip('[studio] ' + topic, 400), JSON.stringify(plan), model, 0, 0, now()).run();
+    return { plan, model, cached: false };
+  }
+
+  // Reference look: a vision model (Llama 4 Scout on Workers AI) describes the style of the creator's own reference
+  // picture (medium, palette, lighting, composition; never who or what is in it), so every scene prompt can match it.
+  if (p === '/ai/refstyle' && M === 'POST') {
+    if (!env.AI) fail(503, 'Reference reading is not switched on yet.');
+    const b = await body(1600000);
+    const img = String(b.image || '');
+    if (!/^data:image\/(jpeg|png|webp);base64,/.test(img) || img.length > 1500000) fail(400, 'Send one JPEG, PNG or WebP image under about 1 MB');
+    const day = now().slice(0, 10);
+    const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
+    if (!u?.admin && await bump(env.DB, day, 'ref:' + who, Number(u ? 30 : 6)) === null) fail(429, 'Daily limit for reading reference images reached.');
+    try {
+      const out = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', { messages: [{ role: 'user', content: [
+        { type: 'text', text: 'Describe only the VISUAL STYLE of this image for an image-generation prompt: medium or rendering technique, colour palette, lighting, texture, mood, camera or composition. Do not describe people, faces, identities, text or brands. One sentence, under 45 words, comma-separated phrases.' },
+        { type: 'image_url', image_url: { url: img } }] }], max_tokens: 120 });
+      const style = String(out?.response || out?.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+      if (!style) throw new Error('empty');
+      return { style, model: 'Llama 4 Scout vision (Workers AI)' };
+    } catch { fail(502, 'Could not read the reference right now. Try again.'); }
+  }
+
+  // Narration voice: Deepgram Aura-2 on Workers AI (MeloTTS was retired by Cloudflare on 2026-11-20), counted against the
+  // free daily Workers AI allowance. Returns an MP3 the creator can keep and that the Studio mixes into the video.
+  if (p === '/tts' && M === 'POST') {
+    if (!env.AI) fail(503, 'Voice generation is not switched on yet.');
+    const b = await body(8000);
+    const text = clip(String(b.text || ''), 1500).replace(/\s+/g, ' ').trim();
+    if (text.length < 2) fail(400, 'Nothing to say');
+    if (screenText(text)) fail(400, 'Remove patient-identifying details first');
+    const VOICES = ['thalia', 'luna', 'athena', 'asteria', 'helena', 'orion', 'apollo', 'arcas', 'zeus', 'hermes'];
+    const speaker = VOICES.includes(b.voice) ? b.voice : 'thalia';
+    const day = now().slice(0, 10);
+    const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
+    if (!u?.admin) {
+      const cap = Number(u ? env.TTS_PER_USER || 200 : env.TTS_PER_CLIENT || 30);
+      if (await bump(env.DB, day, 'tts:' + who, cap) === null) fail(429, `Daily limit of ${cap} voice clips reached. It refreshes at 05:30 IST.`);
+      if (await bump(env.DB, day, 'tts:global', Number(env.TTS_GLOBAL || 3000)) === null) fail(429, 'Studio has used today\'s free voice budget.');
+    }
+    try {
+      const out = await env.AI.run('@cf/deepgram/aura-2-en', { text, speaker, encoding: 'mp3' });
+      const buf = new Uint8Array(await new Response(out).arrayBuffer());
+      if (buf.length < 200) throw new Error('no audio');
+      let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return { audio: btoa(bin), mime: 'audio/mpeg', model: 'Deepgram Aura-2 (via Cloudflare Workers AI, free daily allowance)', voice: speaker };
+    } catch (e) { globalThis.__ttsLastError = String(e?.message || e); fail(502, u?.admin ? 'Voice model error: ' + globalThis.__ttsLastError : 'The voice model is busy. Try again in a moment.'); }
+  }
+
   // Web page reader for notebooks: fetches one public page (HTML, text or PDF) for a signed-in member, the way their
   // own browser would, because browsers may not read other sites directly. Public http(s) only, size and time capped.
   if (p === '/scrape' && M === 'GET') {
@@ -1479,7 +1589,7 @@ async function route(req, env, url, u, ctx) {
 
   // AI image
   if (p === '/image' && M === 'POST') {
-    const b = await body(10000);
+    const b = await body(12000);
     const prompt = clip(b.prompt, 2000).trim();
     if (prompt.length < 20) fail(400, 'Prompt too short');
     if (BLOCK.test(prompt.split(/strictly no|no text,/i)[0])) fail(400, 'This prompt is not allowed on Evidara');
@@ -1494,6 +1604,18 @@ async function route(req, env, url, u, ctx) {
       if (await bump(env.DB, day, 'ai:global', Number(env.DAILY_GLOBAL || 400)) === null) fail(429, 'Evidara has used today\'s free image budget. It refreshes at 05:30 IST.');
     }
     if (env.MOCK_AI === '1') return { image: MOCK_PNG, mime: 'image/png', model: 'mock (local test)', left: u?.admin ? 'unlimited' : perUser - n };
+    // HD: Leonardo Lucid Origin on Workers AI, at the format's own shape (counts more of the free allowance, so fewer per day).
+    if (b.quality === 'hd') {
+      const dims = { '9:16': [864, 1536], '16:9': [1536, 864], '4:5': [1024, 1280], '1:1': [1216, 1216] }[b.aspect] || [1216, 1216];
+      if (!u?.admin && await bump(env.DB, day, 'aihd:' + who, Number(env.HD_PER_USER || 8)) === null) fail(429, `Daily limit of ${env.HD_PER_USER || 8} HD images reached. Standard images still work.`);
+      try {
+        const out = await env.AI.run('@cf/leonardo/lucid-origin', { prompt, width: dims[0], height: dims[1], num_steps: 30, guidance: 4.5 });
+        let image = out?.image;
+        if (!image && out) { const buf = new Uint8Array(await new Response(out).arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); image = btoa(bin); }
+        if (!image) throw new Error('none');
+        return { image, mime: image.startsWith('iVBOR') ? 'image/png' : 'image/jpeg', model: 'Leonardo Lucid Origin HD (Workers AI)', left: u?.admin ? 'unlimited' : perUser - n };
+      } catch { fail(502, 'The HD image model is busy. Try again, or use Standard quality.'); }
+    }
     try {
       const out = await env.AI.run(MODEL, { prompt, steps: Number(env.STEPS || 6) });
       if (!out?.image) throw new Error('none');
