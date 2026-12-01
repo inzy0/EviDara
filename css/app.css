@@ -1596,3 +1596,13 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .imgcard.fig img { width: 100%; height: auto; background: #fff; }
 .nbconcept { display: grid; gap: 10px; }
 .cite.more { font-size: 11px; color: var(--muted); margin-left: 2px; }
+
+/* ================= v2.8 more databases: images & videos grid ================= */
+.mediagrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.mgcard { margin: 0; border-radius: 14px; overflow: hidden; background: var(--card, rgba(255,255,255,.04)); border: 1px solid var(--line, rgba(127,127,127,.2)); display: flex; flex-direction: column; }
+.mg-media { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #0b1220; }
+.mgcard figcaption { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.mg-desc { color: var(--muted, #8a97a8); font-size: 12px; }
+.mg-lic { font-size: 11px; color: var(--muted, #8a97a8); }
+.seg.mediakind { display: inline-flex; margin-right: 8px; vertical-align: middle; }
+.freeslot:empty { display: none; }

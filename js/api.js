@@ -87,9 +87,18 @@ export async function getArticle(key) {
   else if (/^PPR:/i.test(key)) q = `EXT_ID:${key.split(':')[1]} AND SRC:PPR`;
   else if (/^\d+$/.test(key)) q = `EXT_ID:${key} AND SRC:MED`;
   else q = `DOI:"${key}"`;
-  const j = await getJSON(`${EPMC}/search?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=1`);
-  const r = j.resultList?.result?.[0];
-  return r ? normalize(r) : null;
+  const epmc = getJSON(`${EPMC}/search?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=1`).then(j => { const r = j.resultList?.result?.[0]; return r ? normalize(r) : null; });
+  // PubMed records: if Europe PMC has not answered within 6 s (or fails), open the record from PubMed itself; Europe PMC
+  // keeps loading in the background and its cached copy is used next time.
+  const pmid = (key.match(/^(?:MED:)?(\d+)$/i) || [])[1];
+  if (!pmid) return epmc;
+  const fallback = () => import('./moresrc.js').then(M => M.pubmedArticle(pmid));
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const t = setTimeout(() => { if (!settled) fallback().then(a => { if (!settled && a) { settled = true; resolve(a); } }).catch(() => {}); }, 6000);
+    epmc.then(a => { if (!settled) { settled = true; clearTimeout(t); resolve(a); } })
+      .catch(e => { clearTimeout(t); if (settled) return; fallback().then(a => { if (!settled) { settled = true; a ? resolve(a) : reject(e); } }).catch(() => { if (!settled) { settled = true; reject(e); } }); });
+  });
 }
 
 export function keyOf(a) { return a.pmcid || (a.source === 'MED' ? `MED:${a.pmid}` : `${a.source}:${a.id}`); }
@@ -469,7 +478,7 @@ export function relevanceTest(expr) {
   return text => { const t = String(text || '').toLowerCase(); return groups.every(alts => alts.some(words => words.every(w => t.includes(w)))); };
 }
 export const ALL_SOURCES = [
-  ['epmc', 'Europe PMC'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
+  ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
@@ -477,7 +486,7 @@ export const ALL_SOURCES = [
 const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
 async function fetchSource(id, q) {
-  const base = { epmc: 'Europe PMC', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
+  const base = { epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   switch (id) {
@@ -492,6 +501,10 @@ async function fetchSource(id, q) {
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); });
     }
+    case 'pubmed': {
+      const { searchPubMed } = await import('./moresrc.js');
+      return (await searchPubMed(q, { size: 25 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` }));
+    }
     case 'openaire': return (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
     case 'doaj': return (await searchDOAJ(q, { pageSize: 25 })).items.map(x => one(x));
     case 'plos': return (await searchPLOS(q)).items.map(x => one(x));
@@ -504,9 +517,16 @@ async function fetchSource(id, q) {
 }
 // onSource(id, n, error) fires as each database answers. Returns merged items (duplicates folded together,
 // with every database that had them listed in .dbs) sorted newest first.
-export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource } = {}) {
+export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems } = {}) {
   const q = String(query || '').trim(); if (!q) return [];
   const map = new Map();
+  const test = relevanceTest(q);
+  // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
+  const ranked = () => {
+    const uniq = [...new Set(map.values())].filter(it => test(`${it.title} ${it.abstract}`));
+    for (const it of uniq) { it.design = designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
+    return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
+  };
   await Promise.all(sources.map(async id => {
     try {
       const items = await Promise.race([fetchSource(id, q), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
@@ -517,13 +537,10 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
         else { map.set(k, it); if (it.doi) map.set('t:' + normTitle(it.title), it); }
       }
       onSource?.(id, items.length, null);
+      if (onItems) onItems(ranked());
     } catch (e) { onSource?.(id, 0, e.message); import('./stats.js').then(S => S.track('dbfail', id)).catch(() => {}); }
   }));
-  const test = relevanceTest(q);
-  const titleTest = relevanceTest(q);
-  const uniq = [...new Set(map.values())].filter(it => test(`${it.title} ${it.abstract}`));
-  for (const it of uniq) { it.design = designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (titleTest(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
-  return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
+  return ranked();
 }
 // Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
 export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [] } = {}) {
@@ -536,6 +553,8 @@ export async function askAI(question, sources, depth = 'standard', level = 'inte
 // Each count is that database's own number; a paper can sit in several, so the sum is records, not unique papers.
 export const DATABASES = [
   { id: 'epmc', name: 'Europe PMC (open access)', feed: 'all', sum: true },
+  { id: 'pubmed', name: 'PubMed (all MEDLINE)', feed: 'pubmed', sum: true },
+  { id: 'books', name: 'NCBI Bookshelf (free books)', feed: 'books', sum: true },
   { id: 'openalex', name: 'OpenAlex (open access)', feed: 'oa', sum: true },
   { id: 'openaire', name: 'OpenAIRE (open access)', feed: 'openaire', sum: true },
   { id: 'doaj', name: 'DOAJ journals', feed: 'doaj', sum: true },
@@ -553,6 +572,8 @@ async function countOne(id, q) {
   const api = CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/$/, '') : '';
   switch (id) {
     case 'epmc': return (await getJSON(`${EPMC}/search?query=${enc(q ? `(${q}) AND OPEN_ACCESS:y` : 'OPEN_ACCESS:y')}&format=json&pageSize=1&resultType=idlist`)).hitCount;
+    case 'pubmed': { const M = await import('./moresrc.js'); return M.countPubMed(q); }
+    case 'books': { const M = await import('./moresrc.js'); return (await M.searchBooks(q || 'medicine', { size: 1 })).total; }
     case 'openalex': return (await getJSON(`${OA_HOST}/works?filter=is_oa:true${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
     case 'openaire': return (await getJSON(`${OAIRE}?type=publication&bestOpenAccessRightLabel=OPEN&pageSize=1${q ? '&search=' + enc(q) : ''}`)).header.numFound;
     case 'doaj': return (await getJSON(`${DOAJ}/search/articles/${enc(q || '*')}?pageSize=1`)).total;

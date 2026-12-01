@@ -157,7 +157,10 @@ export const FEEDS = [
   { id: 'india', name: 'India focus', how: 'Papers with an Indian affiliation in your domains, newest first' },
   { id: 'top', name: 'Top liked', how: 'Most liked by Evidara members in the last 7 days' },
   { id: 'liked', name: 'Liked', how: 'Papers you liked' },
-  { id: 'everything', name: 'All databases', how: 'One search across every open database (Europe PMC, OpenAlex, OpenAIRE, DOAJ, PLOS, Crossref CC BY, Zenodo, SportRxiv, medRxiv), merged with duplicates removed, newest first' },
+  { id: 'everything', name: 'All databases', how: 'One search across every open database (Europe PMC, PubMed, OpenAlex, OpenAIRE, DOAJ, PLOS, Crossref CC BY, Zenodo, SportRxiv, medRxiv), merged with duplicates removed, newest first' },
+  { id: 'pubmed', name: 'PubMed', how: 'PubMed: every MEDLINE record (medicine, surgery, nursing, allied and paramedical health), newest first, with abstracts. Free full text opens inside Evidara; otherwise Evidara looks for a legal free copy, and the publisher link may ask for a subscription' },
+  { id: 'books', name: 'Free textbooks', how: 'NCBI Bookshelf: free textbooks, chapters and reports (StatPearls, GeneReviews, NICE and AHRQ reports and more), read free on NCBI' },
+  { id: 'media', name: 'Images & videos', how: 'Openly licensed medical images and videos from Wikimedia Commons, many of them figures and supplementary videos from open-access studies. Each shows its author and licence (public domain, CC0, CC BY or CC BY-SA only)' },
   { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
   { id: 'sportsj', name: 'Sports journals', how: 'Newest articles from 17 open-access sports science and sports medicine journals (BMJ Open Sport & Exercise Medicine, Sports Medicine – Open, Frontiers in Sports and Active Living, Journal of Sport and Health Science, Orthopaedic Journal of Sports Medicine, European Journal of Sport Science and more)' },
   { id: 'physioj', name: 'Physio journals', how: 'Newest articles from 9 open-access physiotherapy journals (International Journal of Sports Physical Therapy, Journal of Physiotherapy, Archives of Physiotherapy, South African and Hong Kong physiotherapy journals and more)' },
@@ -285,7 +288,7 @@ export async function explore() {
   paperOfTheDay(potd, st.feeds);
   communityBlock(potd, st.feeds);
 
-  let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [];
+  let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [], page = 0, pool = [];
   const addReelStrip = () => {
     const items = reelBuf.splice(0, 8);
     if (items.length < 3) { reelBuf.unshift(...items); return; }
@@ -295,10 +298,11 @@ export async function explore() {
   async function load(reset) {
     if (busy && !reset) return;
     const my = ++gen;
-    if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
+    if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref', 'everything'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['pubmed', 'books', 'media', 'everything'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -326,6 +330,60 @@ export async function explore() {
       const err = h('div', { class: 'empty' }, `Could not load papers: ${e.message}. `, retry);
       if (reset) list.replaceChildren(err); else list.append(err);
     } finally { if (my === gen) { busy = false; sentinel.hidden = done; } }
+  }
+  // Feeds that keep loading as you scroll: PubMed, Bookshelf and Commons fetch the next page; "All databases" shows
+  // its merged list as soon as the first database answers, then reveals 24 more each time you near the end.
+  const domQuery = () => { const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean); return st.q || (doms.length ? doms.slice(0, 3).map(d => `(${d[2]})`).join(' OR ') : 'medicine'); };
+  const plainDom = () => { const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean); return st.q || doms.slice(0, 2).map(d => d[1].replace(/[&/()]/g, ' ')).join(' ') || 'medicine'; };
+  async function loadPaged(kind, reset, my) {
+    const A = await import('./api.js'), M = await import('./moresrc.js');
+    if (kind === 'everything') {
+      if (reset) {
+        const query = st.q || st.feeds.map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
+        const answered = new Map(); let shown = 0, timer = null;
+        const paint = (items) => {
+          pool = items; if (my !== gen) return; clearTimeout(timer);
+          timer = setTimeout(() => { if (my !== gen) return; const first = pool.slice(0, Math.max(24, shown)); shown = first.length; if (first.length) list.replaceChildren(...first.map(allCard)); }, shown ? 600 : 0);
+        };
+        status.textContent = 'Searching every database…';
+        const items = await A.searchAll(query, { onItems: paint, onSource: (id, n, err) => { answered.set(id, err ? 'unavailable' : n); if (my === gen) status.textContent = `${pool.length.toLocaleString()} articles so far · ${answered.size} of ${A.ALL_SOURCES.length} databases answered…`; } });
+        if (my !== gen) return;
+        clearTimeout(timer); pool = items;
+        const failed = [...answered].filter(([, v]) => v === 'unavailable').map(([k]) => A.ALL_SOURCES.find(s => s[0] === k)[1]);
+        status.textContent = `${items.length.toLocaleString()} unique articles for ${query} from ${answered.size - failed.length} databases${failed.length ? ` (${failed.join(', ')} did not answer)` : ''} · duplicates merged`;
+        const first = items.slice(0, Math.max(24, shown));
+        list.replaceChildren(...(first.length ? first.map(allCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
+        page = first.length; done = page >= pool.length; return;
+      }
+      const more = pool.slice(page, page + 24); page += more.length; list.append(...more.map(allCard)); done = page >= pool.length; return;
+    }
+    let r;
+    try {
+      if (kind === 'pubmed') r = await M.searchPubMed(domQuery(), { page, size: 20, sort: st.q ? 'relevance' : 'date' });
+      else if (kind === 'books') r = await M.searchBooks(domQuery(), { page, size: 30 });
+      else r = await M.searchMedia(plainDom(), { kind: st.mediaKind || 'image', page, size: 24 });
+    } catch (e) {
+      if (my !== gen) return;
+      const retry = h('button', { class: 'btn small', type: 'button', onclick: () => { err.remove(); done = false; load(false); } }, 'Retry');
+      const err = h('div', { class: 'empty' }, `${e.message}. `, retry);
+      if (reset) list.replaceChildren(err); else list.append(err);
+      done = true; return;
+    }
+    if (my !== gen) return;
+    const label = { pubmed: 'PubMed records', books: 'Bookshelf results', media: st.mediaKind === 'video' ? 'videos' : 'images' }[kind];
+    if (kind === 'media') {
+      const sw = h('div', { class: 'seg mediakind' }, ...[['image', 'Images'], ['video', 'Videos']].map(([k, n]) => h('button', { type: 'button', class: (st.mediaKind || 'image') === k ? 'on' : '', onclick: () => { st.mediaKind = k; save(); load(true); } }, n)));
+      status.replaceChildren(sw, ` Openly licensed ${label} for "${plainDom()}" from Wikimedia Commons · author and licence on each`);
+    } else status.textContent = `${Number(r.total || 0).toLocaleString()} ${label} for ${st.q ? `"${st.q}"` : 'your domains'}`;
+    const card = kind === 'pubmed' ? pubmedCard : kind === 'books' ? bookCard : mediaCard;
+    const els = r.items.map(card);
+    if (page === 0) list.replaceChildren();
+    if (page === 0 && !els.length) { list.append(h('div', { class: 'empty' }, 'Nothing found. Try another search or domain.')); done = true; return; }
+    if (kind === 'media') { let g = list.querySelector('.mediagrid'); if (!g) { g = h('div', { class: 'mediagrid' }); list.append(g); } g.append(...els); }
+    else list.append(...els);
+    page++;
+    done = kind === 'media' ? !r.more : (page * (kind === 'books' ? 30 : 20) >= r.total || !r.items.length);
+    if (kind === 'pubmed') refreshLikeCounts(list);
   }
   async function loadLocal(kind, my) {
     done = true;
@@ -544,6 +602,56 @@ function zenodoCard(a, label = 'Zenodo') {
     a.abstract ? h('p', { class: 'pdesc' }, clipText(a.abstract)) : null,
     h('div', { class: 'actions' }, a.url ? h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
       a.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title}. ${a.journal}. ${a.year}. doi:${a.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+}
+
+// PubMed record. The abstract is free; full text opens from PubMed Central when free, else Evidara looks for a legal
+// open-access copy (OpenAlex). Without one, the publisher's page is linked and labelled as possibly needing a subscription.
+function pubmedCard(a) {
+  const inside = a.pmcid || 'MED:' + a.pmid;
+  const here = `#paper/${encodeURIComponent(inside)}`;
+  const types = a.pubTypes.filter(t => !/^(Journal Article|English Abstract)$/i.test(t)).slice(0, 2);
+  const free = h('span', { class: 'freeslot' });
+  const findBtn = !a.pmcid && a.doi ? h('button', { class: 'act', type: 'button', title: 'Look for a legal free copy (author manuscript, repository or open-access version)', onclick: async () => {
+    findBtn.disabled = true; findBtn.lastChild.textContent = 'Looking…';
+    try {
+      const { oaWork } = await import('./api.js');
+      const w = await oaWork(a.doi);
+      const link = w && w.isOa ? (w.pdfUrl || w.landingUrl) : null;
+      free.replaceChildren(link ? h('a', { class: 'act', href: link, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, `Free copy${w.oaStatus ? ' (' + w.oaStatus + ')' : ''}`))
+        : h('a', { class: 'act', href: `https://doi.org/${a.doi}`, target: '_blank', rel: 'noopener noreferrer', title: 'No legal free copy found; the publisher may ask for a subscription' }, icon('external', 18), h('span', {}, 'Publisher (may need subscription)')));
+      findBtn.remove();
+    } catch { findBtn.disabled = false; findBtn.lastChild.textContent = 'Find free copy'; toast('Could not check right now'); }
+  } }, icon('search', 18), h('span', {}, 'Find free copy')) : null;
+  return h('article', { class: 'pcard oacard' },
+    oaCoverEl({ id: 'pm' + a.pmid, title: a.title, journal: a.journal, year: a.year, keywords: a.mesh }, here, false),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, a.pmcid ? 'PubMed · free full text' : 'PubMed · abstract'), ...types.map(t => h('span', { class: 'chip' }, t)), h('span', { class: 'chip sm' }, 'PMID ' + a.pmid)),
+    h('a', { class: 'ptitle', href: here }, a.title),
+    a.authors.length ? h('div', { class: 'pmeta' }, a.authors.slice(0, 4).join(', ') + (a.authors.length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `${a.journal || 'Journal'}${a.year ? ' · ' + a.year : ''}`),
+    a.abstract ? h('p', { class: 'pdesc' }, clipText(a.abstract)) : h('p', { class: 'pdesc meta' }, 'No abstract in PubMed.'),
+    a.mesh.length ? h('div', { class: 'chips' }, ...a.mesh.slice(0, 4).map(m => h('span', { class: 'chip sm' }, m))) : null,
+    h('div', { class: 'actions' }, h('a', { class: 'act', href: here }, icon('explore', 18), h('span', {}, a.pmcid ? 'Read in Evidara' : 'Open in Evidara')),
+      h('a', { class: 'act', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'PubMed')),
+      findBtn, free,
+      h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title} ${a.journal || ''}. ${a.year}.${a.doi ? ' doi:' + a.doi + '.' : ''} PMID: ${a.pmid}.`) }, icon('pdf', 18), h('span', {}, 'Cite'))));
+}
+function bookCard(b) {
+  return h('article', { class: 'pcard oacard' },
+    oaCoverEl({ id: b.id, title: `${b.title} ${b.book}`, journal: b.book, year: b.year, keywords: [] }, b.url, true),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Free textbook · NCBI Bookshelf'), h('span', { class: 'chip' }, b.book), b.type && b.type !== 'chapter' ? h('span', { class: 'chip sm' }, b.type) : null),
+    h('a', { class: 'ptitle', href: b.url, target: '_blank', rel: 'noopener noreferrer' }, b.title),
+    b.part ? h('div', { class: 'pmeta' }, 'Matched: ' + b.part) : null,
+    h('div', { class: 'pmeta' }, [b.publisher, b.acc].filter(Boolean).join(' · ')),
+    h('div', { class: 'actions' }, h('a', { class: 'act', href: b.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')),
+      h('button', { class: 'act', type: 'button', onclick: () => copyText(`${b.title}. In: ${b.book}. ${b.publisher}. ${b.url}`) }, icon('pdf', 18), h('span', {}, 'Cite'))));
+}
+function mediaCard(m) {
+  const media = m.video
+    ? h('video', { class: 'mg-media', controls: true, preload: 'none', playsinline: true, poster: m.thumb, src: m.play })
+    : h('a', { href: m.page, target: '_blank', rel: 'noopener noreferrer' }, h('img', { class: 'mg-media', src: m.thumb, alt: m.title, loading: 'lazy', decoding: 'async' }));
+  return h('figure', { class: 'mgcard' }, media,
+    h('figcaption', {}, h('b', {}, m.title.slice(0, 140)), m.desc ? h('span', { class: 'mg-desc' }, m.desc.slice(0, 220) + (m.desc.length > 220 ? '…' : '')) : null,
+      h('span', { class: 'mg-lic' }, [m.author, m.date].filter(Boolean).join(' · '), ' · ', h('a', { href: m.licenceUrl || m.page, target: '_blank', rel: 'noopener noreferrer' }, m.licence), ' · ', h('a', { href: m.page, target: '_blank', rel: 'noopener noreferrer' }, 'file page'))));
 }
 
 function allCard(x) {
