@@ -46,7 +46,10 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 })
     return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
   };
   if (env.GROQ_API_KEY) {
-    try { return await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', 'Llama 3.3 70B (Meta, open-source, via Groq, free tier)'); } catch (e) { last = e; }
+    // Groq retired Llama 3.3; its open-weight models: Qwen3.8 27B (follows the [P#] citation format exactly), then gpt-oss-120b.
+    for (const [model, label] of [[env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3.8 27B (Alibaba, open-weight, via Groq, free tier)'], ['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)']]) {
+      try { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`).replace(/<think>[\s\S]*?<\/think>\s*/g, ''); return r; } catch (e) { last = e; }
+    }
   }
   if (env.OPENROUTER_API_KEY) {
     try { return await openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free', 'Llama 3.3 70B (Meta, open-source, via OpenRouter, free)', { 'X-Title': 'Evidara' }); } catch (e) { last = e; }
