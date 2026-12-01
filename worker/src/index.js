@@ -121,7 +121,14 @@ const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture:
 const D1_MAX = 1900000;
 async function putBytes(env, key, bin, mime) {
   if (env.FILES) { await env.FILES.put(key, bin, { httpMetadata: { contentType: mime } }); return key; }
-  if (bin.length > D1_MAX) fail(413, 'Files over 1.9 MB need Evidara file storage (R2), which is not switched on yet. Please upload a smaller file.');
+  if (bin.length > D1_MAX) {
+    // Without R2: store the file in parts of 1.8 MB (D1 rows are capped near 2 MB) plus a small manifest row.
+    if (bin.length > 10.5e6) fail(413, 'Files over 10 MB need Evidara file storage (R2), which is not switched on yet. Please upload a smaller file.');
+    const PART = 1.8e6, n = Math.ceil(bin.length / PART);
+    for (let i = 0; i < n; i++) await env.DB.prepare('INSERT OR REPLACE INTO files (key, mime, data, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(`${key}#${i}`, 'application/octet-stream', bin.subarray(i * PART, (i + 1) * PART), Math.min(PART, bin.length - i * PART), now()).run();
+    await env.DB.prepare('INSERT OR REPLACE INTO files (key, mime, data, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(key, `${mime};parts=${n}`, new Uint8Array(0), bin.length, now()).run();
+    return key;
+  }
   await env.DB.prepare('INSERT OR REPLACE INTO files (key, mime, data, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(key, mime, bin, bin.length, now()).run();
   return key;
 }
@@ -132,7 +139,14 @@ async function getFile(env, key, req) {
     return obj ? { body: obj.body, mime: obj.httpMetadata?.contentType, size: obj.size, range: range ? obj.range : null } : null;
   }
   const row = await env.DB.prepare('SELECT mime, data, size FROM files WHERE key = ?1').bind(key).first();
-  return row ? { body: new Uint8Array(row.data), mime: row.mime, size: row.size, range: null } : null;
+  if (!row) return null;
+  const parts = +((String(row.mime).match(/;parts=(\d+)$/) || [])[1] || 0);
+  if (parts) {
+    const out = new Uint8Array(row.size); let off = 0;
+    for (let i = 0; i < parts; i++) { const c = await env.DB.prepare('SELECT data FROM files WHERE key = ?1').bind(`${key}#${i}`).first(); if (!c) return null; const b = new Uint8Array(c.data); out.set(b, off); off += b.length; }
+    return { body: out, mime: row.mime.replace(/;parts=\d+$/, ''), size: row.size, range: null };
+  }
+  return { body: new Uint8Array(row.data), mime: row.mime, size: row.size, range: null };
 }
 async function putDataUrl(env, key, dataUrl, maxBytes) {
   const m = String(dataUrl || '').match(/^data:([\w/+.-]+);base64,(.+)$/);
@@ -251,12 +265,19 @@ async function route(req, env, url, u, ctx) {
   const seg = p.split('/').filter(Boolean).map(decodeURIComponent);
   const YT = s => (String(s).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/) || [])[1];
   const DRIVE_ID = /^[\w-]{10,120}$/;
+  const DOC_MIMES = /^(application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet)|application\/vnd\.ms-(powerpoint|excel)|text\/(plain|csv)|image\/(png|jpe?g|webp|gif))$/;
   async function normMedia(items, keyBase) {
     const out = [];
     for (const [i, m] of (Array.isArray(items) ? items : []).slice(0, 10).entries()) {
       if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 1.9e6)}`, alt: clip(m.alt, 300) });
       else if (m.type === 'drive' && DRIVE_ID.test(m.id || '')) out.push({ type: 'drive', id: m.id, mime: clip(m.mime, 80), name: clip(m.name, 160) });
       else if (m.type === 'youtube' && YT(m.url)) out.push({ type: 'youtube', id: YT(m.url) });
+      else if (m.type === 'file' && m.dataUrl) {
+        const mime = (String(m.dataUrl).match(/^data:([\w/+.-]+);/) || [])[1] || '';
+        if (!DOC_MIMES.test(mime)) fail(400, `${clip(m.name, 80) || 'A file'}: only PDF, Word, PowerPoint, Excel, CSV, text and image files can be attached`);
+        const src = `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 10.5e6)}`;
+        out.push({ type: 'file', src, name: clip(m.name, 160) || 'Document', mime, size: Math.round(Number(m.size) || 0) });
+      }
       else if (m.type === 'image' && /^https:\/\//.test(m.src || '') && m.src.startsWith(pubBase)) out.push({ type: 'image', src: m.src, alt: clip(m.alt, 300) });
     }
     return out;
@@ -1229,7 +1250,8 @@ async function route(req, env, url, u, ctx) {
   }
   if (p === '/mposts/feed' && M === 'GET') {
     const lim = Math.min(60, Number(url.searchParams.get('limit') || 30)); const before = url.searchParams.get('before') || '9999';
-    const rows = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.deleted = 0 AND m.created_at < ?2 AND m.created_at <= ?3 ORDER BY m.created_at DESC LIMIT ?1`).bind(lim, before, now()).all()).results;
+    const kindQ = ['image', 'reel', 'thought', 'review'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : '';
+    const rows = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.deleted = 0 AND m.created_at < ?2 AND m.created_at <= ?3${kindQ ? ' AND m.kind = ?4' : ''} ORDER BY m.created_at DESC LIMIT ?1`).bind(...(kindQ ? [lim, before, now(), kindQ] : [lim, before, now()])).all()).results;
     const ev = await evSet(rows.map(r => 'mp:' + r.id));
     return { posts: rows.map(r => postOut(r, ev)) };
   }
@@ -1239,14 +1261,14 @@ async function route(req, env, url, u, ctx) {
   }
   if (p === '/mposts' && M === 'POST') {
     need(u, 'verified'); allowed(u, 'post'); await rate(env, 'mpost:' + u.id, 40);
-    const b = await body(16e6);
+    const b = await body(30e6);
     const kind = ['image', 'reel', 'thought', 'review'].includes(b.kind) ? b.kind : 'thought';
     const caption = clip(b.caption, 2200).trim();
     if (screenText(caption) || screenText(b.paperTitle)) fail(400, 'Possible patient identifiers found. Remove them before posting.');
     if (!b.noPatients) fail(400, 'Confirm that no patient can be identified in this post');
     const id = uid();
     const media = await normMedia(b.media, `pub/mposts/${id}`);
-    if (kind === 'image' && !media.length) fail(400, 'Add at least one image');
+    if (kind === 'image' && !media.length) fail(400, 'Add at least one photo or document');
     if (kind === 'reel' && !media.some(m => m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime)))) fail(400, 'Add a video (YouTube link or a video from your Google Drive)');
     if (kind === 'thought' && !caption) fail(400, 'Write your thought');
     if (kind === 'review' && (!b.paperKey || !caption)) fail(400, 'Pick a study and write your review');

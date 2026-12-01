@@ -116,7 +116,7 @@ function fullImagePrompt(sc) {
   const st = styleOf(S.brief.style);
   const ref = S.brief.useRef && S.brief.refStyle ? ` Match this reference look: ${S.brief.refStyle}.` : '';
   // Image models ignore 'no people' lists, so the rule is stated positively: any person is a faceless figure.
-  const person = /(person|people|man|woman|men|women|athlete|patient|doctor|nurse|player|runner|child|boy|girl|human|figure|someone|surgeon|therapist|coach)s?/i.test(sc.image_prompt)
+  const person = /\b(person|people|man|woman|men|women|athlete|patient|doctor|nurse|player|runner|child|boy|girl|human|figure|someone|surgeon|therapist|coach)s?\b/i.test(sc.image_prompt)
     ? ' Any human figure is a faceless smooth mannequin or a silhouette seen from behind, face not visible.' : '';
   return `${sc.image_prompt}.${person} Style: ${st.p}.${ref} Composition for ${fmtOf(S.brief.format).aspect} frame. Avoid: ${NEG}.`;
 }

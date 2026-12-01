@@ -10,8 +10,17 @@ import { toggleLike, refreshLikeCounts } from './feed.js';
 
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
+// Documents: only strong patient identifiers block (papers are full of ordinary dates and author phone numbers).
+const PATIENT_DOC = [/\b\d{4}\s\d{4}\s\d{4}\b/, /\b(MRN|UHID|IP ?No\.?|OPD ?No\.?|Hospital ?No\.?)\s*[:#]?\s*\d/i];
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/];
-const KIND = { image: 'Post', reel: 'Reel', thought: 'Thought', review: 'Study review' };
+const KIND = { image: 'Post', reel: 'Reel', thought: 'Thought & idea', review: 'Study review' };
+const DOC_ICON = m => /pdf/.test(m) ? '📕' : /word|msword/.test(m) ? '📘' : /presentation|powerpoint/.test(m) ? '📙' : /sheet|excel|csv/.test(m) ? '📗' : /image/.test(m) ? '🖼️' : '📄';
+const fmtSize = n => !n ? '' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+export function docCard(m) {
+  const ext = (m.name || '').split('.').pop().toUpperCase().slice(0, 5);
+  return h('a', { class: 'doccard', href: m.src || '#', target: '_blank', rel: 'noopener noreferrer', title: 'Open ' + (m.name || 'document') },
+    h('span', { class: 'doc-ic' }, DOC_ICON(m.mime || '')), h('span', { class: 'doc-t' }, h('b', {}, m.name || 'Document'), h('span', { class: 'meta' }, [ext, fmtSize(m.size)].filter(Boolean).join(' · '))), h('span', { class: 'doc-go' }, 'Open ↗'));
+}
 const avatarSrc = a => !a ? null : a.startsWith('drive:') ? driveImage(a.slice(6), 400) : a;
 function avatarEl(p, cls = 'av xl') { const s = avatarSrc(p.avatar); return s ? h('img', { class: cls + ' avimg', src: s, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: cls }, initials(p.name)); }
 
@@ -31,6 +40,7 @@ export function mediaEl(m, { thumb = false } = {}) {
     if (/^image\//.test(m.mime)) return h('img', { src: driveImage(m.id, thumb ? 600 : 1600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
     return h('a', { class: 'btn small ghost', href: driveOpen(m.id), target: '_blank', rel: 'noopener noreferrer' }, `Open ${m.name || 'file'} ↗`);
   }
+  if (m.type === 'file') return docCard(m);
   if (m.type === 'youtube') return thumb ? h('img', { src: `https://i.ytimg.com/vi/${m.id}/hqdefault.jpg`, alt: '', loading: 'lazy' }) : h('iframe', { src: `https://www.youtube-nocookie.com/embed/${m.id}`, allow: 'fullscreen; picture-in-picture', allowfullscreen: true, title: 'Video', loading: 'lazy' });
   return h('span', {});
 }
@@ -190,9 +200,9 @@ async function compress(file, max = 1600, q = 0.85) {
     return d;
   } finally { URL.revokeObjectURL(url); }
 }
-export function createPost(onDone) {
+export function createPost(onDone, preset = 'image') {
   if (!requireVerified('post')) return;
-  let kind = 'image', rating = 0, paper = null;
+  let kind = KIND[preset] ? preset : 'image', rating = 0, paper = null;
   const media = [];
   const seg = h('div', { class: 'seg' });
   const body = h('div', { class: 'cp-body' });
@@ -204,7 +214,7 @@ export function createPost(onDone) {
   const consent = h('input', { type: 'checkbox' });
   const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule (optional)' });
   const status = h('div', { class: 'meta' });
-  const drawMedia = () => preview.replaceChildren(...media.map((m, i) => h('div', { class: 'cp-thumb' }, m.preview ? h('img', { src: m.preview, alt: '' }) : mediaEl(m, { thumb: true }), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Remove', onclick: () => { media.splice(i, 1); drawMedia(); } }, icon('close', 12)))));
+  const drawMedia = () => preview.replaceChildren(...media.map((m, i) => h('div', { class: 'cp-thumb' + (m.type === 'file' ? ' doc' : '') }, m.preview ? h('img', { src: m.preview, alt: '' }) : m.type === 'file' ? h('span', { class: 'cp-docthumb' }, h('span', {}, DOC_ICON(m.mime)), h('small', {}, m.name)) : mediaEl(m, { thumb: true }), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Remove', onclick: () => { media.splice(i, 1); drawMedia(); } }, icon('close', 12)))));
   const imgIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
     for (const f of imgIn.files) { if (media.length >= 10) break; try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); } catch { toast(`Could not read ${f.name}`); } }
     imgIn.value = ''; drawMedia();
@@ -217,6 +227,27 @@ export function createPost(onDone) {
     }
     status.textContent = ''; driveIn.value = ''; drawMedia();
   } });
+  // Documents: PDF, Word, PowerPoint, Excel, CSV, text, images (up to 10 MB each). PDFs are checked for patient details.
+  const docIn = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,image/*', multiple: true, hidden: true, onchange: () => addDocs([...docIn.files]) });
+  async function addDocs(files) {
+    for (const f of files) {
+      if (media.length >= 10) { toast('Up to 10 attachments'); break; }
+      if (f.size > 10e6) { toast(`${f.name} is over 10 MB. Share large files through your Google Drive instead.`); continue; }
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        try { status.textContent = `Checking ${f.name} for patient details…`; const text = (await pdfLines(f)).join(' '); if (PATIENT_DOC.some(re => re.test(text))) { toast(`${f.name} looks like it contains patient details. Remove them before sharing.`); status.textContent = ''; continue; } } catch { /* unreadable PDF: the consent box still applies */ }
+      }
+      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+      const mime = f.type || ({ pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain' }[(f.name.split('.').pop() || '').toLowerCase()] || '');
+      if (/^image\//.test(mime) && kind === 'image') { try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); continue; } catch { /* fall through as a file */ } }
+      media.push({ type: 'file', dataUrl: dataUrl.replace(/^data:[^;]*;/, `data:${mime};`), name: f.name, mime, size: f.size });
+    }
+    status.textContent = ''; docIn.value = ''; drawMedia();
+  }
+  const drop = h('div', { class: 'cp-drop', tabindex: 0, role: 'button', 'aria-label': 'Attach files', onclick: () => docIn.click(), onkeydown: e => { if (e.key === 'Enter') docIn.click(); } },
+    h('b', {}, '📎 Attach files'), h('span', { class: 'meta' }, 'PDF, Word, PowerPoint, Excel, CSV, text or images · up to 10 MB each · drag and drop here'));
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); addDocs([...e.dataTransfer.files]); });
   const yt = h('input', { type: 'url', placeholder: 'YouTube link (videos and Shorts)' });
   const paperIn = h('input', { type: 'text', placeholder: 'Study: PMCID, DOI or PMID (e.g. PMC13789448)' });
   const paperBox = h('div', { class: 'meta' });
@@ -232,8 +263,8 @@ export function createPost(onDone) {
       kind === 'review' ? h('div', { class: 'cp-review' }, h('div', { class: 'row' }, paperIn, h('button', { class: 'btn small', type: 'button', onclick: async () => {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
-      preview, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),
-      h('div', { class: 'grid2' }, music, musicTitle));
+      preview, drop, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),
+      h('details', { class: 'cp-more' }, h('summary', {}, 'More: music and scheduling'), h('div', { class: 'grid2' }, music, musicTitle), h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when)));
     drawMedia();
   }
   drawBody();
@@ -249,7 +280,7 @@ export function createPost(onDone) {
       toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
-  const close = sheet('New post', seg, body, imgIn, driveIn, h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when), status,
+  const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, driveIn, docIn, status,
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
 }
@@ -443,7 +474,8 @@ export function memberPostCard(x) {
   return h('article', { class: 'pcard mpcard' },
     h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}` }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null, h('div', { class: 'meta' }, `${KIND[x.kind]} · ${new Date(x.at).toLocaleDateString()}`)),
       x.ev ? h('span', { class: 'evmark inline', title: 'Verified & liked by Evidara' }, 'EV') : null),
-    x.media.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(x.media[0], { thumb: x.media[0].type !== 'image' })) : null,
+    (() => { const vis = x.media.filter(m => m.type !== 'file'); return vis.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(vis[0], { thumb: vis[0].type !== 'image' })) : null; })(),
+    (() => { const docs = x.media.filter(m => m.type === 'file'); return docs.length ? h('div', { class: 'mp-docs' }, ...docs.slice(0, 4).map(docCard), docs.length > 4 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openPost(x.id) }, `+${docs.length - 4} more files`) : null) : null; })(),
     x.kind === 'review' ? h('div', { class: 'pv-review' }, h('span', { class: 'stars' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), ' ', x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}` }, x.paperTitle || x.paperKey) : null) : null,
     x.caption ? h('p', { class: 'pblurb' }, linkify(x.caption.slice(0, 400))) : null,
     x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,

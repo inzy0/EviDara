@@ -173,6 +173,9 @@ export const FEEDS = [
   { id: 'plos', name: 'PLOS', how: 'PLOS journals (PLOS One, PLOS Medicine and more): every article CC BY, newest first' },
   { id: 'crossref', name: 'Crossref CC BY', how: 'Crossref journal articles published under CC BY 4.0 (so every one is open), newest first' },
   { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
+  { id: 'c-post', name: 'Posts', how: 'Community posts: photos, PDFs and documents shared by verified members' },
+  { id: 'c-reel', name: 'Reels', how: 'Community reels: short videos from verified members' },
+  { id: 'c-thought', name: 'Thoughts & ideas', how: 'Community thoughts and ideas: questions, hypotheses and reflections from verified members' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
 ];
@@ -287,7 +290,10 @@ export async function explore() {
     });
   };
   addEventListener('evd:feedtab', e => { if (!document.body.contains(list)) return; st.tab = e.detail; save(); drawTabs(); drawStories(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-  center.append(searchRow, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
+  const commStrip = h('div', { class: 'comm-strip', role: 'navigation', 'aria-label': 'Community' }, ...[['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
+    h('button', { type: 'button', class: 'comm-tile comm-' + k + (st.tab === 'c-' + k ? ' on' : ''), onclick: e => { const me = e.currentTarget; st.tab = 'c-' + k; save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
+  center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
   drawFoundIn();
   paperOfTheDay(potd, st.feeds);
   communityBlock(potd, st.feeds);
@@ -305,6 +311,8 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
+      { const comm = st.tab.startsWith('c-'); hero.el.hidden = comm; potd.hidden = comm; foundIn.hidden = comm || !st.q; }
+      if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
@@ -411,6 +419,27 @@ export async function explore() {
     page++;
     done = kind === 'media' ? !r.more : (page * (kind === 'books' ? 30 : 20) >= r.total || !r.items.length);
     if (kind === 'pubmed') refreshLikeCounts(list);
+  }
+  // Community areas: one for posts (photos + documents), one for reels, one for thoughts & ideas.
+  const COMM = {
+    post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
+    reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reels' },
+    thought: { kind: 'thought', icon: '💡', title: 'Thoughts & ideas', sub: 'Questions, hypotheses, reflections and research ideas', cta: '+ Share a thought or idea', layout: 'text' },
+  };
+  async function loadCommunity(which, my) {
+    done = true;
+    const c = COMM[which];
+    const { createPost, memberPostCard } = await import('./profiledash.js');
+    const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, c.icon), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (!online()) { toast('Posting needs Evidara accounts'); return; } createPost(() => load(true), c.kind); } }, c.cta));
+    if (!online()) { list.replaceChildren(head, h('div', { class: 'empty' }, 'Community posts appear when Evidara accounts are connected.')); status.textContent = ''; return; }
+    let ps = [];
+    try { ps = (await api(`/mposts/feed?limit=48&kind=${c.kind}`)).posts || []; } catch (e) { if (my !== gen) return; list.replaceChildren(head, h('div', { class: 'empty' }, `Could not load: ${e.message}`)); return; }
+    if (my !== gen) return;
+    status.textContent = '';
+    head.querySelector('p').textContent = `${c.sub} · ${ps.length} recent`;
+    list.replaceChildren(head, ps.length ? h('div', { class: 'comm-list comm-' + c.layout }, ...ps.map(memberPostCard)) : h('div', { class: 'empty' }, `No ${c.title.toLowerCase()} yet. Be the first: ${c.cta.replace('+ ', '')}.`));
+    refreshLikeCounts(list);
   }
   async function loadLocal(kind, my) {
     done = true;
