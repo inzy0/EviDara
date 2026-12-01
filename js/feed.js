@@ -290,8 +290,10 @@ export async function explore() {
     });
   };
   addEventListener('evd:feedtab', e => { if (!document.body.contains(list)) return; st.tab = e.detail; save(); drawTabs(); drawStories(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-  const commStrip = h('div', { class: 'comm-strip', role: 'navigation', 'aria-label': 'Community' }, ...[['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
-    h('button', { type: 'button', class: 'comm-tile comm-' + k + (st.tab === 'c-' + k ? ' on' : ''), onclick: e => { const me = e.currentTarget; st.tab = 'c-' + k; save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+  // Four doors: research papers (every database) and the three community areas.
+  let lastPaperTab = st.tab.startsWith('c-') ? 'foryou' : st.tab;
+  const commStrip = h('div', { class: 'comm-strip', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
+    h('button', { type: 'button', class: 'comm-tile comm-' + k + ((k === 'papers' ? !st.tab.startsWith('c-') : st.tab === 'c-' + k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!st.tab.startsWith('c-')) lastPaperTab = st.tab; st.tab = k === 'papers' ? (lastPaperTab || 'foryou') : 'c-' + k; save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
   drawFoundIn();
@@ -311,7 +313,8 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      { const comm = st.tab.startsWith('c-'); hero.el.hidden = comm; potd.hidden = comm; foundIn.hidden = comm || !st.q; }
+      { const comm = st.tab.startsWith('c-'); hero.el.hidden = comm; potd.hidden = comm; foundIn.hidden = comm || !st.q;
+        commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }

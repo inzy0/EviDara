@@ -1748,3 +1748,12 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .cp-more { margin: 8px 0; } .cp-more summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 760px) { .comm-strip { grid-template-columns: 1fr; } .comm-tile { padding: 10px 12px; } .comm-head .btn { margin-left: 0; width: 100%; } }
 .mp-docs { display: grid; gap: 8px; margin: 8px 0; }
+
+.comm-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.comm-papers .comm-ic { background: rgba(46,194,126,.22); }
+@media (max-width: 1100px) { .comm-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .comm-strip { grid-template-columns: 1fr; } }
+/* four section tiles: one row when the feed column is wide, 2 x 2 when it is narrow */
+.cols > .center { container-type: inline-size; }
+@container (max-width: 880px) { .comm-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 460px) { .comm-strip { grid-template-columns: 1fr; } }
