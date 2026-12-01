@@ -27,6 +27,32 @@ const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toS
 // model calls fail with code 4006; Studio routes report that plainly instead of "busy".
 const ALLOWANCE = e => /4006|daily free allocation/i.test(String(e?.message || e));
 const allowanceFail = () => fail(429, "Today's free AI allowance for Evidara is used up. It resets at 05:30 IST. Your script, prompt pack and the in-browser video still work.");
+// Open-source text models, tried in order until one answers: Llama 3.3 70B on Cloudflare Workers AI (free daily
+// allowance), then the same open model on Groq (GROQ_API_KEY, free tier) and on OpenRouter's free models
+// (OPENROUTER_API_KEY). Keys are the owner's own Cloudflare secrets and optional; without them only Workers AI is used.
+// Returns { response, usage, _label }. Throws the last error when every engine fails.
+async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 }) {
+  let last = null;
+  if (env.AI) {
+    try { const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages, max_tokens, temperature }); if (out?.response) return { ...out, _label: 'Llama 3.3 70B (Meta, open-source, via Cloudflare Workers AI, free)' }; }
+    catch (e) { last = e; }
+  }
+  const openai = async (url, key, model, label, extra = {}) => {
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens, temperature }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${label}: ${r.status} ${String(j?.error?.message || '').slice(0, 160)}`);
+    const text = j?.choices?.[0]?.message?.content || '';
+    if (!text) throw new Error(`${label}: empty answer`);
+    return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
+  };
+  if (env.GROQ_API_KEY) {
+    try { return await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', 'Llama 3.3 70B (Meta, open-source, via Groq, free tier)'); } catch (e) { last = e; }
+  }
+  if (env.OPENROUTER_API_KEY) {
+    try { return await openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free', 'Llama 3.3 70B (Meta, open-source, via OpenRouter, free)', { 'X-Title': 'Evidara' }); } catch (e) { last = e; }
+  }
+  throw last || new Error('No open-source AI engine is configured');
+}
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 const screenText = t => PATIENT.some(re => re.test(String(t || '')));
 function checkChar(body) { let sum = 0, f = 2; for (let i = body.length - 1; i >= 0; i--) { let a = f * ALPHA.indexOf(body[i]); a = Math.floor(a / 32) + (a % 32); sum += a; f = f === 2 ? 1 : 2; } return ALPHA[(32 - (sum % 32)) % 32]; }
@@ -263,7 +289,7 @@ async function route(req, env, url, u, ctx) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, claude: !!env.ANTHROPIC_API_KEY, claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // Europe PMC relay with a shared cache: Europe PMC can take 20-60 s per request, so a paper's full text is kept
   // for 7 days and feed searches for 15 minutes; after the first reader, everyone gets it from Cloudflare's cache.
@@ -371,7 +397,7 @@ async function route(req, env, url, u, ctx) {
         // it is told to translate only. M2M100 is the fallback if the large model is unavailable.
         let en = '';
         try {
-          const r = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [
+          const r = await runLlama(env, { messages: [
             { role: 'system', content: `You are a professional medical translator. Translate the user's text from ${TR_NAMES[from] || from} into English. Output ONLY the English translation: no notes, no quotes, no explanations. Keep every number, unit, statistic, abbreviation and reference marker exactly as written. Use standard English medical terminology. Do not add, remove or summarise anything.` },
             { role: 'user', content: pc }], max_tokens: Math.min(2000, Math.ceil(pc.length / 2) + 200), temperature: 0 });
           en = String(r?.response || '').trim().replace(/^(here is|here's) the (english )?translation:?\s*/i, '');
@@ -1257,7 +1283,7 @@ async function route(req, env, url, u, ctx) {
   // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Evidara AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
     const b = await body(90000);
     const question = clip(b.question, 800).trim();
     if (question.length < 8) fail(400, 'Ask a full question');
@@ -1333,11 +1359,11 @@ async function route(req, env, url, u, ctx) {
       }
     }
     // 2) Free engine: Llama 3.3 70B on Cloudflare Workers AI
-    if (!answer && env.AI) {
+    if (!answer && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
-        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+        const out = await runLlama(env, {
           messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
-        answer = String(out?.response || '').trim(); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)'; engine = 'workers-ai';
+        answer = String(out?.response || '').trim(); model = out?._label || 'Llama 3.3 70B (open-source)'; engine = 'workers-ai';
         usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
@@ -1354,7 +1380,7 @@ async function route(req, env, url, u, ctx) {
   // site checks every citation, number and quotation on its side before showing or speaking anything.
   if (p === '/ai/nb' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Notebook AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Notebook AI is not switched on yet.');
     const b = await body(260000);
     const task = String(b.task || '');
     const prm = b.params && typeof b.params === 'object' ? b.params : {};
@@ -1445,10 +1471,10 @@ async function route(req, env, url, u, ctx) {
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
     }
-    if (!text && env.AI) {
+    if (!text && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
-        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: T.sys + '\n\n' + sourcesBlock }, ...convo], max_tokens: T.max, temperature: task === 'dialogue' || task === 'join' ? 0.55 : 0.2 });
-        text = String(out?.response || '').trim(); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)'; engine = 'workers-ai';
+        const out = await runLlama(env, { messages: [{ role: 'system', content: T.sys + '\n\n' + sourcesBlock }, ...convo], max_tokens: T.max, temperature: task === 'dialogue' || task === 'join' ? 0.55 : 0.2 });
+        text = String(out?.response || '').trim(); model = out?._label || 'Llama 3.3 70B (open-source)'; engine = 'workers-ai';
         usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
@@ -1462,7 +1488,7 @@ async function route(req, env, url, u, ctx) {
   // voice direction, music prompt, caption, hashtags. Grounded in the source text the member sends (a paper's verbatim
   // sentences, their notes); numbers must be copied from it. Claude first when switched on, else the free Workers AI model.
   if (p === '/ai/studio' && M === 'POST') {
-    if (!env.ANTHROPIC_API_KEY && !env.AI) fail(503, 'Studio AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Studio AI is not switched on yet.');
     const b = await body(60000);
     const brief = b.brief && typeof b.brief === 'object' ? b.brief : {};
     const s = k => clip(String(brief[k] ?? ''), 600).trim();
@@ -1485,8 +1511,8 @@ async function route(req, env, url, u, ctx) {
         'Remove overclaiming words (cure, miracle, guaranteed, breakthrough, proven, secret, instant, detox). Keep the meaning, length and spoken tone. Output ONLY JSON: {"scenes":[{"n":number,"narration":string,"on_screen":string}]} for the same scene numbers.';
       const fuser = `SCENES TO FIX:\n${JSON.stringify(items)}${source ? `\n\nSOURCE:\n${source}` : ''}`;
       let fixed = null;
-      for (let i = 0; !fixed && env.AI && i < 2; i++) {
-        try { const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: fsys }, { role: 'user', content: fuser }], max_tokens: 1800, temperature: 0.2 });
+      for (let i = 0; !fixed && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
+        try { const out = await runLlama(env, { messages: [{ role: 'system', content: fsys }, { role: 'user', content: fuser }], max_tokens: 1800, temperature: 0.2 });
           const m = String(out?.response || '').match(/\{[\s\S]*\}/); const j = m ? JSON.parse(m[0]) : null; if (Array.isArray(j?.scenes)) fixed = j.scenes; } catch (e) { if (ALLOWANCE(e)) allowanceFail(); }
       }
       if (!fixed) fail(503, 'Could not fix the scenes right now. Edit them by hand.');
@@ -1525,10 +1551,10 @@ async function route(req, env, url, u, ctx) {
         if (r.stop_reason !== 'refusal') { plan = parse(r.content.filter(c => c.type === 'text').map(c => c.text).join('')); model = r.model || claudeModel; }
       } catch (e) { globalThis.__claudeLastError = String(e?.message || e); }
     }
-    for (let i = 0; !plan && env.AI && i < 2; i++) {
+    for (let i = 0; !plan && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
       try {
-        const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
-        plan = parse(out?.response); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)';
+        const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
+        plan = parse(out?.response); model = out?._label || 'Llama 3.3 70B (open-source)';
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); if (ALLOWANCE(e)) break; }
     }
     if (!plan && ALLOWANCE(globalThis.__freeLastError)) allowanceFail();

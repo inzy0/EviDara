@@ -272,10 +272,13 @@ export async function explore() {
     const chips = new Map();
     foundIn.hidden = false;
     followB.repaint();
+    const A0 = await import('./api.js');
+    const allB = h('button', { type: 'button', class: 'fchip allchip' + (st.tab === 'everything' ? ' on' : ''), title: 'One merged list from every database at once, the same study shown only once', onclick: () => { st.tab = 'everything'; save(); drawTabs(); drawStories(); load(true); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      h('b', {}, '⚡'), ` Search all ${A0.ALL_SOURCES.length} databases together`);
     foundIn.replaceChildren(followB, h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
       const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
       chips.set(db.id, c); return c;
-    }));
+    }), allB);
     databaseCounts(st.q, (db, n) => {
       if (my !== foundGen) return;
       const c = chips.get(db.id); if (!c) return;

@@ -1665,3 +1665,6 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .absblock > summary::before, .fullread > summary::before { content: '▸'; transition: transform .2s; }
 .absblock[open] > summary::before, .fullread[open] > summary::before { transform: rotate(90deg); }
 .absblock > summary h3, .fullread > summary h3 { margin: 0; }
+
+.fchip.allchip { background: var(--accent, #ff6a3d); color: #fff; border-color: var(--accent, #ff6a3d); font-weight: 700; }
+.fchip.allchip b { color: #fff; }
