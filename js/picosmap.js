@@ -40,8 +40,17 @@ const CMP_NAMES = new Set(['Placebos', 'Placebo Effect', 'Sham', 'Standard of Ca
 const GENERIC = new Set(['Time Factors', 'Follow-Up Studies', 'Reproducibility of Results', 'Contrast Media', 'Sensitivity and Specificity', 'Surveys and Questionnaires', 'Data Collection', 'Pilot Projects', 'Feasibility Studies', 'Research Design']);
 const SKIP = new Set(['Humans', 'Animals', 'Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool']);
 const POP_CHECK = new Set(['Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool', 'Animals']);
-let CATS = null;
-async function cats() { if (!CATS) CATS = (await (await fetch('data/mesh_cats.json')).json()).cats; return CATS; }
+// Full MeSH 2026 hierarchy (data/mesh_tree.json): names, tree numbers, and the 2-level categories used for branches.
+let CATS = null, TREE = null, TN2UI = null;
+async function cats() {
+  if (TREE) return CATS;
+  const j = await (await fetch('data/mesh_tree.json')).json();
+  TREE = j.d; TN2UI = {}; CATS = {};
+  for (const [ui, [, tns]] of Object.entries(TREE)) { const list = tns ? tns.split('|') : []; for (const t of list) TN2UI[t] = ui; CATS[ui] = [...new Set(list.map(t => t.split('.').slice(0, 2).join('.')))].join('|'); }
+  return CATS;
+}
+const nameOf = ui => TREE?.[ui]?.[0] || ui;
+const treesOf = ui => (TREE?.[ui]?.[1] || '').split('|').filter(Boolean);
 
 function sectorOf(ui, name) {
   if (POP_CHECK.has(name)) return 'P';
@@ -62,30 +71,66 @@ function sectorOf(ui, name) {
 }
 
 // --------------------------------------------------------------------------------------------- data --
-async function fetchRecords(query, onStep) {
-  const { euFetch } = await import('./moresrc.js');
-  const term = encodeURIComponent(query);
-  const cnt = async extra => +((await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term=${encodeURIComponent(`(${query})${extra}`)}`)).json()).esearchresult?.count || 0);
-  onStep('Counting all PubMed studies on this condition…');
-  const s = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=500&sort=relevance&term=${term}`)).json();
-  const total = +(s.esearchresult?.count || 0), ids = s.esearchresult?.idlist || [];
-  const exact = { total, rct: await cnt(' AND randomized controlled trial[pt]'), sr: await cnt(' AND (systematic review[pt] OR meta-analysis[pt])'), recent: await cnt(` AND ${NOW - 2}:${NOW}[dp]`) };
-  const recs = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    onStep(`Reading study records ${i + 1}-${Math.min(ids.length, i + 100)} of ${ids.length}…`);
-    const xml = await (await euFetch(`${EU}/efetch.fcgi?db=pubmed&retmode=xml&id=${ids.slice(i, i + 100).join(',')}`, 40000)).text();
-    const doc = new DOMParser().parseFromString(xml, 'text/xml');
-    for (const pa of doc.querySelectorAll('PubmedArticle')) {
-      const t = sel => pa.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim() || '';
-      const year = +(t('Article Journal JournalIssue PubDate Year') || (t('Article Journal JournalIssue PubDate MedlineDate').match(/\d{4}/) || [0])[0]) || 0;
-      const abs = [...pa.querySelectorAll('Abstract AbstractText')].map(a => ({ label: a.getAttribute('Label') || a.getAttribute('NlmCategory') || '', text: a.textContent.replace(/\s+/g, ' ').trim() }));
-      recs.push({ pmid: t('MedlineCitation > PMID'), title: t('ArticleTitle'), journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
-        pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()),
-        mesh: [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => ({ ui: d.getAttribute('UI'), name: d.textContent.trim(), major: d.getAttribute('MajorTopicYN') === 'Y' })), abs });
+const CUE_SCAN = {
+  findings: /\b(conclusion|we found|results (show|suggest|indicate)|was associated with|were associated with|significantly (improved|reduced|increased|decreased|lower|higher)|is effective|was effective|evidence (suggests|supports|indicates))/i,
+  limits: /\b(limitation|limited by|small sample|interpret(ed)? with caution|risk of bias|low (quality|certainty)|heterogeneity|lack of (high-quality|randomi[sz]ed|controlled)|few (studies|trials))/i,
+  future: /\b(future (research|studies|trials)|further (research|studies|investigation|trials)|warrant|needed to (confirm|determine|establish|clarify)|should (investigate|examine|explore|be investigated)|more (research|studies|high-quality))/i,
+};
+// One PubMed record, understood and kept small: headings (UI + major flag), design, year, and up to two verbatim
+// sentences each for what was found, the stated limitations and the future research called for.
+function understand(pa) {
+  const t = sel => pa.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim() || '';
+  const year = +(t('Article Journal JournalIssue PubDate Year') || (t('Article Journal JournalIssue PubDate MedlineDate').match(/\d{4}/) || [0])[0]) || 0;
+  const q = { findings: [], limits: [], future: [] };
+  for (const a of pa.querySelectorAll('Abstract AbstractText')) {
+    const label = (a.getAttribute('Label') || a.getAttribute('NlmCategory') || '').toLowerCase();
+    for (const x of a.textContent.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+      if (x.length < 40 || x.length > 420) continue;
+      for (const k of Object.keys(q)) if (q[k].length < 2 && CUE_SCAN[k].test(x) && (k !== 'findings' || !label || /conclu|result|finding|interpret/.test(label))) q[k].push(x);
     }
   }
-  return { exact, recs };
+  return { pmid: t('MedlineCitation > PMID'), title: t('ArticleTitle').slice(0, 300), journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
+    pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()).filter(x => DESIGN_PT[x]),
+    m: [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => [d.getAttribute('UI'), d.getAttribute('MajorTopicYN') === 'Y' ? 1 : 0]), q };
 }
+async function esCount(euFetch, term) { return +((await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term=${encodeURIComponent(term)}`)).json()).esearchresult?.count || 0); }
+// PubMed lists at most 10,000 records per search, so big topics are split into publication-year ranges.
+async function slices(euFetch, query, lo, hi) {
+  const c = await esCount(euFetch, `(${query}) AND ${lo}:${hi}[dp]`);
+  if (!c) return [];
+  if (c <= 9500 || hi <= lo) return [[lo, hi, c]];
+  const mid = Math.floor((lo + hi) / 2);
+  return [...await slices(euFetch, query, lo, mid), ...await slices(euFetch, query, mid + 1, hi)];
+}
+async function scanAll(query, { cap = 20000, since = '', onStep = () => {}, stop = () => false, onBatch = () => {} } = {}) {
+  const { euFetch } = await import('./moresrc.js');
+  const q = since ? `(${query}) AND ("${since}"[EDAT] : "3000"[EDAT])` : query;
+  onStep('Counting every PubMed study on this topic…');
+  const exact = { total: await esCount(euFetch, query), rct: await esCount(euFetch, `(${query}) AND randomized controlled trial[pt]`), sr: await esCount(euFetch, `(${query}) AND (systematic review[pt] OR meta-analysis[pt])`), recent: await esCount(euFetch, `(${query}) AND ${NOW - 2}:${NOW}[dp]`) };
+  const parts = await slices(euFetch, q, 1800, NOW + 1);
+  const todo = parts.reduce((a, x) => a + x[2], 0), recs = [];
+  for (const [lo, hi] of parts.sort((a, b) => b[0] - a[0])) {
+    const es = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&usehistory=y&term=${encodeURIComponent(`(${q}) AND ${lo}:${hi}[dp]`)}`)).json();
+    const { webenv, querykey, count } = es.esearchresult || {};
+    for (let start = 0; start < +count; start += 200) {
+      if (stop() || recs.length >= cap) return { exact, recs, todo, capped: recs.length >= cap, stopped: stop() };
+      onStep(`Scanning and understanding studies: ${recs.length.toLocaleString()} of ${Math.min(todo, cap).toLocaleString()} read (${lo}-${hi})…`, recs.length / Math.min(todo, cap));
+      const xml = await (await euFetch(`${EU}/efetch.fcgi?db=pubmed&retmode=xml&query_key=${querykey}&WebEnv=${encodeURIComponent(webenv)}&retstart=${start}&retmax=200`, 60000)).text();
+      const doc = new DOMParser().parseFromString(xml, 'text/xml');
+      for (const pa of doc.querySelectorAll('PubmedArticle')) recs.push(understand(pa));
+      onBatch(recs);
+    }
+  }
+  return { exact, recs, todo, capped: false, stopped: false };
+}
+// Saved topics (this browser): the understood records, so the map reopens instantly and updates only add new studies.
+const topicKey = qy => 'pm:' + qy.trim().toLowerCase();
+async function saveTopic(t) { const { idb } = await import('./idb.js'); return idb.set(topicKey(t.query), t); }
+async function loadTopic(qy) { const { idb } = await import('./idb.js'); return idb.get(topicKey(qy)); }
+async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
+async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
+// runtime shape used by the views
+const hydrate = recs => recs.map(r => ({ ...r, mesh: (r.m || []).map(([ui, mj]) => ({ ui, name: nameOf(ui), major: !!mj })) }));
 
 function build(query, recs, yearCap = 9999) {
   const R = recs.filter(r => !r.year || r.year <= yearCap);
@@ -132,17 +177,31 @@ const CUE = {
 };
 function quotes(recs, kind, max = 12) {
   const out = []; const seen = new Set();
-  for (const r of recs) {
-    for (const a of r.abs) {
-      if (kind === 'findings' && !/conclu|result|finding|interpret/i.test(a.label) && a.label) continue;
-      for (const s of a.text.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
-        if (s.length < 40 || s.length > 420 || !CUE[kind].test(s)) continue;
-        const k = s.slice(0, 80).toLowerCase(); if (seen.has(k)) continue; seen.add(k);
-        out.push({ s, r }); if (out.length >= max) return out;
-      }
+  for (const r of recs) for (const x of (r.q?.[kind] || [])) { const k = x.slice(0, 80).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push({ s: x, r }); if (out.length >= max) return out; }
+  return out;
+}
+
+// Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise
+// Therapy -> Physical Therapy Modalities -> Therapeutics), each node counting distinct studies.
+const ROOTS = { P: ['M01'], I: ['E02', 'E04', 'E03', 'E07', 'D27', 'D26'], C: [], O: ['G', 'C23', 'F01', 'F02', 'E01.789', 'N06'], S: ['E05.318', 'N05.715', 'V'], T: ['A'], M: ['E01', 'E05', 'L01'], X: ['I0', 'N02', 'N03', 'N04', 'Z01'], L: ['C'] };
+function umbrella(R, core, qWords, isRct, isSr) {
+  const root = { id: 'root', name: '', n: R.length, kids: new Map(), rct: R.filter(isRct).length, sr: R.filter(isSr).length, recent: R.filter(r => r.year >= NOW - 2).length, sample: [] };
+  for (const sc of SECTORS) root.kids.set(sc.id, { id: sc.id, sec: sc.id, name: sc.name, n: 0, rct: 0, sr: 0, recent: 0, kids: new Map(), sample: [] });
+  const bump = (node, r) => { node.n++; if (isRct(r)) node.rct++; if (isSr(r)) node.sr++; if (r.year >= NOW - 2) node.recent++; if (node.sample.length < 30) node.sample.push(r); };
+  for (const r of R) {
+    const touched = new Set();
+    const touch = (path, sec) => { let node = root.kids.get(sec); if (!touched.has(sec)) { touched.add(sec); bump(node, r); }
+      for (const [id, name, tn] of path) { let k = node.kids.get(id); if (!k) { k = { id, sec, tn, name, n: 0, rct: 0, sr: 0, recent: 0, kids: new Map(), sample: [] }; node.kids.set(id, k); } if (!touched.has(sec + id)) { touched.add(sec + id); bump(k, r); } node = k; } };
+    for (const p of r.pt) touch([['pt:' + p, DESIGN_PT[p]]], 'S');
+    for (const m of r.mesh) {
+      if (core.includes(m.name) || qWords.some(w => m.name.toLowerCase() === w)) continue;
+      const sec = sectorOf(m.ui, m.name); if (!sec || (sec !== 'P' && SKIP.has(m.name))) continue;
+      const tns = treesOf(m.ui).filter(t => ROOTS[sec].some(rt => t.startsWith(rt)) && !(sec === 'L' && t.startsWith('C23')));
+      if (!tns.length) { touch([['syn:' + m.ui, m.name]], sec); continue; }
+      for (const tn of tns) { const parts = tn.split('.'); const path = []; for (let i = 1; i <= parts.length; i++) { const t = parts.slice(0, i).join('.'); path.push([t, TN2UI[t] ? nameOf(TN2UI[t]) : t, t]); } touch(path, sec); }
     }
   }
-  return out;
+  return root;
 }
 
 // ----------------------------------------------------------------------------------------------- view --
@@ -158,32 +217,64 @@ export async function picosMap(stage, hint, initial = '') {
       h('div', { class: 'chips' }, ...['hamstring strain injury', 'knee osteoarthritis', 'low back pain', 'anterior cruciate ligament reconstruction', 'stroke rehabilitation', 'rotator cuff tendinopathy', 'type 2 diabetes exercise'].map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => { q.value = x; run(); } }, x))),
       status),
     body));
-  let data = null, S = null, view = 'map', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null;
-  const run = async () => {
+  let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
+  const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000 (slow)']].map(([v, l]) => h('option', { value: v, selected: v === +store.get('picosCap', 20000) }, l)));
+  capSel.addEventListener('change', () => store.set('picosCap', +capSel.value));
+  const prog = h('progress', { max: 1, value: 0, hidden: true, class: 'pm-prog' });
+  const stopB = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => { stopping = true; } }, 'Stop and keep what is read');
+  const savedBox = h('div', { class: 'pm-saved' });
+  stage.querySelector('.pm-top').append(h('div', { class: 'row pm-scanrow' }, h('span', { class: 'meta' }, 'Scan'), capSel, prog, stopB), savedBox);
+  let stopping = false;
+  const drawSaved = async () => {
+    const list = await listTopics();
+    savedBox.replaceChildren(...(list.length ? [h('span', { class: 'meta' }, 'Saved maps:'), ...list.map(t => h('span', { class: 'pm-savedchip' },
+      h('button', { type: 'button', class: 'chip pick', title: `${t.n.toLocaleString()} of ${t.total.toLocaleString()} studies, scanned ${new Date(t.at).toLocaleString()}`, onclick: () => { q.value = t.query; run(); } }, `${t.query} · ${t.n.toLocaleString()}`),
+      h('button', { type: 'button', class: 'linkbtn', title: 'Delete this saved map', onclick: async () => { if (confirm(`Delete the saved map for "${t.query}"?`)) { await deleteTopic(t.query); drawSaved(); } } }, '×')))] : [h('span', { class: 'meta' }, 'Maps you build are saved in this browser and reopen instantly.')]));
+  };
+  drawSaved();
+  const finish = (query, t) => {
+    data = { query, exact: t.exact, recs: hydrate(t.recs), at: t.at, capped: t.capped, partial: t.partial };
+    yearCap = NOW; focus = null; uFocus = null;
+    const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1950, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
+    S = build(query, data.recs, yearCap); U = null;
+    const cover = data.recs.length >= t.exact.total ? 'every study' : `${data.recs.length.toLocaleString()} of them${t.partial ? ' (scan stopped early)' : t.capped ? ' (the newest ones: the scan limit was reached; raise it to read older studies too)' : ''}`;
+    status.replaceChildren(`${t.exact.total.toLocaleString()} PubMed studies on "${query}" · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}; saved ${new Date(t.at).toLocaleString()}. `,
+      h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'));
+    draw();
+  };
+  const run = async ({ update = false, rescan = false } = {}) => {
     const query = q.value.trim(); if (query.length < 3) { toast('Type a condition'); return; }
     store.set('picosQ', query); history.replaceState(null, '', `#map/picos/${encodeURIComponent(query)}`);
-    go.disabled = true; body.replaceChildren(h('div', { class: 'pm-loading' }, h('span', { class: 'spinner' }), ' Building the evidence map…'));
+    go.disabled = true;
     try {
       await cats();
-      data = await fetchRecords(query, t => { status.textContent = t; });
-      data.query = query; yearCap = NOW; focus = null;
-      const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1970, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
-      S = build(query, data.recs, yearCap);
-      status.textContent = `${data.exact.total.toLocaleString()} PubMed studies on "${query}" · ${data.exact.rct.toLocaleString()} randomised trials · ${data.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${data.exact.recent.toLocaleString()} since ${NOW - 2}. Map built from the ${data.recs.length} most relevant records.`;
-      draw();
+      const saved = rescan ? null : await loadTopic(query);
+      if (saved && !update) { finish(query, saved); go.disabled = false; return; }
+      body.replaceChildren(h('div', { class: 'pm-loading' }, h('span', { class: 'spinner' }), update ? ' Looking for new studies…' : ' Scanning every study on this topic…'));
+      stopping = false; prog.hidden = false; stopB.hidden = false; prog.value = 0;
+      const since = update && saved ? saved.at.slice(0, 10).replace(/-/g, '/') : '';
+      let lastSave = 0;
+      const res = await scanAll(query, { cap: +capSel.value, since, stop: () => stopping,
+        onStep: (t, f) => { status.textContent = t; if (f != null) prog.value = f; },
+        onBatch: async recs => { if (!update && recs.length - lastSave >= 1000) { lastSave = recs.length; await saveTopic({ query, at: new Date().toISOString(), exact: { total: 0, rct: 0, sr: 0, recent: 0 }, recs, partial: true }); } } });
+      let recs = res.recs;
+      if (update && saved) { const have = new Set(saved.recs.map(r => r.pmid)); const add = recs.filter(r => !have.has(r.pmid)); recs = [...add, ...saved.recs]; toast(`${add.length} new studies added`); }
+      const t = { query, at: new Date().toISOString(), exact: res.exact, recs, capped: res.capped, partial: res.stopped };
+      await saveTopic(t); drawSaved(); finish(query, t);
     } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, `Could not build the map: ${e.message}`)); }
-    go.disabled = false;
+    prog.hidden = true; stopB.hidden = true; go.disabled = false;
   };
-  go.onclick = run; q.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  go.onclick = () => run(); q.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
 
   function draw() {
-    const tabs = h('div', { class: 'seg' }, ...[['map', '◎ Circle map'], ['gaps', '▦ Gap matrix'], ['insights', '✦ Insights'], ['quotes', '❝ Findings, limits, future'], ['time', '📈 Timeline']].map(([k, l]) => h('button', { type: 'button', class: k === view ? 'on' : '', onclick: () => { view = k; draw(); } }, l)));
+    const tabs = h('div', { class: 'seg' }, ...[['umbrella', '☀ Umbrella map'], ['map', '◎ Circle map'], ['gaps', '▦ Gap matrix'], ['insights', '✦ Insights'], ['quotes', '❝ Findings, limits, future'], ['time', '📈 Timeline']].map(([k, l]) => h('button', { type: 'button', class: k === view ? 'on' : '', onclick: () => { view = k; draw(); } }, l)));
     const legend = h('div', { class: 'pm-legend' }, ...Object.entries(STATUS).map(([k, s]) => h('span', { class: 'pm-lg', title: s.rule }, h('i', { style: `background:${s.color}` }), s.name)), h('span', { class: 'meta' }, '· hover a colour for its rule'));
     const pane = h('div', { class: 'pm-pane' });
     body.replaceChildren(h('div', { class: 'pm-bar' }, tabs, legend), pane);
-    if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap); }
-    if (view === 'map') mapView(pane); else if (view === 'gaps') gapView(pane); else if (view === 'insights') insightView(pane); else if (view === 'quotes') quoteView(pane); else timeView(pane);
-    body.append(h('p', { class: 'meta pm-credit' }, 'Built from PubMed records and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
+    if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap); U = null; }
+    if (view === 'umbrella') umbrellaView(pane); else if (view === 'map') mapView(pane); else if (view === 'gaps') gapView(pane); else if (view === 'insights') insightView(pane); else if (view === 'quotes') quoteView(pane); else timeView(pane);
+    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning PubMed records and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
   }
 
   // ---- circle map with time, rotation, zoom and tilt ----
@@ -342,5 +433,61 @@ export async function picosMap(stage, hint, initial = '') {
     g += `<text x="40" y="${H - 10}" class="pm-ax">${a}</text><text x="${W - 20}" y="${H - 10}" class="pm-ax" text-anchor="end">${b}</text>`;
     pane.replaceChildren(h('p', { class: 'meta' }, 'Studies per year in these records: grey all, orange randomised trials, green systematic reviews / meta-analyses.'), (() => { const d = h('div', { class: 'pm-time' }); d.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`; return d; })());
   }
+  // ---- umbrella sunburst: condition -> branch -> umbrella term -> term -> sub-term; arc = share of studies ----
+  function umbrellaView(pane) {
+    if (!U) U = umbrella(S.R, S.core, data.query.toLowerCase().split(/\W+/).filter(w => w.length > 3), S.isRct, S.isSr);
+    const stack = [U];
+    const W = 1000, C = 500, R0 = 120, RW = 105, DEPTH = 3;
+    const svg = h('div', { class: 'pm-svgwrap pm-sun' }), side = h('div', { class: 'pm-side' });
+    const crumbs = h('div', { class: 'pm-crumbs' });
+    pane.replaceChildren(h('p', { class: 'meta' }, `Every study rolled up through the MeSH hierarchy. Arc size = number of studies (exact, from the ${S.R.length.toLocaleString()} scanned). Click an arc to open it; click the centre to go back up.`), crumbs, h('div', { class: 'pm-grid' }, svg, side));
+    const kidsOf = n => [...n.kids.values()].filter(k => k.n > 0).sort((a, b) => b.n - a.n);
+    const colorOf = (n, depth) => { const sc = SECTORS.find(x => x.id === n.sec); const base = sc ? sc.color : '#888'; return depth === 0 ? base : `color-mix(in srgb, ${base} ${Math.max(35, 100 - depth * 18)}%, #0b1220)`; };
+    const paint = () => {
+      const top = stack.at(-1); let g = '';
+      const arcs = [];
+      const lay = (node, a0, a1, depth) => {
+        if (depth > DEPTH) return;
+        const ks = kidsOf(node).slice(0, depth === 1 ? 40 : 24); const tot = ks.reduce((s2, k) => s2 + k.n, 0) || 1;
+        let a = a0;
+        for (const k of ks) { const span = (a1 - a0) * (k.n / tot); if (span > 0.004) { arcs.push({ k, a0: a, a1: a + span, depth }); lay(k, a, a + span, depth + 1); } a += span; }
+      };
+      lay(top, -Math.PI / 2, Math.PI * 1.5, 1);
+      const pt = (r, a) => `${(C + r * Math.cos(a)).toFixed(1)} ${(C + r * Math.sin(a)).toFixed(1)}`;
+      for (const { k, a0, a1, depth } of arcs) {
+        const r0 = R0 + (depth - 1) * RW, r1 = r0 + RW - 3, big = a1 - a0 > Math.PI ? 1 : 0;
+        const d = `M ${pt(r1, a0)} A ${r1} ${r1} 0 ${big} 1 ${pt(r1, a1)} L ${pt(r0, a1)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)} Z`;
+        g += `<path d="${d}" fill="${colorOf(k, depth - 1)}" class="pm-arc" data-id="${esc(k.sec + '|' + k.id)}"><title>${esc(k.name)}: ${k.n} studies · ${k.rct} RCTs · ${k.sr} reviews · ${k.recent} since ${NOW - 2}</title></path>`;
+        const am = (a0 + a1) / 2, rm = (r0 + r1) / 2, len = (a1 - a0) * rm;
+        if (len > 34) { const deg = (am * 180) / Math.PI; const flip = Math.cos(am) < 0; const maxc = Math.max(4, Math.floor(RW / 7.5));
+          const label = k.name.length > maxc ? k.name.slice(0, maxc - 1) + '…' : k.name;
+          g += `<text x="${(C + rm * Math.cos(am)).toFixed(1)}" y="${(C + rm * Math.sin(am)).toFixed(1)}" class="pm-al" text-anchor="middle" dominant-baseline="middle" transform="rotate(${flip ? deg + 180 : deg} ${(C + rm * Math.cos(am)).toFixed(1)} ${(C + rm * Math.sin(am)).toFixed(1)})">${esc(label)}${len > 70 ? ` · ${k.n}` : ''}</text>`; }
+      }
+      g += `<circle cx="${C}" cy="${C}" r="${R0 - 6}" class="pm-core pm-up"/><text x="${C}" y="${C - 10}" class="pm-ct" text-anchor="middle">${esc((top.name || data.query).slice(0, 24))}</text><text x="${C}" y="${C + 14}" class="pm-cn" text-anchor="middle">${top.n.toLocaleString()} studies</text>${stack.length > 1 ? `<text x="${C}" y="${C + 34}" class="pm-cs" text-anchor="middle">↑ back</text>` : ''}`;
+      svg.innerHTML = `<svg viewBox="0 0 ${W} ${W}" class="pm-svg">${g}</svg>`;
+      const byId = new Map(arcs.map(x => [x.k.sec + '|' + x.k.id, x.k]));
+      svg.querySelectorAll('.pm-arc').forEach(el => el.addEventListener('click', () => { const k = byId.get(el.dataset.id); if (!k) return; if (k.kids.size) stack.push(k); paint(); nodeSide(k); }));
+      svg.querySelector('.pm-up')?.addEventListener('click', () => { if (stack.length > 1) { stack.pop(); paint(); nodeSide(stack.at(-1)); } });
+      crumbs.replaceChildren(...stack.map((n, i) => h('button', { type: 'button', class: 'linkbtn', onclick: () => { stack.length = i + 1; paint(); nodeSide(stack.at(-1)); } }, i ? n.name : data.query)).flatMap((b, i) => i ? [' › ', b] : [b]));
+    };
+    const nodeSide = async n => {
+      const kids = kidsOf(n);
+      const st = n.id === 'root' ? null : (n.n <= 2 ? 'sparse' : n.sec === 'I' && n.rct === 0 ? 'test' : ['I', 'O', 'C', 'M', 'T'].includes(n.sec) && n.rct >= 2 && n.sr === 0 ? 'synth' : n.recent / n.n >= 0.5 ? 'emerging' : n.sr >= 1 && n.n >= 8 ? 'established' : 'growing');
+      const exactBox = h('div', { class: 'meta' });
+      side.replaceChildren(h('div', { class: 'meta' }, n.sec ? SECTORS.find(x => x.id === n.sec)?.name : 'Whole topic'), h('h3', {}, n.name || data.query),
+        h('div', { class: 'pm-stats' }, ...[['studies', n.n], ['RCTs', n.rct], ['reviews', n.sr], [`since ${NOW - 2}`, n.recent]].map(([l, v]) => h('div', {}, h('b', {}, v.toLocaleString()), h('span', {}, l)))),
+        st ? h('p', {}, h('span', { class: 'pm-tag', style: `background:${STATUS[st].color}` }, STATUS[st].name), ' ', h('span', { class: 'meta' }, STATUS[st].rule)) : null, exactBox,
+        kids.length ? h('h4', {}, `Inside (${kids.length})`) : null,
+        kids.length ? h('ol', { class: 'pm-list' }, ...kids.slice(0, 30).map(k => h('li', {}, h('button', { type: 'button', class: 'linkbtn', onclick: () => { if (k.kids.size) { stack.push(k); paint(); } nodeSide(k); } }, k.name), h('span', { class: 'meta' }, ` ${k.n.toLocaleString()} · ${k.rct} RCT · ${k.sr} rev`)))) : null,
+        h('h4', {}, 'Studies'), h('ol', { class: 'pm-list' }, ...n.sample.slice(0, 20).map(studyLink)));
+      if (n.tn && TN2UI[n.tn]) {
+        try { const { euFetch } = await import('./moresrc.js'); const nm = nameOf(TN2UI[n.tn]);
+          const c = await esCount(euFetch, `(${data.query}) AND "${nm}"[MeSH Terms]`);
+          exactBox.textContent = `Whole PubMed: ${c.toLocaleString()} studies on "${data.query}" indexed with ${nm} or anything under it.`; } catch { /* offline */ }
+      }
+    };
+    paint(); nodeSide(U);
+  }
+
   if (q.value.trim() && initial) run();
 }

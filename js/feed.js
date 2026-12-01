@@ -274,7 +274,7 @@ export async function explore() {
     followB.repaint();
     const A0 = await import('./api.js');
     const allB = h('button', { type: 'button', class: 'fchip allchip' + (st.tab === 'everything' ? ' on' : ''), title: 'One merged list from every database at once, the same study shown only once', onclick: () => { st.tab = 'everything'; save(); drawTabs(); drawStories(); load(true); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      h('b', {}, '⚡'), ` Search all ${A0.ALL_SOURCES.length} databases together`);
+      h('b', {}, '⚡'), ` All databases · all journals (${A0.ALL_SOURCES.length} together)`);
     foundIn.replaceChildren(followB, h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
       const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
       chips.set(db.id, c); return c;
@@ -292,7 +292,7 @@ export async function explore() {
   paperOfTheDay(potd, st.feeds);
   communityBlock(potd, st.feeds);
 
-  let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [], page = 0, pool = [];
+  let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [], page = 0, pool = [], deep = 1, emptyPages = 0;
   const addReelStrip = () => {
     const items = reelBuf.splice(0, 8);
     if (items.length < 3) { reelBuf.unshift(...items); return; }
@@ -357,9 +357,19 @@ export async function explore() {
         status.textContent = `${items.length.toLocaleString()} unique articles for ${query} from ${answered.size - failed.length} databases${failed.length ? ` (${failed.join(', ')} did not answer)` : ''} · duplicates merged`;
         const first = items.slice(0, Math.max(24, shown));
         list.replaceChildren(...(first.length ? first.map(allCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
-        page = first.length; done = page >= pool.length; return;
+        page = first.length; deep = 1; emptyPages = 0; done = false; return;
       }
-      const more = pool.slice(page, page + 24); page += more.length; list.append(...more.map(allCard)); done = page >= pool.length; return;
+      if (page < pool.length) { const more = pool.slice(page, page + 24); page += more.length; list.append(...more.map(allCard)); return; }
+      // Pool shown: go one page deeper in every database that can page, and add only studies not already listed.
+      const query = st.q || st.feeds.map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
+      deep++; status.textContent = `Loading page ${deep} from ${A.PAGED_SOURCES.length} databases…`;
+      const seen = new Set(pool.map(x => (x.doi ? 'd' + x.doi.toLowerCase() : 's' + A.studyKey(x.title))));
+      const next = await A.searchAll(query, { page: deep });
+      if (my !== gen) return;
+      const fresh = next.filter(x => { const k = x.doi ? 'd' + x.doi.toLowerCase() : 's' + A.studyKey(x.title); const k2 = 's' + A.studyKey(x.title); if (seen.has(k) || seen.has(k2)) return false; seen.add(k); seen.add(k2); return true; });
+      pool = pool.concat(fresh); list.append(...fresh.map(allCard)); page = pool.length;
+      status.textContent = `${pool.length.toLocaleString()} unique articles loaded for ${query} · page ${deep} added ${fresh.length} new · keep scrolling for more`;
+      emptyPages = fresh.length ? 0 : emptyPages + 1; done = emptyPages >= 2 || deep >= 40; return;
     }
     let r;
     if (kind === 'physioall') {

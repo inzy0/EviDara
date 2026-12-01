@@ -513,7 +513,9 @@ export const ALL_SOURCES = [
 // must match) the first alternative of the expression, e.g. '"Paralympic" OR "para athletes"' -> 'Paralympic'.
 const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
-async function fetchSource(id, q) {
+// Sources that can page deeper when the reader keeps scrolling the merged list.
+export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
+async function fetchSource(id, q, page = 1) {
   const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
@@ -524,25 +526,25 @@ async function fetchSource(id, q) {
         { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' }));
     }
     case 'openalex': {
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=25&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=25&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
       return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); });
     }
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
-      return (await searchPubMed(q, { size: 25 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` }));
+      return (await searchPubMed(q, { size: 25, page: page - 1 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` }));
     }
     case 'oaall': {
       // Every journal, open or subscription: title + abstract as public metadata, with a legal free copy when one exists.
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=25&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=25&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
       return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
           { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); });
     }
     case 'openaire': return (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
-    case 'doaj': return (await searchDOAJ(q, { pageSize: 25 })).items.map(x => one(x));
+    case 'doaj': return (await searchDOAJ(q, { pageSize: 25, page })).items.map(x => one(x));
     case 'plos': return (await searchPLOS(q)).items.map(x => one(x));
     case 'crossref': return (await searchCrossrefCC(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
     case 'zenodo': return (await searchZenodo(q)).items.map(x => one(x));
@@ -553,7 +555,8 @@ async function fetchSource(id, q) {
 }
 // onSource(id, n, error) fires as each database answers. Returns merged items (duplicates folded together,
 // with every database that had them listed in .dbs) sorted newest first.
-export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems } = {}) {
+export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems, page = 1 } = {}) {
+  if (page > 1) sources = sources.filter(x => PAGED_SOURCES.includes(x));
   const q = String(query || '').trim(); if (!q) return [];
   const map = new Map();
   const test = relevanceTest(q);
@@ -565,7 +568,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   };
   await Promise.all(sources.map(async id => {
     try {
-      const items = await Promise.race([fetchSource(id, q), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
+      const items = await Promise.race([fetchSource(id, q, page), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
       for (const it of items) {
         if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);
