@@ -17,6 +17,7 @@ export const FORMATS = {
   brief: { name: 'Brief', desc: 'One host, the core ideas in a few minutes.' },
   critique: { name: 'Critique', desc: 'An expert review: strengths, weaknesses, and how the evidence could be stronger.' },
   debate: { name: 'Debate', desc: 'Two hosts argue the case for and the sceptical case, then settle where the evidence stands.' },
+  praise: { name: 'Appreciative discussion', desc: 'Two hosts explore the study and the studies around it, and highlight what is genuinely well done in its design, measurement and results.' },
 };
 export const LENGTHS = { short: { name: 'Shorter', mins: '~6 min', brief: '~3 min' }, normal: { name: 'Default', mins: '~15 min', brief: '~5 min' }, long: { name: 'Longer', mins: '~30 min', brief: '~9 min' } };
 const HOSTS = { A: 'Host A', B: 'Host B' };

@@ -1311,7 +1311,8 @@ async function route(req, env, url, u, ctx) {
     const convo = [...history, { role: 'user', content: question }];
     let answer = '', model = '', engine = '', usage = {};
     // 1) Claude, unless it failed in the last 10 minutes (no credit, bad key, outage)
-    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+    // Engine: the free open-source model (Llama 3.3 70B on Workers AI) unless a caller explicitly asks for Claude.
+    if (b.engine === 'claude' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
       try {
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
         const fallback = !/haiku/.test(claudeModel);
@@ -1377,8 +1378,9 @@ async function route(req, env, url, u, ctx) {
     const HUMAN = 'Write the way two real, thoughtful people actually talk: warm, curious and specific. Contractions, short spoken sentences, natural reactions ("Right.", "Hm, that surprised me.", "Wait, so…"), the odd rhetorical question, and plain explanations with everyday comparisons. ' +
       'No filler stacking, no "um", no stage directions, sound effects or emojis, no markdown. Avoid stock AI phrases such as "delve", "tapestry", "game-changer", "buckle up", "in today\'s fast-paced world", "it\'s important to note". ' +
       'Read every number out exactly as written in the passage. ';
-    const fmtName = { deep: 'deep-dive', brief: 'brief', critique: 'critique', debate: 'debate' }[prm.format] || 'deep-dive';
+    const fmtName = { deep: 'deep-dive', brief: 'brief', critique: 'critique', debate: 'debate', praise: 'appreciative discussion' }[prm.format] || 'deep-dive';
     const ROLE = {
+      praise: 'Two warm, knowledgeable people talk the study through together. Host A walks through what was done and found; Host B reacts with genuine curiosity and appreciation. Explore the question, the methods, every main result and the studies around it. Point out what is genuinely well done (the design, sample, measurements, analysis, clarity, practical value) and say why it matters, always tied to the passages; praise is specific, never generic, and never overstates the results. Mention the authors\' stated limitations briefly and fairly.',
       deep: 'Host A guides: explains clearly what the sources say and why it matters. Host B is a sharp, curious co-host: asks what a listener would ask, restates things in plain words, connects ideas, and pushes back when something is unclear.',
       brief: 'Only Host A speaks: a single, clear, engaging narrator. Use "A:" for every line.',
       critique: 'Host A is an experienced reviewer giving a fair, constructive critique: what is strong, what is weak (design, sample, bias, measurement, statistics, generalisability), and what would make the evidence stronger. Host B probes and plays devil\'s advocate.',
@@ -1425,7 +1427,7 @@ async function route(req, env, url, u, ctx) {
     if (await bump(env.DB, day, 'nb:global', Number(env.NB_GLOBAL || 4000)) === null) fail(429, "Notebook AI has used today's budget. It refreshes at 05:30 IST.");
     const convo = [...history, { role: 'user', content: userText }];
     let text = '', model = '', engine = '', usage = {};
-    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+    if (env.USE_CLAUDE === '1' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) { // off by default: open-source models answer
       try {
         const claudeModel = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
@@ -1515,7 +1517,7 @@ async function route(req, env, url, u, ctx) {
     if (hit) return { plan: JSON.parse(hit.answer), model: hit.model, cached: true };
     const parse = t => { const m = String(t || '').match(/\{[\s\S]*\}/); if (!m) return null; try { const j = JSON.parse(m[0]); return Array.isArray(j.scenes) && j.scenes.length ? j : null; } catch { return null; } };
     let plan = null, model = '';
-    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+    if (env.USE_CLAUDE === '1' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) { // off by default: open-source models answer
       try {
         const claudeModel = env.CLAUDE_MODEL || 'claude-sonnet-5-5';
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });

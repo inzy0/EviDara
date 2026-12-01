@@ -1643,3 +1643,25 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .sp-plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; }
 .sp-pitem { border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
 .sp-pitem.on { border-color: var(--accent, #ff6a3d); }
+
+/* v3.1 article: abstract + open full text */
+.absblock p { line-height: 1.65; margin: 8px 0; }
+.fullread .ftsec { margin: 6px 0; border-left: 3px solid var(--accent, #ff6a3d); padding-left: 10px; }
+.fullread .ftsec summary { cursor: pointer; font-weight: 700; margin: 4px 0; }
+.fullread .ftsec p { line-height: 1.65; margin: 8px 0; }
+.fullnote { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* v3.1 free research learning */
+.fl .rhead { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+.fl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.fl-card { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: inherit; position: relative; }
+.fl-card:hover { transform: translateY(-2px); }
+.fl-badge { align-self: flex-start; font-size: 11px; font-weight: 800; letter-spacing: .06em; padding: 3px 9px; border-radius: 999px; }
+.fl-badge.free { background: #1f9d55; color: #fff; }
+.fl-badge.audit { background: rgba(31,157,85,.15); color: #1f9d55; border: 1px solid #1f9d55; }
+.fl-go { margin-top: auto; font-size: 12px; font-weight: 700; color: var(--accent, #ff6a3d); }
+.absblock > summary, .fullread > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.absblock > summary::-webkit-details-marker, .fullread > summary::-webkit-details-marker { display: none; }
+.absblock > summary::before, .fullread > summary::before { content: '▸'; transition: transform .2s; }
+.absblock[open] > summary::before, .fullread[open] > summary::before { transform: rotate(90deg); }
+.absblock > summary h3, .fullread > summary h3 { margin: 0; }

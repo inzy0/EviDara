@@ -117,10 +117,13 @@ export async function learnPage([seedKey]) {
   if (!seedKey) {
     const hist = history().filter(x => x.key && !String(x.key).startsWith('doc:') && !String(x.key).startsWith('post:')).slice(0, 12);
     const inp = h('input', { type: 'text', placeholder: 'Start from a paper: PMCID, DOI or PMID' });
+    const freeBox = h('div', { style: 'margin-top:24px' });
+    import('./freelearn.js').then(F => freeBox.replaceChildren(F.freeLearningSection())).catch(() => {});
     view.replaceChildren(h('section', { class: 'section wide' }, h('h2', {}, 'Study paths'),
       h('p', { class: 'sub' }, 'Pick a paper. Evidara gathers similar studies; read them one by one, pass a quick check on each, then write your own review. You earn learning credits. No AI writes anything for you.'),
       h('div', { class: 'row' }, inp, h('button', { class: 'btn', type: 'button', onclick: () => inp.value.trim() && (location.hash = `#learn/${encodeURIComponent(inp.value.trim())}`) }, 'Start path')),
       creditsCard(),
+      freeBox,
       h('h3', { class: 'h3x', style: 'margin-top:24px' }, 'Continue from what you heard or watched'),
       h('div', { class: 'grid' }, ...(hist.length ? hist.map(x => h('a', { class: 'card', href: `#learn/${encodeURIComponent(x.key)}` }, h('div', { class: 'meta' }, `${x.kind} · ${new Date(x.at).toLocaleDateString()}`), h('b', {}, x.title))) : [h('div', { class: 'empty' }, 'Listen to a paper or watch a video first, or start from any paper above.')]))));
     return;

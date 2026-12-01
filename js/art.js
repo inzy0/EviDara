@@ -60,6 +60,13 @@ export async function articlePage([id]) {
         if (pmcid) it.pmcid = pmcid;
       }
     } catch { /* OpenAlex unavailable: show what we have */ }
+    // No abstract yet: Europe PMC (all PubMed records), then the publisher's own deposit in Crossref.
+    if (!it.abstract) {
+      try { const e = await A.getArticle(it.doi); if (e?.abstractHtml) { it.abstract = A.abstractSections(e.abstractHtml).map(s => (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text).join('\n'); it.dbs = [...new Set([...(it.dbs || []), 'Europe PMC'])]; if (e.pmcid && e.hasFullText) it.pmcid = e.pmcid; } } catch { /* next */ }
+    }
+    if (!it.abstract) {
+      try { const c = await (await fetch(`https://api.crossref.org/works/${encodeURIComponent(it.doi)}`)).json(); const ab = c?.message?.abstract; if (ab) { it.abstract = ab.replace(/<jats:title>[^<]*<\/jats:title>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); it.dbs = [...new Set([...(it.dbs || []), 'Crossref'])]; } } catch { /* none */ }
+    }
   }
   import('./stats.js').then(S => S.track('open', (it.dbs || [])[0] || 'article')).catch(() => {});
   it.journal = String(it.journal || '').replace(/[\s.;,]+$/, '');
@@ -110,7 +117,70 @@ export async function articlePage([id]) {
   const q = s => h('blockquote', { class: 'quote' }, `“${s}”`);
   const sec = (title, ...kids) => h('div', { class: 'artsec' }, h('h3', {}, title), ...kids.filter(Boolean));
   let notesApi = null;
-  function draw() { drawInner(); notesApi?.apply(); }
+  function draw() { drawInner(); body.prepend(abstractBlock(), fullBlock()); notesApi?.apply(); }
+  // The abstract itself, always visible, exactly as the record gives it.
+  const absFrom = meta.abstract_inverted_index && !recall(id)?.abstract ? 'OpenAlex' : ((it.dbs || [])[0] || 'the record');
+  const abstractBlock = () => it.abstract
+    ? h('details', { class: 'artsec absblock', open: true }, h('summary', {}, h('h3', {}, 'Abstract')),
+        ...String(it.abstract).split(/\n+|(?=\b(?:Background|Objectives?|Purpose|Aims?|Methods?|Design|Results?|Findings|Conclusions?|Interpretation)\s*:)/).map(x => x.trim()).filter(Boolean).map(x => h('p', {}, x)),
+        h('p', { class: 'meta' }, `Abstract as published (via ${absFrom}). © the authors / publisher${oaLic ? ' · licence ' + oaLic.toUpperCase() : ''}.`))
+    : h('div', { class: 'note' }, 'This record has no abstract in any open database Evidara checked (Europe PMC, OpenAlex, Crossref).');
+  // Open-access full text inside Evidara: Europe PMC when it holds the paper, otherwise the publisher's open copy
+  // (only when its licence is open: CC or public domain), read paragraph by paragraph through the Evidara reader.
+  const oaLic = String((meta.best_oa_location || {}).license || '').toLowerCase();
+  const openLicence = /^(cc|public-domain|pd)/.test(oaLic);
+  const oaSrc = (meta.best_oa_location || {}).pdf_url || (meta.best_oa_location || {}).landing_page_url || '';
+  let OAFT = null, oaState = !it.pmcid && openLicence && oaSrc ? 'available' : 'none', oaErr = '';
+  async function loadOpenFull() {
+    oaState = 'loading'; draw();
+    try {
+      const N = await import('./nbsrc.js');
+      const r = await N.readUrl(oaSrc);
+      const secs = (r.sections || []).filter(s => (s.paras || []).some(x => x.length > 40));
+      if (!secs.length) throw new Error('the open copy has no readable text');
+      OAFT = { sections: secs, kind: r.kind, url: r.url || oaSrc };
+      FT = FT || { sections: secs, tables: [], figures: [] }; DR = deepRead(it.abstract, { sections: secs }); fullState = DR.fromFull ? 'ok' : fullState;
+      oaState = 'ok';
+    } catch (e) { oaState = 'fail'; oaErr = e.message; }
+    draw();
+  }
+  const fullBlock = () => {
+    if (it.pmcid) return h('div', { class: 'note' }, 'The full text of this study is open in Europe PMC: ', h('a', { href: `#paper/${it.pmcid}` }, 'read the full paper in Evidara →'));
+    if (oaState === 'none') return h('div', { class: 'note' }, extUrl ? ['No open full text Evidara may show here. ', h('a', { href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open it at the publisher ↗'), (meta.open_access?.is_oa ? '' : ' (may need a subscription).')] : 'No open full text found for this record.');
+    if (oaState === 'available') return h('div', { class: 'note fullnote' }, `This study is open access (${oaLic.toUpperCase()}), so Evidara can show the full text here. `,
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { const B = await import('./backend.js'); if (!B.online()) { window.open(oaSrc, '_blank', 'noopener'); return; } if (!B.user()) { B.openSignIn(); return; } loadOpenFull(); } }, 'Read the full text here'));
+    if (oaState === 'loading') return h('div', { class: 'note' }, h('span', { class: 'spinner' }), ' Reading the open full text paragraph by paragraph…');
+    if (oaState === 'fail') return h('div', { class: 'note' }, `Could not read the open copy here (${oaErr}). `, h('a', { href: oaSrc, target: '_blank', rel: 'noopener noreferrer' }, 'Open it at the publisher ↗'));
+    return h('details', { class: 'artsec fullread', open: true }, h('summary', {}, h('h3', {}, `Full text · ${OAFT.sections.length} sections`)),
+      h('p', { class: 'meta' }, `Read from the publisher's open-access copy (${OAFT.kind}), licence ${oaLic.toUpperCase()}. © the authors. `, h('a', { href: OAFT.url, target: '_blank', rel: 'noopener noreferrer' }, 'Original ↗')),
+      ...OAFT.sections.map(s => h('details', { class: 'ftsec', open: /abstract|introduc/i.test(s.title || '') }, h('summary', {}, s.title || 'Text'), ...(s.paras || []).map(x => h('p', {}, x)))));
+  };
+  // Two-host AI discussion of this study (and the studies around it), written by the open-source model from the
+  // study's own text, checked line by line in the browser, played with natural voices.
+  async function aiDiscussion(btn, opt = {}) {
+    const B = await import('./backend.js');
+    if (!B.online()) { toast('The AI discussion needs the Evidara server'); return; }
+    if (!B.user()) { B.openSignIn(); return; }
+    btn.disabled = true; const old = btn.textContent; btn.textContent = 'Preparing the discussion…';
+    try {
+      const N = await import('./nbsrc.js'), St = await import('./nbstudio.js');
+      let doc = null;
+      if (it.pmcid || it.doi) { try { doc = N.makeDoc(await N.readPaper(it.pmcid || it.doi)); } catch { /* build below */ } }
+      if (!doc || !(doc.sections || []).some(s => (s.paras || []).length > 2)) {
+        const secs = [{ title: 'Abstract', paras: String(it.abstract || '').split(/\n+/).filter(Boolean) }, ...((OAFT && OAFT.sections) || [])];
+        doc = N.makeDoc({ kind: 'Paper', title: it.title, sections: secs }, { name: it.title });
+        doc.meta = { doi: it.doi, journal: it.journal, year: it.year, oa: openLicence };
+      }
+      let docs = [doc];
+      const ctx = { included: () => docs.filter(d => d.on !== false), docs: () => docs, addDocs: async more => { docs = docs.concat(more); }, persist: async () => {}, save: async () => {}, title: () => it.title, bookId: () => 'art', openRef: () => {} };
+      const ui = { step: t2 => { btn.textContent = t2.slice(0, 70); }, plan: chs => { btn.textContent = `Writing ${chs.length} chapters… it starts playing soon`; }, chapter: () => {}, playing: () => toast('The discussion is playing in the bar below') };
+      const out = await St.makeAudio(ctx, { format: 'praise', length: opt.length || 'normal', level: level === 'easy' ? 'easy' : level === 'advanced' ? 'advanced' : 'intermediate', focus: '', related: true, deep: false }, ui);
+      btn.textContent = `Done: ${out.chapters.length} chapters`;
+    } catch (e) { toast(e.message); btn.textContent = old; }
+    btn.disabled = false;
+  }
+  // Signed-in readers get the open full text automatically.
+  import('./backend.js').then(B => { if (oaState === 'available' && B.online() && B.user()) loadOpenFull(); }).catch(() => {});
   // The full paper (Europe PMC) feeds the deeper levels; loaded once in the background, quoted as written.
   let DR = deepRead(it.abstract, null), FT = null, fullState = it.pmcid ? 'loading' : 'none';
   const hasVis = () => !!FT && ((FT.tables || []).some(t => t.rows?.length || t.head?.length || t.href) || (FT.figures || []).some(f => f.href));
@@ -249,7 +319,7 @@ export async function articlePage([id]) {
       h('div', {}, h('span', { class: 'meta' }, 'Design'), h('b', {}, it.design)), it.year ? h('div', {}, h('span', { class: 'meta' }, 'Year'), h('b', {}, it.year)) : null,
       N.sample.length ? h('div', {}, h('span', { class: 'meta' }, 'Sample'), h('b', {}, N.sample[0])) : null,
       meta.display_name ? h('div', {}, h('span', { class: 'meta' }, 'Cited'), h('b', {}, Number(meta.cited_by_count || 0).toLocaleString())) : null),
-      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:8px' }, jump('Talk to the study', () => talk.scrollIntoView({ behavior: 'smooth' })), ' · ', jump('Read next', () => readNext.scrollIntoView({ behavior: 'smooth' })))),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:8px' }, jump('Talk to the study', () => talk.scrollIntoView({ behavior: 'smooth' })), ' · ', (() => { const b = h('button', { class: 'linkbtn', type: 'button', title: 'Two hosts discuss this study and the studies around it (open-source AI, checked against the text)', onclick: () => aiDiscussion(b) }, '🎧 AI discussion'); return b; })(), ' · ', jump('Read next', () => readNext.scrollIntoView({ behavior: 'smooth' })))),
     terms.length ? h('div', { class: 'rcard' }, h('b', {}, 'Words in this study, explained'), h('dl', { class: 'gloss' }, ...terms.flatMap(t => [h('dt', {}, t.term), h('dd', {}, t.def)])),
       h('p', { class: 'meta' }, 'Standard research definitions, not claims about this study.')) : null);
   view.replaceChildren(h('article', { class: 'section artpage artwide' },

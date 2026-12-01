@@ -13,12 +13,24 @@ export function talkPanel(opts) {
   let history = Hist.loadMessages(cid);          // [{role, content, meta?, followups?}]
   const persist = () => Hist.saveConversation(cid, history, metaFor());
   let depth = 'standard', level = opts.level || 'intermediate', busy = false;
+  // Engines (no Claude): the free open-source cloud model, or an open-source model on the reader's own device.
+  let engineSel = localStorage.getItem('evd:talkEngine') || 'auto';
   const log = h('div', { class: 'talklog', 'aria-live': 'polite' });
   const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
   const sendB = h('button', { class: 'btn', type: 'button', onclick: () => ask(input.value) }, mode === 'study' ? 'Ask the study' : 'Send');
   const startersEl = h('div', { class: 'chips talkstarters' });
-  const depthSeg = h('div', { class: 'seg small' }, ...[['standard', 'Standard'], ['deep', 'Deep (Opus)']].map(([k, l]) =>
-    h('button', { type: 'button', class: k === depth ? 'on' : '', onclick: e => { depth = k; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l)));
+  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · Llama 3.3 70B'], ['device', 'On my device · unlimited']].map(([k, l]) =>
+    h('button', { type: 'button', class: k === engineSel ? 'on' : '', onclick: e => { engineSel = k; localStorage.setItem('evd:talkEngine', k); e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); engNote(); } }, l)));
+  const engHint = h('div', { class: 'meta talkeng' });
+  const engNote = async () => {
+    const L = await import('./localai.js');
+    const sel = h('select', { 'aria-label': 'On-device model' }, ...L.MODELS.map(m => h('option', { value: m.id, selected: m.id === L.modelId() }, m.name)));
+    sel.addEventListener('change', () => L.setModel(sel.value));
+    engHint.replaceChildren(engineSel === 'cloud' ? 'Free open-source Llama 3.3 70B in the Evidara cloud (daily allowance; needs sign-in).'
+      : engineSel === 'device' ? h('span', {}, 'Open-source model running in your browser: free, unlimited and private. First use downloads it once. Model: ', sel)
+      : h('span', {}, 'Auto: the cloud Llama 3.3 70B first; if it is busy, used up or you are signed out, the open-source model on your device answers instead. On-device model: ', sel));
+  };
+  engNote();
   const postB = postable ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => postSheet() }, 'Post to Evidara') : null;
   const clearB = h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (!confirm('Delete this conversation? This cannot be undone.')) return; history = []; Hist.deleteConversation(cid); draw(); toast('Conversation deleted'); } }, 'Delete conversation');
   const saveB = h('button', { class: 'linkbtn', type: 'button', title: 'Keep it pinned in History and download it as a Markdown file', onclick: () => { persist(); Hist.exportConversation(cid); toast('Saved: pinned in History and downloaded'); } }, 'Save');
@@ -42,21 +54,33 @@ export function talkPanel(opts) {
     const q = String(text || '').trim();
     if (busy) return;
     if (q.length < 4) { toast('Type a question'); return; }
-    const { online, user, openSignIn } = await import('./backend.js');
-    if (!online()) { toast('Evidara AI needs Evidara accounts'); return; }
-    if (!user()) { openSignIn(); return; }
+    const { online, user } = await import('./backend.js');
     if (!sources.some(s => s.text)) { toast('These articles have no text the AI can read'); return; }
+    const cloudOk = online() && !!user();
+    if (engineSel === 'cloud' && !cloudOk) { const { openSignIn } = await import('./backend.js'); if (online()) openSignIn(); else toast('The cloud engine needs Evidara accounts; choose On my device'); return; }
     busy = true; sendB.disabled = true; input.value = '';
     import('./stats.js').then(S => S.track('ai', `${mode} · ${depth}`)).catch(() => {});
     const prior = history.map(m => ({ role: m.role, content: m.content }));
     history.push({ role: 'user', content: q }); draw();
     const wait = h('div', { class: 'bubble ai' }, h('span', { class: 'spinner' }), mode === 'study' ? ' The study is answering…' : ' Evidara AI is reading the studies…');
     log.append(wait); wait.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const src = sources.map(s => ({ title: s.title, journal: s.journal, year: s.year, doi: s.doi, text: s.text }));
+    const onDevice = async (why) => {
+      const L = await import('./localai.js');
+      wait.replaceChildren(h('span', { class: 'spinner' }), ` ${why ? why + ' ' : ''}Answering on your device…`);
+      const r = await L.ask({ question: q, sources: src, mode, level, history: prior,
+        onProgress: (p, txt) => { wait.replaceChildren(h('span', { class: 'spinner' }), ` Preparing the open-source model on your device (first time only): ${Math.round(p * 100)}% · ${String(txt).slice(0, 80)}`); },
+        onToken: txt => { wait.textContent = txt; } });
+      return r;
+    };
     try {
-      const A = await import('./api.js');
-      const r = await A.askAI(q, sources.map(s => ({ title: s.title, journal: s.journal, year: s.year, doi: s.doi, text: s.text })), depth, level, { mode, history: prior });
+      let r = null;
+      if (engineSel !== 'device' && cloudOk) {
+        try { const A = await import('./api.js'); r = await A.askAI(q, src, depth, level, { mode, history: prior, engine: 'free' }); }
+        catch (e) { if (engineSel === 'cloud') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
+      } else r = await onDevice(engineSel === 'auto' && !cloudOk ? 'Not signed in, so' : '');
       history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
-        meta: `${r.model}${r.cached ? ' · from cache' : ''}${r.engine === 'workers-ai' ? ' · free engine: check citations against the paper' : ''}` });
+        meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper` });
     } catch (e) { history.pop(); toast(e.message); input.value = q; }
     persist(); busy = false; sendB.disabled = false; draw();
   }
@@ -94,7 +118,7 @@ export function talkPanel(opts) {
   const el = h('div', { class: 'card talk' },
     h('div', { class: 'rhead' }, h('h3', {}, title || (mode === 'study' ? 'Talk to this study' : 'Discuss these studies')), h('div', { class: 'row' }, depthSeg, saveB, clearB, histA)),
     intro ? h('p', { class: 'meta' }, intro) : null,
-    log, startersEl, h('div', { class: 'talkinput' }, input, h('div', { class: 'row' }, sendB, postB)));
+    engHint, log, startersEl, h('div', { class: 'talkinput' }, input, h('div', { class: 'row' }, sendB, postB)));
   el.ask = ask; el.setLevel = l => { level = l; };
   draw();
   return el;

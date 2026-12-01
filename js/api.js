@@ -53,7 +53,11 @@ async function getJSON(url) {
   if (cache.has(url)) return cache.get(url);
   const slow = url.startsWith(EPMC) ? 90000 : 60000;
   let r;
-  try { r = await fetchVia(url, slow); }
+  try {
+    r = await fetchVia(url, slow);
+    // OpenAlex sometimes times out (504) on a cold query and answers the same query in ~1 s right after: retry once.
+    if (r.status >= 500 && url.startsWith(OA_HOST)) { await new Promise(res => setTimeout(res, 800)); r = await fetchVia(url, slow); }
+  }
   catch (e) { throw new Error(e.name === 'AbortError' ? `${new URL(url).host} took over ${slow / 1000} s to answer` : `cannot reach ${new URL(url).host}`); }
   if (!r.ok) {
     if ((r.status === 401 || r.status === 429 || r.status === 403) && url.startsWith('https://api.openalex.org') && !CONFIG.openAlexKey)
@@ -407,6 +411,25 @@ export const PHYSIO_JOURNALS = [
   ['S2764528145', 'South African Journal of Physiotherapy'], ['S7991734', 'Hong Kong Physiotherapy Journal'], ['S4210211889', 'Physiotherapy Quarterly'],
   ['S2764837154', 'Journal of Exercise Rehabilitation'], ['S194730835', 'Chiropractic & Manual Therapies'], ['S125166392', 'Journal of Physical Therapy Science'],
 ];
+// Subscription and open physiotherapy / rehabilitation journals: titles and abstracts are public metadata (OpenAlex,
+// from the publishers' own deposits); Evidara shows them with full credit and links to the publisher, and looks for a
+// legal free copy. It never bypasses a paywall.
+export const PHYSIO_PLUS = [
+  ['S7609525', 'Journal of Orthopaedic & Sports Physical Therapy (JOSPT)'], ['S4210185354', 'Physical Therapy (PTJ)'], ['S111121700', 'Physiotherapy'],
+  ['S177614173', 'Physiotherapy Theory and Practice'], ['S4210206556', 'Musculoskeletal Science and Practice'], ['S126555207', 'Clinical Rehabilitation'],
+  ['S110924429', 'Archives of Physical Medicine and Rehabilitation'], ['S12843020', 'Disability and Rehabilitation'], ['S136578784', 'British Journal of Sports Medicine'],
+  ['S27861859', 'Physical Therapy in Sport'], ['S27091128', 'Journal of Hand Therapy'], ['S4210232398', 'Journal of Neurologic Physical Therapy'],
+  ['S78230319', 'Pediatric Physical Therapy'], ['S25660060', 'Brazilian Journal of Physical Therapy'], ['S4210192541', 'Physiotherapy Canada'],
+  ['S59840410', 'European Journal of Physical and Rehabilitation Medicine'], ['S188577799', 'Journal of Rehabilitation Medicine'], ['S137284937', 'American Journal of Physical Medicine & Rehabilitation'],
+  ['S46247591', 'PM&R'], ['S190625828', 'Journal of Manual & Manipulative Therapy'], ['S99985186', 'Journal of Bodywork and Movement Therapies'],
+  ['S172146955', 'Physiotherapy Research International'], ['S74384676', 'Clinical Biomechanics'], ['S156006901', 'Gait & Posture'], ['S4873485', 'Neurorehabilitation and Neural Repair'],
+];
+// Every physio / rehab / sports journal above (open and subscription), newest first, with abstracts. page: 1-based.
+export function physioAllWorks(query = '', { page = 1, perPage = 25 } = {}) {
+  const ids = [...PHYSIO_JOURNALS, ...PHYSIO_PLUS].map(x => x[0]).join('|');
+  const qs = query ? `&search=${encodeURIComponent(query)}` : '';
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},type:article|review${qs}&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+}
 export async function journalWorks(list, query = '', { perPage = 30 } = {}) {
   const ids = list.map(x => x[0]).join('|');
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
@@ -466,7 +489,11 @@ export function designOf(text) {
   return 'Other / not stated';
 }
 const invAbstract = inv => { if (!inv) return ''; const out = []; for (const [w, pos] of Object.entries(inv)) for (const i of pos) out[i] = w; return out.filter(Boolean).join(' '); };
-const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120);
+const normTitle = t => String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120);
+const STOPW = new Set('a an the of in on for and or to with by at from as is are was were vs versus its their this that'.split(' '));
+// Fuzzy identity of a study: its first 12 significant title words (catches the same study in several databases,
+// and a preprint with its later published version when the title is unchanged).
+export const studyKey = t => normTitle(t).split(' ').filter(w => w && !STOPW.has(w)).slice(0, 12).join(' ');
 const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
 // Relevance gate: the topic expression as a small boolean test. Every top-level AND group needs at least one of its
 // OR alternatives in the title or abstract; an alternative matches when all its words appear (plural-tolerant).
@@ -480,13 +507,14 @@ export function relevanceTest(expr) {
 export const ALL_SOURCES = [
   ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
+  ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
 // must match) the first alternative of the expression, e.g. '"Paralympic" OR "para athletes"' -> 'Paralympic'.
 const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
 async function fetchSource(id, q) {
-  const base = { epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   switch (id) {
@@ -504,6 +532,14 @@ async function fetchSource(id, q) {
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
       return (await searchPubMed(q, { size: 25 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` }));
+    }
+    case 'oaall': {
+      // Every journal, open or subscription: title + abstract as public metadata, with a legal free copy when one exists.
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=25&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
+      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
+        return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
+          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); });
     }
     case 'openaire': return (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
     case 'doaj': return (await searchDOAJ(q, { pageSize: 25 })).items.map(x => one(x));
@@ -531,10 +567,12 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
     try {
       const items = await Promise.race([fetchSource(id, q), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
       for (const it of items) {
+        if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);
-        const cur = map.get(k) || map.get('t:' + normTitle(it.title));
-        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } }
-        else { map.set(k, it); if (it.doi) map.set('t:' + normTitle(it.title), it); }
+        const sk = 's:' + studyKey(it.title);
+        const cur = map.get(k) || map.get('t:' + normTitle(it.title)) || (sk.length > 14 ? map.get(sk) : null);
+        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
+        else { map.set(k, it); map.set('t:' + normTitle(it.title), it); if (sk.length > 14) map.set(sk, it); }
       }
       onSource?.(id, items.length, null);
       if (onItems) onItems(ranked());
@@ -543,10 +581,10 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   return ranked();
 }
 // Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
-export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [] } = {}) {
+export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [], engine = 'free' } = {}) {
   if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
   const { api } = await import('./backend.js');
-  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level, mode, history } });
+  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level, mode, history, engine } });
 }
 
 // Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).
@@ -556,6 +594,7 @@ export const DATABASES = [
   { id: 'pubmed', name: 'PubMed (all MEDLINE)', feed: 'pubmed', sum: true },
   { id: 'books', name: 'NCBI Bookshelf (free books)', feed: 'books', sum: true },
   { id: 'openalex', name: 'OpenAlex (open access)', feed: 'oa', sum: true },
+  { id: 'physioall', name: '34 physio & rehab journals (open + subscription)', feed: 'physioall', sum: false },
   { id: 'openaire', name: 'OpenAIRE (open access)', feed: 'openaire', sum: true },
   { id: 'doaj', name: 'DOAJ journals', feed: 'doaj', sum: true },
   { id: 'zenodo', name: 'Zenodo (open)', feed: 'zenodo', sum: true },
@@ -573,6 +612,7 @@ async function countOne(id, q) {
   switch (id) {
     case 'epmc': return (await getJSON(`${EPMC}/search?query=${enc(q ? `(${q}) AND OPEN_ACCESS:y` : 'OPEN_ACCESS:y')}&format=json&pageSize=1&resultType=idlist`)).hitCount;
     case 'pubmed': { const M = await import('./moresrc.js'); return M.countPubMed(q); }
+    case 'physioall': return (await physioAllWorks(q, { perPage: 1 })).meta.count;
     case 'books': { const M = await import('./moresrc.js'); return (await M.searchBooks(q || 'medicine', { size: 1 })).total; }
     case 'openalex': return (await getJSON(`${OA_HOST}/works?filter=is_oa:true${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
     case 'openaire': return (await getJSON(`${OAIRE}?type=publication&bestOpenAccessRightLabel=OPEN&pageSize=1${q ? '&search=' + enc(q) : ''}`)).header.numFound;

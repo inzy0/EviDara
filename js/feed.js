@@ -159,6 +159,7 @@ export const FEEDS = [
   { id: 'liked', name: 'Liked', how: 'Papers you liked' },
   { id: 'everything', name: 'All databases', how: 'One search across every open database (Europe PMC, PubMed, OpenAlex, OpenAIRE, DOAJ, PLOS, Crossref CC BY, Zenodo, SportRxiv, medRxiv), merged with duplicates removed, newest first' },
   { id: 'pubmed', name: 'PubMed', how: 'PubMed: every MEDLINE record (medicine, surgery, nursing, allied and paramedical health), newest first, with abstracts. Free full text opens inside Evidara; otherwise Evidara looks for a legal free copy, and the publisher link may ask for a subscription' },
+  { id: 'physioall', name: 'Physio & rehab · all journals', how: '34 physiotherapy, rehabilitation and sports-medicine journals, open AND subscription (JOSPT, PTJ, BJSM, Physiotherapy, Clinical Rehabilitation, Archives of PM&R, Journal of Physiotherapy and more), newest first. Titles and abstracts are public metadata shown with full credit; full text opens free when a legal open copy exists, otherwise at the publisher (may need a subscription). Evidara never bypasses paywalls' },
   { id: 'books', name: 'Free textbooks', how: 'NCBI Bookshelf: free textbooks, chapters and reports (StatPearls, GeneReviews, NICE and AHRQ reports and more), read free on NCBI' },
   { id: 'media', name: 'Images & videos', how: 'Openly licensed medical images and videos from Wikimedia Commons, many of them figures and supplementary videos from open-access studies. Each shows its author and licence (public domain, CC0, CC BY or CC BY-SA only)' },
   { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
@@ -301,7 +302,7 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      if (['pubmed', 'books', 'media', 'everything'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
+      if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
@@ -358,6 +359,19 @@ export async function explore() {
       const more = pool.slice(page, page + 24); page += more.length; list.append(...more.map(allCard)); done = page >= pool.length; return;
     }
     let r;
+    if (kind === 'physioall') {
+      try {
+        const j = await A.physioAllWorks(st.q || '', { page: page + 1, perPage: 25 });
+        if (my !== gen) return;
+        if (page === 0) list.replaceChildren();
+        // one card per study: skip anything already shown (same DOI or same title)
+        const seen = new Set([...list.querySelectorAll('[data-sk]')].map(e => e.dataset.sk));
+        const fresh = (j.results || []).filter(w => { const k = A.studyKey(w.display_name); if (seen.has(k)) return false; seen.add(k); return true; });
+        status.textContent = `${Number(j.meta?.count || 0).toLocaleString()} articles in 34 physio & rehab journals${st.q ? ` for "${st.q}"` : ''} · open and subscription · duplicates removed`;
+        list.append(...fresh.map(w => { const c = physioCard(w); c.dataset.sk = A.studyKey(w.display_name); return c; }));
+        page++; done = page * 25 >= (j.meta?.count || 0) || !(j.results || []).length; return;
+      } catch (e) { if (my !== gen) return; list.append(h('div', { class: 'empty' }, `Could not load the journals: ${e.message}`)); done = true; return; }
+    }
     try {
       if (kind === 'pubmed') r = await M.searchPubMed(domQuery(), { page, size: 20, sort: st.q ? 'relevance' : 'date' });
       else if (kind === 'books') r = await M.searchBooks(domQuery(), { page, size: 30 });
@@ -635,6 +649,28 @@ function pubmedCard(a) {
       findBtn, free,
       h('button', { class: 'act', type: 'button', onclick: () => copyText(`${a.authors.slice(0, 6).join(', ')}${a.authors.length ? '. ' : ''}${a.title} ${a.journal || ''}. ${a.year}.${a.doi ? ' doi:' + a.doi + '.' : ''} PMID: ${a.pmid}.`) }, icon('pdf', 18), h('span', {}, 'Cite'))));
 }
+// Any journal (open or subscription): credit, abstract, and the legal way to read it.
+function physioCard(w) {
+  const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null, doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+  const oa = !!w.open_access?.is_oa, loc = w.best_oa_location || {};
+  const authors = (w.authorships || []).map(a => a.author?.display_name).filter(Boolean);
+  const journal = w.primary_location?.source?.display_name || 'Journal';
+  const abs = (() => { const x = w.abstract_inverted_index; if (!x) return ''; const o = []; for (const [k, ps] of Object.entries(x)) for (const p of ps) o[p] = k; return o.filter(Boolean).join(' '); })();
+  const here = articleHref({ id: doi ? 'doi:' + doi.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi, title: w.display_name, authors, year: String(w.publication_year || ''), journal, abstract: abs, url: oa ? (loc.pdf_url || loc.landing_page_url) : (doi ? `https://doi.org/${doi}` : ''), dbs: ['OpenAlex'], inside: pmcid });
+  const card = h('article', { class: 'pcard oacard' },
+    oaCoverEl({ id: w.id, title: w.display_name, journal, year: w.publication_year, keywords: [] }, here, false),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, oa ? `Open access · ${w.open_access?.oa_status || 'free'}` : 'Subscription journal'), h('span', { class: 'chip' }, journal), w.type === 'review' ? h('span', { class: 'chip sm' }, 'Review') : null),
+    h('a', { class: 'ptitle', href: here }, w.display_name),
+    authors.length ? h('div', { class: 'pmeta' }, authors.slice(0, 4).join(', ') + (authors.length > 4 ? ' et al.' : '')) : null,
+    h('div', { class: 'pmeta' }, `${journal} · ${w.publication_date || w.publication_year} · cited ${w.cited_by_count || 0}`),
+    abs ? h('p', { class: 'pdesc' }, clipText(abs)) : h('p', { class: 'pdesc meta' }, 'No abstract deposited by the publisher.'),
+    h('div', { class: 'actions' },
+      h('a', { class: 'act', href: here }, icon('explore', 18), h('span', {}, 'Open in Evidara')),
+      oa && (loc.pdf_url || loc.landing_page_url) ? h('a', { class: 'act', href: loc.pdf_url || loc.landing_page_url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      !oa && doi ? h('a', { class: 'act', href: `https://doi.org/${doi}`, target: '_blank', rel: 'noopener noreferrer', title: 'Publisher page; may need a subscription or your library access' }, icon('external', 18), h('span', {}, 'Publisher (credit)')) : null,
+      doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${authors.slice(0, 6).join(', ')}${authors.length ? '. ' : ''}${w.display_name}. ${journal}. ${w.publication_year}. doi:${doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
+  return card;
+}
 function bookCard(b) {
   return h('article', { class: 'pcard oacard' },
     oaCoverEl({ id: b.id, title: `${b.title} ${b.book}`, journal: b.book, year: b.year, keywords: [] }, b.url, true),
@@ -659,13 +695,13 @@ function allCard(x) {
   const link = h('a', { class: 'ptitle', href: here }, x.title);
   return h('article', { class: 'pcard oacard' },
     oaCoverEl({ id: x.id, title: x.title, journal: x.journal, year: x.year, keywords: [] }, here, false),
-    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, x.preprint ? 'Open preprint' : 'Open access'), h('span', { class: 'chip' }, x.design), ...x.dbs.slice(0, 4).map(d => h('span', { class: 'chip sm' }, d))),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, x.preprint ? 'Open preprint' : x.open === false ? 'Subscription journal · abstract' : 'Open access'), h('span', { class: 'chip' }, x.design), ...x.dbs.slice(0, 4).map(d => h('span', { class: 'chip sm' }, d))),
     link,
     x.authors.length ? h('div', { class: 'pmeta' }, x.authors.slice(0, 4).join(', ') + (x.authors.length > 4 ? ' et al.' : '')) : null,
     h('div', { class: 'pmeta' }, `${x.journal || ''}${x.year ? ' \u00b7 ' + x.year : ''}${x.dbs.length > 1 ? ` \u00b7 in ${x.dbs.length} databases` : ''}`),
     x.abstract ? h('p', { class: 'pdesc' }, clipText(x.abstract)) : null,
     h('div', { class: 'actions' }, x.inside ? h('a', { class: 'act', href: x.url }, icon('explore', 18), h('span', {}, 'Open in Evidara')) : null,
-      x.url && !x.inside ? h('a', { class: 'act', href: x.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Read free')) : null,
+      x.url && !x.inside ? h('a', { class: 'act', href: x.url, target: '_blank', rel: 'noopener noreferrer', title: x.open === false ? 'Publisher page; may need a subscription' : 'Open copy' }, icon('external', 18), h('span', {}, x.open === false ? 'Publisher (credit)' : 'Read free')) : null,
       x.doi ? h('button', { class: 'act', type: 'button', onclick: () => copyText(`${x.authors.slice(0, 6).join(', ')}${x.authors.length ? '. ' : ''}${x.title}. ${x.journal}. ${x.year}. doi:${x.doi}`) }, icon('pdf', 18), h('span', {}, 'Cite')) : null));
 }
 
