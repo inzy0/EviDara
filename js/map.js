@@ -31,11 +31,12 @@ const darkTheme = () => ['bloom', 'pulse'].includes(document.documentElement.dat
 
 export async function mapPage([mode = 'universe', arg]) {
   const pr = profile();
-  const tabs = h('div', { class: 'seg' }, ...[['universe', 'Universe'], ['earth', 'Earth'], ['india', 'India'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
+  const tabs = h('div', { class: 'seg' }, ...[['picos', 'Evidence map (PICOS)'], ['universe', 'Universe'], ['earth', 'Earth'], ['india', 'India'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
     h('button', { type: 'button', class: k === mode ? 'on' : '', onclick: () => (location.hash = `#map/${k}${k === 'earth' ? '/' + (arg && (domainByCode(arg) || arg === 'ALL') ? arg : pr.domain) : ''}`) }, l)));
   const stage = h('div', { class: 'mapstage' });
   view.replaceChildren(h('section', { class: 'mapwrap' }, h('div', { class: 'maphead glass' }, h('h2', {}, 'Map'), tabs, h('span', { class: 'meta maphint' })), stage));
   const hint = view.querySelector('.maphint');
+  if (mode === 'picos') return import('./picosmap.js').then(M => M.picosMap(stage, hint, arg ? decodeURIComponent(arg) : ''));
   if (mode === 'india') return indiaMap(stage, hint, arg);
   if (mode === 'earth') return earth(stage, hint, arg && (domainByCode(arg) || arg === 'ALL') ? arg : pr.domain);
   if (mode === 'people') return peopleMap(stage, hint);

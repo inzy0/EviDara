@@ -13,7 +13,7 @@ const mem = new Map();
 
 // NCBI asks keyless clients to stay under 3 requests per second: one shared, spaced queue.
 let euChain = Promise.resolve();
-function euFetch(url, ms = 20000) {
+export function euFetch(url, ms = 20000) {
   const run = euChain.then(() => new Promise(r => setTimeout(r, 360))).then(async () => {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
     try {
