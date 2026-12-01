@@ -23,6 +23,10 @@ const MOCK_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M
 
 const now = () => new Date().toISOString();
 const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+// Workers AI free plan: 10,000 neurons a day for the whole site (resets 00:00 UTC = 05:30 IST). When it runs out the
+// model calls fail with code 4006; Studio routes report that plainly instead of "busy".
+const ALLOWANCE = e => /4006|daily free allocation/i.test(String(e?.message || e));
+const allowanceFail = () => fail(429, "Today's free AI allowance for Evidara is used up. It resets at 05:30 IST. Your script, prompt pack and the in-browser video still work.");
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 const screenText = t => PATIENT.some(re => re.test(String(t || '')));
 function checkChar(body) { let sum = 0, f = 2; for (let i = body.length - 1; i >= 0; i--) { let a = f * ALPHA.indexOf(body[i]); a = Math.floor(a / 32) + (a % 32); sum += a; f = f === 2 ? 1 : 2; } return ALPHA[(32 - (sum % 32)) % 32]; }
@@ -1471,6 +1475,21 @@ async function route(req, env, url, u, ctx) {
       if (await bump(env.DB, day, 'st:' + who, cap) === null) fail(429, `Daily limit of ${cap} Studio scripts reached. It refreshes at 05:30 IST.${u ? '' : ' Sign in for more.'}`);
       if (await bump(env.DB, day, 'st:global', Number(env.STUDIO_GLOBAL || 1500)) === null) fail(429, 'Studio has used today\'s free AI budget. It refreshes at 05:30 IST.');
     }
+    if (b.task === 'fix') {
+      // Rewrite only the flagged scenes so every number is copied from the source and nothing overclaims.
+      const items = (Array.isArray(b.scenes) ? b.scenes : []).slice(0, 12).map(x => ({ n: Number(x.n) || 0, narration: clip(String(x.narration || ''), 600), on_screen: clip(String(x.on_screen || ''), 120), problems: (Array.isArray(x.problems) ? x.problems : []).slice(0, 6).map(y => clip(String(y), 120)) })).filter(x => x.n);
+      if (!items.length) fail(400, 'No scenes to fix');
+      const fsys = 'You fix scenes of a short health-science video script. ' + (source ? 'Use only facts in the SOURCE; copy every number exactly as written there; if a number is not in the source, remove it or replace it with one from the source that says the same thing. ' : 'There is no source: remove every number and specific statistic. ') +
+        'Remove overclaiming words (cure, miracle, guaranteed, breakthrough, proven, secret, instant, detox). Keep the meaning, length and spoken tone. Output ONLY JSON: {"scenes":[{"n":number,"narration":string,"on_screen":string}]} for the same scene numbers.';
+      const fuser = `SCENES TO FIX:\n${JSON.stringify(items)}${source ? `\n\nSOURCE:\n${source}` : ''}`;
+      let fixed = null;
+      for (let i = 0; !fixed && env.AI && i < 2; i++) {
+        try { const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: fsys }, { role: 'user', content: fuser }], max_tokens: 1800, temperature: 0.2 });
+          const m = String(out?.response || '').match(/\{[\s\S]*\}/); const j = m ? JSON.parse(m[0]) : null; if (Array.isArray(j?.scenes)) fixed = j.scenes; } catch (e) { if (ALLOWANCE(e)) allowanceFail(); }
+      }
+      if (!fixed) fail(503, 'Could not fix the scenes right now. Edit them by hand.');
+      return { scenes: fixed };
+    }
     const scenes = Math.max(3, Math.min(12, Number(brief.scenes) || 6));
     const secs = Math.max(15, Math.min(600, Number(brief.seconds) || 60));
     const sys = 'You are the creative director of Evidara Studio, making short, honest, high-quality health-science media (reels, explainers, carousels, podcasts). ' +
@@ -1508,8 +1527,9 @@ async function route(req, env, url, u, ctx) {
       try {
         const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
         plan = parse(out?.response); model = 'Llama 3.3 70B (Meta, via Cloudflare Workers AI, free)';
-      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); if (ALLOWANCE(e)) break; }
     }
+    if (!plan && ALLOWANCE(globalThis.__freeLastError)) allowanceFail();
     if (!plan) fail(503, 'Studio AI could not write the script right now. Try again in a moment.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u?.id || 0, clip('[studio] ' + topic, 400), JSON.stringify(plan), model, 0, 0, now()).run();
@@ -1533,7 +1553,7 @@ async function route(req, env, url, u, ctx) {
       const style = String(out?.response || out?.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       if (!style) throw new Error('empty');
       return { style, model: 'Llama 4 Scout vision (Workers AI)' };
-    } catch { fail(502, 'Could not read the reference right now. Try again.'); }
+    } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'Could not read the reference right now. Try again.'); }
   }
 
   // Narration voice: Deepgram Aura-2 on Workers AI (MeloTTS was retired by Cloudflare on 2026-11-20), counted against the
@@ -1559,7 +1579,7 @@ async function route(req, env, url, u, ctx) {
       if (buf.length < 200) throw new Error('no audio');
       let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
       return { audio: btoa(bin), mime: 'audio/mpeg', model: 'Deepgram Aura-2 (via Cloudflare Workers AI, free daily allowance)', voice: speaker };
-    } catch (e) { globalThis.__ttsLastError = String(e?.message || e); fail(502, u?.admin ? 'Voice model error: ' + globalThis.__ttsLastError : 'The voice model is busy. Try again in a moment.'); }
+    } catch (e) { globalThis.__ttsLastError = String(e?.message || e); if (ALLOWANCE(e)) allowanceFail(); fail(502, u?.admin ? 'Voice model error: ' + globalThis.__ttsLastError : 'The voice model is busy. Try again in a moment.'); }
   }
 
   // Web page reader for notebooks: fetches one public page (HTML, text or PDF) for a signed-in member, the way their
@@ -1614,13 +1634,13 @@ async function route(req, env, url, u, ctx) {
         if (!image && out) { const buf = new Uint8Array(await new Response(out).arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); image = btoa(bin); }
         if (!image) throw new Error('none');
         return { image, mime: image.startsWith('iVBOR') ? 'image/png' : 'image/jpeg', model: 'Leonardo Lucid Origin HD (Workers AI)', left: u?.admin ? 'unlimited' : perUser - n };
-      } catch { fail(502, 'The HD image model is busy. Try again, or use Standard quality.'); }
+      } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'The HD image model is busy. Try again, or use Standard quality.'); }
     }
     try {
       const out = await env.AI.run(MODEL, { prompt, steps: Number(env.STEPS || 6) });
       if (!out?.image) throw new Error('none');
       return { image: out.image, mime: 'image/jpeg', model: 'FLUX.1 schnell (Workers AI)', left: u?.admin ? 'unlimited' : perUser - n };
-    } catch { fail(502, 'The image model is busy. Try again in a moment.'); }
+    } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'The image model is busy. Try again in a moment.'); }
   }
   fail(404, 'Not found');
 }

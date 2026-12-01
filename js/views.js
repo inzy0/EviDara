@@ -117,7 +117,7 @@ export function idLookup([raw]) {
 // ---------------- STUDIO ----------------
 export function studio() {
   const pr = profile();
-  let tab = store.get('studioTab', 'create');
+  let tab = /[?&]paper=/.test(location.hash) ? 'create' : store.get('studioTab', 'create');
   const body = h('div', {});
   const tabs = h('div', { class: 'tabs' }, ...[['create', 'Create (AI pipeline)'], ['notebook', 'Notebook'], ['image', 'Image prompts'], ['video', 'Video formats'], ['hooks', 'Hooks'], ['audio', 'Audio formats']].map(([k, l]) =>
     h('button', { class: 'tab' + (k === tab ? ' on' : ''), type: 'button', onclick: e => { tab = k; store.set('studioTab', k); tabs.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === e.target)); render(); } }, l)));

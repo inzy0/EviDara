@@ -85,6 +85,7 @@ export async function paper([key, tabArg]) {
       h('button', { class: 'act', type: 'button', onclick: () => share(a) }, icon('share', 18), h('span', {}, 'Share')),
       reuse(a).derivatives ? h('button', { class: 'act', type: 'button', onclick: () => Pod.enqueue(a, 'long', { playNow: true }) }, icon('headphones', 18), h('span', {}, 'Play audio')) : null,
       reuse(a).derivatives ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(k)}` }, icon('reels', 18), h('span', {}, 'Reel')) : null,
+      reuse(a).derivatives ? h('a', { class: 'act', href: `#studio?paper=${encodeURIComponent(k)}`, title: 'Make a video, voice-over and post from this paper in Studio (its licence allows adaptations)' }, icon('studio', 18), h('span', {}, 'Make a video')) : null,
       a.pmcid ? h('a', { class: 'act', href: pdfUrl(a.pmcid), target: '_blank', rel: 'noopener noreferrer' }, icon('pdf', 18), h('span', {}, 'PDF')) : null,
       ...links.map(([l, u]) => h('a', { class: 'act', href: u, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), h('span', {}, l)))),
     tabsEl);

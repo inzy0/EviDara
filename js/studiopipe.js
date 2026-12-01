@@ -91,19 +91,24 @@ function badNumbers(text) {
 
 // Offline / no-backend planner: builds a full plan from the hand-written formats and hook formulas.
 function templatePlan() {
-  const b = S.brief, f = fmtOf(b.format), topic = b.topic || 'this topic';
-  const sents = String(S.source || '').split(/(?<=[.!?])\s+/).filter(s => s.length > 40 && s.length < 260).slice(0, f.scenes - 2);
-  const beats = [`Why ${topic} matters`, ...sents.map((s, i) => `Point ${i + 1}`), 'What to take away'];
-  while (beats.length < f.scenes) beats.splice(beats.length - 1, 0, `Key idea ${beats.length}`);
+  const b = S.brief, f = fmtOf(b.format);
+  const full = (b.topic || 'this topic').trim();
+  const short = full.length > 48 ? full.replace(/^(how|why|what|when|does|do|is|are)\s+/i, '').split(/[:,(]| after | in | for | with /i)[0].trim().slice(0, 48) : full;
+  const sents = String(S.source || '').split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(x => x.length > 40 && x.length < 240).slice(0, Math.max(1, f.scenes - 2));
+  const labels = ['The question', 'What was done', 'What they found', 'Another finding', 'What it means', 'Keep in mind', 'The detail', 'Why it matters', 'The bigger picture', 'One more point'];
+  const scenes = [];
   const per = Math.max(3, Math.round(f.seconds / f.scenes));
-  const scenes = beats.slice(0, f.scenes).map((beat, i) => ({
-    secs: per, narration: i === 0 ? `Here is what you need to know about ${topic}.` : sents[i - 1] || (i === f.scenes - 1 ? `Read the full evidence before acting on ${topic}.` : `${beat} about ${topic}.`),
-    on_screen: beat, image_prompt: `${beat.toLowerCase()} — visual metaphor for ${topic}`, video_prompt: `Slow ${CAMERA[i % 5]} across a scene showing ${beat.toLowerCase()} for ${topic}, ${per} seconds, smooth cross-dissolve`, camera: CAMERA[i % 5], sfx: i === 0 ? 'soft whoosh' : 'subtle tick',
-  }));
-  const hook = HOOK_FORMULAS.find(x => x.id === b.hook) || HOOK_FORMULAS[0];
-  return { title: topic, hooks: [P.fill(P.HOOKS[1], { topic }), P.fill(P.HOOKS[4], { topic }), `${hook.name}: ${topic}`], scenes,
-    voice_direction: `${b.tone}, clear, unhurried, smiling voice; pause briefly between scenes`, music_prompt: `${MUSIC[b.music] || 'calm ambient'}, 80 BPM, soft pads and piano, no vocals`,
-    caption: `${topic}: the evidence, explained.`, hashtags: ['Evidara', 'EvidenceBased', 'HealthScience'], cta: 'Read the full paper on Evidara' };
+  const cams = ['push-in', 'pan-left', 'pull-out', 'pan-right', 'tilt-up'];
+  for (let i = 0; i < f.scenes; i++) {
+    const first = i === 0, last = i === f.scenes - 1;
+    const narration = first ? `Let's look at ${short.toLowerCase()} — what the evidence actually says.` : last ? 'Read the full source before changing practice, and check how strong the design is.' : sents[i - 1] || `Here is another part of ${short.toLowerCase()} worth knowing.`;
+    const on = first ? short : last ? 'Read the evidence' : labels[Math.min(labels.length - 1, i)];
+    scenes.push({ secs: per, narration, on_screen: on, image_prompt: `${on.toLowerCase()}, visual metaphor for ${short.toLowerCase()}`, video_prompt: `Slow ${cams[i % 5]} across a scene about ${on.toLowerCase()} (${short.toLowerCase()}), ${per} seconds, smooth cross-dissolve`, camera: cams[i % 5], sfx: first ? 'soft whoosh' : 'subtle tick' });
+  }
+  const hk = HOOK_FORMULAS.find(x => x.id === b.hook) || HOOK_FORMULAS[0];
+  return { title: short, hooks: [`What does the evidence say about ${short.toLowerCase()}?`, `${short}: explained without the hype.`, `${hk.name}: ${short.toLowerCase()}`], scenes,
+    voice_direction: `${b.tone}, clear and unhurried, smiling; short pause between scenes`, music_prompt: `${(MUSIC[b.music] || 'calm ambient').toLowerCase()}, slow tempo, soft pads and piano, no vocals`,
+    caption: `${short}: the evidence, explained.`, hashtags: ['Evidara', 'EvidenceBased', 'HealthScience'], cta: 'Read the full source on Evidara' };
 }
 
 // ------------------------------------------------------------------------------------------ prompt pack --
@@ -193,10 +198,9 @@ export async function renderVideo(canvas, { onProgress, preview = false } = {}) 
   // timings: each scene lasts its narration (plus breath) or its planned seconds, whichever is longer
   const bufs = [];
   for (let i = 0; i < p.scenes.length; i++) bufs[i] = MEDIA.audio[i] ? await ac.decodeAudioData(await MEDIA.audio[i].arrayBuffer()).catch(() => null) : null;
-  const HOOK = 1.8, END = 3.2;
-  const durs = p.scenes.map((sc, i) => Math.max(+sc.secs || 4, bufs[i] ? bufs[i].duration + 0.6 : 0, 2.5));
-  const starts = []; let acc = HOOK; durs.forEach(d => { starts.push(acc); acc += d; });
-  const total = acc + END;
+  const HOOK = HOOK_S;
+  const TL = timeline(bufs.map(b => b?.duration || 0));
+  const { durs, starts, total } = TL; const acc = TL.end;
   const { coverDataUrl } = await import('./imagegen.js');
   const imgs = await Promise.all(p.scenes.map(async (sc, i) => { try { return await loadImg(MEDIA.images[i] || coverDataUrl({ id: 'st' + i, title: `${p.title} ${sc.on_screen}`, journal: 'Evidara Studio', year: '', mesh: [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: W, h: H })); } catch { return null; } }));
   const t0 = ac.currentTime + 0.25;
@@ -237,23 +241,26 @@ export async function renderVideo(canvas, { onProgress, preview = false } = {}) 
     }
     if (i < 0) i = p.scenes.length - 1;
     const sc = p.scenes[i], u = (t - starts[i]) / durs[i], im = imgs[i];
-    if (im) {
-      const cam = sc.camera || 'push-in';
-      const z = cam === 'push-in' ? 1.06 + u * 0.12 : cam === 'pull-out' ? 1.18 - u * 0.12 : 1.14;
-      const sc0 = Math.max(W / im.width, H / im.height) * z, iw = im.width * sc0, ih = im.height * sc0;
+    const paint = (img, s, uu) => {
+      if (!img) return;
+      const cam = s.camera || 'push-in';
+      const z = cam === 'push-in' ? 1.06 + uu * 0.12 : cam === 'pull-out' ? 1.18 - uu * 0.12 : 1.14;
+      const sc0 = Math.max(W / img.width, H / img.height) * z, iw = img.width * sc0, ih = img.height * sc0;
       let dx = (W - iw) / 2, dy = (H - ih) / 2;
-      if (cam === 'pan-left') dx += (0.5 - u) * (iw - W); if (cam === 'pan-right') dx -= (0.5 - u) * (iw - W); if (cam === 'tilt-up') dy -= (0.5 - u) * (ih - H) * 0.8;
-      ctx.drawImage(im, dx, dy, iw, ih);
-    }
-    const fadeIn = Math.min(1, (t - starts[i]) / 0.35); if (fadeIn < 1) { ctx.fillStyle = `rgba(11,18,32,${1 - fadeIn})`; ctx.fillRect(0, 0, W, H); }
+      if (cam === 'pan-left') dx += (0.5 - uu) * (iw - W); if (cam === 'pan-right') dx -= (0.5 - uu) * (iw - W); if (cam === 'tilt-up') dy -= (0.5 - uu) * (ih - H) * 0.8;
+      ctx.drawImage(img, dx, dy, iw, ih);
+    };
+    // crossfade: the previous scene keeps moving underneath for the first 0.6 s of this one
+    const xf = Math.min(1, (t - starts[i]) / 0.6);
+    if (xf < 1 && i > 0) paint(imgs[i - 1], p.scenes[i - 1], 1);
+    ctx.globalAlpha = i > 0 ? xf : 1; paint(im, sc, u); ctx.globalAlpha = 1;
+    if (i === 0) { const fadeIn = Math.min(1, (t - starts[i]) / 0.35); if (fadeIn < 1) { ctx.fillStyle = `rgba(11,18,32,${1 - fadeIn})`; ctx.fillRect(0, 0, W, H); } }
     const g = ctx.createLinearGradient(0, H * 0.45, 0, H); g.addColorStop(0, 'rgba(11,18,32,0)'); g.addColorStop(1, 'rgba(11,18,32,.88)'); ctx.fillStyle = g; ctx.fillRect(0, H * 0.45, W, H * 0.55);
     // on-screen title, top
     ctx.fillStyle = 'rgba(11,18,32,.55)'; ctx.fillRect(0, 0, W, M * 1.9);
     drawText(String(sc.on_screen || '').toUpperCase(), M * 1.15, Math.round(W * 0.045), 900, '#fff');
     // captions: the narration in short phrases, timed across the scene
-    const words = String(sc.narration || '').split(/\s+/).filter(Boolean);
-    const per = Math.max(3, Math.min(7, Math.round(words.length / Math.max(1, Math.round(durs[i] / 1.6)))));
-    const groups = []; for (let k = 0; k < words.length; k += per) groups.push(words.slice(k, k + per).join(' '));
+    const groups = captionGroups(sc.narration, durs[i]);
     const gi = Math.min(groups.length - 1, Math.floor(u * groups.length));
     if (groups[gi]) {
       ctx.font = `800 ${Math.round(W * 0.052)}px ${font}`;
@@ -282,6 +289,103 @@ export async function renderVideo(canvas, { onProgress, preview = false } = {}) 
   return { blob: new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] }), seconds: total };
 }
 
+// A paper's own title + abstract become the only allowed facts.
+export async function loadPaperKey(key) {
+  const A = await import('./api.js');
+  const a = await A.getArticle(key); if (!a) throw new Error('Paper not found');
+  const abs = A.abstractSections(a.abstractHtml).map(s => s.text).join(' ');
+  S.source = `${a.title}. ${abs}`.slice(0, 12000);
+  S.sourceLabel = `${(a.authors[0]?.last || a.authorString.split(',')[0] || '')}${a.authors.length > 1 ? ' et al.' : ''} (${a.year}) ${a.title}. ${a.journal}.${a.doi ? ' doi:' + a.doi : ''}`;
+  if (!S.brief.topic) S.brief.topic = a.title;
+  save(); return a;
+}
+
+// Scene timing shared by the video and the caption files: hook card, then each scene (its narration + a breath, or
+// its planned seconds, whichever is longer), then the end card.
+const HOOK_S = 1.8, END_S = 3.2;
+async function voiceDurations() {
+  const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC();
+  const d = [];
+  for (let i = 0; i < S.plan.scenes.length; i++) d[i] = MEDIA.audio[i] ? (await ac.decodeAudioData(await MEDIA.audio[i].arrayBuffer()).catch(() => null))?.duration || 0 : 0;
+  ac.close(); return d;
+}
+export function timeline(voice = []) {
+  const durs = S.plan.scenes.map((sc, i) => Math.max(+sc.secs || 4, voice[i] ? voice[i] + 0.6 : 0, 2.5));
+  const starts = []; let acc = HOOK_S; durs.forEach(d => { starts.push(acc); acc += d; });
+  return { durs, starts, end: acc, total: acc + END_S };
+}
+export function captionGroups(narration, dur) {
+  const words = String(narration || '').split(/\s+/).filter(Boolean);
+  const per = Math.max(3, Math.min(7, Math.round(words.length / Math.max(1, Math.round(dur / 1.6)))));
+  const g = []; for (let k = 0; k < words.length; k += per) g.push(words.slice(k, k + per).join(' '));
+  return g;
+}
+const stamp = (s, sep) => { const ms = Math.round(s * 1000); const hh = String(Math.floor(ms / 3600000)).padStart(2, '0'), mm = String(Math.floor(ms / 60000) % 60).padStart(2, '0'), ss = String(Math.floor(ms / 1000) % 60).padStart(2, '0'); return `${hh}:${mm}:${ss}${sep}${String(ms % 1000).padStart(3, '0')}`; };
+export async function captionFiles() {
+  const T = timeline(await voiceDurations()); const cues = [];
+  cues.push([0, HOOK_S, S.plan.hooks[S.hookPick || 0] || S.plan.title]);
+  S.plan.scenes.forEach((sc, i) => { const g = captionGroups(sc.narration, T.durs[i]); g.forEach((txt, k) => cues.push([T.starts[i] + (k / g.length) * T.durs[i], T.starts[i] + ((k + 1) / g.length) * T.durs[i], txt])); });
+  cues.push([T.end, T.total, S.plan.cta || 'Read the evidence on Evidara']);
+  const srt = cues.map(([a, b, x], i) => `${i + 1}\n${stamp(a, ',')} --> ${stamp(b, ',')}\n${x}\n`).join('\n');
+  const vtt = 'WEBVTT\n\n' + cues.map(([a, b, x]) => `${stamp(a, '.')} --> ${stamp(b, '.')}\n${x}\n`).join('\n');
+  return { srt, vtt };
+}
+
+// Projects: everything, including images, voice clips, references and the last video, kept in this browser.
+export async function saveProject() {
+  const { idb } = await import('./idb.js');
+  if (!S.projectId) S.projectId = 'p' + Date.now().toString(36);
+  const ok = await idb.set('sp:proj:' + S.projectId, { id: S.projectId, title: S.plan?.title || S.brief.topic || 'Untitled', at: new Date().toISOString(),
+    brief: S.brief, source: S.source, sourceLabel: S.sourceLabel, plan: S.plan, model: S.model, hookPick: S.hookPick || 0,
+    images: { ...MEDIA.images }, audio: { ...MEDIA.audio }, refs: [...MEDIA.refs], video: S.lastVideo || null });
+  save(); return ok;
+}
+export async function listProjects() {
+  const { idb } = await import('./idb.js');
+  const out = [];
+  for (const k of await idb.keys('sp:proj:')) { const p = await idb.get(k); if (p) out.push({ id: p.id, title: p.title, at: p.at, scenes: p.plan?.scenes?.length || 0, images: Object.keys(p.images || {}).length, video: !!p.video }); }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+export async function openProject(id) {
+  const { idb } = await import('./idb.js');
+  const p = await idb.get('sp:proj:' + id); if (!p) throw new Error('Project not found');
+  S = Object.assign(fresh(), { brief: p.brief, source: p.source, sourceLabel: p.sourceLabel, plan: p.plan, model: p.model, hookPick: p.hookPick, projectId: p.id, lastVideo: p.video });
+  MEDIA.images = p.images || {}; MEDIA.audio = p.audio || {}; MEDIA.refs = p.refs || [];
+  save(); return p;
+}
+export async function deleteProject(id) { const { idb } = await import('./idb.js'); await idb.del('sp:proj:' + id); if (S.projectId === id) S.projectId = null; }
+
+// Auto-fix: scenes with numbers that are not in the source (or hype words) are rewritten by the AI under the same
+// rules, then checked again; anything still flagged stays visible for the creator.
+function flagged() { return S.plan.scenes.map((sc, i) => ({ i, nums: badNumbers(`${sc.narration} ${sc.on_screen}`), lint: P.lint(`${sc.narration} ${sc.on_screen}`) })).filter(x => x.nums.length || x.lint.length); }
+export async function autoFix() {
+  const bad = flagged(); if (!bad.length) return { fixed: 0, left: 0 };
+  const j = await call('/ai/studio', { task: 'fix', brief: { topic: S.brief.topic || S.plan.title }, source: S.source, scenes: bad.map(x => ({ n: x.i + 1, narration: S.plan.scenes[x.i].narration, on_screen: S.plan.scenes[x.i].on_screen, problems: [...x.nums.map(n => `number ${n} is not in the source`), ...x.lint] })) });
+  let fixed = 0;
+  for (const f of j.scenes || []) {
+    const i = (+f.n || 0) - 1; if (!S.plan.scenes[i] || typeof f.narration !== 'string') continue;
+    const cand = { narration: f.narration.trim(), on_screen: String(f.on_screen || S.plan.scenes[i].on_screen).trim() };
+    if (!badNumbers(`${cand.narration} ${cand.on_screen}`).length && !P.lint(`${cand.narration} ${cand.on_screen}`).length && cand.narration) { Object.assign(S.plan.scenes[i], cand); fixed++; }
+  }
+  save(); return { fixed, left: flagged().length };
+}
+
+// Cover / thumbnail: the chosen scene image with the hook as a big headline.
+export async function coverImage({ w, h: H, scene = 0 }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = H; const x = c.getContext('2d');
+  const g0 = x.createLinearGradient(0, 0, w, H); g0.addColorStop(0, '#16233b'); g0.addColorStop(1, '#3a1f4d'); x.fillStyle = g0; x.fillRect(0, 0, w, H);
+  if (MEDIA.images[scene]) { const im = await loadImg(MEDIA.images[scene]); const k = Math.max(w / im.width, H / im.height); x.drawImage(im, (w - im.width * k) / 2, (H - im.height * k) / 2, im.width * k, im.height * k); }
+  const g = x.createLinearGradient(0, H * 0.35, 0, H); g.addColorStop(0, 'rgba(11,18,32,0)'); g.addColorStop(1, 'rgba(11,18,32,.92)'); x.fillStyle = g; x.fillRect(0, 0, w, H);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff6a3d';
+  const size = Math.round(Math.min(w, H * 1.2) * (w > H ? 0.085 : 0.1)); x.font = `900 ${size}px Inter, "Segoe UI", system-ui, sans-serif`;
+  const lines = wrapLines(x, S.plan.hooks[S.hookPick || 0] || S.plan.title, w * 0.86).slice(0, 4);
+  let y = H - w * 0.07 - (lines.length - 1) * size * 1.12 - size * 0.6;
+  x.fillStyle = accent; x.fillRect(w * 0.07, y - size * 1.25, w * 0.12, Math.max(6, size * 0.12));
+  x.fillStyle = '#fff'; for (const l of lines) { x.fillText(l, w * 0.07, y); y += size * 1.12; }
+  x.font = `700 ${Math.round(size * 0.32)}px Inter, system-ui, sans-serif`; x.fillStyle = 'rgba(255,255,255,.75)'; x.fillText('EVIDARA STUDIO', w * 0.07, w * 0.08);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+
 // ----------------------------------------------------------------------------------------------- the UI --
 const sel = (opts, val, on) => { const s = h('select', {}, ...opts.map(([v, l]) => h('option', { value: v, selected: v === val }, l))); s.addEventListener('change', () => on(s.value)); return s; };
 const field = (label, el, hint) => h('label', { class: 'sp-field' }, h('span', { class: 'sp-l' }, label), el, hint ? h('span', { class: 'meta' }, hint) : null);
@@ -308,14 +412,10 @@ export function mountPipeline(root) {
       const id = paperId.value.trim(); if (!id) return;
       loadPaper.disabled = true; loadPaper.textContent = 'Loading…';
       try {
-        const A = await import('./api.js');
         const key = /^pmc\d+$/i.test(id) ? id.toUpperCase() : /^\d+$/.test(id) ? 'MED:' + id : id.replace(/^https?:\/\/doi\.org\//, '');
-        const a = await A.getArticle(key); if (!a) throw new Error('Paper not found');
-        const abs = A.abstractSections(a.abstractHtml).map(s => s.text).join(' ');
-        S.source = `${a.title}. ${abs}`.slice(0, 12000); src.value = S.source;
-        S.sourceLabel = `${(a.authors[0]?.last || a.authorString.split(',')[0] || '')}${a.authors.length > 1 ? ' et al.' : ''} (${a.year}) ${a.title}. ${a.journal}.${a.doi ? ' doi:' + a.doi : ''}`;
-        srcLabel.textContent = S.sourceLabel; if (!b.topic) { b.topic = a.title; topic.value = a.title; }
-        save(); toast('Paper loaded: its abstract is now the source');
+        await loadPaperKey(key);
+        src.value = S.source; srcLabel.textContent = S.sourceLabel; topic.value = b.topic;
+        toast('Paper loaded: its abstract is now the source');
       } catch (e) { toast(e.message); } finally { loadPaper.disabled = false; loadPaper.textContent = 'Use paper'; }
     } }, 'Use paper');
     const refBox = h('div', { class: 'sp-refs' });
@@ -352,7 +452,9 @@ export function mountPipeline(root) {
       } finally { write.disabled = false; write.textContent = '✨ Write script'; }
       for (const sc of S.plan.scenes) { if (!CAMERA.includes(sc.camera)) sc.camera = 'push-in'; sc.secs = +sc.secs || 5; }
       S.plan.hooks = (S.plan.hooks || []).slice(0, 3); S.hookPick = 0;
-      MEDIA.images = {}; MEDIA.audio = {}; save(); go('script');
+      MEDIA.images = {}; MEDIA.audio = {}; S.projectId = null; S.lastVideo = null; save();
+      if (CONFIG.apiUrl && flagged().length) { write.textContent = 'Checking facts…'; try { const r = await autoFix(); if (r.fixed) toast(`Auto-fixed ${r.fixed} scene${r.fixed > 1 ? 's' : ''} so every number matches the source`); } catch { /* flags stay visible */ } write.textContent = '✨ Write script'; }
+      go('script');
     } }, '✨ Write script');
     return [
       h('div', { class: 'sp-grid' },
@@ -389,7 +491,12 @@ export function mountPipeline(root) {
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { p.scenes.splice(i, 1); save(); draw(); } }, 'Remove')),
       field('Narration', ed(sc, 'narration', 3)), field('On screen', ed(sc, 'on_screen', 1)), field('Image prompt', ed(sc, 'image_prompt', 2)), field('Video prompt', ed(sc, 'video_prompt', 2)), field('Sound', ed(sc, 'sfx', 1))));
     flag();
-    return [h('p', { class: 'meta' }, `Written by ${S.model}. Edit anything; checks update as you type.`), warn,
+    const fixB = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+      fixB.disabled = true; fixB.textContent = 'Fixing…';
+      try { const r = await autoFix(); toast(r.fixed ? `Fixed ${r.fixed} scene${r.fixed > 1 ? 's' : ''}${r.left ? `; ${r.left} still flagged, edit by hand` : ''}` : (r.left ? 'Could not fix automatically; edit the flagged lines by hand' : 'Nothing to fix')); draw(); }
+      catch (e) { toast(e.message); fixB.disabled = false; fixB.textContent = '🛠 Auto-fix flagged scenes'; }
+    } }, '🛠 Auto-fix flagged scenes');
+    return [h('p', { class: 'meta' }, `Written by ${S.model}. Edit anything; checks update as you type.`), warn, flagged().length && CONFIG.apiUrl ? fixB : null,
       h('h3', {}, 'Hooks (pick the opener)'), hooks, h('h3', {}, 'Scenes'), ...scenes,
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => { p.scenes.push({ secs: 5, narration: '', on_screen: '', image_prompt: '', video_prompt: '', camera: 'push-in', sfx: '' }); save(); draw(); } }, '+ Add scene'),
       h('h3', {}, 'Audio and post'), field('Voice direction', ed(p, 'voice_direction')), field('Music prompt', ed(p, 'music_prompt')), field('Caption', ed(p, 'caption')), field('Call to action', ed(p, 'cta', 1)),
@@ -431,7 +538,8 @@ export function mountPipeline(root) {
         if (!MEDIA.images[i]) { status.textContent = `Making image ${i + 1} of ${p.scenes.length}…`; try { await genImage(i); } catch (e) { status.textContent = `Image ${i + 1}: ${e.message}`; } drawShots(); }
         if (S.brief.voice === 'ai' && !MEDIA.audio[i]) { status.textContent = `Recording voice ${i + 1} of ${p.scenes.length}…`; try { await genVoice(i); } catch (e) { status.textContent = `Voice ${i + 1}: ${e.message}`; } drawShots(); }
       }
-      status.textContent = `Done: ${Object.keys(MEDIA.images).length} images, ${Object.keys(MEDIA.audio).length} voice clips. Scenes without an image use the Evidara design.`; all.disabled = false;
+      status.textContent = `Done: ${Object.keys(MEDIA.images).length} images, ${Object.keys(MEDIA.audio).length} voice clips. Scenes without an image use the Evidara design. Saved to your projects.`; all.disabled = false;
+      saveProject().catch(() => {});
     } }, '⚡ Make all images' + (S.brief.voice === 'ai' ? ' + voice' : ''));
     const canvas = h('canvas', { class: 'sp-canvas' });
     const prog = h('progress', { max: 1, value: 0, hidden: true });
@@ -441,7 +549,7 @@ export function mountPipeline(root) {
       render.disabled = true; prog.hidden = false; out.replaceChildren(h('p', { class: 'meta' }, 'Rendering in real time: keep this tab open. You can watch and listen.'));
       try {
         const { blob, seconds } = await renderVideo(canvas, { preview: true, onProgress: v => (prog.value = v) });
-        const url = URL.createObjectURL(blob); S.lastVideo = blob;
+        const url = URL.createObjectURL(blob); S.lastVideo = blob; saveProject().catch(() => {});
         out.replaceChildren(h('video', { class: 'sp-out', controls: true, src: url }),
           h('div', { class: 'row' }, h('a', { class: 'btn', href: url, download: `evidara-${(p.title || 'studio').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.webm` }, `Download video (${(blob.size / 1e6).toFixed(1)} MB, ${Math.round(seconds)} s)`),
             h('button', { class: 'btn ghost', type: 'button', onclick: () => go('keep') }, 'Next: keep →')));
@@ -453,7 +561,7 @@ export function mountPipeline(root) {
   }
 
   function keepView() {
-    const p = S.plan;
+    const p = S.plan; let dlVid = null;
     const stills = h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
       const f = fmtOf(S.brief.format); const [W, H] = SIZE[f.aspect];
       for (let i = 0; i < p.scenes.length; i++) {
@@ -474,7 +582,17 @@ export function mountPipeline(root) {
       Lib.add({ kind: 'video', title: p.title, prompt: promptPack('all'), script: p.scenes.map(s => s.narration).join('\n'), platform: S.brief.format === 'reel' || S.brief.format === 'story' ? 'reel' : S.brief.format === 'podcast' ? 'podcast' : 'video' });
       toast('Saved to Library (script and prompt pack)');
     } }, 'Save to Library');
-    return [h('p', { class: 'meta' }, 'Keep what you made. The rendered video downloads from the Make step. Post with the caption and hashtags from your pack, and label AI images as illustrations.'),
+    const dl = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
+    const slug = (p.title || 'studio').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+    const caps = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { const c = await captionFiles(); dl(new Blob([c.srt], { type: 'text/plain' }), `evidara-${slug}.srt`); dl(new Blob([c.vtt], { type: 'text/vtt' }), `evidara-${slug}.vtt`); } }, 'Captions (.srt + .vtt)');
+    const f = fmtOf(S.brief.format); const [cw, ch] = SIZE[f.aspect];
+    const sceneSel = sel(p.scenes.map((s, i) => [String(i), `Cover from scene ${i + 1}`]), '0', () => {});
+    const cover = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { dl(await coverImage({ w: cw * 1.5 | 0, h: ch * 1.5 | 0, scene: +sceneSel.value }), `evidara-${slug}-cover.png`); } }, `Cover (${f.aspect})`);
+    const thumb = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { dl(await coverImage({ w: 1280, h: 720, scene: +sceneSel.value }), `evidara-${slug}-thumbnail-16x9.png`); } }, 'Thumbnail 16:9');
+    const proj = h('button', { class: 'btn', type: 'button', onclick: async () => { toast(await saveProject() ? 'Project saved in this browser (images, voice and video included)' : 'Could not save: browser storage is full or blocked'); } }, '💾 Save project');
+    if (S.lastVideo) { const v = S.lastVideo; dlVid = h('button', { class: 'btn ghost', type: 'button', onclick: () => dl(v, `evidara-${slug}.webm`) }, 'Video (.webm)'); }
+    return [h('p', { class: 'meta' }, 'Keep what you made. Captions match the video timing; the cover and thumbnail use your hook as the headline. Label AI images as illustrations when you post.'),
+      h('div', { class: 'row sp-go' }, proj, S.lastVideo ? dlVid : null, caps, sceneSel, cover, thumb),
       h('div', { class: 'row sp-go' }, lib, stills, voices, h('button', { class: 'btn ghost', type: 'button', onclick: () => download(`evidara-studio-${Date.now()}.md`, promptPack('all'), 'text/markdown') }, 'Prompt pack (.md)'),
         h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (!confirm('Start a new piece? The current script is cleared (download it first if you want it).')) return; S = fresh(); MEDIA.images = {}; MEDIA.audio = {}; save(); go('brief'); } }, 'New piece'))];
   }
@@ -483,6 +601,21 @@ export function mountPipeline(root) {
     const v = { brief: briefView, script: scriptView, pack: packView, make: makeView, keep: keepView }[step]();
     body.replaceChildren(...v.filter(Boolean));
   }
-  root.replaceChildren(h('div', { class: 'sp' }, h('p', { class: 'note' }, 'Create: one brief becomes hooks, a script, a combined image + video + audio prompt pack, AI images, an AI voice and a finished video. Facts come only from the source you give; AI images are labelled as illustrations.'), bar, body));
-  drawBar(); draw();
+  const projBox = h('details', { class: 'sp-projects' });
+  const drawProjects = async () => {
+    const list = await listProjects();
+    projBox.replaceChildren(h('summary', {}, `📁 My projects (${list.length})`),
+      list.length ? h('div', { class: 'sp-plist' }, ...list.map(pj => h('div', { class: 'sp-pitem' + (pj.id === S.projectId ? ' on' : '') },
+        h('b', {}, pj.title), h('span', { class: 'meta' }, `${new Date(pj.at).toLocaleString()} · ${pj.scenes} scenes · ${pj.images} images${pj.video ? ' · video' : ''}`),
+        h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await openProject(pj.id); step = 'make'; drawBar(); draw(); drawProjects(); toast('Project opened'); } catch (e) { toast(e.message); } } }, 'Open'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (!confirm(`Delete "${pj.title}" from this browser?`)) return; await deleteProject(pj.id); drawProjects(); } }, 'Delete'))))) : h('p', { class: 'meta' }, 'Projects save automatically after you make images or render a video, or with Save project in step 5.'));
+  };
+  root.replaceChildren(h('div', { class: 'sp' }, h('p', { class: 'note' }, 'Create: one brief becomes hooks, a script, a combined image + video + audio prompt pack, AI images, an AI voice and a finished video. Facts come only from the source you give; AI images are labelled as illustrations.'), projBox, bar, body));
+  drawBar(); draw(); drawProjects();
+  // Arriving from a paper page (#studio?paper=KEY): that paper becomes the source.
+  const fromPaper = new URLSearchParams(location.hash.split('?')[1] || '').get('paper');
+  if (fromPaper && !S.sourceLabel?.includes(fromPaper)) {
+    S = fresh(); MEDIA.images = {}; MEDIA.audio = {};
+    loadPaperKey(fromPaper).then(() => { step = 'brief'; drawBar(); draw(); toast('Paper loaded: pick a format and press Write script'); }).catch(e => toast('Could not load that paper: ' + e.message));
+  }
 }
