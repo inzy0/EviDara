@@ -59,6 +59,11 @@ export async function loadMe(force = false) {
   return me;
 }
 async function finishLogin(res) { store.set('session', { token: res.token, expires: res.expires }); await loadMe(true); toast(`Signed in${me?.name ? ' as ' + me.name : ''}`); }
+// Email + password accounts (free, stored on the Evidara server). Password recovery uses a one-time code shown at
+// sign-up — no email server needed. Each returns after signing the user in; signup/reset also return a new recovery code.
+export async function emailSignup({ email, name, password, acceptTerms }) { const res = await api('/auth/signup', { method: 'POST', body: { email, name, password, acceptTerms } }); await finishLogin(res); return res.recoveryCode; }
+export async function emailLogin({ email, password, acceptTerms }) { await finishLogin(await api('/auth/login', { method: 'POST', body: { email, password, acceptTerms } })); }
+export async function emailReset({ email, recoveryCode, newPassword }) { const res = await api('/auth/reset', { method: 'POST', body: { email, recoveryCode, newPassword } }); await finishLogin(res); return res.recoveryCode; }
 export async function devSignIn(email, name, acceptTerms = TERMS_VERSION) { await finishLogin(await api('/auth/dev', { method: 'POST', body: { email, name, acceptTerms } })); }
 export async function signOut() { try { await api('/auth/logout', { method: 'POST' }); } catch {} store.set('session', null); me = null; emit(); restrictionBanner(null); toast('Signed out'); }
 
@@ -77,12 +82,55 @@ export async function openSignIn() {
   const showErr = m => { err.textContent = m; err.hidden = false; };
   const agree = h('input', { type: 'checkbox', 'aria-label': 'Accept the Evidara terms' });
   const gate = h('p', { class: 'meta gatehint' }, 'Tick the box above to show the sign-in button.');
-  agree.addEventListener('change', () => { gbox.hidden = !agree.checked; gate.hidden = agree.checked; modal.querySelectorAll('.devlogin button').forEach(b => (b.disabled = !agree.checked)); });
+  agree.addEventListener('change', () => { gbox.hidden = !agree.checked; gate.hidden = agree.checked; modal.querySelectorAll('.devlogin button').forEach(b => (b.disabled = !agree.checked)); emailSubmit.disabled = !agree.checked; });
   const devForm = CONFIG.devLogin ? (() => {
     const em = h('input', { type: 'text', placeholder: 'email for local testing', 'aria-label': 'Email' }), nm = h('input', { type: 'text', placeholder: 'name', 'aria-label': 'Name' });
     return h('div', { class: 'devlogin' }, h('div', { class: 'meta' }, 'Local test sign-in (only works on a server with DEV_LOGIN on)'), em, nm,
       h('button', { class: 'btn', type: 'button', disabled: true, onclick: async () => { try { await devSignIn(em.value.trim(), nm.value.trim(), TERMS_VERSION); close(); } catch (e) { showErr(e.message); } } }, 'Sign in (test)'));
   })() : null;
+  // Email + password sign-in / create account / forgot-password (recovery code), all on the free Evidara server.
+  let emode = 'login';
+  const efEmail = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email', 'aria-label': 'Email' });
+  const efName = h('input', { type: 'text', placeholder: 'Your name', autocomplete: 'name', 'aria-label': 'Name' });
+  const efPw = h('input', { type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password', 'aria-label': 'Password' });
+  const efCode = h('input', { type: 'text', placeholder: 'Recovery code (XXXX-XXXX-XXXX-XXXX)', 'aria-label': 'Recovery code' });
+  const efNew = h('input', { type: 'password', placeholder: 'New password (8+ characters)', 'aria-label': 'New password' });
+  const emailBox = h('div', { class: 'emailauth' });
+  const emailSubmit = h('button', { class: 'btn', type: 'button', disabled: true, onclick: runEmail }, 'Sign in');
+  async function runEmail() {
+    if (!agree.checked) { showErr('Please accept the terms first'); return; }
+    const email = efEmail.value.trim(); err.hidden = true;
+    try {
+      emailSubmit.disabled = true; emailSubmit.textContent = 'Please wait…';
+      if (emode === 'login') { await emailLogin({ email, password: efPw.value, acceptTerms: TERMS_VERSION }); close(); }
+      else if (emode === 'signup') { const code = await emailSignup({ email, name: efName.value.trim(), password: efPw.value, acceptTerms: TERMS_VERSION }); showRecovery(code, 'Account created'); }
+      else { const code = await emailReset({ email, recoveryCode: efCode.value.trim(), newPassword: efNew.value }); showRecovery(code, 'Password reset'); }
+    } catch (e) { showErr(e.message); emailSubmit.disabled = !agree.checked; drawEmail(); }
+  }
+  const tabBtn = (m, l) => h('button', { type: 'button', class: 'segb' + (emode === m ? ' on' : ''), onclick: () => { emode = m; err.hidden = true; drawEmail(); } }, l);
+  function drawEmail() {
+    emailSubmit.textContent = emode === 'login' ? 'Sign in' : emode === 'signup' ? 'Create account' : 'Reset password';
+    emailSubmit.disabled = !agree.checked;
+    emailBox.replaceChildren(
+      h('div', { class: 'seg small authtabs' }, tabBtn('login', 'Sign in'), tabBtn('signup', 'Create account'), tabBtn('reset', 'Forgot?')),
+      emode === 'signup' ? efName : null,
+      efEmail,
+      emode === 'reset' ? efCode : null,
+      emode === 'reset' ? efNew : efPw,
+      emode === 'reset' ? h('p', { class: 'meta' }, 'Enter the recovery code you saved when you created the account.') : null,
+      emailSubmit);
+  }
+  function showRecovery(code, title) {
+    const card = modal.querySelector('.modal-card');
+    card.replaceChildren(
+      h('div', { class: 'kicker' }, 'EVIDARA ACCOUNT'), h('h2', {}, title),
+      h('p', { class: 'note' }, 'Save this recovery code somewhere safe. It is the ONLY way to reset your password if you forget it — no email is used, and you will not see it again.'),
+      h('div', { class: 'reccode' }, code),
+      h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:14px' },
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { try { navigator.clipboard.writeText(code); toast('Recovery code copied'); } catch { toast('Copy it manually'); } } }, 'Copy code'),
+        h('button', { class: 'btn', type: 'button', onclick: close }, 'Done — I saved it')));
+  }
+  drawEmail();
   const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sign in' },
     h('div', { class: 'modal-card glass signin' },
       h('div', { class: 'kicker' }, 'EVIDARA ACCOUNT'), h('h2', {}, 'Sign in'),
@@ -91,6 +139,8 @@ export async function openSignIn() {
       online() ? h('div', { class: 'signterms' }, h('b', {}, 'Rules, regulations and terms'), h('div', { class: 'termsscroll' }, termsList({ compact: true })),
         h('label', { class: 'row agree' }, agree, h('span', {}, 'I am 18 or older and I accept the Evidara rules, regulations and terms (', h('a', { href: '#terms', target: '_blank' }, 'full page'), ')')), gate) : null,
       err,
+      online() ? emailBox : null,
+      online() && CONFIG.googleClientId ? h('div', { class: 'authdiv' }, h('span', {}, 'or')) : null,
       online() && CONFIG.googleClientId ? gbox : null,
       online() && !CONFIG.googleClientId && !CONFIG.devLogin ? h('p', { class: 'note' }, 'Google sign-in is not configured yet.') : null,
       online() ? devForm : null,

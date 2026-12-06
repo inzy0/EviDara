@@ -1829,3 +1829,12 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .cp-cover { position: absolute; top: 4px; left: 4px; background: var(--accent, #e8744a); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; z-index: 1; }
 .videoplayer { width: 100%; max-height: 70vh; border-radius: 12px; margin-top: 8px; background: #000; }
 .cp-media { display: grid; gap: 6px; }
+
+/* v4.4 email + password sign-in / recovery */
+.emailauth { display: grid; gap: 8px; margin: 10px 0; }
+.emailauth input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 15px; }
+.authtabs { display: flex; gap: 4px; margin-bottom: 2px; }
+.authtabs .segb { flex: 1; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+.authtabs .segb.on { background: var(--accent, #e8744a); border-color: var(--accent, #e8744a); color: #fff; }
+.authdiv { text-align: center; color: var(--muted, #8a8a8a); font-size: 12px; margin: 6px 0; position: relative; }
+.reccode { font-family: var(--font-mono, monospace); font-size: 22px; font-weight: 700; letter-spacing: 2px; text-align: center; padding: 16px; margin: 12px 0; background: var(--surface-2, rgba(127,127,127,.12)); border: 2px dashed var(--accent, #e8744a); border-radius: 12px; user-select: all; }
