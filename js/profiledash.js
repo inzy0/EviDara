@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { domainByCode, validOrcid } from './ids.js';
 import { getArticle, keyOf } from './api.js';
 import { online, user, api, loadMe, openSignIn, requireVerified, requireSignedIn } from './backend.js';
-import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen } from './gdrive.js';
+import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen, prewarmDrive } from './gdrive.js';
 import { toggleLike, refreshLikeCounts } from './feed.js';
 
 const view = document.getElementById('view');
@@ -240,6 +240,13 @@ export function createPost(onDone, preset = 'image') {
     }
     status.textContent = ''; driveIn.value = ''; drawMedia();
   } });
+  // Get the Google Drive token FROM the click (so the popup is allowed), then open the file picker. Without this, the
+  // token popup is requested only after a file is chosen, by which point the user gesture is gone and it is blocked.
+  const openDrivePicker = async () => {
+    try { status.textContent = 'Connecting to Google Drive…'; await prewarmDrive(); status.textContent = ''; }
+    catch (e) { status.textContent = ''; toast(e.message); return; }
+    driveIn.click();
+  };
   // Documents: PDF, Word, PowerPoint, Excel, CSV, text, images (up to 10 MB each). PDFs are checked for patient details.
   const docIn = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,image/*', multiple: true, hidden: true, onchange: () => addDocs([...docIn.files]) });
   async function addDocs(files) {
@@ -269,7 +276,7 @@ export function createPost(onDone, preset = 'image') {
   drawStars();
   function drawBody() {
     seg.replaceChildren(...Object.entries(KIND).map(([k, l]) => h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { kind = k; drawBody(); } }, l)));
-    const driveBtn = driveReady() ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => driveIn.click() }, icon('external', 14), kind === 'reel' ? ' Upload video to my Google Drive' : ' Upload originals / videos to my Google Drive') : null;
+    const driveBtn = driveReady() ? h('button', { class: 'btn small ghost', type: 'button', onclick: openDrivePicker }, icon('external', 14), kind === 'reel' ? ' Upload video to my Google Drive' : ' Upload originals / videos to my Google Drive') : null;
     body.replaceChildren(
       kind === 'image' ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => imgIn.click() }, '+ Add photos'), driveBtn, h('span', { class: 'meta' }, 'Up to 10. Photos are optimised automatically; originals and videos can live in your own Google Drive (unlimited for Evidara).')) : null,
       kind === 'reel' ? h('div', { class: 'cp-reel' }, h('div', { class: 'row' }, yt, h('button', { class: 'btn small', type: 'button', onclick: () => { if (!/youtu/.test(yt.value)) { toast('Paste a YouTube link'); return; } media.push({ type: 'youtube', url: yt.value.trim(), id: (yt.value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1] }); yt.value = ''; drawMedia(); } }, 'Add')), driveBtn) : null,
@@ -277,7 +284,7 @@ export function createPost(onDone, preset = 'image') {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
       kind === 'podcast' ? h('div', { class: 'cp-pod' },
-        driveReady() ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => driveIn.click() }, '🎧 Upload audio (up to 100 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image'))
+        driveReady() ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: openDrivePicker }, '🎧 Upload audio (up to 100 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image'))
           : h('p', { class: 'note' }, 'Uploading a podcast needs Google sign-in (your audio is stored in your own Google Drive). Sign in with Google, then come back.'),
         h('p', { class: 'meta' }, 'Add your audio file and an optional cover image, then a title and description below.')) : null,
       preview, drop, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),

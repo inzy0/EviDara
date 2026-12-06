@@ -4,24 +4,34 @@
 // members can see them; the member can delete them from their Drive at any time.
 import { CONFIG } from './config.js';
 
-let token = null, exp = 0, gisP = null;
+let token = null, exp = 0, gisP = null, tokenClient = null;
 function loadGis() {
   if (gisP) return gisP;
   gisP = new Promise((res, rej) => { if (window.google?.accounts?.oauth2) { res(); return; } const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => { gisP = null; rej(new Error('Could not load Google')); }; document.head.append(s); });
   return gisP;
 }
 export const driveReady = () => !!CONFIG.googleClientId;
+// Preload the Google script as soon as this module loads, so that when the user clicks "Upload" the OAuth popup can open
+// straight from that click (transient user activation) instead of after an awaited network load -- which is what the
+// browser's popup blocker catches ("Failed to open popup window").
+if (CONFIG.googleClientId) loadGis().catch(() => {});
 async function getToken() {
   if (token && Date.now() < exp) return token;
   if (!driveReady()) throw new Error('Google Drive is not connected on this site');
   await loadGis();
+  if (!tokenClient) tokenClient = window.google.accounts.oauth2.initTokenClient({ client_id: CONFIG.googleClientId, scope: 'https://www.googleapis.com/auth/drive.file', callback: () => {}, error_callback: () => {} });
   return new Promise((resolve, reject) => {
-    const c = window.google.accounts.oauth2.initTokenClient({ client_id: CONFIG.googleClientId, scope: 'https://www.googleapis.com/auth/drive.file',
-      callback: r => { if (r.error) { reject(new Error(r.error)); return; } token = r.access_token; exp = Date.now() + (r.expires_in - 60) * 1000; resolve(token); },
-      error_callback: e => reject(new Error(e?.message || 'Google Drive permission was not given')) });
-    c.requestAccessToken();
+    tokenClient.callback = r => { if (r.error) { reject(new Error(r.error_description || r.error)); return; } token = r.access_token; exp = Date.now() + (r.expires_in - 60) * 1000; resolve(token); };
+    tokenClient.error_callback = e => {
+      const t = e?.type || '';
+      if (/popup_failed|popup_closed/.test(t)) reject(new Error('Your browser blocked the Google sign-in popup. Allow pop-ups for this site, then tap Upload again.'));
+      else reject(new Error(e?.message || 'Google Drive permission was not given'));
+    };
+    tokenClient.requestAccessToken();
   });
 }
+// Call from a direct click (user gesture) before opening the file picker, so the Google popup opens cleanly.
+export const prewarmDrive = () => getToken();
 async function g(path, opts = {}) {
   const r = await fetch('https://www.googleapis.com' + path, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
   if (!r.ok) throw new Error(`Google Drive error ${r.status}`);

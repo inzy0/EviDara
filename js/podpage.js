@@ -1,4 +1,5 @@
-// Podcasts: Spotify-style home for paper audio. Shows are the four formats; episodes are today's papers.
+// Podcasts: Spotify-style home for paper audio. One customisable format — the listener picks the sections, their order
+// and the depth; episodes are today's open-access papers, read in the paper's own words. Members can post their own.
 import { h, store } from './util.js';
 import { icon } from './icons.js';
 import { searchArticles, keyOf } from './api.js';
@@ -12,6 +13,13 @@ import { postEpisode } from './publish.js';
 
 const view = document.getElementById('view');
 
+// The listener's custom recipe (persists). parts is an ordered list so "order you want" is honoured by click order.
+const DEFAULT_CUSTOM = { parts: ['background', 'results', 'conclusion'], length: 'normal' };
+const getCustom = () => { const c = store.get('podCustom', null); return c && Array.isArray(c.parts) && c.parts.length ? { length: c.length || 'normal', parts: c.parts } : { parts: DEFAULT_CUSTOM.parts.slice(), length: 'normal' }; };
+const setCustom = c => store.set('podCustom', c);
+
+async function newPodcast() { const { createPost } = await import('./profiledash.js'); createPost(() => podcasts(), 'podcast'); }
+
 export async function podcasts() {
   const pr = profile(); const d = domainByCode(pr.domain);
   const rows = h('div', {});
@@ -24,33 +32,61 @@ export async function podcasts() {
   };
   const off = Pod.onChange(() => { if (!document.body.contains(queueBox)) { off(); return; } drawQueue(); });
   drawQueue();
+
+  // ---- Customiser: pick the sections (ordered by the order you tick them), and the depth. Voice/pace live in Voice.
+  const customBox = h('div', { class: 'rcard' });
+  const drawCustom = () => {
+    const c = getCustom();
+    const chip = ([key, label]) => {
+      const i = c.parts.indexOf(key); const on = i >= 0;
+      return h('button', { class: 'cust-chip' + (on ? ' on' : ''), type: 'button', 'aria-pressed': on,
+        onclick: () => { const cur = getCustom(); const j = cur.parts.indexOf(key); if (j >= 0) cur.parts.splice(j, 1); else cur.parts.push(key); setCustom(cur); drawCustom(); } },
+        on ? h('span', { class: 'cust-n' }, String(i + 1)) : null, label);
+    };
+    const depth = h('select', { 'aria-label': 'Depth',
+      onchange: e => { const cur = getCustom(); cur.length = e.target.value; setCustom(cur); } },
+      ...Object.entries(Audio.LENGTHS).map(([k, v]) => h('option', { value: k, selected: k === c.length }, v.name)));
+    customBox.replaceChildren(
+      h('div', { class: 'rhead' }, h('b', {}, 'Your format'), h('span', { class: 'meta' }, 'Customised')),
+      h('p', { class: 'meta' }, 'Pick the sections and the order (the number shows where it plays), then the depth. Every episode below uses this.'),
+      h('div', { class: 'cust-chips' }, ...Audio.CUSTOM_PARTS.map(chip)),
+      h('label', { class: 'field' }, h('span', {}, 'Depth'), depth),
+      h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => { setCustom({ parts: DEFAULT_CUSTOM.parts.slice(), length: 'normal' }); drawCustom(); } }, 'Reset'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => Pod.voiceSheet && Pod.voiceSheet() }, 'Voice & pace')));
+  };
+  drawCustom();
+
   let papers = [];
-  const playAll = async () => { for (const [i, a] of papers.slice(0, 8).entries()) await Pod.enqueue(a, 'brief', { playNow: i === 0 }); };
+  const playAll = async () => { const c = getCustom(); for (const [i, a] of papers.slice(0, 8).entries()) await Pod.enqueue(a, 'custom', { parts: c.parts, length: c.length, playNow: i === 0 }); };
+
   view.replaceChildren(h('div', { class: 'cols' },
     h('div', { class: 'center wide' },
       h('section', { class: 'podhero' }, h('div', { class: 'cover xl' }, bloomSVG(), h('span', { class: 'cover-tag' }, 'Daily')),
         h('div', {}, h('div', { class: 'meta' }, 'PODCAST'), h('h1', {}, 'Daily Evidence'),
-          h('p', { class: 'meta' }, `The Brief for today's open-access papers in ${d ? d[1] : 'medicine'}, back to back. Two hosts, the paper's own words, with the source of every line in the transcript.`),
-          h('div', { class: 'row' }, h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
-            h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { const { createPost } = await import('./profiledash.js'); createPost(() => podcasts(), 'podcast'); } }, '🎙 Post a podcast')))),
+          h('p', { class: 'meta' }, `Today's open-access papers in ${d ? d[1] : 'medicine'}, read your way. Two hosts, the paper's own words, with the source of every line in the transcript.`),
+          h('div', { class: 'row' },
+            h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
+            h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')))),
       rows),
-    h('aside', { class: 'rail' }, queueBox,
-      h('div', { class: 'rcard' }, h('b', {}, 'Formats'), ...Object.values(Audio.FORMATS).map(f => h('div', { class: 'vrow' }, h('b', {}, f.name), h('div', { class: 'meta' }, f.desc)))),
+    h('aside', { class: 'rail' }, queueBox, customBox,
+      h('div', { class: 'rcard' }, h('b', {}, 'Your podcast'), h('p', { class: 'meta' }, 'Record or upload your own episode — your audio is stored in your own Google Drive.'),
+        h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')),
       h('div', { class: 'rfoot' }, 'Voices are your device\'s built-in voices: free, offline and private. Downloadable MP3 arrives with the cloud voice step.'))));
+
   rows.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading episodes…'));
   try {
     const r = await searchArticles({ query: d ? d[2] : 'medicine', days: 30, pageSize: 30 });
     papers = r.results.filter(a => reuse(a).derivatives);
-    rows.replaceChildren(...Object.entries(Audio.FORMATS).map(([fid, f], ri) => {
-      const list = papers.slice((ri * 6) % Math.max(1, papers.length), (ri * 6) % Math.max(1, papers.length) + 10);
-      return h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, f.name), h('span', { class: 'meta' }, f.desc)),
-        h('div', { class: 'hscroll' }, ...(list.length ? list : papers.slice(0, 10)).map(a => episodeCard(a, fid, f.name))));
-    }));
+    rows.replaceChildren(papers.length
+      ? h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Episodes'), h('span', { class: 'meta' }, 'Your customised format — adjust it on the right')),
+          h('div', { class: 'hscroll' }, ...papers.slice(0, 14).map(episodeCard)))
+      : h('div', { class: 'empty' }, 'No papers with an audio-friendly licence in the last 30 days for this domain.'));
+
     // Member & admin podcasts posted to Evidara (audio uploaded to the poster's Google Drive).
     try {
-      const { online } = await import('./backend.js');
+      const { online, api } = await import('./backend.js');
       if (online()) {
-        const { api } = await import('./backend.js');
         const pods = (await api('/mposts/feed?kind=podcast&limit=24')).posts || [];
         if (pods.length) {
           const { openPost } = await import('./profiledash.js');
@@ -62,22 +98,22 @@ export async function podcasts() {
         }
       }
     } catch { /* community podcasts optional */ }
+
     const posts = await loadPosts();
     if (posts.length) rows.prepend(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Evidara community studies'), h('span', { class: 'meta' }, 'Published on Evidara, read in the authors\' own words')),
-      h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => h('div', { class: 'ep' },
+      h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => { const c = getCustom(); return h('div', { class: 'ep' },
         h('div', { class: 'cover md' }, p.images?.[0] ? h('img', { src: p.images[0].src, alt: '' }) : bloomSVG(), h('span', { class: 'cover-tag' }, p.articleId || 'Community'),
-          h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play', onclick: () => Pod.enqueueEpisode(postEpisode(p, 'short')) }, icon('play', 22))),
-        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title), h('div', { class: 'meta' }, p.type))))));
-    if (!papers.length && !posts.length) rows.replaceChildren(h('div', { class: 'empty' }, 'No papers with an audio-friendly licence in the last 30 days for this domain.'));
+          h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play', onclick: () => Pod.enqueueEpisode(postEpisode(p, c.length === 'short' ? 'short' : 'long')) }, icon('play', 22))),
+        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title), h('div', { class: 'meta' }, p.type)); }))));
   } catch (e) {
     rows.replaceChildren(h('div', { class: 'empty' }, `Could not load episodes: ${e.message}. `, h('button', { class: 'btn small', type: 'button', onclick: () => podcasts() }, 'Retry')));
   }
 }
 
-function episodeCard(a, format, formatName) {
+function episodeCard(a) {
   return h('div', { class: 'ep' },
-    h('div', { class: 'cover md' }, bloomSVG(), h('span', { class: 'cover-tag' }, formatName),
-      h('button', { class: 'ep-play', type: 'button', 'aria-label': `Play ${formatName}`, onclick: () => Pod.enqueue(a, format, { playNow: true }) }, icon('play', 22))),
+    h('div', { class: 'cover md' }, bloomSVG(), h('span', { class: 'cover-tag' }, 'Customised'),
+      h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play your customised episode', onclick: () => { const c = getCustom(); Pod.enqueue(a, 'custom', { parts: c.parts, length: c.length, playNow: true }); } }, icon('play', 22))),
     h('a', { class: 'ep-title', href: `#paper/${encodeURIComponent(keyOf(a))}` }, a.title),
     h('div', { class: 'meta' }, `${studyDesign(a)} · ${a.journal}`));
 }
