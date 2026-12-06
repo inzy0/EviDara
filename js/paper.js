@@ -11,6 +11,7 @@ import { completed } from './learning.js';
 import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
+import { openSpotlight } from './spotlight.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
 import * as Vid from './video.js';
@@ -93,6 +94,7 @@ export async function paper([key, tabArg]) {
     h('div', { class: 'actions' }, likeB,
       h('button', { class: 'act', type: 'button', onclick: () => saveToLibrary(a) }, icon('bookmark', 18), h('span', {}, 'Save')),
       h('button', { class: 'act', type: 'button', onclick: () => share(a) }, icon('share', 18), h('span', {}, 'Share')),
+      h('button', { class: 'act', type: 'button', title: 'A shareable research-spotlight image built from this study', onclick: () => openSpotlight(a, ctx.full) }, icon('studio', 18), h('span', {}, 'Spotlight')),
       reuse(a).derivatives ? h('button', { class: 'act', type: 'button', onclick: () => Pod.enqueue(a, 'long', { playNow: true }) }, icon('headphones', 18), h('span', {}, 'Play audio')) : null,
       reuse(a).derivatives ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(k)}` }, icon('reels', 18), h('span', {}, 'Reel')) : null,
       reuse(a).derivatives ? h('a', { class: 'act', href: `#studio?paper=${encodeURIComponent(k)}`, title: 'Make a video, voice-over and post from this paper in Studio (its licence allows adaptations)' }, icon('studio', 18), h('span', {}, 'Make a video')) : null,

@@ -37,6 +37,7 @@ export function linkify(text) {
 export function mediaEl(m, { thumb = false } = {}) {
   if (m.type === 'image') return h('img', { src: m.src, alt: m.alt || '', loading: 'lazy' });
   if (m.type === 'audio') return thumb ? h('div', { class: 'cp-docthumb' }, '🎧', h('small', {}, m.name || 'Audio')) : h('audio', { class: 'audioplayer', controls: true, preload: 'metadata', src: m.src || m.dataUrl });
+  if (m.type === 'video') return thumb ? h('video', { class: 'cp-vthumb', src: m.src || m.dataUrl, muted: true, preload: 'metadata', playsinline: true }) : h('video', { class: 'videoplayer', controls: true, preload: 'metadata', src: m.src || m.dataUrl });
   if (m.type === 'drive') {
     if (/^video\//.test(m.mime)) return thumb ? h('img', { src: driveImage(m.id, 600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('iframe', { src: driveVideoEmbed(m.id), allow: 'autoplay; fullscreen', allowfullscreen: true, title: m.name || 'Video', loading: 'lazy' });
     if (/^image\//.test(m.mime)) return h('img', { src: driveImage(m.id, thumb ? 600 : 1600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
@@ -225,7 +226,15 @@ export function createPost(onDone, preset = 'image') {
   const consent = h('input', { type: 'checkbox' });
   const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule (optional)' });
   const status = h('div', { class: 'meta' });
-  const drawMedia = () => preview.replaceChildren(...media.map((m, i) => h('div', { class: 'cp-thumb' + (m.type === 'file' ? ' doc' : '') }, m.preview ? h('img', { src: m.preview, alt: '' }) : m.type === 'file' ? h('span', { class: 'cp-docthumb' }, h('span', {}, DOC_ICON(m.mime)), h('small', {}, m.name)) : mediaEl(m, { thumb: true }), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Remove', onclick: () => { media.splice(i, 1); drawMedia(); } }, icon('close', 12)))));
+  const swap = (i, j) => { if (j < 0 || j >= media.length) return; [media[i], media[j]] = [media[j], media[i]]; drawMedia(); };
+  const drawMedia = () => preview.replaceChildren(...media.map((m, i) => h('div', { class: 'cp-thumb' + (m.type === 'file' ? ' doc' : '') },
+    m.preview ? h('img', { src: m.preview, alt: '' }) : m.type === 'file' ? h('span', { class: 'cp-docthumb' }, h('span', {}, DOC_ICON(m.mime)), h('small', {}, m.name)) : mediaEl(m, { thumb: true }),
+    i === 0 && media.length > 1 ? h('span', { class: 'cp-cover' }, 'Cover') : null,
+    h('div', { class: 'cp-tools' },
+      i > 0 ? h('button', { class: 'iconbtn xs', type: 'button', title: 'Move left', 'aria-label': 'Move left', onclick: () => swap(i, i - 1) }, '◀') : null,
+      i > 0 ? h('button', { class: 'iconbtn xs', type: 'button', title: 'Make cover', 'aria-label': 'Make cover', onclick: () => { const [it] = media.splice(i, 1); media.unshift(it); drawMedia(); } }, '★') : null,
+      i < media.length - 1 ? h('button', { class: 'iconbtn xs', type: 'button', title: 'Move right', 'aria-label': 'Move right', onclick: () => swap(i, i + 1) }, '▶') : null,
+      h('button', { class: 'iconbtn xs', type: 'button', title: 'Remove', 'aria-label': 'Remove', onclick: () => { media.splice(i, 1); drawMedia(); } }, icon('close', 12))))));
   const imgIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
     for (const f of imgIn.files) { if (media.length >= 10) break; try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); } catch { toast(`Could not read ${f.name}`); } }
     imgIn.value = ''; drawMedia();
@@ -248,13 +257,35 @@ export function createPost(onDone, preset = 'image') {
     catch (e) { status.textContent = ''; toast(e.message); return; }
     driveIn.click();
   };
+  // Upload limits adapt to storage: 10 MB per file on D1 (now), 50 MB (100 MB audio) once Evidara R2 storage is enabled.
+  const MLIM = { image: 10e6, video: 10e6, audio: 10e6, r2: false };
+  const fmtLim = () => `up to ${MLIM.video / 1e6} MB each${MLIM.r2 ? ' (audio ' + MLIM.audio / 1e6 + ' MB)' : ''}`;
+  const readDataUrl = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(f); });
+  // Add photos, videos or audio from THIS device (no Google). Images are optimised; video/audio are stored as-is.
+  async function addLocalMedia(files) {
+    for (const f of files) {
+      if (media.length >= 10) { toast('Up to 10 items per post'); break; }
+      const isImg = /^image\//.test(f.type), isVid = /^video\//.test(f.type), isAud = /^audio\//.test(f.type);
+      if (!isImg && !isVid && !isAud) { toast(`${f.name}: choose an image, video or audio file`); continue; }
+      const lim = isAud ? MLIM.audio : isVid ? MLIM.video : MLIM.image;
+      if (f.size > lim) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — the limit is ${lim / 1e6} MB${MLIM.r2 ? '' : ' until Evidara R2 storage is switched on'}.`); continue; }
+      try {
+        if (isImg) { try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); continue; } catch { /* fall through and store as-is */ } }
+        status.textContent = `Reading ${f.name}…`;
+        const dataUrl = await readDataUrl(f);
+        media.push({ type: isVid ? 'video' : isAud ? 'audio' : 'image', dataUrl, name: f.name, mime: f.type, size: f.size, preview: isImg ? dataUrl : undefined });
+        status.textContent = '';
+      } catch (e) { status.textContent = ''; toast(e.message); }
+    }
+    drawMedia();
+  }
+  const mediaIn = h('input', { type: 'file', accept: 'image/*,video/*,audio/*', multiple: true, hidden: true, onchange: () => { const fs = [...mediaIn.files]; mediaIn.value = ''; addLocalMedia(fs); } });
   // Podcast audio from the member's OWN device (no Google needed). Stored on Evidara; up to 10 MB until R2 is enabled.
-  const AUDIO_MAX = 10e6;
   const audioIn = h('input', { type: 'file', accept: 'audio/*', hidden: true, onchange: async () => {
     const f = audioIn.files[0]; audioIn.value = '';
     if (!f) return;
     if (!/^audio\//.test(f.type || '')) { toast('Please choose an audio file (MP3, M4A, WAV, OGG…)'); return; }
-    if (f.size > AUDIO_MAX) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — podcast audio is up to ${AUDIO_MAX / 1e6} MB for now (larger needs Evidara R2 storage).`); return; }
+    if (f.size > MLIM.audio) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — podcast audio is up to ${MLIM.audio / 1e6} MB${MLIM.r2 ? '' : ' until Evidara R2 storage is switched on'}.`); return; }
     const i = media.findIndex(m => m.type === 'audio'); if (i >= 0) media.splice(i, 1); // one audio per podcast
     try {
       status.textContent = `Reading ${f.name}…`;
@@ -295,8 +326,8 @@ export function createPost(onDone, preset = 'image') {
     seg.replaceChildren(...Object.entries(KIND).map(([k, l]) => h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { kind = k; drawBody(); } }, l)));
     const driveBtn = driveReady() ? h('button', { class: 'btn small ghost', type: 'button', onclick: openDrivePicker }, icon('external', 14), kind === 'reel' ? ' Upload video to my Google Drive' : ' Upload originals / videos to my Google Drive') : null;
     body.replaceChildren(
-      kind === 'image' ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => imgIn.click() }, '+ Add photos'), driveBtn, h('span', { class: 'meta' }, 'Up to 10. Photos are optimised automatically; originals and videos can live in your own Google Drive (unlimited for Evidara).')) : null,
-      kind === 'reel' ? h('div', { class: 'cp-reel' }, h('div', { class: 'row' }, yt, h('button', { class: 'btn small', type: 'button', onclick: () => { if (!/youtu/.test(yt.value)) { toast('Paste a YouTube link'); return; } media.push({ type: 'youtube', url: yt.value.trim(), id: (yt.value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1] }); yt.value = ''; drawMedia(); } }, 'Add')), driveBtn) : null,
+      kind === 'image' ? h('div', { class: 'cp-media' }, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => mediaIn.click() }, '+ Add media'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Photos only')), h('p', { class: 'meta' }, `Photos, video or audio from this device · ${fmtLim()} · up to 10. Reorder and pick a cover below. Photos are optimised automatically.`)) : null,
+      kind === 'reel' ? h('div', { class: 'cp-reel' }, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => mediaIn.click() }, '🎬 Upload a video'), h('span', { class: 'meta' }, `from this device · ${fmtLim()}`)), h('div', { class: 'row' }, yt, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { if (!/youtu/.test(yt.value)) { toast('Paste a YouTube link'); return; } media.push({ type: 'youtube', url: yt.value.trim(), id: (yt.value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1] }); yt.value = ''; drawMedia(); } }, 'Add YouTube'))) : null,
       kind === 'review' ? h('div', { class: 'cp-review' }, h('div', { class: 'row' }, paperIn, h('button', { class: 'btn small', type: 'button', onclick: async () => {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
@@ -308,6 +339,8 @@ export function createPost(onDone, preset = 'image') {
     drawMedia();
   }
   drawBody();
+  // Raise upload limits when Evidara file storage (R2) is enabled on the backend.
+  (async () => { try { const hb = await api('/health'); if (hb?.files === 'r2') { MLIM.image = 50e6; MLIM.video = 50e6; MLIM.audio = 100e6; MLIM.r2 = true; drawBody(); } } catch { /* keep D1 limits */ } })();
   const submit = h('button', { class: 'btn', type: 'button', onclick: async () => {
     const cap = caption.value.trim();
     if (PATIENT.some(re => re.test(cap))) { toast('Looks like patient details. Remove them before posting.'); return; }
@@ -321,7 +354,7 @@ export function createPost(onDone, preset = 'image') {
       toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
-  const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, driveIn, docIn, audioIn, status,
+  const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, mediaIn, driveIn, docIn, audioIn, status,
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
 }

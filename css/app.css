@@ -1816,3 +1816,16 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 /* v4.1 podcast: local audio player in composer + post view */
 .audioplayer { width: 100%; margin-top: 8px; }
 .cp-pod .note { color: var(--muted, #8a8a8a); }
+
+/* v4.2 Research Spotlight card */
+.spotmodal .modal-card { width: min(560px, 96vw); max-height: 94vh; overflow: auto; }
+.spot-img { width: 100%; height: auto; border-radius: 16px; display: block; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+
+/* v4.3 composer: multi-format media tray (reorder / cover / remove) + video */
+.cp-thumb video.cp-vthumb { width: 100%; height: 100%; object-fit: cover; }
+.cp-tools { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; justify-content: center; padding: 3px; background: linear-gradient(to top, rgba(0,0,0,.72), transparent); }
+.cp-tools .iconbtn.xs { position: static; width: 20px; height: 20px; background: rgba(0,0,0,.55); color: #fff; border-radius: 6px; font-size: 11px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; border: 0; cursor: pointer; }
+.cp-tools .iconbtn.xs:hover { background: var(--accent, #e8744a); }
+.cp-cover { position: absolute; top: 4px; left: 4px; background: var(--accent, #e8744a); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; z-index: 1; }
+.videoplayer { width: 100%; max-height: 70vh; border-radius: 12px; margin-top: 8px; background: #000; }
+.cp-media { display: grid; gap: 6px; }

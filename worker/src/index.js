@@ -275,10 +275,16 @@ async function route(req, env, url, u, ctx) {
       if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 1.9e6)}`, alt: clip(m.alt, 300) });
       else if (m.type === 'drive' && DRIVE_ID.test(m.id || '')) out.push({ type: 'drive', id: m.id, mime: clip(m.mime, 80), name: clip(m.name, 160) });
       else if (m.type === 'youtube' && YT(m.url)) out.push({ type: 'youtube', id: YT(m.url) });
+      else if (m.type === 'video' && m.dataUrl) {
+        const mime = (String(m.dataUrl).match(/^data:([\w/+.-]+);/) || [])[1] || '';
+        if (!/^video\//.test(mime)) fail(400, 'That file is not a video');
+        const src = `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, env.FILES ? 60e6 : 10.5e6)}`;
+        out.push({ type: 'video', src, name: clip(m.name, 160) || 'Video', mime, size: Math.round(Number(m.size) || 0) });
+      }
       else if (m.type === 'audio' && m.dataUrl) {
         const mime = (String(m.dataUrl).match(/^data:([\w/+.-]+);/) || [])[1] || '';
         if (!/^audio\//.test(mime)) fail(400, 'The podcast file must be an audio file (MP3, M4A, WAV, OGG…)');
-        const src = `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 10.5e6)}`;
+        const src = `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, env.FILES ? 110e6 : 10.5e6)}`;
         out.push({ type: 'audio', src, name: clip(m.name, 160) || 'Audio', mime, size: Math.round(Number(m.size) || 0) });
       }
       else if (m.type === 'file' && m.dataUrl) {
@@ -1273,7 +1279,7 @@ async function route(req, env, url, u, ctx) {
   }
   if (p === '/mposts' && M === 'POST') {
     need(u, 'verified'); allowed(u, 'post'); await rate(env, 'mpost:' + u.id, 40);
-    const b = await body(30e6);
+    const b = await body(env.FILES ? 95e6 : 30e6);
     const kind = ['image', 'reel', 'thought', 'review', 'podcast'].includes(b.kind) ? b.kind : 'thought';
     const caption = clip(b.caption, 2200).trim();
     if (screenText(caption) || screenText(b.paperTitle)) fail(400, 'Possible patient identifiers found. Remove them before posting.');
@@ -1281,7 +1287,7 @@ async function route(req, env, url, u, ctx) {
     const id = uid();
     const media = await normMedia(b.media, `pub/mposts/${id}`);
     if (kind === 'image' && !media.length) fail(400, 'Add at least one photo or document');
-    if (kind === 'reel' && !media.some(m => m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime)))) fail(400, 'Add a video (YouTube link or a video from your Google Drive)');
+    if (kind === 'reel' && !media.some(m => m.type === 'youtube' || m.type === 'video' || (m.type === 'drive' && /^video\//.test(m.mime)))) fail(400, 'Add a video (upload one from your device or paste a YouTube link)');
     if (kind === 'thought' && !caption) fail(400, 'Write your thought');
     if (kind === 'review' && (!b.paperKey || !caption)) fail(400, 'Pick a study and write your review');
     if (kind === 'podcast' && !media.some(m => m.type === 'audio' || (m.type === 'drive' && /^audio\//.test(m.mime)))) fail(400, 'A podcast needs an audio file');
