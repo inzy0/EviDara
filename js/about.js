@@ -38,6 +38,13 @@ const SOURCES = [
 ];
 
 export async function publishWithUs() {
+  view.replaceChildren(h('section', { class: 'section wide pwu' },
+    h('div', { class: 'pwu-hero glass', style: 'text-align:center;justify-content:center' },
+      h('div', {}, h('div', { class: 'kicker' }, 'PUBLISH WITH EVIDARA'), h('h1', {}, 'Coming soon'),
+        h('p', { class: 'sub' }, 'Free publication for completed health research — an Evidara Article ID, a citable article page, author verification and audio for every accepted study. We are putting the finishing touches on it.'),
+        h('div', { class: 'row', style: 'justify-content:center' }, h('a', { class: 'btn', href: '#feed' }, 'Explore research'), h('a', { class: 'btn ghost', href: '#feed?tab=c-thought' }, 'Share an idea in Community'))))));
+  return;
+  // eslint-disable-next-line no-unreachable
   const posts = await loadPosts();
   const released = posts.filter(p => p.articleId).length;
   const step = (n, t, d) => h('li', { class: 'pstep glass' }, h('span', { class: 'pn' }, n), h('div', {}, h('b', {}, t), h('p', { class: 'meta' }, d)));
@@ -86,10 +93,8 @@ export function about() {
       block('What "verified" means', h('p', {}, 'A passed check means the record shows it, for example "not marked retracted". It does not mean the findings are correct. Members are verified by the admin against registration and documents.')),
       block('No invented content', h('p', {}, 'Audio, video and reels never add claims. Signposts like "What did they find?" carry no facts; every content line is a sentence from the source.')),
       block('Patient privacy', h('p', {}, 'No patient data, ever. Every text box, upload and document is screened for identifiers, and anything flagged is refused. The screen is a safety net, not a guarantee.')),
-      block('Data sources & licences', ...SOURCES.map(([group, items]) => h('div', { class: 'srcgroup' }, h('b', {}, group),
-        h('ul', {}, ...items.map(([name, what, url]) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, name), ` — ${what}`))))),
-        h('p', { class: 'meta' }, 'Each article\'s own licence governs its reuse. Preprints are not yet peer reviewed and are labelled so. Subscription-only journals are not listed as sources; their open-access articles still appear through OpenAlex, DOAJ and Europe PMC.')),
-      h('div', { class: 'aboutdir' }, directoryPanel('')),
+      block('Our databases', h('p', {}, 'Evidara connects you to 35+ research databases and journal sources. We always credit each one as the source of its records, and every article is governed by its own licence.'),
+        h('p', { class: 'meta' }, 'Open databases are searched inside Evidara; others open on their own site. Nothing is copied from a paywalled source — its title, abstract and a credited link appear, and reading it needs the publisher. Preprints are labelled as not yet peer reviewed.')),
       block('Free to read, listen and watch', h('p', {}, 'Reading, listening and watching are free and unlimited. Generating AI images has a daily limit per member that refreshes every day at 05:30 IST.')),
       block('Your data', h('p', {}, 'Your account keeps your profile, library and learning credits in sync across devices. Studio documents stay in your browser. Nothing is sold or shared. Rules and terms are on the Terms page.')))));
 }
