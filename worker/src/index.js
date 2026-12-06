@@ -275,6 +275,12 @@ async function route(req, env, url, u, ctx) {
       if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 1.9e6)}`, alt: clip(m.alt, 300) });
       else if (m.type === 'drive' && DRIVE_ID.test(m.id || '')) out.push({ type: 'drive', id: m.id, mime: clip(m.mime, 80), name: clip(m.name, 160) });
       else if (m.type === 'youtube' && YT(m.url)) out.push({ type: 'youtube', id: YT(m.url) });
+      else if (m.type === 'audio' && m.dataUrl) {
+        const mime = (String(m.dataUrl).match(/^data:([\w/+.-]+);/) || [])[1] || '';
+        if (!/^audio\//.test(mime)) fail(400, 'The podcast file must be an audio file (MP3, M4A, WAV, OGG…)');
+        const src = `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 10.5e6)}`;
+        out.push({ type: 'audio', src, name: clip(m.name, 160) || 'Audio', mime, size: Math.round(Number(m.size) || 0) });
+      }
       else if (m.type === 'file' && m.dataUrl) {
         const mime = (String(m.dataUrl).match(/^data:([\w/+.-]+);/) || [])[1] || '';
         if (!DOC_MIMES.test(mime)) fail(400, `${clip(m.name, 80) || 'A file'}: only PDF, Word, PowerPoint, Excel, CSV, text and image files can be attached`);
@@ -1275,7 +1281,7 @@ async function route(req, env, url, u, ctx) {
     if (kind === 'reel' && !media.some(m => m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime)))) fail(400, 'Add a video (YouTube link or a video from your Google Drive)');
     if (kind === 'thought' && !caption) fail(400, 'Write your thought');
     if (kind === 'review' && (!b.paperKey || !caption)) fail(400, 'Pick a study and write your review');
-    if (kind === 'podcast' && !media.some(m => m.type === 'drive' && /^audio\//.test(m.mime))) fail(400, 'A podcast needs an audio file');
+    if (kind === 'podcast' && !media.some(m => m.type === 'audio' || (m.type === 'drive' && /^audio\//.test(m.mime)))) fail(400, 'A podcast needs an audio file');
     const rating = kind === 'review' ? Math.max(1, Math.min(5, Number(b.rating) || 0)) || null : null;
     const music = normMusic(b.music);
     const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));

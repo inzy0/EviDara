@@ -36,6 +36,7 @@ export function linkify(text) {
 }
 export function mediaEl(m, { thumb = false } = {}) {
   if (m.type === 'image') return h('img', { src: m.src, alt: m.alt || '', loading: 'lazy' });
+  if (m.type === 'audio') return thumb ? h('div', { class: 'cp-docthumb' }, '🎧', h('small', {}, m.name || 'Audio')) : h('audio', { class: 'audioplayer', controls: true, preload: 'metadata', src: m.src || m.dataUrl });
   if (m.type === 'drive') {
     if (/^video\//.test(m.mime)) return thumb ? h('img', { src: driveImage(m.id, 600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('iframe', { src: driveVideoEmbed(m.id), allow: 'autoplay; fullscreen', allowfullscreen: true, title: m.name || 'Video', loading: 'lazy' });
     if (/^image\//.test(m.mime)) return h('img', { src: driveImage(m.id, thumb ? 600 : 1600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
@@ -247,6 +248,22 @@ export function createPost(onDone, preset = 'image') {
     catch (e) { status.textContent = ''; toast(e.message); return; }
     driveIn.click();
   };
+  // Podcast audio from the member's OWN device (no Google needed). Stored on Evidara; up to 10 MB until R2 is enabled.
+  const AUDIO_MAX = 10e6;
+  const audioIn = h('input', { type: 'file', accept: 'audio/*', hidden: true, onchange: async () => {
+    const f = audioIn.files[0]; audioIn.value = '';
+    if (!f) return;
+    if (!/^audio\//.test(f.type || '')) { toast('Please choose an audio file (MP3, M4A, WAV, OGG…)'); return; }
+    if (f.size > AUDIO_MAX) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — podcast audio is up to ${AUDIO_MAX / 1e6} MB for now (larger needs Evidara R2 storage).`); return; }
+    const i = media.findIndex(m => m.type === 'audio'); if (i >= 0) media.splice(i, 1); // one audio per podcast
+    try {
+      status.textContent = `Reading ${f.name}…`;
+      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(f); });
+      media.unshift({ type: 'audio', dataUrl, name: f.name, mime: f.type, size: f.size });
+      status.textContent = '';
+    } catch (e) { status.textContent = ''; toast(e.message); }
+    drawMedia();
+  } });
   // Documents: PDF, Word, PowerPoint, Excel, CSV, text, images (up to 10 MB each). PDFs are checked for patient details.
   const docIn = h('input', { type: 'file', accept: '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,image/*', multiple: true, hidden: true, onchange: () => addDocs([...docIn.files]) });
   async function addDocs(files) {
@@ -284,9 +301,8 @@ export function createPost(onDone, preset = 'image') {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
       kind === 'podcast' ? h('div', { class: 'cp-pod' },
-        driveReady() ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: openDrivePicker }, '🎧 Upload audio (up to 100 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image'))
-          : h('p', { class: 'note' }, 'Uploading a podcast needs Google sign-in (your audio is stored in your own Google Drive). Sign in with Google, then come back.'),
-        h('p', { class: 'meta' }, 'Add your audio file and an optional cover image, then a title and description below.')) : null,
+        h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => audioIn.click() }, '🎧 Upload audio from this device (up to 10 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image')),
+        h('p', { class: 'meta' }, 'Pick an audio file from your device (MP3, M4A, WAV, OGG) and an optional cover image, then a title and description below. Larger files than 10 MB will be supported once Evidara file storage is switched on.')) : null,
       preview, drop, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),
       h('details', { class: 'cp-more' }, h('summary', {}, 'More: music and scheduling'), h('div', { class: 'grid2' }, music, musicTitle), h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when)));
     drawMedia();
@@ -297,7 +313,7 @@ export function createPost(onDone, preset = 'image') {
     if (PATIENT.some(re => re.test(cap))) { toast('Looks like patient details. Remove them before posting.'); return; }
     if (!consent.checked) { toast('Confirm that no patient can be identified'); return; }
     if (kind === 'review' && !paper) { toast('Find the study first'); return; }
-    if (kind === 'podcast' && !media.some(m => /^audio\//.test(m.mime))) { toast('Add your audio file first'); return; }
+    if (kind === 'podcast' && !media.some(m => m.type === 'audio' || /^audio\//.test(m.mime || ''))) { toast('Add your audio file first'); return; }
     submit.disabled = true; submit.textContent = 'Posting…';
     try {
       await api('/mposts', { method: 'POST', body: { kind, caption: cap, media: media.map(({ preview, ...m }) => m), paperKey: paper?.key, paperTitle: paper?.title, rating, tags: (cap.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)),
@@ -305,7 +321,7 @@ export function createPost(onDone, preset = 'image') {
       toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
-  const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, driveIn, docIn, status,
+  const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, driveIn, docIn, audioIn, status,
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
 }
