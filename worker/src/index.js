@@ -122,8 +122,18 @@ const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture:
 
 // ---------- files: R2 when the FILES bucket is bound, otherwise D1 (files up to ~1.9 MB) ----------
 const D1_MAX = 1900000;
+// Running total of bytes stored in R2, kept in D1 so the free 10 GB tier can never be exceeded. We RESERVE the bytes
+// before writing (so a crash leaves us over-counted, i.e. safe) and refuse once the cap is reached.
+async function r2Used(env) { try { const r = await env.DB.prepare("SELECT v FROM meta WHERE k = 'r2_bytes'").first(); return Number(r?.v || 0); } catch { return 0; } }
+async function r2Add(env, delta) { try { await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('r2_bytes', MAX(0, ?1)) ON CONFLICT(k) DO UPDATE SET v = MAX(0, v + ?1)").bind(Math.round(delta)).run(); } catch { /* meta table optional */ } }
 async function putBytes(env, key, bin, mime) {
-  if (env.FILES) { await env.FILES.put(key, bin, { httpMetadata: { contentType: mime } }); return key; }
+  if (env.FILES) {
+    const cap = Number(env.R2_CAP_BYTES || 9.3e9);
+    if ((await r2Used(env)) + bin.length > cap) fail(507, 'Evidara file storage is full for now. Please upload a smaller file or try again later.');
+    await r2Add(env, bin.length); // reserve first — usage can never exceed the cap even if the write below fails
+    try { await env.FILES.put(key, bin, { httpMetadata: { contentType: mime } }); } catch (e) { await r2Add(env, -bin.length); throw e; }
+    return key;
+  }
   if (bin.length > D1_MAX) {
     // Without R2: store the file in parts of 1.8 MB (D1 rows are capped near 2 MB) plus a small manifest row.
     if (bin.length > 10.5e6) fail(413, 'Files over 10 MB need Evidara file storage (R2), which is not switched on yet. Please upload a smaller file.');
@@ -325,7 +335,7 @@ async function route(req, env, url, u, ctx) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // Europe PMC relay with a shared cache: Europe PMC can take 20-60 s per request, so a paper's full text is kept
   // for 7 days and feed searches for 15 minutes; after the first reader, everyone gets it from Cloudflare's cache.
@@ -840,7 +850,7 @@ async function route(req, env, url, u, ctx) {
           .bind(v.user_id, d.consentPublic ? 1 : 0, now(), d.name, d.role, d.institution, validOrcid(d.orcid) ? d.orcid : '').run();
       }
       const docs = JSON.parse(v.docs || '[]');
-      for (const d of docs.filter(d => d.selfie)) { if (env.FILES) await env.FILES.delete(d.key); else await env.DB.prepare('DELETE FROM files WHERE key = ?1').bind(d.key).run(); }
+      for (const d of docs.filter(d => d.selfie)) { if (env.FILES) { try { const o = await env.FILES.head(d.key); if (o) await r2Add(env, -o.size); } catch {} await env.FILES.delete(d.key); } else await env.DB.prepare('DELETE FROM files WHERE key = ?1').bind(d.key).run(); }
       await env.DB.prepare('UPDATE verifications SET status = ?2, note = ?3, decided_at = ?4, decided_by = ?5, docs = ?6 WHERE id = ?1').bind(v.id, action === 'approve' ? 'approved' : 'rejected', clip(note, 500), now(), u.email,
         JSON.stringify(docs.map(d => d.selfie ? { name: 'Live face photo (deleted after review)', selfie: true, deleted: true, faceMatch: action === 'approve' ? 'matched' : clip(b2face, 40) } : d))).run();
       return { ok: true };

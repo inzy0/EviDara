@@ -11,11 +11,11 @@ binding = "DB"
 database_name = "evidara"
 database_id = "1a4b785b-1d2b-4e5f-9b68-38a1c7620095"
 
-# File storage (R2). Enable R2 in the Cloudflare dashboard, run `wrangler r2 bucket create evidara-files`,
-# then uncomment these three lines and redeploy. Until then files up to ~1.9 MB are kept in D1 and videos are off.
-# [[r2_buckets]]
-# binding = "FILES"
-# bucket_name = "evidara-files"
+# File storage (R2). Bucket created 2026-12-07. A hard cap (R2_CAP_BYTES) keeps total R2 usage safely under the 10 GB
+# free tier: each upload reserves its bytes first and is refused once the cap is reached, so usage can never exceed it.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "evidara-files"
 
 [vars]
 ALLOWED_ORIGINS = "https://inzy0.github.io"
