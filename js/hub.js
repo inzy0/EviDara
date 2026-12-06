@@ -273,6 +273,38 @@ export async function hubPage() {
             h('thead', {}, h('tr', {}, h('th', {}, 'Intervention ↓ · Outcome →'), ...gridOut.map(o => h('th', {}, h('span', {}, o))))),
             h('tbody', {}, ...gridInt.map(i => h('tr', {}, h('th', {}, i), ...gridOut.map(o => { const n = both(i, o); return h('td', { class: n ? '' : 'zero', style: n ? `background:rgba(255,106,61,${0.15 + 0.85 * n / mx})` : '' }, n || '0'); }))))))) : null);
       content.push(ioSection);
+
+      // ---- Statistical analysis of the selected studies (descriptives, percentiles, completeness, CV, radar) ----
+      const parseN = x => { const m = (absNumbers(`${x.title}. ${x.abstract || ''}`).sample || []).join(' ').match(/\b(\d[\d,]{1,6})\b/); return m ? +m[1].replace(/,/g, '') : null; };
+      const samples = sel.map(parseN).filter(n => n && n >= 3 && n <= 5e6);
+      const yrs = sel.map(x => +x.year).filter(Boolean);
+      const stat = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const sum = a.reduce((x, y) => x + y, 0); const mean = sum / a.length; const med = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; const sd = Math.sqrt(a.reduce((x, y) => x + (y - mean) ** 2, 0) / a.length); return { n: a.length, mean, med, min: s[0], max: s.at(-1), sd, cv: mean ? (sd / mean) * 100 : 0 }; };
+      const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))]; };
+      const sS = stat(samples), fmt = n => n == null ? '–' : (n >= 1000 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10));
+      const withAbs2 = sel.filter(x => x.abstract).length, withDoi = sel.filter(x => x.doi).length, withYear = yrs.length, withN = samples.length;
+      const rctShare = (designs.find(d => /randomi/i.test(d[0]))?.[1] || 0) / sel.length, revShare = (designs.find(d => /review|meta/i.test(d[0]))?.[1] || 0) / sel.length;
+      const recentShare = sel.filter(x => +x.year >= new Date().getFullYear() - 5).length / sel.length;
+      const statTable = (title, s, unit = '') => s ? h('tr', {}, h('th', {}, title), h('td', {}, String(s.n)), h('td', {}, fmt(s.mean) + unit), h('td', {}, fmt(s.med) + unit), h('td', {}, fmt(s.min) + '–' + fmt(s.max)), h('td', {}, fmt(s.sd)), h('td', {}, Math.round(s.cv) + '%')) : null;
+      // radar: 5 dimensions of the evidence base, each 0–1
+      const radar = [['Volume', Math.min(1, Math.log10(sel.length + 1) / 2)], ['RCTs', rctShare], ['Reviews', revShare], ['Recency', recentShare], ['Reporting n', withN / sel.length]];
+      const RW = 300, RC = 150, RR = 110;
+      const pt = (i, r) => { const a = (i / radar.length) * Math.PI * 2 - Math.PI / 2; return `${(RC + r * RR * Math.cos(a)).toFixed(1)},${(RC + r * RR * Math.sin(a)).toFixed(1)}`; };
+      let radarSvg = `<svg viewBox="0 0 ${RW} ${RW}" width="100%" style="max-width:320px">`;
+      for (const g of [0.25, 0.5, 0.75, 1]) radarSvg += `<polygon points="${radar.map((_, i) => pt(i, g)).join(' ')}" fill="none" stroke="rgba(127,127,127,.3)"/>`;
+      radar.forEach((d, i) => { radarSvg += `<line x1="${RC}" y1="${RC}" x2="${pt(i, 1).split(',')[0]}" y2="${pt(i, 1).split(',')[1]}" stroke="rgba(127,127,127,.3)"/>`; const [lx, ly] = pt(i, 1.18).split(','); radarSvg += `<text x="${lx}" y="${ly}" font-size="11" fill="currentColor" text-anchor="middle">${d[0]}</text>`; });
+      radarSvg += `<polygon points="${radar.map((d, i) => pt(i, Math.max(0.02, d[1]))).join(' ')}" fill="rgba(255,106,61,.35)" stroke="#ff6a3d" stroke-width="2"/></svg>`;
+      content.push(h('div', { class: 'stats-sec' },
+        h('h4', {}, 'Statistical analysis of these studies'),
+        h('p', { class: 'meta' }, 'Descriptive statistics computed from the selected studies’ own metadata and the numbers reported in their abstracts. Sample sizes are read from abstract text, so they cover only the studies that state one.'),
+        h('div', { class: 'statgrid' },
+          h('div', {}, h('div', { class: 'matrixwrap' }, h('table', { class: 'arttable' },
+            h('thead', {}, h('tr', {}, h('th', {}, 'Measure'), h('th', {}, 'k'), h('th', {}, 'Mean'), h('th', {}, 'Median'), h('th', {}, 'Range'), h('th', {}, 'SD'), h('th', {}, 'CV'))),
+            h('tbody', {}, statTable('Sample size (n)', sS), yrs.length ? statTable('Year', stat(yrs)) : null))),
+            sS ? h('p', { class: 'meta' }, `Sample size percentiles: 25th ${fmt(pct(samples, 25))} · 50th ${fmt(pct(samples, 50))} · 75th ${fmt(pct(samples, 75))} · 90th ${fmt(pct(samples, 90))}. Coefficient of variation ${Math.round(sS.cv)}% shows how spread out the sizes are.`) : h('p', { class: 'meta' }, 'No sample sizes were stated in these abstracts.'),
+            h('h4', {}, 'Data completeness'),
+            h('div', { class: 'chips' }, ...[['abstract', withAbs2], ['DOI', withDoi], ['year', withYear], ['sample size', withN]].map(([k, v]) => h('span', { class: 'chip sm' + (v === sel.length ? ' ok' : v === 0 ? ' warn' : '') }, `${k}: ${Math.round(v / sel.length * 100)}%`)))),
+          h('div', { class: 'radar-box' }, h('div', { class: 'meta' }, 'Evidence-base profile'), (() => { const d = h('div', { class: 'hubchart' }); d.innerHTML = radarSvg; return d; })(),
+            h('p', { class: 'meta' }, 'Each axis 0–1: study count, share randomised, share reviews, share from the last 5 years, share reporting a sample size.')))));
     }
     analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content));
     drawAI(sel);
