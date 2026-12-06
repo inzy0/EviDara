@@ -254,6 +254,26 @@ export async function hubPage() {
             h('a', { class: 'btn small ghost', href: articleHref(x) }, 'Open the full analysis of this study'))));
       }
     }
+    if (level !== 'easy') {
+      // Classify each selected study by intervention and outcome, from words in its title + abstract (transparent, no AI).
+      const INTERV = [['Exercise / strength', /\b(exercise|training|strengthen|resistance|eccentric|plyometric|stretch|conditioning|rehabilitation|physiotherap|physical therapy)/i], ['Surgery', /\b(surg|operat|arthroscop|reconstruction|repair|graft|implant)/i], ['Drug / pharmacolog', /\b(drug|dose|medication|pharmacolog|anti-inflammatory|nsaid|cortico|injection|analgesi|placebo-controlled)/i], ['Manual / physical therapy', /\b(manual therapy|manipulation|mobilis|massage|dry needling|taping|orthos|brace)/i], ['Device / technology', /\b(device|ultrasound|laser|stimulation|wearable|sensor|robotic|cryotherapy|shockwave)/i], ['Education / behaviour', /\b(education|advice|counsel|behaviou?r|lifestyle|self-manage|psycholog)/i], ['Nutrition / supplement', /\b(nutrition|diet|supplement|protein|vitamin|omega)/i]];
+      const OUTCOME = [['Pain', /\bpain|vas\b|analges/i], ['Function / disability', /\bfunction|disabilit|activities of daily|rom\b|range of motion|mobility/i], ['Strength / performance', /\bstrength|power|performance|sprint|jump|endurance|velocity/i], ['Injury / recurrence', /\binjur|re-?injur|recurrence|relapse/i], ['Return to sport/work', /\breturn to (sport|play|work|activity)/i], ['Quality of life', /\bquality of life|qol\b|wellbeing|satisfaction/i], ['Adverse events / safety', /\badverse|safety|complication|side effect|mortality/i], ['Recovery / healing', /\brecover|healing|time to/i]];
+      const classify = (map) => { const c = new Map(); for (const x of sel) { const t = `${x.title}. ${x.abstract || ''}`; for (const [label, re] of map) if (re.test(t)) c.set(label, (c.get(label) || 0) + 1); } return [...c.entries()].sort((a, b) => b[1] - a[1]); };
+      const interv = classify(INTERV), outc = classify(OUTCOME);
+      // intervention x outcome grid: how many selected studies mention both
+      const gridInt = interv.slice(0, 6).map(i => i[0]), gridOut = outc.slice(0, 6).map(o => o[0]);
+      const both = (iLabel, oLabel) => { const ire = INTERV.find(m => m[0] === iLabel)[1], ore = OUTCOME.find(m => m[0] === oLabel)[1]; return sel.filter(x => { const t = `${x.title}. ${x.abstract || ''}`; return ire.test(t) && ore.test(t); }).length; };
+      const mx = Math.max(1, ...gridInt.flatMap(i => gridOut.map(o => both(i, o))));
+      const ioSection = h('div', { class: 'io-sec' },
+        h('h4', {}, 'What was studied: interventions & outcomes'),
+        h('p', { class: 'meta' }, 'Each study is tagged by the interventions and outcomes named in its title and abstract. A study can carry several tags; counts are of studies, not studies-each-once.'),
+        h('div', { class: 'hubcharts' }, interv.length ? svgEl(barsH(interv, { title: 'Interventions' }), 'Interventions') : null, outc.length ? svgEl(barsH(outc, { title: 'Outcomes' }), 'Outcomes') : null),
+        gridInt.length && gridOut.length ? h('div', {}, h('h4', {}, 'Intervention × outcome'), h('p', { class: 'meta' }, 'Studies linking each intervention to each outcome. Empty cells are gaps worth exploring.'),
+          h('div', { class: 'matrixwrap' }, h('table', { class: 'arttable matrix io-grid' },
+            h('thead', {}, h('tr', {}, h('th', {}, 'Intervention ↓ · Outcome →'), ...gridOut.map(o => h('th', {}, h('span', {}, o))))),
+            h('tbody', {}, ...gridInt.map(i => h('tr', {}, h('th', {}, i), ...gridOut.map(o => { const n = both(i, o); return h('td', { class: n ? '' : 'zero', style: n ? `background:rgba(255,106,61,${0.15 + 0.85 * n / mx})` : '' }, n || '0'); }))))))) : null);
+      content.push(ioSection);
+    }
     analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content));
     drawAI(sel);
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });

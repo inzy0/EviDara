@@ -1782,3 +1782,5 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .wx-stars { font-size: 20px; color: #ffd166; }
 .wx-dd { padding: 5px 0; border-top: 1px solid var(--line, rgba(127,127,127,.12)); }
 .wx-note { margin: 8px 0 0; }
+.io-grid td { text-align: center; font-weight: 700; min-width: 34px; } .io-grid td.zero { color: #e5383b; }
+.io-grid thead th span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
