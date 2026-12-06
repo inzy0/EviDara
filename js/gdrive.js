@@ -14,21 +14,28 @@ export const driveReady = () => !!CONFIG.googleClientId;
 // Preload the Google script as soon as this module loads, so that when the user clicks "Upload" the OAuth popup can open
 // straight from that click (transient user activation) instead of after an awaited network load -- which is what the
 // browser's popup blocker catches ("Failed to open popup window").
-if (CONFIG.googleClientId) loadGis().catch(() => {});
+const POPUP_MSG = 'Your browser blocked the Google sign-in popup. Allow pop-ups for this site (the icon in the address bar), then tap Upload again.';
+function ensureClient() { if (!tokenClient && window.google?.accounts?.oauth2) tokenClient = window.google.accounts.oauth2.initTokenClient({ client_id: CONFIG.googleClientId, scope: 'https://www.googleapis.com/auth/drive.file', callback: () => {}, error_callback: () => {} }); return tokenClient; }
+// Preload the Google script AND build the token client ahead of time, so the OAuth popup can be opened synchronously from
+// the user's click. Any await (even an already-resolved one) between the click and requestAccessToken() makes the browser
+// treat the popup as not user-initiated and block it ("Failed to open popup window").
+if (CONFIG.googleClientId) loadGis().then(ensureClient).catch(() => {});
+// Resolves the token. MUST be reached from a direct click with no await in front of it when the client is already built
+// (the common case, since we preload). Only the very first use before preload finishes awaits loadGis().
+function requestToken() {
+  return new Promise((resolve, reject) => {
+    tokenClient.callback = r => { if (r.error) { reject(new Error(r.error_description || r.error)); return; } token = r.access_token; exp = Date.now() + (r.expires_in - 60) * 1000; resolve(token); };
+    tokenClient.error_callback = e => { const t = e?.type || ''; reject(new Error(/popup_failed|popup_closed/.test(t) ? POPUP_MSG : (e?.message || 'Google Drive permission was not given'))); };
+    try { tokenClient.requestAccessToken(); }
+    catch (e) { reject(new Error(/popup/i.test(e?.message || '') ? POPUP_MSG : (e?.message || 'Could not start Google sign-in'))); }
+  });
+}
 async function getToken() {
   if (token && Date.now() < exp) return token;
   if (!driveReady()) throw new Error('Google Drive is not connected on this site');
-  await loadGis();
-  if (!tokenClient) tokenClient = window.google.accounts.oauth2.initTokenClient({ client_id: CONFIG.googleClientId, scope: 'https://www.googleapis.com/auth/drive.file', callback: () => {}, error_callback: () => {} });
-  return new Promise((resolve, reject) => {
-    tokenClient.callback = r => { if (r.error) { reject(new Error(r.error_description || r.error)); return; } token = r.access_token; exp = Date.now() + (r.expires_in - 60) * 1000; resolve(token); };
-    tokenClient.error_callback = e => {
-      const t = e?.type || '';
-      if (/popup_failed|popup_closed/.test(t)) reject(new Error('Your browser blocked the Google sign-in popup. Allow pop-ups for this site, then tap Upload again.'));
-      else reject(new Error(e?.message || 'Google Drive permission was not given'));
-    };
-    tokenClient.requestAccessToken();
-  });
+  if (!tokenClient) { await loadGis(); ensureClient(); }  // first-use fallback only; preload normally wins the race
+  if (!tokenClient) throw new Error('Could not load Google');
+  return requestToken();
 }
 // Call from a direct click (user gesture) before opening the file picker, so the Google popup opens cleanly.
 export const prewarmDrive = () => getToken();
