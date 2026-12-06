@@ -343,6 +343,9 @@ async function route(req, env, url, u, ctx) {
     ctx?.waitUntil?.(job.catch(() => {}));
     let res;
     try { res = await job; } catch (e) { fail(504, e?.name === 'TimeoutError' ? 'Europe PMC did not answer in time' : 'Europe PMC could not be reached'); }
+    // A missing full text is normal (many records have no open XML). Return a clean 404 rather than passing Europe PMC's
+    // 5xx through, so it is a plain 'not available' and never shows as a server error to the reader.
+    if (ft && (res.status < 200 || res.status >= 300)) return new Response('', { status: 404, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300' } });
     return new Response(res.text, { status: res.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
   }
 
