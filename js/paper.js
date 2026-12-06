@@ -22,27 +22,37 @@ import { online, user, api, requireVerified } from './backend.js';
 const view = document.getElementById('view');
 const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
 
+// Open the same paper as an Evidara article page built from OpenAlex (used when Europe PMC has no record or is down).
+// Returns true if it redirected. Works for a PMC id, a PubMed id, or a bare DOI.
+async function openFromOpenAlex(key) {
+  let q = null;
+  if (/^PMC\d+$/i.test(key)) q = `pmcid:${key.toUpperCase()}`;
+  else if (/^MED:\d+$/i.test(key)) q = `pmid:${key.split(':')[1]}`;
+  else if (/^\d+$/.test(key)) q = `pmid:${key}`;
+  else if (/^10\.\d{4,}\//.test(key)) q = `doi:${key}`;
+  if (!q) return false;
+  try {
+    const { oaUrl } = await import('./api.js'); const { articleHref } = await import('./art.js');
+    const w = await (await fetch(oaUrl(`https://api.openalex.org/works/${encodeURIComponent(q)}?select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
+    if (w?.display_name) {
+      const d = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+      location.replace(articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }));
+      return true;
+    }
+  } catch { /* caller shows a message */ }
+  return false;
+}
+
 export async function paper([key, tabArg]) {
   view.replaceChildren(spinner('Loading paper'));
   let a;
   try { a = await getArticle(key); } catch (e) {
     // Europe PMC down or too slow: open the same paper as an Evidara article page built from OpenAlex.
-    if (/^PMC\d+$/i.test(key) || /^MED:\d+$/i.test(key)) {
-      try {
-        const { oaUrl } = await import('./api.js'); const { articleHref } = await import('./art.js');
-        const id = /^PMC/i.test(key) ? `pmcid:${key.toUpperCase()}` : `pmid:${key.split(':')[1]}`;
-        const w = await (await fetch(oaUrl(`https://api.openalex.org/works/${id}?select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
-        if (w?.display_name) {
-          toast('Europe PMC is not answering right now, so this paper opens from OpenAlex.');
-          const d = w.doi ? w.doi.replace('https://doi.org/', '') : null;
-          location.replace(articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }));
-          return;
-        }
-      } catch { /* show the error below */ }
-    }
+    if (await openFromOpenAlex(key)) { toast('Europe PMC is not answering right now, so this paper opens from OpenAlex.'); return; }
     view.replaceChildren(h('div', { class: 'empty' }, `Could not load this paper: ${e.message}. `, h('button', { class: 'btn small', type: 'button', onclick: () => paper([key, tabArg]) }, 'Retry'))); return;
   }
-  if (!a) { view.replaceChildren(h('div', { class: 'empty' }, 'Paper not found in Europe PMC.')); return; }
+  // Europe PMC answered but has no such record: fall back to OpenAlex before giving up, so shared / direct links still open.
+  if (!a) { if (await openFromOpenAlex(key)) return; view.replaceChildren(h('div', { class: 'empty' }, 'This paper is not in Europe PMC or OpenAlex. ', h('a', { class: 'btn small ghost', href: `https://www.ncbi.nlm.nih.gov/pmc/articles/${encodeURIComponent(key)}/`, target: '_blank', rel: 'noopener noreferrer' }, 'Try PubMed Central ↗'))); return; }
   const k = keyOf(a);
   let tab = TABS.some(t => t[0] === tabArg) ? tabArg : 'overview';
   import('./stats.js').then(S => S.track('open', 'Europe PMC')).catch(() => {});

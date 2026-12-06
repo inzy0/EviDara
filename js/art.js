@@ -42,9 +42,21 @@ export function enlarge(svgOrEl, title = 'Chart') {
 
 export async function articlePage([id]) {
   const view = document.getElementById('view');
-  let it = recall(id) || (id.startsWith('doi:') ? { id, doi: id.slice(4), title: '', authors: [], dbs: [] } : null);
-  if (!it) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, 'This article is no longer in this session. Search for it again in Explore or the Research hub.'))); return; }
   const A = await import('./api.js');
+  let it = recall(id);
+  // Cold load (new tab, shared link, refreshed after storage cleared): rebuild the item from its id so it still opens.
+  if (!it) {
+    if (/^doi:/i.test(id)) it = { id, doi: id.slice(4), title: '', authors: [], dbs: [] };
+    else if (/^PMC\d+$/i.test(id) || /^\d+$/.test(id) || /^MED:\d+$/i.test(id)) { location.replace('#paper/' + encodeURIComponent(id)); return; }
+    else if (/^oa:/i.test(id)) {
+      view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Opening the article…')));
+      try {
+        const w = await (await fetch(A.oaUrl(`https://api.openalex.org/works/${encodeURIComponent('W' + id.slice(3).replace(/^W/i, ''))}?select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
+        if (w?.display_name) { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; it = { id, doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }; }
+      } catch { /* fall through to the message */ }
+    }
+  }
+  if (!it) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, 'This article is no longer in this session. Search for it again in Explore or the Research hub.'))); return; }
   view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Opening the article in Evidara…')));
   // Enrich from OpenAlex when there is a DOI
   let meta = {};
