@@ -65,6 +65,7 @@ async function getJSON(url) {
     throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
   }
   const j = await r.json();
+  if (cache.size > 300) cache.delete(cache.keys().next().value); // cap memory on long sessions
   cache.set(url, j);
   return j;
 }

@@ -1709,11 +1709,18 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: corsHeaders(okOrigin) });
     // Browsers send Origin on cross-site API calls; refuse unknown sites (files are public and may be embedded anywhere).
     if (origin && !okOrigin && !isFile) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+    // Edge-cache public, non-personalised read endpoints so a burst of identical requests (e.g. 1000 people loading the
+    // same feed) collapses to one D1 query. Only cached for signed-out GETs; short TTLs keep counts fresh.
+    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30 };
+    const edgeTtl = req.method === 'GET' && !req.headers.get('Authorization') ? CACHEABLE[url.pathname] : 0;
+    if (edgeTtl) { try { const hit = await caches.default.match(req); if (hit) { const r = new Response(hit.body, hit); r.headers.set('X-Evidara-Cache', 'hit'); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; } } catch { /* no cache */ } }
     try {
       const u = await sessionUser(env, req);
       const out = await route(req, env, url, u, ctx);
       if (out instanceof Response) { const r = new Response(out.body, out); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; }
-      return new Response(JSON.stringify(out), { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders(okOrigin) } });
+      const body = JSON.stringify(out);
+      if (edgeTtl) { try { ctx?.waitUntil?.(caches.default.put(req, new Response(body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${edgeTtl}` } }))); } catch { /* ignore */ } }
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': edgeTtl ? `public, max-age=${edgeTtl}` : 'no-store', ...corsHeaders(okOrigin) } });
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       return new Response(JSON.stringify({ error: e instanceof HttpError ? e.message : 'Server error' }), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders(okOrigin) } });
