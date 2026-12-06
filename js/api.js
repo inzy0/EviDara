@@ -405,6 +405,9 @@ export const SPORTS_JOURNALS = [
   ['S67319095', 'Journal of Exercise Science & Fitness'], ['S4210198904', 'Translational Sports Medicine'], ['S18135458', 'European Journal of Sport Science'],
   ['S2764675490', 'Open Access Journal of Sports Medicine'], ['S4210193185', 'Sports Medicine and Health Science'], ['S2764899391', 'International Journal of Exercise Science'],
   ['S10326139', 'Journal of Human Sport and Exercise'], ['S143305869', 'Journal of Athletic Training'],
+  ['S14544163', 'Medicine & Science in Sports & Exercise'], ['S95965737', 'Journal of Sports Sciences'], ['S205145379', 'European Journal of Applied Physiology'],
+  ['S26699211', 'International Journal of Sports Medicine'], ['S2502187214', 'Int. Journal of Sports Physiology & Performance'], ['S199863227', 'Scand. Journal of Medicine & Science in Sports'],
+  ['S101036573', 'Exercise and Sport Sciences Reviews'], ['S4210211542', 'German Journal of Exercise and Sport Research'], ['S22368165', 'J. Sports Medicine and Physical Fitness'], ['S65425268', 'Journal of Electromyography and Kinesiology'],
 ];
 export const PHYSIO_JOURNALS = [
   ['S2764559620', 'International Journal of Sports Physical Therapy'], ['S99546260', 'Journal of Physiotherapy'], ['S4210231741', 'Archives of Physiotherapy'],
@@ -606,7 +609,7 @@ export const DATABASES = [
   { id: 'trials', name: 'ClinicalTrials.gov', feed: 'trials', sum: true },
   { id: 'medrxiv', name: 'medRxiv sports & rehab', feed: 'medrxiv', sum: true },
   { id: 'sportrxiv', name: 'SportRxiv', feed: 'sportrxiv', sum: true },
-  { id: 'sportsj', name: '17 sports journals (in OpenAlex)', feed: 'sportsj', sum: false },
+  { id: 'sportsj', name: '27 sports journals (in OpenAlex)', feed: 'sportsj', sum: false },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
 ];
 async function countOne(id, q) {
