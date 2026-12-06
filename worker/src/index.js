@@ -1265,7 +1265,7 @@ async function route(req, env, url, u, ctx) {
   if (p === '/mposts' && M === 'POST') {
     need(u, 'verified'); allowed(u, 'post'); await rate(env, 'mpost:' + u.id, 40);
     const b = await body(30e6);
-    const kind = ['image', 'reel', 'thought', 'review'].includes(b.kind) ? b.kind : 'thought';
+    const kind = ['image', 'reel', 'thought', 'review', 'podcast'].includes(b.kind) ? b.kind : 'thought';
     const caption = clip(b.caption, 2200).trim();
     if (screenText(caption) || screenText(b.paperTitle)) fail(400, 'Possible patient identifiers found. Remove them before posting.');
     if (!b.noPatients) fail(400, 'Confirm that no patient can be identified in this post');
@@ -1275,6 +1275,7 @@ async function route(req, env, url, u, ctx) {
     if (kind === 'reel' && !media.some(m => m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime)))) fail(400, 'Add a video (YouTube link or a video from your Google Drive)');
     if (kind === 'thought' && !caption) fail(400, 'Write your thought');
     if (kind === 'review' && (!b.paperKey || !caption)) fail(400, 'Pick a study and write your review');
+    if (kind === 'podcast' && !media.some(m => m.type === 'drive' && /^audio\//.test(m.mime))) fail(400, 'A podcast needs an audio file');
     const rating = kind === 'review' ? Math.max(1, Math.min(5, Number(b.rating) || 0)) || null : null;
     const music = normMusic(b.music);
     const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));

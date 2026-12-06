@@ -13,7 +13,8 @@ const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2
 // Documents: only strong patient identifiers block (papers are full of ordinary dates and author phone numbers).
 const PATIENT_DOC = [/\b\d{4}\s\d{4}\s\d{4}\b/, /\b(MRN|UHID|IP ?No\.?|OPD ?No\.?|Hospital ?No\.?)\s*[:#]?\s*\d/i];
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/];
-const KIND = { image: 'Post', reel: 'Reel', thought: 'Thought & idea', review: 'Study review' };
+const KIND = { image: 'Post', reel: 'Reel', thought: 'Thought & idea', review: 'Study review', podcast: 'Podcast' };
+const MEDIA_LIMIT = { audio: 100e6, video: 80e6 }; // 100 MB audio, 80 MB video/reels (uploaded to the member's Google Drive)
 const DOC_ICON = m => /pdf/.test(m) ? '📕' : /word|msword/.test(m) ? '📘' : /presentation|powerpoint/.test(m) ? '📙' : /sheet|excel|csv/.test(m) ? '📗' : /image/.test(m) ? '🖼️' : '📄';
 const fmtSize = n => !n ? '' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 export function docCard(m) {
@@ -38,6 +39,7 @@ export function mediaEl(m, { thumb = false } = {}) {
   if (m.type === 'drive') {
     if (/^video\//.test(m.mime)) return thumb ? h('img', { src: driveImage(m.id, 600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('iframe', { src: driveVideoEmbed(m.id), allow: 'autoplay; fullscreen', allowfullscreen: true, title: m.name || 'Video', loading: 'lazy' });
     if (/^image\//.test(m.mime)) return h('img', { src: driveImage(m.id, thumb ? 600 : 1600), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    if (/^audio\//.test(m.mime)) return thumb ? h('div', { class: 'cp-docthumb' }, '🎧', h('small', {}, m.name || 'Audio')) : h('iframe', { class: 'audioframe', src: driveVideoEmbed(m.id), allow: 'autoplay', title: m.name || 'Audio', loading: 'lazy' });
     return h('a', { class: 'btn small ghost', href: driveOpen(m.id), target: '_blank', rel: 'noopener noreferrer' }, `Open ${m.name || 'file'} ↗`);
   }
   if (m.type === 'file') return docCard(m);
@@ -227,9 +229,12 @@ export function createPost(onDone, preset = 'image') {
     for (const f of imgIn.files) { if (media.length >= 10) break; try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); } catch { toast(`Could not read ${f.name}`); } }
     imgIn.value = ''; drawMedia();
   } });
-  const driveIn = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, hidden: true, onchange: async () => {
+  const driveIn = h('input', { type: 'file', accept: 'image/*,video/*,audio/*', multiple: true, hidden: true, onchange: async () => {
     for (const f of driveIn.files) {
       if (media.length >= 10) break;
+      const isAud = /^audio\//.test(f.type), isVid = /^video\//.test(f.type);
+      const lim = isAud ? MEDIA_LIMIT.audio : isVid ? MEDIA_LIMIT.video : 50e6;
+      if (f.size > lim) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — the limit is ${(lim / 1e6)} MB for ${isAud ? 'audio' : isVid ? 'video' : 'this file'}.`); continue; }
       try { status.textContent = `Uploading ${f.name} to your Google Drive…`; const r = await uploadToDrive(f, p => (status.textContent = `Uploading ${f.name}: ${Math.round(p * 100)}%`)); media.push({ type: 'drive', id: r.id, mime: r.mime, name: r.name }); }
       catch (e) { toast(e.message); }
     }
@@ -271,6 +276,10 @@ export function createPost(onDone, preset = 'image') {
       kind === 'review' ? h('div', { class: 'cp-review' }, h('div', { class: 'row' }, paperIn, h('button', { class: 'btn small', type: 'button', onclick: async () => {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
+      kind === 'podcast' ? h('div', { class: 'cp-pod' },
+        driveReady() ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => driveIn.click() }, '🎧 Upload audio (up to 100 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image'))
+          : h('p', { class: 'note' }, 'Uploading a podcast needs Google sign-in (your audio is stored in your own Google Drive). Sign in with Google, then come back.'),
+        h('p', { class: 'meta' }, 'Add your audio file and an optional cover image, then a title and description below.')) : null,
       preview, drop, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),
       h('details', { class: 'cp-more' }, h('summary', {}, 'More: music and scheduling'), h('div', { class: 'grid2' }, music, musicTitle), h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when)));
     drawMedia();
@@ -281,6 +290,7 @@ export function createPost(onDone, preset = 'image') {
     if (PATIENT.some(re => re.test(cap))) { toast('Looks like patient details. Remove them before posting.'); return; }
     if (!consent.checked) { toast('Confirm that no patient can be identified'); return; }
     if (kind === 'review' && !paper) { toast('Find the study first'); return; }
+    if (kind === 'podcast' && !media.some(m => /^audio\//.test(m.mime))) { toast('Add your audio file first'); return; }
     submit.disabled = true; submit.textContent = 'Posting…';
     try {
       await api('/mposts', { method: 'POST', body: { kind, caption: cap, media: media.map(({ preview, ...m }) => m), paperKey: paper?.key, paperTitle: paper?.title, rating, tags: (cap.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)),

@@ -31,7 +31,8 @@ export async function podcasts() {
       h('section', { class: 'podhero' }, h('div', { class: 'cover xl' }, bloomSVG(), h('span', { class: 'cover-tag' }, 'Daily')),
         h('div', {}, h('div', { class: 'meta' }, 'PODCAST'), h('h1', {}, 'Daily Evidence'),
           h('p', { class: 'meta' }, `The Brief for today's open-access papers in ${d ? d[1] : 'medicine'}, back to back. Two hosts, the paper's own words, with the source of every line in the transcript.`),
-          h('div', { class: 'row' }, h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all')))),
+          h('div', { class: 'row' }, h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
+            h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { const { createPost } = await import('./profiledash.js'); createPost(() => podcasts(), 'podcast'); } }, '🎙 Post a podcast')))),
       rows),
     h('aside', { class: 'rail' }, queueBox,
       h('div', { class: 'rcard' }, h('b', {}, 'Formats'), ...Object.values(Audio.FORMATS).map(f => h('div', { class: 'vrow' }, h('b', {}, f.name), h('div', { class: 'meta' }, f.desc)))),
@@ -45,6 +46,22 @@ export async function podcasts() {
       return h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, f.name), h('span', { class: 'meta' }, f.desc)),
         h('div', { class: 'hscroll' }, ...(list.length ? list : papers.slice(0, 10)).map(a => episodeCard(a, fid, f.name))));
     }));
+    // Member & admin podcasts posted to Evidara (audio uploaded to the poster's Google Drive).
+    try {
+      const { online } = await import('./backend.js');
+      if (online()) {
+        const { api } = await import('./backend.js');
+        const pods = (await api('/mposts/feed?kind=podcast&limit=24')).posts || [];
+        if (pods.length) {
+          const { openPost } = await import('./profiledash.js');
+          rows.prepend(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Podcasts from the community'), h('span', { class: 'meta' }, 'Uploaded by Evidara members and admins')),
+            h('div', { class: 'hscroll' }, ...pods.map(p => { const cover = (p.media || []).find(m => /^image\//.test(m.mime)); return h('div', { class: 'ep' },
+              h('div', { class: 'cover md' }, cover ? h('img', { src: cover.src || `https://drive.google.com/thumbnail?id=${cover.id}&sz=w600`, alt: '', referrerpolicy: 'no-referrer' }) : bloomSVG(), h('span', { class: 'cover-tag' }, '🎧'),
+                h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Open', onclick: () => openPost(p.id) }, icon('play', 22))),
+              h('button', { class: 'ep-title linkbtn', type: 'button', onclick: () => openPost(p.id) }, p.caption?.slice(0, 60) || 'Podcast'), h('div', { class: 'meta' }, p.author?.name || 'Member')); }))));
+        }
+      }
+    } catch { /* community podcasts optional */ }
     const posts = await loadPosts();
     if (posts.length) rows.prepend(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Evidara community studies'), h('span', { class: 'meta' }, 'Published on Evidara, read in the authors\' own words')),
       h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => h('div', { class: 'ep' },

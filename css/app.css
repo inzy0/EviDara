@@ -1784,3 +1784,5 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .wx-note { margin: 8px 0 0; }
 .io-grid td { text-align: center; font-weight: 700; min-width: 34px; } .io-grid td.zero { color: #e5383b; }
 .io-grid thead th span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.audioframe { width: 100%; height: 60px; border: 0; border-radius: 10px; }
+.cp-pod { display: grid; gap: 8px; margin: 8px 0; }
