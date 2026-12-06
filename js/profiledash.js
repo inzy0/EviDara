@@ -4,7 +4,7 @@ import { h, store, toast, copyText } from './util.js';
 import { icon } from './icons.js';
 import { domainByCode, validOrcid } from './ids.js';
 import { getArticle, keyOf } from './api.js';
-import { online, user, api, loadMe, openSignIn, requireVerified, requireSignedIn } from './backend.js';
+import { online, user, api, loadMe, openSignIn, requireVerified, requireSignedIn, uploadMedia } from './backend.js';
 import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen, prewarmDrive } from './gdrive.js';
 import { toggleLike, refreshLikeCounts } from './feed.js';
 
@@ -270,10 +270,18 @@ export function createPost(onDone, preset = 'image') {
       const lim = isAud ? MLIM.audio : isVid ? MLIM.video : MLIM.image;
       if (f.size > lim) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — the limit is ${lim / 1e6} MB${MLIM.r2 ? '' : ' until Evidara R2 storage is switched on'}.`); continue; }
       try {
-        if (isImg) { try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); continue; } catch { /* fall through and store as-is */ } }
-        status.textContent = `Reading ${f.name}…`;
-        const dataUrl = await readDataUrl(f);
-        media.push({ type: isVid ? 'video' : isAud ? 'audio' : 'image', dataUrl, name: f.name, mime: f.type, size: f.size, preview: isImg ? dataUrl : undefined });
+        // Photos: optimise + keep inline (small). Video/audio: upload straight to R2 so the post body stays tiny (no buffering).
+        if (isImg) { try { const d = await compress(f); media.push({ type: 'image', dataUrl: d, preview: d }); continue; } catch { /* fall through */ } }
+        if (MLIM.r2) {
+          status.textContent = `Uploading ${f.name}… 0%`;
+          const r = await uploadMedia(f, pr => { status.textContent = `Uploading ${f.name}… ${Math.round(pr * 100)}%`; });
+          media.push({ type: r.type, src: r.src, name: r.name, mime: r.mime, size: r.size, preview: isImg ? r.src : undefined });
+        } else {
+          if (f.size > 10e6) { toast(`${f.name} needs Evidara R2 storage (over 10 MB). It is not switched on yet.`); continue; }
+          status.textContent = `Reading ${f.name}…`;
+          const dataUrl = await readDataUrl(f);
+          media.push({ type: isVid ? 'video' : isAud ? 'audio' : 'image', dataUrl, name: f.name, mime: f.type, size: f.size, preview: isImg ? dataUrl : undefined });
+        }
         status.textContent = '';
       } catch (e) { status.textContent = ''; toast(e.message); }
     }
@@ -288,9 +296,16 @@ export function createPost(onDone, preset = 'image') {
     if (f.size > MLIM.audio) { toast(`${f.name} is ${(f.size / 1e6).toFixed(0)} MB — podcast audio is up to ${MLIM.audio / 1e6} MB${MLIM.r2 ? '' : ' until Evidara R2 storage is switched on'}.`); return; }
     const i = media.findIndex(m => m.type === 'audio'); if (i >= 0) media.splice(i, 1); // one audio per podcast
     try {
-      status.textContent = `Reading ${f.name}…`;
-      const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(f); });
-      media.unshift({ type: 'audio', dataUrl, name: f.name, mime: f.type, size: f.size });
+      if (MLIM.r2) {
+        status.textContent = `Uploading ${f.name}… 0%`;
+        const r = await uploadMedia(f, pr => { status.textContent = `Uploading ${f.name}… ${Math.round(pr * 100)}%`; });
+        media.unshift({ type: 'audio', src: r.src, name: r.name, mime: r.mime, size: r.size });
+      } else {
+        if (f.size > 10e6) { toast(`${f.name} needs Evidara R2 storage (over 10 MB).`); return; }
+        status.textContent = `Reading ${f.name}…`;
+        const dataUrl = await readDataUrl(f);
+        media.unshift({ type: 'audio', dataUrl, name: f.name, mime: f.type, size: f.size });
+      }
       status.textContent = '';
     } catch (e) { status.textContent = ''; toast(e.message); }
     drawMedia();

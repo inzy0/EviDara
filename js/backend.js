@@ -29,6 +29,24 @@ export async function api(path, { method = 'GET', body, raw, headers = {} } = {}
   return j ?? r;
 }
 
+// Upload one media file (image/video/audio) straight to R2 via the worker, with progress. Returns {type, src, mime, name, size}.
+// This replaces sending large base64 inside a post body (which made big posts hang).
+export function uploadMedia(file, onProgress) {
+  if (!online()) return Promise.reject(new Error('Evidara accounts are not connected'));
+  const t = token();
+  const qs = '?name=' + encodeURIComponent(file.name || 'file');
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', base() + '/mupload' + qs);
+    if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
+    x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.src) resolve(j); else reject(new Error(j.error || `Upload failed (${x.status})`)); };
+    x.onerror = () => reject(new Error('Upload failed — check your connection'));
+    x.send(file);
+  });
+}
+
 export async function loadMe(force = false) {
   if (!online()) return null;
   if (meLoaded && !force) return me;

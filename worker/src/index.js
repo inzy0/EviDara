@@ -57,6 +57,17 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 })
   throw last || new Error('No open-source AI engine is configured');
 }
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+const toHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+// Password hashing: PBKDF2-SHA256, 100k iterations, per-user random salt. Returns {hash, salt} as hex.
+async function pbkdf2(pw, saltHex) {
+  const salt = saltHex ? Uint8Array.from(saltHex.match(/../g).map(h => parseInt(h, 16))) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return { hash: toHex(bits), salt: saltHex || toHex(salt) };
+}
+// A memorable one-time recovery code: XXXX-XXXX-XXXX-XXXX (no email server needed to reset a password).
+const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function genRecoveryCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (const b of crypto.getRandomValues(new Uint8Array(16))) s += A[b % A.length]; return s.replace(/(.{4})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4'); }
 const screenText = t => PATIENT.some(re => re.test(String(t || '')));
 function checkChar(body) { let sum = 0, f = 2; for (let i = body.length - 1; i >= 0; i--) { let a = f * ALPHA.indexOf(body[i]); a = Math.floor(a / 32) + (a % 32); sum += a; f = f === 2 ? 1 : 2; } return ALPHA[(32 - (sum % 32)) % 32]; }
 function newMemberId(code) { const b = crypto.getRandomValues(new Uint8Array(5)); const body = [...b].map(x => ALPHA[x & 31]).join(''); return `${code}-${body}${checkChar(body)}`; }
@@ -282,6 +293,9 @@ async function route(req, env, url, u, ctx) {
   async function normMedia(items, keyBase) {
     const out = [];
     for (const [i, m] of (Array.isArray(items) ? items : []).slice(0, 10).entries()) {
+      if ((m.type === 'image' || m.type === 'video' || m.type === 'audio') && typeof m.src === 'string' && m.src.startsWith(`${pubBase}/files/`)) {
+        out.push({ type: m.type, src: m.src, mime: clip(m.mime, 80), name: clip(m.name, 160), size: Math.round(Number(m.size) || 0), ...(m.type === 'image' ? { alt: clip(m.alt, 300) } : {}) });
+      } else
       if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 1.9e6)}`, alt: clip(m.alt, 300) });
       else if (m.type === 'drive' && DRIVE_ID.test(m.id || '')) out.push({ type: 'drive', id: m.id, mime: clip(m.mime, 80), name: clip(m.name, 160) });
       else if (m.type === 'youtube' && YT(m.url)) out.push({ type: 'youtube', id: YT(m.url) });
@@ -489,6 +503,46 @@ async function route(req, env, url, u, ctx) {
     const { email, name, acceptTerms } = await body();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) fail(400, 'Email required');
     return startSession(env, email, name || email.split('@')[0], '', acceptTerms === undefined ? TERMS_VERSION : acceptTerms);
+  }
+  if (p === '/auth/signup' && M === 'POST') {
+    const ip = req.headers.get('CF-Connecting-IP') || 'local';
+    await rate(env, 'signup:' + ip, Number(env.AUTH_PER_IP || 30));
+    const { email, password, name, acceptTerms } = await body();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) fail(400, 'Enter a valid email address');
+    if (!password || String(password).length < 8) fail(400, 'Password must be at least 8 characters');
+    const em = email.toLowerCase();
+    const existing = await env.DB.prepare('SELECT pw_hash FROM users WHERE email = ?1').bind(em).first();
+    if (existing?.pw_hash) fail(409, 'An account with this email already exists. Sign in, or use "Forgot password".');
+    const pw = await pbkdf2(password); const code = genRecoveryCode(); const rec = await pbkdf2(normCode(code));
+    const sess = await startSession(env, em, name, '', acceptTerms);
+    await env.DB.prepare('UPDATE users SET pw_hash = ?2, pw_salt = ?3, recovery_hash = ?4, recovery_salt = ?5 WHERE email = ?1').bind(em, pw.hash, pw.salt, rec.hash, rec.salt).run();
+    return { ...sess, recoveryCode: code };
+  }
+  if (p === '/auth/login' && M === 'POST') {
+    const ip = req.headers.get('CF-Connecting-IP') || 'local';
+    await rate(env, 'login:' + ip, Number(env.AUTH_PER_IP || 60));
+    const { email, password, acceptTerms } = await body();
+    const em = (email || '').toLowerCase();
+    const row = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE email = ?1').bind(em).first();
+    if (!row || !row.pw_hash) fail(401, 'No password account for this email. Create one, or sign in with Google.');
+    const chk = await pbkdf2(password || '', row.pw_salt);
+    if (chk.hash !== row.pw_hash) fail(401, 'Wrong email or password');
+    return startSession(env, em, undefined, undefined, acceptTerms);
+  }
+  if (p === '/auth/reset' && M === 'POST') {
+    const ip = req.headers.get('CF-Connecting-IP') || 'local';
+    await rate(env, 'reset:' + ip, Number(env.AUTH_PER_IP || 20));
+    const { email, recoveryCode, newPassword } = await body();
+    if (!newPassword || String(newPassword).length < 8) fail(400, 'The new password must be at least 8 characters');
+    const em = (email || '').toLowerCase();
+    const row = await env.DB.prepare('SELECT id, recovery_hash, recovery_salt FROM users WHERE email = ?1').bind(em).first();
+    if (!row || !row.recovery_hash) fail(400, 'No recovery code is on file for this email.');
+    const chk = await pbkdf2(normCode(recoveryCode), row.recovery_salt);
+    if (chk.hash !== row.recovery_hash) fail(401, 'That recovery code is not correct.');
+    const pw = await pbkdf2(newPassword); const code = genRecoveryCode(); const rec = await pbkdf2(normCode(code));
+    await env.DB.prepare('UPDATE users SET pw_hash = ?2, pw_salt = ?3, recovery_hash = ?4, recovery_salt = ?5 WHERE email = ?1').bind(em, pw.hash, pw.salt, rec.hash, rec.salt).run();
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(row.id).run(); // sign out everywhere after a reset
+    return { ...(await startSession(env, em, undefined, undefined, undefined)), recoveryCode: code };
   }
   if (p === '/auth/logout' && M === 'POST') { const h = req.headers.get('Authorization') || ''; if (h.startsWith('Bearer ')) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(await sha256(h.slice(7))).run(); return { ok: true }; }
   if (p === '/me' && M === 'GET') {
@@ -948,6 +1002,24 @@ async function route(req, env, url, u, ctx) {
   }
 
   // shared article videos
+  // Direct binary upload for post media (image/video/audio) straight to R2 — avoids sending huge base64 in the post body
+  // (that was what made large posts hang). The client uploads here first, then posts only the returned src URL.
+  if (p === '/mupload' && M === 'POST') {
+    need(u, 'verified'); allowed(u, 'post');
+    if (!env.FILES) fail(503, 'File uploads turn on when Evidara storage (R2) is enabled.');
+    await rate(env, 'mupload:' + u.id, 80);
+    const type = (req.headers.get('Content-Type') || '').split(';')[0];
+    const isImg = /^image\//.test(type), isVid = /^video\//.test(type), isAud = /^audio\//.test(type);
+    if (!isImg && !isVid && !isAud) fail(415, 'Only image, video or audio files can be uploaded here');
+    const len = Number(req.headers.get('Content-Length') || 0);
+    const max = (isAud ? 100 : 50) * 1048576;
+    if (len > max) fail(413, `This file is over ${max / 1048576} MB`);
+    const bin = new Uint8Array(await req.arrayBuffer());
+    if (bin.length > max) fail(413, `This file is over ${max / 1048576} MB`);
+    const key = await putBytes(env, `pub/mposts/up/${u.id}/${uid()}`, bin, type);
+    const name = clip(url.searchParams.get('name') || (isVid ? 'video' : isAud ? 'audio' : 'image'), 160);
+    return { type: isVid ? 'video' : isAud ? 'audio' : 'image', src: `${pubBase}/files/${key}`, mime: type, name, size: bin.length };
+  }
   if (seg[0] === 'videos' && seg[1] && M === 'GET' && seg[1] !== 'id') {
     const rows = (await env.DB.prepare(`SELECT v.id, v.name, v.size, v.mime, v.created_at AS at, v.r2_key, p.name AS byName, p.member_id AS memberId, v.user_id
       FROM videos v LEFT JOIN profiles p ON p.user_id = v.user_id WHERE v.paper_key = ?1 AND v.removed = 0 ORDER BY v.created_at DESC LIMIT 50`).bind(clip(seg[1], 200)).all()).results;
