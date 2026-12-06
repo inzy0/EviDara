@@ -190,6 +190,7 @@ export const FEEDS = [
   { id: 'oa', name: 'Open access · all sources', how: 'OpenAlex open-access index (DOAJ journals, repositories, publishers, PubMed Central and preprints) for your domains, newest first' },
   { id: 'sportsj', name: 'Sports journals', how: 'Newest articles from 27 open-access sports science and sports medicine journals (BMJ Open Sport & Exercise Medicine, Sports Medicine – Open, Frontiers in Sports and Active Living, Journal of Sport and Health Science, Orthopaedic Journal of Sports Medicine, European Journal of Sport Science and more)' },
   { id: 'physioj', name: 'Physio journals', how: 'Newest articles from 9 open-access physiotherapy journals (International Journal of Sports Physical Therapy, Journal of Physiotherapy, Archives of Physiotherapy, South African and Hong Kong physiotherapy journals and more)' },
+  { id: 'pharmaj', name: 'Pharma & medicine journals', how: 'Newest articles from 14 pharmacology and general-medicine journals (NEJM, The Lancet, BMJ, British J. Pharmacology, Pharmacological Reviews, Nature Reviews Drug Discovery and more). Mostly subscription: titles and abstracts shown with credit, full text free where a legal open copy exists, else at the publisher' },
   { id: 'medrxiv', name: 'medRxiv sports & rehab', how: 'medRxiv preprints in sports medicine, rehabilitation & physical therapy, and orthopedics, newest first. Preprints are not yet peer reviewed' },
   { id: 'sportrxiv', name: 'SportRxiv preprints', how: 'SportRxiv: open sports-science preprints (training, physiology, coaching, injury, rehabilitation), newest first. Preprints are not yet peer reviewed' },
   { id: 'trials', name: 'Trials registry', how: 'ClinicalTrials.gov: registered trials in your domains (physiotherapy, rehabilitation, sports medicine and more), recently updated first. Includes trials still recruiting' },
@@ -342,7 +343,7 @@ export async function explore() {
         commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
-      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -493,16 +494,19 @@ export async function explore() {
       const failed = [...done].filter(([, v]) => v === 'unavailable').map(([k]) => A.ALL_SOURCES.find(s => s[0] === k)[1]);
       status.textContent = `${items.length.toLocaleString()} unique articles for ${query} from ${done.size - failed.length} databases${failed.length ? ` (${failed.join(', ')} did not answer)` : ''} · duplicates merged`;
       list.replaceChildren(...(items.length ? items.slice(0, 60).map(allCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
-    } else if (kind === 'sportsj' || kind === 'physioj') {
+    } else if (kind === 'sportsj' || kind === 'physioj' || kind === 'pharmaj') {
       const A = await import('./api.js');
-      const listJ = kind === 'sportsj' ? A.SPORTS_JOURNALS : A.PHYSIO_JOURNALS;
+      const listJ = kind === 'sportsj' ? A.SPORTS_JOURNALS : kind === 'physioj' ? A.PHYSIO_JOURNALS : A.PHARMA_JOURNALS;
+      const oa = kind !== 'pharmaj';
+      const label = kind === 'sportsj' ? 'sports' : kind === 'physioj' ? 'physiotherapy' : 'pharmacology & medicine';
       let r;
-      try { r = await A.journalWorks(listJ, st.q || ''); }
+      try { r = await A.journalWorks(listJ, st.q || '', { oa }); }
       catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not load the journals: ${e.message}`)); return; }
       if (my !== gen) return;
-      status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} open-access articles in ${listJ.length} ${kind === 'sportsj' ? 'sports' : 'physiotherapy'} journals${st.q ? ` for "${st.q}"` : ''} · `,
+      status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} ${oa ? 'open-access ' : ''}articles in ${listJ.length} ${label} journals${st.q ? ` for "${st.q}"` : ''} · `,
         h('details', { class: 'jlist' }, h('summary', {}, 'see the journals'), h('div', { class: 'chips' }, ...listJ.map(([, n]) => h('span', { class: 'chip sm' }, n)))));
-      list.replaceChildren(...((r.results || []).length ? r.results.map(oaCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
+      const card = oa ? oaCard : physioCard;
+      list.replaceChildren(...((r.results || []).length ? r.results.map(card) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
     } else if (['sportrxiv', 'trials', 'zenodo', 'medrxiv', 'openaire', 'plos', 'crossref'].includes(kind)) {
       const A = await import('./api.js');
       const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);

@@ -433,10 +433,17 @@ export function physioAllWorks(query = '', { page = 1, perPage = 25 } = {}) {
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
   return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},type:article|review${qs}&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
-export async function journalWorks(list, query = '', { perPage = 30 } = {}) {
+// Pharmacology & general-medicine journals. These are mostly subscription (NEJM, Lancet, BMJ): titles and abstracts
+// are public metadata shown with credit; full text opens free where a legal open copy exists, else at the publisher.
+export const PHARMA_JOURNALS = [
+  ['S132108250', 'Frontiers in Pharmacology'], ['S161680845', 'Pharmacological Reviews'], ['S83493678', 'Pharmacology & Therapeutics'], ['S55107261', 'British Journal of Pharmacology'],
+  ['S13842274', 'British Journal of Clinical Pharmacology'], ['S102125482', 'J. Pharmacology & Experimental Therapeutics'], ['S145039780', 'Drug Metabolism and Disposition'], ['S186543748', 'Nature Reviews Drug Discovery'],
+  ['S2736993989', 'Acta Pharmaceutica Sinica B'], ['S62468778', 'New England Journal of Medicine'], ['S49861241', 'The Lancet'], ['S4393917726', 'BMJ'], ['S79054089', 'BMJ Open'], ['S197939330', 'PLoS Medicine'],
+];
+export async function journalWorks(list, query = '', { perPage = 30, oa = true } = {}) {
   const ids = list.map(x => x[0]).join('|');
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
-  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},is_oa:true${qs}&sort=publication_date:desc&per-page=${perPage}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type`);
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids}${oa ? ',is_oa:true' : ',type:article|review'}${qs}&sort=publication_date:desc&per-page=${perPage}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // ---------- More open databases ----------
 const stripTags = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -611,6 +618,7 @@ export const DATABASES = [
   { id: 'sportrxiv', name: 'SportRxiv', feed: 'sportrxiv', sum: true },
   { id: 'sportsj', name: '27 sports journals (in OpenAlex)', feed: 'sportsj', sum: false },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
+  { id: 'pharmaj', name: '14 pharmacology & medicine journals', feed: 'pharmaj', sum: false },
 ];
 async function countOne(id, q) {
   const enc = encodeURIComponent;
@@ -631,6 +639,7 @@ async function countOne(id, q) {
     case 'sportrxiv': if (!api) return null; return (await getJSON(`${api}/ext/sportrxiv?q=${enc(q || '')}`)).total;
     case 'sportsj': return (await journalWorks(SPORTS_JOURNALS, q, { perPage: 1 })).meta.count;
     case 'physioj': return (await journalWorks(PHYSIO_JOURNALS, q, { perPage: 1 })).meta.count;
+    case 'pharmaj': return (await journalWorks(PHARMA_JOURNALS, q, { perPage: 1, oa: false })).meta.count;
   }
   return null;
 }
