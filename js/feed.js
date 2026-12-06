@@ -52,7 +52,32 @@ export async function share(a) {
   try { if (navigator.share) { await navigator.share({ title: a.title, url }); return; } } catch { return; }
   copyText(url);
 }
-export function saveToLibrary(a) { Lib.add({ kind: 'reading', title: a.title, source: keyOf(a) }); toast('Saved to Library'); }
+// Save an article to the Library, choosing a folder. Similar items auto-pile; you can pick a folder or make a new one.
+export function saveToLibrary(a) {
+  const key = keyOf(a);
+  const existing = Lib.readings().find(x => x.source === key);
+  const design = a.design || (a.pubTypes || []).find(t => /review|trial|guideline/i.test(t)) || '';
+  const suggested = Lib.autoFolder({ design, domainLabel: a.journal ? '' : '' });
+  const picker = h('div', { class: 'savepop' });
+  const close = () => picker.remove();
+  const doSave = folder => {
+    if (existing) Lib.moveToFolder(existing.id, folder); else Lib.add({ kind: 'reading', title: a.title, source: key, folder, design });
+    Lib.addFolder(folder); toast(existing ? `Moved to “${folder}”` : `Saved to “${folder}”`); close();
+  };
+  const list = h('div', { class: 'savepop-list' });
+  const drawList = () => {
+    const fs = [...new Set([suggested, ...Lib.folders()])];
+    list.replaceChildren(...fs.map(f => h('button', { type: 'button', class: 'savepop-f', onclick: () => doSave(f) }, '📁 ', f, f === suggested ? h('span', { class: 'meta' }, ' · suggested') : null)));
+  };
+  drawList();
+  const nf = h('input', { type: 'text', placeholder: 'New folder…', maxlength: 60 });
+  nf.addEventListener('keydown', e => { if (e.key === 'Enter' && nf.value.trim()) doSave(nf.value.trim()); });
+  picker.append(h('div', { class: 'savepop-card glass' }, h('div', { class: 'rhead' }, h('b', {}, existing ? 'Move to folder' : 'Save to folder'), h('button', { class: 'iconbtn sm', type: 'button', onclick: close }, '✕')),
+    existing ? h('p', { class: 'meta' }, `Already in “${existing.folder || 'Saved articles'}”. Pick a new folder:`) : null,
+    list, h('div', { class: 'row' }, nf, h('button', { class: 'btn small', type: 'button', onclick: () => nf.value.trim() && doSave(nf.value.trim()) }, 'Create & save'))));
+  picker.addEventListener('click', e => { if (e.target === picker) close(); });
+  document.body.append(picker);
+}
 
 export function blurb(a, n = 2) {
   const abs = abstractSections(a.abstractHtml);

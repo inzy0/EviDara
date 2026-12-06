@@ -96,16 +96,20 @@ export async function historyPage([tab, openId]) {
   if (tab === 'following') { (await import('./follow.js')).followingPanel(body); return; }
   if (tab === 'notes') { (await import('./notes.js')).notesPanel(body); return; }
   if (tab === 'searches') {
+    const q = h('input', { type: 'search', class: 'hist-q', placeholder: 'Filter searches…', 'aria-label': 'Filter searches' });
     const draw = () => {
-      const list = searches();
+      const term = q.value.trim().toLowerCase();
+      const list = searches().filter(x => !term || x.q.toLowerCase().includes(term));
       body.replaceChildren(
-        list.length ? h('div', { class: 'row', style: 'justify-content:flex-end;margin:10px 0' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (confirm('Delete all search history on this device?')) { clearSearches(); draw(); } } }, 'Delete all searches')) : null,
+        h('div', { class: 'row', style: 'gap:8px;margin:10px 0;flex-wrap:wrap' }, q,
+          searches().length ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-searches.json', JSON.stringify(searches(), null, 2), 'application/json') }, 'Export') : null,
+          searches().length ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (confirm('Delete all search history on this device?')) { clearSearches(); draw(); } } }, 'Delete all') : null),
         list.length ? h('ul', { class: 'histlist' }, ...list.map(x => h('li', {},
           h('a', { href: searchHref(x) }, x.q), h('span', { class: 'meta' }, ` · ${x.where === 'hub' ? 'Research hub' : 'Explore'} · ${when(x.at)}`),
           h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Delete search ${x.q}`, onclick: () => { removeSearch(x.at); draw(); } }, 'Delete'))))
-          : h('div', { class: 'empty' }, 'No searches yet. Searches you run in Explore and the Research hub appear here.'));
+          : h('div', { class: 'empty' }, searches().length ? 'No searches match that filter.' : 'No searches yet. Searches you run in Explore and the Research hub appear here.'));
     };
-    draw(); return;
+    q.addEventListener('input', draw); draw(); return;
   }
 
   if (openId) {
@@ -117,9 +121,15 @@ export async function historyPage([tab, openId]) {
       talkPanel({ mode: meta.mode, sources: meta.sources || [], key: openId.slice(meta.mode.length + 1), title: meta.title, postable: meta.mode === 'review' }));
     return;
   }
+  const q = h('input', { type: 'search', class: 'hist-q', placeholder: 'Filter conversations…', 'aria-label': 'Filter conversations' });
   const draw = () => {
-    const list = conversations();
-    body.replaceChildren(list.length ? h('div', { class: 'histconvos' }, ...list.map(c => h('div', { class: 'card histconvo' + (c.saved ? ' saved' : '') },
+    const term = q.value.trim().toLowerCase();
+    const all = conversations();
+    const list = all.filter(c => !term || `${c.subject || ''} ${c.title || ''} ${c.first || ''}`.toLowerCase().includes(term));
+    body.replaceChildren(
+      h('div', { class: 'row', style: 'gap:8px;margin:10px 0;flex-wrap:wrap' }, q,
+        all.length ? h('button', { class: 'btn ghost small', type: 'button', title: 'Download every saved conversation as one Markdown file', onclick: () => { const md = all.map(c => toMarkdown(c, loadMessages(c.id))).join('\n\n---\n\n'); download('evidara-conversations.md', md, 'text/markdown'); } }, 'Export all') : null),
+      list.length ? h('div', { class: 'histconvos' }, ...list.map(c => h('div', { class: 'card histconvo' + (c.saved ? ' saved' : '') },
       h('div', { class: 'rhead' }, h('div', {},
         h('div', { class: 'meta' }, `${c.mode === 'study' ? 'Talk to a study' : c.mode === 'review' ? `Discussion of ${c.sources?.length || 0} studies` : 'Question'} · ${c.n} messages · ${when(c.updated)}${c.saved ? ' · saved' : ''}`),
         h('h3', {}, c.subject || c.title)),
@@ -129,7 +139,7 @@ export async function historyPage([tab, openId]) {
           c.saved ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { setSaved(c.id, false); draw(); } }, 'Unpin') : null,
           h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (confirm('Delete this conversation? This cannot be undone.')) { deleteConversation(c.id); draw(); } } }, 'Delete'))),
       c.first ? h('p', { class: 'meta' }, `You asked: ${c.first}`) : null)))
-      : h('div', { class: 'empty' }, 'No conversations yet. Talk to a study on any article page, or discuss several studies in the Research hub.'));
+      : h('div', { class: 'empty' }, all.length ? 'No conversations match that filter.' : 'No conversations yet. Talk to a study on any article page, or discuss several studies in the Research hub.'));
   };
-  draw();
+  q.addEventListener('input', draw); draw();
 }

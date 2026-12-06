@@ -1757,3 +1757,19 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .cols > .center { container-type: inline-size; }
 @container (max-width: 880px) { .comm-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 460px) { .comm-strip { grid-template-columns: 1fr; } }
+
+/* v3.6 Library folders + save popover */
+.savepop { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.4); display: grid; place-items: center; }
+.savepop-card { width: min(380px, 92vw); padding: 16px; border-radius: 16px; display: grid; gap: 10px; }
+.savepop-card .rhead { display: flex; justify-content: space-between; align-items: center; }
+.savepop-list { display: grid; gap: 6px; max-height: 40vh; overflow: auto; }
+.savepop-f { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: rgba(255,255,255,.04); color: inherit; cursor: pointer; }
+.savepop-f:hover { border-color: var(--accent, #ff6a3d); }
+.lib-shelves { display: grid; gap: 10px; }
+.lib-folder { border: 1px solid var(--line, rgba(127,127,127,.22)); border-radius: 12px; padding: 8px 12px; background: var(--card, rgba(255,255,255,.03)); }
+.lib-folder > summary { cursor: pointer; font-weight: 700; display: flex; gap: 10px; align-items: center; }
+.lib-folder > summary .linkbtn { margin-left: auto; font-size: 12px; }
+.lib-read { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line, rgba(127,127,127,.12)); flex-wrap: wrap; }
+.lib-read a { font-size: 14px; }
+.lib-made > summary { cursor: pointer; color: var(--muted, #8a97a8); font-weight: 600; }
+.hist-q { flex: 1; min-width: 180px; max-width: 360px; }

@@ -161,25 +161,48 @@ export function studio() {
 // ---------------- LIBRARY ----------------
 export function library() {
   const board = h('div', { class: 'kanban' });
+  const shelves = h('div', { class: 'lib-shelves' });
+  const q = h('input', { type: 'search', placeholder: 'Search saved articles…', 'aria-label': 'Search saved articles' });
+  const renderShelves = () => {
+    let reads = Lib.readings();
+    const term = q.value.trim().toLowerCase();
+    if (term) reads = reads.filter(r => (r.title || '').toLowerCase().includes(term) || (r.folder || '').toLowerCase().includes(term));
+    const names = [...new Set([...Lib.folders(), ...reads.map(r => r.folder || 'Saved articles')])];
+    if (!Lib.readings().length) { shelves.replaceChildren(h('p', { class: 'meta' }, 'Articles you save (tap Save on any paper) gather here in folders.')); return; }
+    shelves.replaceChildren(...names.map(name => {
+      const inF = reads.filter(r => (r.folder || 'Saved articles') === name);
+      if (!inF.length) return null;
+      return h('details', { class: 'lib-folder', open: true }, h('summary', {}, `📁 ${name} · ${inF.length}`,
+        name !== 'Saved articles' ? h('button', { class: 'linkbtn', type: 'button', onclick: e => { e.preventDefault(); if (confirm(`Delete folder “${name}”? Its articles move to Saved articles.`)) { Lib.deleteFolder(name); renderShelves(); } } }, 'delete') : null),
+        ...inF.map(r => h('div', { class: 'lib-read' },
+          h('a', { href: `#paper/${encodeURIComponent(r.source)}` }, r.title || r.source),
+          h('div', { class: 'row' },
+            (() => { const sel = h('select', { 'aria-label': 'Move to folder' }, h('option', { value: '' }, 'Move to…'), ...names.filter(n => n !== name).map(n => h('option', { value: n }, n)), h('option', { value: '__new' }, '+ New folder…')); sel.addEventListener('change', () => { let t = sel.value; if (t === '__new') { t = (prompt('New folder name') || '').trim(); if (t) Lib.addFolder(t); } if (t) { Lib.moveToFolder(r.id, t); renderShelves(); } }); return sel; })(),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { Lib.remove(r.id); renderShelves(); } }, 'Remove')))));
+    }).filter(Boolean));
+  };
+  q.addEventListener('input', renderShelves);
   const render = () => {
-    const items = Lib.all();
+    const items = Lib.all().filter(x => x.kind !== 'reading');
     board.replaceChildren(...Lib.STATUSES.map(([st, label]) => h('div', { class: 'col' },
       h('h4', {}, `${label} · ${items.filter(x => x.status === st).length}`),
       ...items.filter(x => x.status === st).map(it => itemCard(it, render)))));
+    renderShelves();
   };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async () => {
     try { const n = Lib.importJSON(await file.files[0].text()); toast(`Imported ${n} items`); render(); } catch (e) { toast('Import failed: ' + e.message); }
   } });
   view.append(h('section', { class: 'section' },
-    h('h2', {}, 'Library'),
-    h('p', { class: 'sub' }, 'Everything you made, imported or saved: idea → made → ready to push → scheduled → pushed to Evidara. Choose the Evidara destination and time, push to Publish, or export your schedule. Stored in this browser until accounts go live, so export a backup now and then.'),
-    h('div', { class: 'row', style: 'margin-bottom:16px' },
-      h('button', { class: 'btn', type: 'button', onclick: () => download('evidara-schedule.ics', Lib.toICS(), 'text/calendar') }, 'Export calendar (.ics)'),
+    h('h2', {}, 'My Library'),
+    h('p', { class: 'sub' }, 'Articles you save, gathered into folders. Similar studies pile together automatically; make your own folders and move things around. Stored in this browser and synced to your account; export a backup any time.'),
+    h('div', { class: 'row', style: 'margin-bottom:12px;gap:8px;flex-wrap:wrap' }, q,
       h('button', { class: 'btn ghost', type: 'button', onclick: () => download('evidara-library.json', JSON.stringify(Lib.all(), null, 2), 'application/json') }, 'Backup (.json)'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Import backup'), file),
-    h('div', { class: 'grid2', style: 'margin:0 0 16px' }, creditsCard(), historyCard()),
-    h('div', { style: 'margin:0 0 16px' }, mediaStore()),
-    board));
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Import backup'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => { const n = prompt('New folder name'); if (n && n.trim()) { Lib.addFolder(n.trim()); renderShelves(); } } }, '+ New folder'), file),
+    shelves,
+    h('details', { class: 'lib-made', style: 'margin-top:20px' }, h('summary', {}, 'Made content & schedule'),
+      h('div', { class: 'grid2', style: 'margin:12px 0' }, creditsCard(), historyCard()),
+      h('div', { style: 'margin:0 0 16px' }, mediaStore()), board)));
   render();
 }
 

@@ -39,6 +39,31 @@ export function update(id, patch) {
 }
 export function remove(id) { save(all().filter(x => x.id !== id)); }
 
+// ---------- Folders for saved articles/readings ----------
+export function folders() { return store.get('libFolders', []); }
+export function addFolder(name) {
+  name = String(name || '').trim().slice(0, 60); if (!name) return null;
+  const f = folders(); if (!f.some(x => x.toLowerCase() === name.toLowerCase())) { f.push(name); store.set('libFolders', f); }
+  return name;
+}
+export function renameFolder(oldName, newName) {
+  newName = String(newName || '').trim().slice(0, 60); if (!newName) return;
+  store.set('libFolders', folders().map(f => f === oldName ? newName : f));
+  save(all().map(x => x.folder === oldName ? { ...x, folder: newName } : x));
+}
+export function deleteFolder(name) {
+  store.set('libFolders', folders().filter(f => f !== name));
+  save(all().map(x => x.folder === name ? { ...x, folder: '' } : x)); // items fall back to Unsorted, not deleted
+}
+// Auto-pile a saved reading into a folder based on its design/topic, so similar things gather together.
+export function autoFolder(a = {}) {
+  if (/review|meta-analysis|systematic/i.test(a.design || '')) return 'Reviews & meta-analyses';
+  if (/randomi[sz]ed|trial/i.test(a.design || '')) return 'Trials';
+  return (a.domainLabel || '').trim() || 'Saved articles';
+}
+export function moveToFolder(id, folder) { return update(id, { folder: folder || '' }); }
+export function readings() { return all().filter(x => x.kind === 'reading'); }
+
 export function importJSON(text) {
   const data = JSON.parse(text);
   if (!Array.isArray(data)) throw new Error('Expected a list');
