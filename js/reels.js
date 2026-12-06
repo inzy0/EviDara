@@ -123,7 +123,7 @@ export async function reels([startKey]) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); feed.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * feed.clientHeight, behavior: 'smooth' }); }
   });
   if (startKey?.startsWith('post:')) { const p = (await loadPosts()).find(x => x.id === startKey.slice(5)); if (p) { const el = postReel(p); feed.append(el); io.observe(el); } }
-  else if (startKey) { try { const a = await getArticle(startKey); if (a) add(a); } catch { /* continue with feed */ } }
+  else if (startKey) { try { const a = await getArticle(startKey); if (a) { const before = feed.children.length; add(a); if (feed.children.length === before) feed.append(h('div', { class: 'reel empty-reel' }, h('p', {}, 'This paper’s licence does not allow an adapted reel. Here are reels from your field instead.'), h('a', { class: 'btn small', href: `#paper/${encodeURIComponent(keyOf(a))}` }, 'Open the paper'))); } } catch { /* continue with feed */ } }
   for (const p of (await loadPosts()).filter(x => !d || x.domain === d[0]).slice(0, 5)) { if (startKey === 'post:' + p.id) continue; const el = postReel(p); feed.append(el); io.observe(el); }
   await more();
   feed.focus({ preventScroll: true });

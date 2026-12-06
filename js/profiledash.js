@@ -147,14 +147,22 @@ export function sheet(title, ...content) {
 }
 
 // ---------- post viewer ----------
+// Make a post safe to render whatever shape the backend returns (older rows may miss fields).
+function normPost(x) {
+  if (!x || typeof x !== 'object') return null;
+  return { ...x, media: Array.isArray(x.media) ? x.media.filter(m => m && m.type) : [], caption: x.caption || '', tags: Array.isArray(x.tags) ? x.tags : [], author: x.author || {}, kind: x.kind || 'image' };
+}
 export async function openPost(id) {
   let x;
-  try { x = (await api('/mposts/' + encodeURIComponent(id))).post; } catch (e) { toast(e.message); return; }
-  const close = sheet(KIND[x.kind] || 'Post', postView(x, () => close()));
+  try { x = normPost((await api('/mposts/' + encodeURIComponent(id))).post); } catch (e) { toast(e.message || 'Could not open this post'); return; }
+  if (!x) { toast('This post is no longer available'); return; }
+  let close; let body;
+  try { body = postView(x, () => close && close()); } catch (e) { console.error(e); toast('Could not display this post'); return; }
+  close = sheet(KIND[x.kind] || 'Post', body);
 }
 export async function postRoute([id]) {
   if (!online()) { view.replaceChildren(h('div', { class: 'empty' }, 'Member posts need Evidara accounts.')); return; }
-  try { const x = (await api('/mposts/' + encodeURIComponent(id))).post; view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'card' }, postView(x)))); } catch (e) { view.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+  try { const x = normPost((await api('/mposts/' + encodeURIComponent(id))).post); if (!x) throw new Error('This post is no longer available'); view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'card' }, postView(x)))); } catch (e) { view.replaceChildren(h('div', { class: 'empty' }, e.message)); }
 }
 function postView(x, onClose) {
   const u = user();
