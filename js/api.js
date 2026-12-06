@@ -422,7 +422,7 @@ export const PHYSIO_PLUS = [
   ['S78230319', 'Pediatric Physical Therapy'], ['S25660060', 'Brazilian Journal of Physical Therapy'], ['S4210192541', 'Physiotherapy Canada'],
   ['S59840410', 'European Journal of Physical and Rehabilitation Medicine'], ['S188577799', 'Journal of Rehabilitation Medicine'], ['S137284937', 'American Journal of Physical Medicine & Rehabilitation'],
   ['S46247591', 'PM&R'], ['S190625828', 'Journal of Manual & Manipulative Therapy'], ['S99985186', 'Journal of Bodywork and Movement Therapies'],
-  ['S172146955', 'Physiotherapy Research International'], ['S74384676', 'Clinical Biomechanics'], ['S156006901', 'Gait & Posture'], ['S4873485', 'Neurorehabilitation and Neural Repair'],
+  ['S172146955', 'Physiotherapy Research International'], ['S74384676', 'Clinical Biomechanics'], ['S156006901', 'Gait & Posture'], ['S4873485', 'Neurorehabilitation and Neural Repair'], ['S159316321', 'Manual Therapy'],
 ];
 // Every physio / rehab / sports journal above (open and subscription), newest first, with abstracts. page: 1-based.
 export function physioAllWorks(query = '', { page = 1, perPage = 25 } = {}) {
@@ -597,7 +597,7 @@ export const DATABASES = [
   { id: 'pubmed', name: 'PubMed (all MEDLINE)', feed: 'pubmed', sum: true },
   { id: 'books', name: 'NCBI Bookshelf (free books)', feed: 'books', sum: true },
   { id: 'openalex', name: 'OpenAlex (open access)', feed: 'oa', sum: true },
-  { id: 'physioall', name: '34 physio & rehab journals (open + subscription)', feed: 'physioall', sum: false },
+  { id: 'physioall', name: '35 physio & rehab journals (open + subscription)', feed: 'physioall', sum: false },
   { id: 'openaire', name: 'OpenAIRE (open access)', feed: 'openaire', sum: true },
   { id: 'doaj', name: 'DOAJ journals', feed: 'doaj', sum: true },
   { id: 'zenodo', name: 'Zenodo (open)', feed: 'zenodo', sum: true },

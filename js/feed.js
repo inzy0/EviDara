@@ -416,7 +416,7 @@ export async function explore() {
         // one card per study: skip anything already shown (same DOI or same title)
         const seen = new Set([...list.querySelectorAll('[data-sk]')].map(e => e.dataset.sk));
         const fresh = (j.results || []).filter(w => { const k = A.studyKey(w.display_name); if (seen.has(k)) return false; seen.add(k); return true; });
-        status.textContent = `${Number(j.meta?.count || 0).toLocaleString()} articles in 34 physio & rehab journals${st.q ? ` for "${st.q}"` : ''} · open and subscription · duplicates removed`;
+        status.textContent = `${Number(j.meta?.count || 0).toLocaleString()} articles in 35 physio & rehab journals${st.q ? ` for "${st.q}"` : ''} · open and subscription · duplicates removed`;
         list.append(...fresh.map(w => { const c = physioCard(w); c.dataset.sk = A.studyKey(w.display_name); return c; }));
         page++; done = page * 25 >= (j.meta?.count || 0) || !(j.results || []).length; return;
       } catch (e) { if (my !== gen) return; list.append(h('div', { class: 'empty' }, `Could not load the journals: ${e.message}`)); done = true; return; }
