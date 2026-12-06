@@ -1773,3 +1773,12 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .lib-read a { font-size: 14px; }
 .lib-made > summary { cursor: pointer; color: var(--muted, #8a97a8); font-weight: 600; }
 .hist-q { flex: 1; min-width: 180px; max-width: 360px; }
+
+/* v3.7 Research hub open web search */
+.wx > summary { cursor: pointer; font-weight: 600; }
+.wx-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.wx-out { display: grid; gap: 10px; }
+.wx-item, .wx-score { padding: 12px 14px; }
+.wx-stars { font-size: 20px; color: #ffd166; }
+.wx-dd { padding: 5px 0; border-top: 1px solid var(--line, rgba(127,127,127,.12)); }
+.wx-note { margin: 8px 0 0; }

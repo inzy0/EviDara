@@ -293,6 +293,7 @@ export async function hubPage() {
       umb,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'), progress)),
+    (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
   if (params.get('q')) gather();
 }
