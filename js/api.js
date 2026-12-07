@@ -529,8 +529,9 @@ export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
 const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50 };
 const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv']);
-// One page from a database. Returns { items, next } — `next` is only used by Europe PMC (cursorMark paging).
-async function fetchSourcePage(id, q, page, size, cursor, one) {
+// One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
+// by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
+async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
   switch (id) {
     case 'epmc': {
       const r = await searchArticles({ query: q, days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
@@ -538,10 +539,11 @@ async function fetchSourcePage(id, q, page, size, cursor, one) {
         { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' })), next: r.next };
     }
     case 'openalex': {
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
+      const pg = useCursor ? `&cursor=${encodeURIComponent(cursor || '*')}` : `&page=${page}`;
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }) };
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
@@ -549,11 +551,12 @@ async function fetchSourcePage(id, q, page, size, cursor, one) {
     }
     case 'oaall': {
       // Every journal, open or subscription: title + abstract as public metadata, with a legal free copy when one exists.
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=${size}&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
+      const pg = useCursor ? `&cursor=${encodeURIComponent(cursor || '*')}` : `&page=${page}`;
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
-          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
+          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'openaire': return { items: (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q), { size })).items.map(x => one(x)) };
     case 'doaj': return { items: (await searchDOAJ(q, { pageSize: size, page })).items.map(x => one(x)) };
@@ -565,36 +568,45 @@ async function fetchSourcePage(id, q, page, size, cursor, one) {
   }
   return { items: [] };
 }
-// Pull up to `want` records (capped at 1000) from one database, paging internally where the source supports it.
-async function fetchSource(id, q, { page = 1, want = 25 } = {}) {
+// Sources that page by a cursor token rather than a page number: Europe PMC always; OpenAlex only on a deep first pull
+// (removes its 10,000-record page ceiling). `onPage` reports progress as each page of a deep pull lands.
+const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall']);
+const HARD_PAGE_CAP = 400;                 // safety net for "all available" so one database can never loop forever
+// Pull `want` records from one database (want = Infinity means every record available), paging internally where the
+// source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
+async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
-  want = Math.max(1, Math.min(Number(want) || 25, 1000));
-  const size = Math.min(want, SRC_MAX[id] || 50);
+  const all = want === Infinity || want === 0 || want === 'all';
+  want = all ? Infinity : Math.max(1, Number(want) || 25);
+  const size = SRC_MAX[id] || 50;
+  const maxPages = all ? HARD_PAGE_CAP : Math.min(HARD_PAGE_CAP, Math.ceil(want / size) + 2);
+  const useCursor = CURSOR_SOURCES.has(id) && page === 1;   // cursor only on an initial deep pull, not on scroll paging
   const acc = []; const seen = new Set();
   let cursor = '*', prevCursor = '';
-  for (let p = page, guard = 0; acc.length < want && guard < 16; p++, guard++) {
+  for (let p = page, guard = 0; acc.length < want && guard < maxPages; p++, guard++) {
     let res;
-    try { res = await fetchSourcePage(id, q, p, size, cursor, one); }
-    catch (e) { if (!acc.length) throw e; break; }
+    try { res = await fetchSourcePage(id, q, p, Math.min(size, all ? size : want), cursor, one, useCursor); }
+    catch (e) { if (!acc.length) throw e; break; }     // a mid-pull failure keeps what we already have
     const items = res.items || [];
-    if (id === 'epmc') { if (!res.next || res.next === prevCursor) guard = 16; prevCursor = cursor; cursor = res.next || cursor; }
-    if (!items.length) break;
     for (const it of items) { if (seen.has(it.id)) continue; seen.add(it.id); acc.push(it); }
-    if (items.length < size) break;        // last page of this database
-    if (!SRC_PAGEABLE.has(id)) break;      // single-call source
+    onPage?.(acc.length);
+    if (useCursor) { if (!res.next || res.next === prevCursor) break; prevCursor = cursor; cursor = res.next; if (!items.length) break; continue; }
+    if (!items.length || items.length < size) break;   // short page = last page of this database
+    if (!SRC_PAGEABLE.has(id)) break;                  // single-call source
   }
-  return acc.slice(0, want);
+  return all ? acc : acc.slice(0, want);
 }
 // onSource(id, n, error) fires as each database answers. Returns merged items (duplicates folded together,
 // with every database that had them listed in .dbs) sorted newest first.
 export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems, page = 1, want = 100 } = {}) {
   if (page > 1) sources = sources.filter(x => PAGED_SOURCES.includes(x));
   const q = String(query || '').trim(); if (!q) return [];
-  want = Math.max(25, Math.min(Number(want) || 100, 1000));
+  const allWant = want === Infinity || want === 0 || want === 'all';
+  want = allWant ? Infinity : Math.max(25, Number(want) || 100);
   const perWant = page > 1 ? 60 : want;                       // scroll fetches a page; first search honours the depth
-  const timeout = Math.min(90000, 25000 + perWant * 60);      // deeper pulls need more time
+  const timeout = perWant === Infinity ? 240000 : Math.min(180000, 25000 + perWant * 40);   // deeper pulls need more time
   const map = new Map();
   const test = relevanceTest(q);
   // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
@@ -605,7 +617,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   };
   await Promise.all(sources.map(async id => {
     try {
-      const items = await Promise.race([fetchSource(id, q, { page, want: perWant }), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), timeout))]);
+      const items = await Promise.race([fetchSource(id, q, { page, want: perWant, onPage: n => onSource?.(id, n, null) }), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), timeout))]);
       for (const it of items) {
         if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);

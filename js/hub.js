@@ -120,10 +120,11 @@ export async function hubPage() {
   const A = await import('./api.js');
   const picked = new Set();
   let mode = 'any', items = [], selected = new Set(), aiPanel = null;
-  let depth = Number(localStorage.getItem('evd:hubDepth')) || 100;
+  let depth = localStorage.getItem('evd:hubDepth') || '1000';
+  if (!['1000', '2500', '5000', '10000', 'all'].includes(depth)) depth = '1000';
   const depthSel = h('select', { class: 'btn small ghost', 'aria-label': 'Results per database',
-    onchange: e => { depth = Number(e.target.value); localStorage.setItem('evd:hubDepth', String(depth)); } },
-    ...[[50, '50 per database'], [100, '100 per database'], [250, '250 per database'], [500, '500 per database'], [1000, '1000 per database (max)']].map(([v, l]) => h('option', { value: v, selected: v === depth }, l)));
+    onchange: e => { depth = e.target.value; localStorage.setItem('evd:hubDepth', depth); } },
+    ...[['1000', '1000 per database (minimum)'], ['2500', '2500 per database'], ['5000', '5000 per database'], ['10000', '10000 per database'], ['all', 'All available (load everything)']].map(([v, l]) => h('option', { value: v, selected: v === depth }, l)));
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Your topic, e.g. "hamstring injury" or "concussion in rugby" (or pick umbrella topics below)', value: params.get('q') || '', 'aria-label': 'Topic' });
   const srcBoxes = A.ALL_SOURCES.map(([id, name]) => { const c = h('input', { type: 'checkbox', checked: true, value: id }); return [c, h('label', { class: 'chip pick' }, c, ' ' + name)]; });
   const umb = h('div', { class: 'umbrellas' }, ...UMBRELLAS.map(([group, list]) => h('div', { class: 'umbgroup' }, h('b', {}, group),
@@ -150,7 +151,7 @@ export async function hubPage() {
     const state = new Map(srcs.map(s => [s, '…']));
     const drawProg = () => progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...srcs.map(s => h('span', { class: 'chip sm' + (state.get(s) === '…' ? '' : /^\d/.test(state.get(s)) ? ' ok' : ' warn') }, `${A.ALL_SOURCES.find(x => x[0] === s)[1]} ${state.get(s)}`)));
     drawProg(); results.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering open-access articles from every database…'));
-    items = await A.searchAll(expr, { sources: srcs, want: depth, onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
+    items = await A.searchAll(expr, { sources: srcs, want: depth === 'all' ? Infinity : Number(depth), onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
     selected = new Set(items.slice(0, 40).map(x => x.id));
     drawResults();
     if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
@@ -356,7 +357,7 @@ export async function hubPage() {
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'),
         h('span', { class: 'meta' }, 'Depth:'), depthSel,
-        h('span', { class: 'meta tiny' }, 'Higher depth pulls more records from every database (up to 1000 each) — a deeper search takes longer.'), progress)),
+        h('span', { class: 'meta tiny' }, 'Minimum 1000 records per database; “All available” pages each database until it is exhausted. A deeper search pulls far more and takes longer.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
   if (params.get('q')) gather();
