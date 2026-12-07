@@ -10,7 +10,7 @@ import { idb } from './idb.js';
 import { completed } from './learning.js';
 import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
-import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
+import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
 import { conclusionReel } from './reels.js';
 import * as Audio from './audio.js';
@@ -22,7 +22,7 @@ import { authorChips, likes, share, saveToLibrary, toggleLike, refreshLikeCounts
 import { online, user, api, requireVerified } from './backend.js';
 
 const view = document.getElementById('view');
-const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
+const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
 
 // Open the same paper as an Evidara article page built from OpenAlex (used when Europe PMC has no record or is down).
 // Returns true if it redirected. Works for a PMC id, a PubMed id, or a bare DOI.
@@ -85,7 +85,8 @@ export async function paper([key, tabArg]) {
   const links = [a.doi && ['DOI', `https://doi.org/${a.doi}`], a.pmcid && ['Europe PMC', `https://europepmc.org/article/PMC/${a.pmcid}`], a.pmid && ['PubMed', `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`]].filter(Boolean);
   const likeB = h('button', { class: 'act' + (likes.has(k) ? ' on' : ''), type: 'button', 'aria-label': 'Like', dataset: { like: k }, onclick: () => toggleLike(k, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
   setTimeout(() => refreshLikeCounts(view), 0);
-  const wall = coverDataUrl(a, { w: 1600, h: 520, withText: false });
+  const wall = adminCover(k) || coverDataUrl(a, { w: 1600, h: 520, withText: false });
+  ensureAdminCovers().then(() => { const c = adminCover(k); const img = view.querySelector('.pwall img'); if (c && img) img.src = c; }).catch(() => {});
   const header = h('header', { class: 'phead' },
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, studyDesign(a)), h('span', { class: 'chip' }, a.journal), h('span', { class: 'chip' }, a.date), h('span', { class: 'chip' }, reuse(a).label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null),
@@ -126,7 +127,7 @@ export async function paper([key, tabArg]) {
   };
   const draw = () => {
     body.replaceChildren();
-    ({ overview, read, talk, figures, authors, discuss })[tab](body, ctx);
+    ({ overview, read, talk, analysis, figures, authors, discuss })[tab](body, ctx);
   };
   drawRail();
   ctx.loadFull = async () => {
@@ -413,6 +414,12 @@ async function talk(box, ctx) {
 }
 
 // ---------- Figures ----------
+function analysis(box, ctx) {
+  box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the analysis workbench…'));
+  import('./statlab.js').then(({ analysisLab }) => { if (document.body.contains(box)) box.replaceChildren(analysisLab(ctx.a, ctx.full)); })
+    .catch(e => box.replaceChildren(h('div', { class: 'empty' }, 'Could not load the analysis workbench: ' + e.message)));
+}
+
 function figures(box, ctx) {
   if (waitFull(box, ctx)) return;
   const figs = ctx.full.figures.filter(f => f.href);

@@ -7,7 +7,7 @@ import { searchArticles, getArticle, getFullText, abstractSections, keyOf } from
 import { studyDesign, reuse } from './verify.js';
 import { domainByCode } from './ids.js';
 import { figImg } from './figures.js';
-import { coverDataUrl } from './imagegen.js';
+import { coverDataUrl, adminCover, ensureAdminCovers } from './imagegen.js';
 import { evidaraScore, scoreStars } from './score.js';
 import { sfxSwipe, sfxScore, sfxToggle, sfxOn } from './sfx.js';
 import * as Pod from './podcast.js';
@@ -33,7 +33,9 @@ function reelEl(a) {
   const key = keyOf(a);
   const slides = h('div', { class: 'rslides' });
   const bars = h('div', { class: 'rbars' });
-  const bg = h('div', { class: 'rbg' }, h('img', { class: 'rfig cover-img kb', src: coverDataUrl(a, { w: 540, h: 960, withText: false }), alt: '' }));
+  const bgImg = h('img', { class: 'rfig cover-img kb', src: adminCover(key) || coverDataUrl(a, { w: 540, h: 960, withText: false }), alt: '' });
+  const bg = h('div', { class: 'rbg' }, bgImg);
+  ensureAdminCovers().then(() => { const c = adminCover(key); if (c) bgImg.src = c; }).catch(() => {});
   const el = h('section', { class: 'reel', dataset: { key } }, bg, h('div', { class: 'rshade' }), bars, slides);
   const scoreBadge = h('a', { class: 'rscore', href: `#paper/${encodeURIComponent(key)}`, title: 'Evidara evidence score — a signal from design & reporting, not a verdict' }); el.append(scoreBadge);
   let data = { finding: '', limitation: '', fig: null }, built = false, timer = null, idx = 0;
@@ -156,7 +158,9 @@ export function conclusionReel(a, full) {
     { k: 'Source', t: a.doi ? `doi.org/${a.doi}` : (a.pmcid || `PMID ${a.pmid}`), s: 'Open the paper to read it all', cls: 'cite' },
   ].filter(Boolean);
   const slides = h('div', { class: 'rslides' }), bars = h('div', { class: 'rbars' });
-  const bg = h('div', { class: 'rbg' }, h('img', { class: 'rfig cover-img kb', src: coverDataUrl(a, { w: 400, h: 500, withText: false }), alt: '' }));
+  const bgImg = h('img', { class: 'rfig cover-img kb', src: adminCover(key) || coverDataUrl(a, { w: 400, h: 500, withText: false }), alt: '' });
+  const bg = h('div', { class: 'rbg' }, bgImg);
+  ensureAdminCovers().then(() => { const c = adminCover(key); if (c) bgImg.src = c; }).catch(() => {});
   let idx = 0, timer = null;
   const render = () => {
     slides.replaceChildren(...defs.map((d, i) => h('div', { class: `rslide ${d.cls}` + (i === idx ? ' on' : '') }, h('div', { class: 'rk' }, d.k), h('div', { class: 'rt' }, d.t), d.s ? h('div', { class: 'rs' }, d.s) : null)));

@@ -351,6 +351,23 @@ async function route(req, env, url, u, ctx) {
 
   if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
+  // Admin custom covers: a server-wide cover image for a paper (by its key), shown in feeds, reels and the header.
+  // Public read (small map, cached by the client). Writes need the 'moderate' admin permission.
+  if (p === '/covers' && M === 'GET') {
+    try { const rs = await env.DB.prepare('SELECT key, src FROM covers LIMIT 4000').all(); const covers = {}; for (const r of rs.results) covers[r.key] = r.src; return { covers }; } catch { return { covers: {} }; }
+  }
+  if (p === '/cover' && M === 'POST') {
+    needPerm(u, 'moderate');
+    const b = await body(); const key = clip(String(b.key || '').trim(), 200);
+    if (!key) fail(400, 'A paper key is required');
+    const src = b.src ? clip(String(b.src).trim(), 700) : '';
+    if (src && !src.startsWith(`${pubBase}/files/`) && !/^https:\/\//.test(src)) fail(400, 'Cover must be an uploaded file URL');
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS covers (key TEXT PRIMARY KEY, src TEXT, by TEXT, at TEXT)').run();
+    if (!src) { await env.DB.prepare('DELETE FROM covers WHERE key = ?1').bind(key).run(); return { ok: true, removed: true }; }
+    await env.DB.prepare('INSERT INTO covers (key, src, by, at) VALUES (?1,?2,?3,?4) ON CONFLICT(key) DO UPDATE SET src = ?2, by = ?3, at = ?4').bind(key, src, u.email, now()).run();
+    return { ok: true, key, src };
+  }
+
   // Europe PMC relay with a shared cache: Europe PMC can take 20-60 s per request, so a paper's full text is kept
   // for 7 days and feed searches for 15 minutes; after the first reader, everyone gets it from Cloudflare's cache.
   if (seg[0] === 'epmc' && M === 'GET') {

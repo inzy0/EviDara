@@ -144,3 +144,16 @@ export async function aiImages(key) { return (await idb.get('aiimg:' + key)) || 
 export async function removeAI(key, idx) { const l = await aiImages(key); l.splice(idx, 1); await idb.set('aiimg:' + key, l); }
 // Chosen cover per paper (an AI illustration index, 'design', or 'figure').
 export const coverChoice = { get: k => store.get('cover:' + k, null), set: (k, v) => store.set('cover:' + k, v) };
+
+// Server-wide admin covers: one image per paper key, set by an admin, shown to everyone in feeds, reels and headers.
+// Loaded once and cached in memory; a sync lookup lets reels/feed set an <img> src immediately.
+export const adminCovers = new Map();
+let _coversP = null;
+export function ensureAdminCovers() {
+  if (_coversP) return _coversP;
+  _coversP = (online() ? api('/covers').then(r => { for (const [k, v] of Object.entries(r.covers || {})) if (v) adminCovers.set(k, v); return adminCovers; }).catch(() => adminCovers) : Promise.resolve(adminCovers));
+  return _coversP;
+}
+export const adminCover = k => adminCovers.get(k) || null;
+export function refreshAdminCovers() { _coversP = null; return ensureAdminCovers(); }
+try { ensureAdminCovers(); } catch { /* loads on first use instead */ }

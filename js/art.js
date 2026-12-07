@@ -330,6 +330,10 @@ export async function articlePage([id]) {
   const concA = { id: it.id, title: it.title, abstractHtml: it.abstract || '', abstract: it.abstract || '', journal: it.journal, year: it.year, authors: (it.authors || []).map(n => ({ name: n, last: String(n).split(' ').pop() })), doi: it.doi, pmcid: it.pmcid, pmid: it.pmid, mesh: [], pubTypes: it.design ? [it.design] : [], source: 'OA' };
   let concCard = null;
   try { concCard = h('div', { class: 'rcard concwrap' }, h('div', { class: 'rhead' }, h('b', {}, 'Conclusion reel'), h('span', { class: 'meta' }, 'Evidara score')), conclusionReel(concA, null), h('p', { class: 'note' }, 'The conclusion in short, with Evidara’s evidence-strength signal — a signal from design & reporting, not a verdict.')); } catch { concCard = null; }
+  const analysisCard = h('details', { class: 'card artsec analysiscard' }, h('summary', {}, h('h3', {}, 'Analysis & statistics'), h('span', { class: 'meta' }, 'effect sizes · CIs · charts · meta-analysis')));
+  let labBuilt = false;
+  analysisCard.addEventListener('toggle', () => { if (analysisCard.open && !labBuilt) { labBuilt = true; analysisCard.append(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
+    import('./statlab.js').then(({ analysisLab }) => { analysisCard.lastChild?.remove(); analysisCard.append(analysisLab(concA, FT)); }).catch(e => { analysisCard.lastChild?.remove(); analysisCard.append(h('p', { class: 'meta' }, 'Could not load the analysis workbench: ' + e.message)); }); } });
   const side = h('aside', { class: 'artside' },
     concCard,
     h('div', { class: 'rcard' }, h('b', {}, 'At a glance'), h('div', { class: 'glance' },
@@ -359,7 +363,7 @@ export async function articlePage([id]) {
     h('div', { class: 'artgrid' }, h('div', { class: 'artmain' },
       h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
       h('p', { class: 'meta' }, 'Easy: key details, the abstract and the main finding. Intermediate: everything you need to read the study (why, who, how, results, conclusion, limitations, strength). Advanced: every result, what is new, comparisons with other studies, explanations, strengths, limitations, implications and future research, from the full paper when Europe PMC has it. Every line is quoted from the source; no AI writes the content.'),
-      body, talk, readNext), side)));
+      body, analysisCard, talk, readNext), side)));
   draw();
   import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); body.before(notesApi); }).catch(() => {});
 }

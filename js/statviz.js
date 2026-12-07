@@ -1,0 +1,120 @@
+// Statistical charts drawn on a canvas from computed/entered numbers — forest plot, 2×2 mosaic, two-group
+// distribution overlay, and funnel plot. Theme-aware (reads the CSS tokens), crisp on high-DPI screens, and every
+// chart is a plain canvas you can download as PNG. No data is invented: these draw exactly what the workbench passes.
+const vcss = n => (getComputedStyle(document.documentElement).getPropertyValue(n) || '').trim();
+const palette = () => ({ A: vcss('--petal-a') || '#E0563F', B: vcss('--petal-b') || '#D174D2', C: vcss('--petal-c') || '#3F567F', ink: vcss('--ink') || '#241a22', grid: 'rgba(127,127,127,.25)', paper: vcss('--card') || '#fff', mut: vcss('--muted') || '#6a5f67' });
+const fmt = (v, d = 2) => !Number.isFinite(v) ? '—' : v.toFixed(d).replace(/\.?0+$/, '') || '0';
+
+// Make a canvas sized w×h CSS px, backing store scaled for the display, with a ready 2D context.
+function canvas(w, h) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const c = document.createElement('canvas'); c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  c.style.width = '100%'; c.style.maxWidth = w + 'px'; c.style.height = 'auto'; c.dataset.wh = `${w}x${h}`;
+  const x = c.getContext('2d'); x.scale(dpr, dpr); x.textBaseline = 'middle'; x.font = `13px ${vcss('--font-body') || 'system-ui, sans-serif'}`;
+  return { c, x, w, h, P: palette() };
+}
+
+// Forest plot. rows = [{label, est, lo, hi, weight?}]; pooled = {est, lo, hi, label} optional; log scales ratios.
+export function forestPlot(rows, { log = false, pooled = null, title = '', measure = 'Effect', nullValue = log ? 1 : 0 } = {}) {
+  const all = [...rows, ...(pooled ? [pooled] : [])].filter(r => Number.isFinite(r.est));
+  const W = 680, rowH = 30, top = title ? 56 : 32, bottom = 54, h = top + all.length * rowH + bottom;
+  const { c, x, P } = canvas(W, h);
+  const labelW = 250, plotL = labelW + 12, plotR = W - 70, valX = W - 64;
+  const vals = all.flatMap(r => [r.lo, r.hi, r.est]).concat([nullValue]).filter(Number.isFinite);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  const T = log ? v => Math.log(Math.max(v, 1e-6)) : v => v; const invspan = (log ? Math.log(Math.max(max, 1e-6)) - Math.log(Math.max(min, 1e-6)) : max - min) || 1;
+  const sx = v => plotL + (T(v) - T(log ? min : min)) / invspan * (plotR - plotL);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, h);
+  if (title) { x.fillStyle = P.ink; x.font = `700 15px ${vcss('--font-display') || 'system-ui'}`; x.fillText(title, 12, 22); x.font = '13px system-ui, sans-serif'; }
+  // header
+  x.fillStyle = P.mut; x.font = '600 12px system-ui, sans-serif'; x.fillText('Study', 12, top - 14); x.textAlign = 'right'; x.fillText(`${measure} (95% CI)`, W - 12, top - 14); x.textAlign = 'left';
+  // null line
+  const nx = sx(nullValue); x.strokeStyle = P.grid; x.lineWidth = 1; x.beginPath(); x.moveTo(nx, top - 4); x.lineTo(nx, top + all.length * rowH + 2); x.stroke();
+  const maxW = Math.max(...rows.map(r => r.weight || 1), 1);
+  all.forEach((r, i) => {
+    const y = top + i * rowH + rowH / 2, isP = pooled && r === pooled;
+    x.fillStyle = P.ink; x.font = `${isP ? '700' : '400'} 13px system-ui, sans-serif`;
+    const lbl = String(r.label || '').slice(0, 40); x.fillText(lbl + (lbl.length >= 40 ? '…' : ''), 12, y);
+    const xl = sx(Math.max(r.lo, log ? min : min)), xh = sx(Math.min(r.hi, max)), xe = sx(r.est);
+    if (isP) { // diamond
+      x.fillStyle = P.A; x.beginPath(); x.moveTo(xl, y); x.lineTo(xe, y - 8); x.lineTo(xh, y); x.lineTo(xe, y + 8); x.closePath(); x.fill();
+    } else {
+      x.strokeStyle = P.C; x.lineWidth = 1.5; x.beginPath(); x.moveTo(xl, y); x.lineTo(xh, y); x.stroke();
+      [xl, xh].forEach(px => { x.beginPath(); x.moveTo(px, y - 4); x.lineTo(px, y + 4); x.stroke(); });
+      const bs = 5 + 7 * Math.sqrt((r.weight || 1) / maxW); x.fillStyle = P.C; x.fillRect(xe - bs / 2, y - bs / 2, bs, bs);
+    }
+    x.fillStyle = P.ink; x.font = `${isP ? '700' : '400'} 12px system-ui, sans-serif`; x.textAlign = 'right';
+    x.fillText(`${fmt(r.est)} (${fmt(r.lo)}–${fmt(r.hi)})`, W - 12, y); x.textAlign = 'left';
+  });
+  // axis
+  const ay = top + all.length * rowH + 16; x.strokeStyle = P.grid; x.beginPath(); x.moveTo(plotL, ay); x.lineTo(plotR, ay); x.stroke();
+  x.fillStyle = P.mut; x.font = '11px system-ui, sans-serif'; x.textAlign = 'center';
+  [min, nullValue, max].forEach(t => { const px = sx(t); x.beginPath(); x.moveTo(px, ay - 3); x.lineTo(px, ay + 3); x.stroke(); x.fillText(fmt(t), px, ay + 14); });
+  x.fillText('← favours left' + '        ' + 'favours right →', (plotL + plotR) / 2, ay + 30); x.textAlign = 'left';
+  return c;
+}
+
+// 2×2 outcome mosaic: event proportion in each group as a stacked bar.
+export function mosaic2x2({ a, b, c, d, n1, n2 }, { labels = ['Group 1', 'Group 2'] } = {}) {
+  const W = 420, H = 230; const { c: cv, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  const groups = [{ ev: a, n: n1, label: labels[0] }, { ev: c, n: n2, label: labels[1] }];
+  const barW = 150, gap = 70, left = 60, top = 26, barH = 150;
+  groups.forEach((g, i) => {
+    const gx = left + i * (barW + gap), r = g.n ? g.ev / g.n : 0, eh = barH * r;
+    x.fillStyle = P.A; x.fillRect(gx, top + (barH - eh), barW, eh);
+    x.fillStyle = P.grid; x.fillRect(gx, top, barW, barH - eh);
+    x.strokeStyle = P.mut; x.lineWidth = 1; x.strokeRect(gx, top, barW, barH);
+    x.fillStyle = '#fff'; x.font = '700 14px system-ui, sans-serif'; x.textAlign = 'center';
+    if (eh > 20) x.fillText(`${(r * 100).toFixed(1)}%`, gx + barW / 2, top + (barH - eh) + eh / 2);
+    x.fillStyle = P.ink; x.fillText(g.label, gx + barW / 2, top + barH + 16); x.font = '11px system-ui, sans-serif'; x.fillStyle = P.mut;
+    x.fillText(`${g.ev} / ${g.n} events`, gx + barW / 2, top + barH + 32);
+  });
+  x.textAlign = 'left'; x.fillStyle = P.mut; x.font = '11px system-ui, sans-serif'; x.fillText('Filled = event rate', 12, 14);
+  return cv;
+}
+
+// Two-group normal-distribution overlay from mean & SD (a picture of the groups, assuming roughly normal data).
+export function meansDist(g1, g2, { labels = ['Group 1', 'Group 2'] } = {}) {
+  const W = 480, H = 240; const { c, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  const gs = [{ m: +g1.mean, s: +g1.sd, c: P.A, label: labels[0] }, { m: +g2.mean, s: +g2.sd, c: P.C, label: labels[1] }].filter(g => Number.isFinite(g.m) && g.s > 0);
+  if (!gs.length) return c;
+  const lo = Math.min(...gs.map(g => g.m - 4 * g.s)), hi = Math.max(...gs.map(g => g.m + 4 * g.s)), span = (hi - lo) || 1;
+  const L = 36, R = 12, T = 30, B = 40, pw = W - L - R, ph = H - T - B;
+  const pdf = (v, m, s) => Math.exp(-0.5 * ((v - m) / s) ** 2) / (s * Math.sqrt(2 * Math.PI));
+  const peak = Math.max(...gs.map(g => pdf(g.m, g.m, g.s)));
+  const X = v => L + (v - lo) / span * pw, Y = p => T + ph - p / peak * ph;
+  x.strokeStyle = P.grid; x.beginPath(); x.moveTo(L, T + ph); x.lineTo(L + pw, T + ph); x.stroke();
+  gs.forEach(g => {
+    x.beginPath(); for (let i = 0; i <= 120; i++) { const v = lo + span * i / 120; const px = X(v), py = Y(pdf(v, g.m, g.s)); i ? x.lineTo(px, py) : x.moveTo(px, py); }
+    x.strokeStyle = g.c; x.lineWidth = 2; x.stroke(); x.lineTo(X(g.m + 4 * g.s), T + ph); x.lineTo(X(g.m - 4 * g.s), T + ph); x.closePath(); x.globalAlpha = 0.12; x.fillStyle = g.c; x.fill(); x.globalAlpha = 1;
+    x.strokeStyle = g.c; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(X(g.m), Y(pdf(g.m, g.m, g.s))); x.lineTo(X(g.m), T + ph); x.stroke(); x.setLineDash([]);
+  });
+  x.font = '11px system-ui, sans-serif'; x.textAlign = 'center'; x.fillStyle = P.mut;
+  [lo, (lo + hi) / 2, hi].forEach(v => x.fillText(fmt(v, 1), X(v), T + ph + 16));
+  let ly = 16; gs.forEach(g => { x.fillStyle = g.c; x.fillRect(L + 4, ly - 4, 10, 10); x.fillStyle = P.ink; x.textAlign = 'left'; x.fillText(`${g.label} (M=${fmt(g.m, 1)}, SD=${fmt(g.s, 1)})`, L + 20, ly); ly += 0; x.textAlign = 'center'; });
+  return c;
+}
+
+// Funnel plot for a meta-analysis: effect (x) vs standard error (y, small SE at top). Pseudo 95% CI funnel.
+export function funnel(studies, pooled, { log = false } = {}) {
+  const W = 440, H = 320; const { c, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  const pts = studies.map(s => ({ e: log ? Math.log(s.est) : s.est, se: s.sei })).filter(p => Number.isFinite(p.e) && Number.isFinite(p.se));
+  if (!pts.length) return c;
+  const centre = log ? Math.log(pooled.est) : pooled.est, zc = 1.959964;
+  const maxSE = Math.max(...pts.map(p => p.se)) * 1.1, halfW = zc * maxSE;
+  const lo = centre - halfW * 1.2, hi = centre + halfW * 1.2, span = (hi - lo) || 1;
+  const L = 44, R = 16, T = 24, B = 40, pw = W - L - R, ph = H - T - B;
+  const X = e => L + (e - lo) / span * pw, Y = se => T + (se / maxSE) * ph;
+  // funnel lines
+  x.strokeStyle = P.grid; x.setLineDash([5, 4]); x.beginPath(); x.moveTo(X(centre), Y(0)); x.lineTo(X(centre - halfW), Y(maxSE)); x.moveTo(X(centre), Y(0)); x.lineTo(X(centre + halfW), Y(maxSE)); x.stroke(); x.setLineDash([]);
+  x.strokeStyle = P.A; x.beginPath(); x.moveTo(X(centre), T); x.lineTo(X(centre), T + ph); x.stroke();
+  pts.forEach(p => { x.fillStyle = P.C; x.globalAlpha = .7; x.beginPath(); x.arc(X(p.e), Y(p.se), 5, 0, 7); x.fill(); x.globalAlpha = 1; });
+  x.strokeStyle = P.grid; x.beginPath(); x.moveTo(L, T); x.lineTo(L, T + ph); x.lineTo(L + pw, T + ph); x.stroke();
+  x.fillStyle = P.mut; x.font = '11px system-ui, sans-serif'; x.textAlign = 'center';
+  x.fillText(log ? 'Effect (log scale)' : 'Effect', L + pw / 2, H - 8);
+  x.save(); x.translate(12, T + ph / 2); x.rotate(-Math.PI / 2); x.fillText('Standard error', 0, 0); x.restore();
+  x.textAlign = 'left'; return c;
+}

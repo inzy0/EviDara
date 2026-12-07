@@ -222,7 +222,7 @@ async function adminOnline() {
   if (!u.admin) { view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Admin portal'), h('div', { class: 'empty' }, 'This account is not an admin.'))); return; }
   const { sheet, openPost } = await import('./profiledash.js');
   const P = new Set(u.perms || []); const has = (...ps) => ps.some(x => P.has(x));
-  const TABS = [['analytics', 'Analytics', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']],
+  const TABS = [['analytics', 'Analytics', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']], ['covers', 'Cover images', ['moderate']],
     ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
   let tab = store.get('adminTab2', TABS[0]?.[0]); if (!TABS.some(t => t[0] === tab)) tab = TABS[0]?.[0];
   const body = h('div', {}); const tabs = h('div', { class: 'seg wide' }); const stats = h('div', { class: 'grid statgrid' });
@@ -278,6 +278,41 @@ async function adminOnline() {
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { const r = await api('/admin/notify', { method: 'POST', body: everyone ? { all: true, text: text.value.trim() } : { users: targets.map(t => t.id), text: text.value.trim() } }); toast(`Sent to ${r.sent}`); close(); done?.(); } catch (e) { toast(e.message); }
       } }, 'Send')));
+  }
+
+  async function coversPanel(box) {
+    const { uploadMedia } = await import('./backend.js');
+    const { getArticle } = await import('./api.js');
+    const { designCover, refreshAdminCovers } = await import('./imagegen.js');
+    const keyIn = h('input', { type: 'text', placeholder: 'Paper key: a PMCID (PMC1234567), MED:PMID, or a DOI', style: 'min-width:320px' });
+    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+    const preview = h('div', { class: 'coverprev' }); const status = h('div', { class: 'meta' });
+    let pendingSrc = null;
+    const setPreview = src => { pendingSrc = src; preview.replaceChildren(src ? h('img', { src, alt: 'Cover preview', style: 'max-width:360px;width:100%;border-radius:12px;border:1px solid var(--line)' }) : h('span', { class: 'meta' }, 'No image yet — upload one or generate an Evidara cover.')); };
+    const listBox = h('div', { class: 'simlist' });
+    const list = async () => { try { const r = await api('/covers'); const es = Object.entries(r.covers || {});
+      listBox.replaceChildren(...(es.length ? es.map(([k, src]) => h('div', { class: 'simrow', style: 'display:flex;align-items:center;gap:10px' },
+        h('img', { src, alt: '', style: 'width:84px;height:48px;object-fit:cover;border-radius:8px' }), h('b', { style: 'flex:1;min-width:0;overflow-wrap:anywhere' }, k),
+        h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { try { await api('/cover', { method: 'POST', body: { key: k, src: '' } }); await refreshAdminCovers(); list(); toast('Cover removed'); } catch (e) { toast(e.message); } } }, 'Remove'))) : [h('div', { class: 'meta' }, 'No custom covers yet.')])); }
+      catch (e) { listBox.replaceChildren(h('div', { class: 'meta' }, 'Could not load covers: ' + e.message)); } };
+    file.addEventListener('change', async () => { const f = file.files[0]; if (!f) return; if (f.size > 5 * 1048576) { toast('Keep covers under 5 MB'); file.value = ''; return; }
+      status.textContent = 'Uploading…'; try { const r = await uploadMedia(f); setPreview(r.src); status.textContent = 'Uploaded. Click “Save cover” to apply it.'; } catch (e) { toast(e.message); status.textContent = ''; } file.value = ''; });
+    const gen = async () => { const key = keyIn.value.trim(); if (!key) { toast('Enter a paper key first'); return; }
+      status.replaceChildren(h('span', { class: 'spinner' }), ' Fetching the paper and drawing an Evidara cover…');
+      try { const a = await getArticle(key); if (!a) { status.textContent = 'That paper was not found in Europe PMC — upload your own image instead.'; return; }
+        const cv = designCover(a, { w: 1200, h: 675, withText: true }); const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.88));
+        const r = await uploadMedia(new File([blob], `cover-${key.replace(/[^\w.-]/g, '_')}.jpg`, { type: 'image/jpeg' })); setPreview(r.src); status.textContent = 'Evidara cover ready. Click “Save cover” to apply it.'; }
+      catch (e) { status.textContent = ''; toast(e.message); } };
+    const save = async () => { const key = keyIn.value.trim(); if (!key) { toast('Enter a paper key'); return; } if (!pendingSrc) { toast('Upload or generate an image first'); return; }
+      try { await api('/cover', { method: 'POST', body: { key, src: pendingSrc } }); await refreshAdminCovers(); toast('Cover set for ' + key); keyIn.value = ''; setPreview(null); status.textContent = ''; list(); } catch (e) { toast(e.message); } };
+    setPreview(null); list();
+    box.append(h('div', { class: 'card' }, h('h3', {}, 'Custom cover for a paper'),
+      h('p', { class: 'meta' }, 'Set the image shown for one paper in the feed, its reels and its header — for everyone. Paste the paper key, then upload your own image or generate an Evidara cover from the paper. Keep it under ~5 MB, images only, nothing identifiable.'),
+      h('div', { class: 'row' }, keyIn),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' }, h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, 'Upload an image'),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: gen }, 'Generate Evidara cover'), h('button', { class: 'btn small', type: 'button', onclick: save }, 'Save cover')),
+      file, status, preview),
+      h('div', { class: 'card' }, h('h3', {}, 'Current custom covers'), listBox));
   }
 
   async function draw() {
@@ -420,6 +455,8 @@ async function adminOnline() {
             h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => grant(a.email, cbs.filter(([c]) => c.checked).map(([c]) => c.value), a.title) }, 'Save permissions'),
               h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => { if (!confirm(`Remove admin access for ${a.email}?`)) return; try { await api('/admin/admins/' + encodeURIComponent(a.email), { method: 'DELETE' }); toast('Admin access removed'); draw(); } catch (e) { toast(e.message); } } }, 'Remove access')));
         }) : [h('div', { class: 'empty' }, 'No other admins yet.')])));
+    } else if (tab === 'covers') {
+      body.replaceChildren(); await coversPanel(body);
     } else if (tab === 'log') {
       const lg = (await api('/admin/log')).log || [];
       const desc = x => x.action === 'restrict' ? `restricted (${(x.detail.scope || []).join(', ')}${x.detail.until ? ' until ' + x.detail.until.slice(0, 10) : ''}): ${x.detail.reason}` : x.action === 'lift' ? 'lifted a restriction' : x.action === 'delete' ? `deleted ${x.target}${x.detail.block ? ' and blocked the email' : ''}: ${x.detail.reason}` : x.action === 'notify' ? `messaged ${x.target}: ${x.detail.text}` : x.action === 'hide' ? `removed ${x.target} item(s): ${x.detail.reason}` : x.action;

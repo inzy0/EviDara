@@ -7,7 +7,7 @@ import { searchArticles, getArticle, getFullText, abstractSections, keyOf, openA
 import { checks, score, studyDesign, reuse } from './verify.js';
 import { STYLES as CITE } from './cite.js';
 import { figImg } from './figures.js';
-import { coverDataUrl, aiImages, coverChoice } from './imagegen.js';
+import { coverDataUrl, aiImages, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
 import { articleHref } from './art.js';
 import * as Pod from './podcast.js';
 import * as Lib from './library.js';
@@ -122,6 +122,8 @@ function mediaFor(a, tall = false) {
   const cover = async () => {
     const choice = coverChoice.get(k);
     if (choice?.ai != null) { const ai = await aiImages(k); if (ai[choice.ai]) { box.replaceChildren(h('img', { class: 'media-img cover-img kb', src: ai[choice.ai].src, alt: 'AI illustration of the study topic' }), h('div', { class: 'media-cap' }, h('b', {}, 'AI illustration'), ' · not from the paper')); return true; } }
+    await ensureAdminCovers(); const admin = adminCover(k);
+    if (admin && choice?.ai == null) { box.replaceChildren(h('img', { class: 'media-img cover-img', src: admin, alt: `${studyDesign(a)} cover` })); return true; }
     const src = coverDataUrl(a, tall ? { w: 540, h: 960 } : { w: 960, h: 540 });
     if (src) box.replaceChildren(h('img', { class: 'media-img cover-img', src, alt: `${studyDesign(a)} cover` }));
     return choice === 'design';
