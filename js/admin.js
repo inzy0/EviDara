@@ -11,7 +11,7 @@ import { verifyPost, renderPost } from './publish.js';
 import { loadPosts, resetPosts } from './feed.js';
 import { loadMembers } from './views.js';
 import { profile } from './core.js';
-import { online, user, api, requireSignedIn } from './backend.js';
+import { online, user, api, requireSignedIn, signOut } from './backend.js';
 
 const view = document.getElementById('view');
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join(''); }
@@ -469,7 +469,10 @@ async function adminOnline() {
     }
   }
   view.replaceChildren(h('section', { class: 'section wide' },
-    h('div', { class: 'rhead' }, h('h2', {}, 'Admin portal'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${u.owner ? 'Owner' : 'Admin'} · ${u.email}`), u.owner ? null : h('span', { class: 'chip', title: [...P].join(', ') }, `${P.size} permission${P.size === 1 ? '' : 's'}`))),
+    h('div', { class: 'rhead' }, h('h2', {}, 'Admin portal'), h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
+      h('span', { class: 'chip ok' }, `${u.owner ? 'Owner' : 'Admin'} · ${u.email}`), u.owner ? null : h('span', { class: 'chip', title: [...P].join(', ') }, `${P.size} permission${P.size === 1 ? '' : 's'}`),
+      h('a', { class: 'btn ghost small', href: '#profile' }, 'Profile'),
+      h('button', { class: 'btn ghost small danger', type: 'button', onclick: async () => { if (!confirm('Sign out of your Evidara admin account on this device?')) return; await signOut(); location.hash = '#feed'; } }, 'Sign out'))),
     stats, tabs, body));
   load();
 }
