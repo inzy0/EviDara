@@ -4,10 +4,14 @@
 import { h, toast, copyText, download } from './util.js';
 import { STYLES as CITE, recordFromNames } from './cite.js';
 import { icon } from './icons.js';
-import { coverDataUrl } from './imagegen.js';
+import { coverDataUrl, adminCover, ensureAdminCovers } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { deepRead, termsIn } from './deepread.js';
 import { conclusionReel } from './reels.js';
+import { checks, score, reuse } from './verify.js';
+import { toggleLike, likes, saveToLibrary, share, refreshLikeCounts } from './feed.js';
+import { openSpotlight } from './spotlight.js';
+import { pdfUrl } from './figures.js';
 import * as V from './visuals.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
@@ -103,7 +107,9 @@ export async function articlePage([id]) {
   const full = it.pmcid ? `#paper/${it.pmcid}` : null;
   const oa = meta.best_oa_location || {};
   const extUrl = oa.pdf_url || oa.landing_page_url || (it.doi ? `https://doi.org/${it.doi}` : it.url) || '';
-  const wall = coverDataUrl({ id: it.id, title: it.title, journal: it.journal, year: it.year, mesh: [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 1600, h: 520, withText: false });
+  const coverKey = it.pmcid || it.id;
+  const wall = adminCover(coverKey) || coverDataUrl({ id: it.id, title: it.title, journal: it.journal, year: it.year, mesh: [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 1600, h: 520, withText: false });
+  ensureAdminCovers().then(() => { const c = adminCover(coverKey); const img = view.querySelector('.pwall img'); if (c && img) img.src = c; }).catch(() => {});
   // Cite in six styles, with volume/issue/pages from OpenAlex when it has them.
   const bib = meta.biblio || {};
   const rec = recordFromNames({ title: it.title, journal: it.journal, year: it.year, doi: it.doi, authors: it.authors || [], volume: bib.volume, issue: bib.issue, pages: [bib.first_page, bib.last_page].filter(Boolean).join('-') });
@@ -326,44 +332,88 @@ export async function articlePage([id]) {
     } catch { readNext.remove(); }
   })();
   const terms = termsIn(`${it.title} ${it.abstract || ''}`);
-  const jump = (label, fn) => h('button', { class: 'linkbtn', type: 'button', onclick: fn }, label);
-  const concA = { id: it.id, title: it.title, abstractHtml: it.abstract || '', abstract: it.abstract || '', journal: it.journal, year: it.year, authors: (it.authors || []).map(n => ({ name: n, last: String(n).split(' ').pop() })), doi: it.doi, pmcid: it.pmcid, pmid: it.pmid, mesh: [], pubTypes: it.design ? [it.design] : [], source: 'OA' };
-  let concCard = null;
-  try { concCard = h('div', { class: 'rcard concwrap' }, h('div', { class: 'rhead' }, h('b', {}, 'Conclusion reel'), h('span', { class: 'meta' }, 'Evidara score')), conclusionReel(concA, null), h('p', { class: 'note' }, 'The conclusion in short, with Evidara’s evidence-strength signal — a signal from design & reporting, not a verdict.')); } catch { concCard = null; }
-  const analysisCard = h('details', { class: 'card artsec analysiscard' }, h('summary', {}, h('h3', {}, 'Analysis & statistics'), h('span', { class: 'meta' }, 'effect sizes · CIs · charts · meta-analysis')));
-  let labBuilt = false;
-  analysisCard.addEventListener('toggle', () => { if (analysisCard.open && !labBuilt) { labBuilt = true; analysisCard.append(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
-    import('./statlab.js').then(({ analysisLab }) => { analysisCard.lastChild?.remove(); analysisCard.append(analysisLab(concA, FT)); }).catch(e => { analysisCard.lastChild?.remove(); analysisCard.append(h('p', { class: 'meta' }, 'Could not load the analysis workbench: ' + e.message)); }); } });
-  const side = h('aside', { class: 'artside' },
-    concCard,
-    h('div', { class: 'rcard' }, h('b', {}, 'At a glance'), h('div', { class: 'glance' },
-      h('div', {}, h('span', { class: 'meta' }, 'Design'), h('b', {}, it.design)), it.year ? h('div', {}, h('span', { class: 'meta' }, 'Year'), h('b', {}, it.year)) : null,
-      N.sample.length ? h('div', {}, h('span', { class: 'meta' }, 'Sample'), h('b', {}, N.sample[0])) : null,
-      meta.display_name ? h('div', {}, h('span', { class: 'meta' }, 'Cited'), h('b', {}, Number(meta.cited_by_count || 0).toLocaleString())) : null),
-      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:8px' }, jump('Talk to the study', () => talk.scrollIntoView({ behavior: 'smooth' })), ' · ', (() => { const b = h('button', { class: 'linkbtn', type: 'button', title: 'Two hosts discuss this study and the studies around it (open-source AI, checked against the text)', onclick: () => aiDiscussion(b) }, '🎧 AI discussion'); return b; })(), ' · ', jump('Read next', () => readNext.scrollIntoView({ behavior: 'smooth' })))),
-    terms.length ? h('div', { class: 'rcard' }, h('b', {}, 'Words in this study, explained'), h('dl', { class: 'gloss' }, ...terms.flatMap(t => [h('dt', {}, t.term), h('dd', {}, t.def)])),
-      h('p', { class: 'meta' }, 'Standard research definitions, not claims about this study.')) : null);
-  view.replaceChildren(h('article', { class: 'section artpage artwide' },
+  // A paper-shaped object so the shared header, actions, reel, verification card and analysis all work the same as #paper.
+  const concA = { id: it.id, title: it.title, abstractHtml: it.abstract || '', abstract: it.abstract || '', journal: it.journal, year: it.year, authors: (it.authors || []).map(n => ({ name: n, last: String(n).split(' ').pop() })), doi: it.doi, pmcid: it.pmcid, pmid: it.pmid, date: it.year ? String(it.year) : '', mesh: [], pubTypes: it.design ? [it.design] : [], source: 'OA', isRetracted: !!meta.is_retracted, license: oaLic || '', corrections: [], grants: [], citedBy: Number(meta.cited_by_count || 0), hasFullText: !!it.pmcid };
+  const k = it.pmcid || it.doi || it.id;
+
+  // ---- shared rich action bar (same as #paper) ----
+  const der = (() => { try { return reuse(concA).derivatives; } catch { return false; } })();
+  const likeB = h('button', { class: 'act' + (likes.has(k) ? ' on' : ''), type: 'button', 'aria-label': 'Like', dataset: { like: k }, onclick: () => toggleLike(k, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
+  setTimeout(() => { try { refreshLikeCounts(view); } catch { /* ignore */ } }, 0);
+  const audioBtn = h('button', { class: 'act', type: 'button', title: 'Two hosts discuss this study and the studies around it (open-source AI, checked against the text)', onclick: () => aiDiscussion(audioBtn) }, icon('headphones', 18), h('span', {}, 'Play audio'));
+  const links = [it.doi && ['DOI', `https://doi.org/${it.doi}`], it.pmcid && ['Europe PMC', `https://europepmc.org/article/PMC/${it.pmcid}`], it.pmid && ['PubMed', `https://pubmed.ncbi.nlm.nih.gov/${it.pmid}/`]].filter(Boolean);
+  const actions = h('div', { class: 'actions' }, likeB,
+    h('button', { class: 'act', type: 'button', onclick: () => saveToLibrary(concA) }, icon('bookmark', 18), h('span', {}, 'Save')),
+    h('button', { class: 'act', type: 'button', onclick: () => share(concA) }, icon('share', 18), h('span', {}, 'Share')),
+    h('button', { class: 'act', type: 'button', title: 'A shareable research-spotlight image built from this study', onclick: () => { try { openSpotlight(concA, FT); } catch (e) { toast(e.message); } } }, icon('studio', 18), h('span', {}, 'Spotlight')),
+    audioBtn,
+    (der && it.pmcid) ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(it.pmcid)}` }, icon('reels', 18), h('span', {}, 'Reel')) : null,
+    (der && it.pmcid) ? h('a', { class: 'act', href: `#studio?paper=${encodeURIComponent(it.pmcid)}`, title: 'Make a video, voice-over and post from this paper in Studio' }, icon('studio', 18), h('span', {}, 'Make a video')) : null,
+    full ? h('a', { class: 'act', href: full }, icon('explore', 16), h('span', {}, 'Full text in Evidara')) : null,
+    it.pmcid ? h('a', { class: 'act', href: pdfUrl(it.pmcid), target: '_blank', rel: 'noopener noreferrer' }, icon('pdf', 18), h('span', {}, 'PDF')) : null,
+    h('button', { class: 'act', type: 'button', onclick: toggleCite }, icon('pdf', 16), h('span', {}, 'Cite')),
+    ...links.map(([l, u]) => h('a', { class: 'act', href: u, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), h('span', {}, l))),
+    extUrl ? h('a', { class: 'act', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), h('span', {}, it.trial ? 'Full trial record' : 'Full article')) : null);
+
+  // ---- tabbed body (same shell as #paper) ----
+  const TABS = [['overview', 'Overview'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['next', 'Read next']];
+  let tab = 'overview', analysisEl = null;
+  const tabBody = h('div', { class: 'ptab' });
+  const overviewHead = h('div', {},
+    h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
+    h('p', { class: 'meta' }, 'Easy: key details, the abstract and the main finding. Intermediate: everything you need to read the study (why, who, how, results, conclusion, limitations, strength). Advanced: every result, what is new, comparisons with other studies, explanations, strengths, limitations, implications and future research, from the full paper when Europe PMC has it. Every line is quoted from the source; no AI writes the content.'));
+  const discussCard = h('div', { class: 'card' }, h('h3', {}, 'Discuss this study'),
+    h('p', { class: 'meta' }, 'Two hosts discuss this study and the studies around it — open-source AI, every line checked against the paper’s own text, played with natural voices.'),
+    (() => { const b = h('button', { class: 'btn', type: 'button', onclick: () => aiDiscussion(b) }, '🎧 Start an AI discussion'); return b; })());
+  const tabsEl = h('div', { class: 'seg wide', role: 'tablist' }, ...TABS.map(([id, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: id }, class: id === tab ? 'on' : '', onclick: () => showTab(id) }, l)));
+  function showTab(t) {
+    tab = t; tabsEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    if (t === 'overview') tabBody.replaceChildren(overviewHead, notesApi || '', body);
+    else if (t === 'talk') tabBody.replaceChildren(talk);
+    else if (t === 'analysis') {
+      if (!analysisEl) { analysisEl = h('div', {}, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
+        import('./statlab.js').then(({ analysisLab }) => analysisEl.replaceChildren(analysisLab(concA, FT))).catch(e => analysisEl.replaceChildren(h('p', { class: 'meta' }, 'Could not load the analysis workbench: ' + e.message))); }
+      tabBody.replaceChildren(analysisEl);
+    }
+    else if (t === 'figures') tabBody.replaceChildren(visuals(99, true, 'Tables, charts and figures'));
+    else if (t === 'next') tabBody.replaceChildren(discussCard, readNext);
+  }
+
+  // ---- header (same .phead shell as #paper) ----
+  const header = h('header', { class: 'phead' },
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
-    h('div', { class: 'chips' }, h('span', { class: 'chip' }, it.design), it.preprint ? h('span', { class: 'chip warn' }, 'Preprint: not yet peer reviewed') : h('span', { class: 'oachip' }, 'Open access'),
+    h('div', { class: 'chips' }, h('span', { class: 'chip' }, it.design), it.preprint ? h('span', { class: 'chip warn' }, 'Preprint') : h('span', { class: 'oachip' }, 'Open access'),
       ...(it.dbs || []).map(d => h('span', { class: 'chip sm' }, d)), it.trial ? h('span', { class: 'chip ok' }, 'Registered trial') : null),
     h('h1', { class: 'ptitle-xl' }, it.title || 'Untitled'),
     trNote,
     (it.authors || []).length ? h('div', { class: 'meta' }, it.authors.slice(0, 10).join(', ') + (it.authors.length > 10 ? ' et al.' : '')) : null,
     h('div', { class: 'meta' }, [it.journal, it.year, it.doi ? 'doi:' + it.doi : ''].filter(Boolean).join(' · ')),
-    it.trial ? h('div', { class: 'chips' }, ...['status', 'phase', 'start', 'sponsor'].filter(k => it.trial[k]).map(k => h('span', { class: 'chip' }, `${k}: ${it.trial[k]}`))) : null,
-    h('div', { class: 'actions artactions' },
-      full ? h('a', { class: 'btn', href: full }, icon('explore', 16), ' Read the full text in Evidara') : null,
-      extUrl ? h('a', { class: full ? 'btn ghost' : 'btn', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), it.trial ? ' Full trial record' : ' Full article') : null,
-      h('button', { class: 'btn ghost', type: 'button', onclick: toggleCite }, icon('pdf', 16), ' Cite'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(location.href) }, icon('share', 16), ' Share')),
-    citeCard,
+    it.trial ? h('div', { class: 'chips' }, ...['status', 'phase', 'start', 'sponsor'].filter(key => it.trial[key]).map(key => h('span', { class: 'chip' }, `${key}: ${it.trial[key]}`))) : null,
+    actions, citeCard,
     meta.open_access && meta.open_access.is_oa === false ? h('div', { class: 'note paywall' }, h('b', {}, 'This article is behind a subscription. '),
-      'Legal ways to read it free: check the "Read next" list and OpenAlex for an author-accepted copy; ask the corresponding author for a copy (authors may share their own papers); use your institution or hospital library, or an interlibrary loan; many national libraries give free access to members. Evidara never links unlicensed copies.') : null,
-    h('div', { class: 'artgrid' }, h('div', { class: 'artmain' },
-      h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
-      h('p', { class: 'meta' }, 'Easy: key details, the abstract and the main finding. Intermediate: everything you need to read the study (why, who, how, results, conclusion, limitations, strength). Advanced: every result, what is new, comparisons with other studies, explanations, strengths, limitations, implications and future research, from the full paper when Europe PMC has it. Every line is quoted from the source; no AI writes the content.'),
-      body, analysisCard, talk, readNext), side)));
+      'Legal ways to read it free: check the "Read next" list and OpenAlex for an author-accepted copy; ask the corresponding author for a copy; use your institution or hospital library, or an interlibrary loan. Evidara never links unlicensed copies.') : null,
+    tabsEl);
+
+  // ---- rail (Conclusion reel + Verification card + Cite + glossary), same as #paper ----
+  let concCard = null;
+  try { concCard = h('div', { class: 'rcard concwrap' }, h('div', { class: 'rhead' }, h('b', {}, 'Conclusion reel'), h('span', { class: 'meta' }, 'Evidara score')), conclusionReel(concA, null), h('p', { class: 'note' }, 'The authors’ conclusion in short, with Evidara’s evidence-strength signal — from design & reporting, not a verdict.')); } catch { concCard = null; }
+  const railCard = h('div', { class: 'rcard' });
+  const drawRail = () => { try { const cs = checks(concA, FT); const sc = score(cs);
+    railCard.replaceChildren(h('div', { class: 'rhead' }, h('b', {}, 'Verification card'), h('span', { class: `chip ${sc.cls}` }, sc.label)),
+      ...cs.map(c => h('div', { class: 'vrow' }, h('span', { class: `chip ${c.state === 'info' ? '' : c.state}` }, c.label), h('div', {}, c.detail), h('div', { class: 'meta' }, c.source))),
+      h('p', { class: 'note' }, 'A passed check means the record shows it, not that the findings are correct.'));
+  } catch { railCard.replaceChildren(); } };
+  const glance = h('div', { class: 'rcard' }, h('b', {}, 'At a glance'), h('div', { class: 'glance' },
+    h('div', {}, h('span', { class: 'meta' }, 'Design'), h('b', {}, it.design)), it.year ? h('div', {}, h('span', { class: 'meta' }, 'Year'), h('b', {}, it.year)) : null,
+    N.sample.length ? h('div', {}, h('span', { class: 'meta' }, 'Sample'), h('b', {}, N.sample[0])) : null,
+    meta.display_name ? h('div', {}, h('span', { class: 'meta' }, 'Cited'), h('b', {}, Number(meta.cited_by_count || 0).toLocaleString())) : null));
+  const glossary = terms.length ? h('div', { class: 'rcard' }, h('b', {}, 'Words in this study, explained'), h('dl', { class: 'gloss' }, ...terms.flatMap(t => [h('dt', {}, t.term), h('dd', {}, t.def)])),
+    h('p', { class: 'meta' }, 'Standard research definitions, not claims about this study.')) : null;
+  const rail = h('aside', { class: 'rail' }, concCard, railCard, glance, glossary);
+
+  view.replaceChildren(h('div', { class: 'cols paper' }, h('div', { class: 'center wide' }, header, tabBody), rail));
+  drawRail();
+  import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); if (tab === 'overview') showTab('overview'); }).catch(() => {});
+  showTab('overview');
   draw();
-  import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); body.before(notesApi); }).catch(() => {});
 }
