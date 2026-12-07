@@ -409,6 +409,13 @@ export const SPORTS_JOURNALS = [
   ['S14544163', 'Medicine & Science in Sports & Exercise'], ['S95965737', 'Journal of Sports Sciences'], ['S205145379', 'European Journal of Applied Physiology'],
   ['S26699211', 'International Journal of Sports Medicine'], ['S2502187214', 'Int. Journal of Sports Physiology & Performance'], ['S199863227', 'Scand. Journal of Medicine & Science in Sports'],
   ['S101036573', 'Exercise and Sport Sciences Reviews'], ['S4210211542', 'German Journal of Exercise and Sport Research'], ['S22368165', 'J. Sports Medicine and Physical Fitness'], ['S65425268', 'Journal of Electromyography and Kinesiology'],
+  // Strength & conditioning, performance, biomechanics and sports-medicine journals (OpenAlex source IDs, verified).
+  ['S150708336', 'Journal of Strength and Conditioning Research'], ['S108806340', 'Strength and Conditioning Journal'],
+  ['S150894996', 'Journal of Science and Medicine in Sport'], ['S137994755', 'Sports Medicine'], ['S154904565', 'American Journal of Sports Medicine'],
+  ['S51654951', 'Knee Surgery, Sports Traumatology, Arthroscopy'], ['S33049603', 'Int. Journal of Sports Science & Coaching'],
+  ['S62595639', 'Sports Biomechanics'], ['S19745436', 'Journal of Applied Biomechanics'], ['S96031117', 'Isokinetics and Exercise Science'],
+  ['S127321891', 'Journal of Sports Science and Medicine'], ['S138433285', 'Journal of Sport Rehabilitation'], ['S128968821', 'Research Quarterly for Exercise and Sport'],
+  ['S86871763', 'Sports Health'], ['S19541889', 'Clinical Journal of Sport Medicine'], ['S52732750', 'Frontiers in Physiology'],
 ];
 export const PHYSIO_JOURNALS = [
   ['S2764559620', 'International Journal of Sports Physical Therapy'], ['S99546260', 'Journal of Physiotherapy'], ['S4210231741', 'Archives of Physiotherapy'],
@@ -441,10 +448,10 @@ export const PHARMA_JOURNALS = [
   ['S13842274', 'British Journal of Clinical Pharmacology'], ['S102125482', 'J. Pharmacology & Experimental Therapeutics'], ['S145039780', 'Drug Metabolism and Disposition'], ['S186543748', 'Nature Reviews Drug Discovery'],
   ['S2736993989', 'Acta Pharmaceutica Sinica B'], ['S62468778', 'New England Journal of Medicine'], ['S49861241', 'The Lancet'], ['S4393917726', 'BMJ'], ['S79054089', 'BMJ Open'], ['S197939330', 'PLoS Medicine'],
 ];
-export async function journalWorks(list, query = '', { perPage = 30, oa = true } = {}) {
+export async function journalWorks(list, query = '', { perPage = 30, oa = true, page = 1 } = {}) {
   const ids = list.map(x => x[0]).join('|');
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
-  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids}${oa ? ',is_oa:true' : ',type:article|review'}${qs}&sort=publication_date:desc&per-page=${perPage}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids}${oa ? ',is_oa:true' : ',type:article|review'}${qs}&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // ---------- More open databases ----------
 const stripTags = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -518,6 +525,7 @@ export function relevanceTest(expr) {
 export const ALL_SOURCES = [
   ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
+  ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['trials', 'ClinicalTrials.gov'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
@@ -527,8 +535,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, trials: 100 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -565,6 +573,22 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'zenodo': return { items: (await searchZenodo(q, { size, page })).items.map(x => one(x)) };
     case 'sportrxiv': return { items: ((await searchSportRxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
     case 'medrxiv': return { items: ((await searchMedrxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
+    case 'sportsj': case 'physioj': {
+      // A curated set of OpenAlex journals (sports/strength & conditioning/performance, or physiotherapy/rehab).
+      const j = id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page })
+        : await physioAllWorks(q, { perPage: size, page });
+      return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
+        return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
+          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
+    }
+    case 'trials': {
+      // Registered clinical trials (sports, rehab, strength & conditioning interventions) from ClinicalTrials.gov.
+      const r = await searchTrials(q, { pageSize: size });
+      return { items: (r.items || []).map(t => one({ title: t.title, authors: t.sponsor ? [t.sponsor] : [], year: String(t.start || '').slice(0, 4),
+        journal: 'ClinicalTrials.gov', abstract: t.summary, doi: null, url: `https://clinicaltrials.gov/study/${t.id}` },
+        { open: true, trial: { status: t.status, phase: t.phase, start: t.start, sponsor: t.sponsor } })) };
+    }
   }
   return { items: [] };
 }
@@ -575,7 +599,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', trials: 'ClinicalTrials.gov' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
@@ -655,7 +679,7 @@ export const DATABASES = [
   { id: 'trials', name: 'ClinicalTrials.gov', feed: 'trials', sum: true },
   { id: 'medrxiv', name: 'medRxiv sports & rehab', feed: 'medrxiv', sum: true },
   { id: 'sportrxiv', name: 'SportRxiv', feed: 'sportrxiv', sum: true },
-  { id: 'sportsj', name: '27 sports journals (in OpenAlex)', feed: 'sportsj', sum: false },
+  { id: 'sportsj', name: `${SPORTS_JOURNALS.length} sports, S&C & performance journals (OpenAlex)`, feed: 'sportsj', sum: false },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
   { id: 'pharmaj', name: '14 pharmacology & medicine journals', feed: 'pharmaj', sum: false },
 ];
