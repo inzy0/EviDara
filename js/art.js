@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { coverDataUrl } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { deepRead, termsIn } from './deepread.js';
+import { conclusionReel } from './reels.js';
 import * as V from './visuals.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
@@ -326,7 +327,11 @@ export async function articlePage([id]) {
   })();
   const terms = termsIn(`${it.title} ${it.abstract || ''}`);
   const jump = (label, fn) => h('button', { class: 'linkbtn', type: 'button', onclick: fn }, label);
+  const concA = { id: it.id, title: it.title, abstractHtml: it.abstract || '', abstract: it.abstract || '', journal: it.journal, year: it.year, authors: (it.authors || []).map(n => ({ name: n, last: String(n).split(' ').pop() })), doi: it.doi, pmcid: it.pmcid, pmid: it.pmid, mesh: [], pubTypes: it.design ? [it.design] : [], source: 'OA' };
+  let concCard = null;
+  try { concCard = h('div', { class: 'rcard concwrap' }, h('div', { class: 'rhead' }, h('b', {}, 'Conclusion reel'), h('span', { class: 'meta' }, 'Evidara score')), conclusionReel(concA, null), h('p', { class: 'note' }, 'The conclusion in short, with Evidara’s evidence-strength signal — a signal from design & reporting, not a verdict.')); } catch { concCard = null; }
   const side = h('aside', { class: 'artside' },
+    concCard,
     h('div', { class: 'rcard' }, h('b', {}, 'At a glance'), h('div', { class: 'glance' },
       h('div', {}, h('span', { class: 'meta' }, 'Design'), h('b', {}, it.design)), it.year ? h('div', {}, h('span', { class: 'meta' }, 'Year'), h('b', {}, it.year)) : null,
       N.sample.length ? h('div', {}, h('span', { class: 'meta' }, 'Sample'), h('b', {}, N.sample[0])) : null,
