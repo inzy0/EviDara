@@ -40,9 +40,6 @@ A free platform for healthcare professionals and researchers: **read → verify 
 - **Licence decides reuse.** Adaptations are made only when the article licence allows them.
 - **A passed check means the record shows it, not that the findings are right.**
 
-## Run locally
-
-`python -m http.server 5131` in this folder, then open http://127.0.0.1:5131/.
 
 ## Credits
 
