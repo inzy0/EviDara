@@ -240,7 +240,7 @@ export function analysisLab(a, full) {
     const reliability = /meta-analysis|systematic/i.test(design) ? 'high (evidence synthesis)' : /randomi/i.test(design) ? (met.some(m => m[0] === 'Blinded') ? 'high (randomised, blinding mentioned)' : 'moderate–high (randomised)') : /cohort|observational|case-control/i.test(design) ? 'moderate (observational — confounding possible)' : 'limited (design gives weaker causal evidence)';
     const controlled = ap.find(c => c[0] === 'Control or comparison group')?.[1];
     const validity = [controlled ? 'has a comparison group' : 'no clear comparison group', flag('Conflict')?.state === 'ok' ? 'conflicts disclosed' : 'conflicts not found in text', flag('Funding')?.state === 'ok' ? 'funding stated' : 'funding not found'].join('; ');
-    const meter = (label, level, cls) => h('div', { class: 'meter' }, h('span', { class: 'meta' }, label), h('b', { class: 'chip ' + cls }, level));
+    const meter = (label, level, cls) => h('div', { class: 'statmeter' }, h('span', { class: 'meta' }, label), h('b', { class: 'chip ' + cls }, level));
     const lvlCls = s => /high/i.test(s) ? 'ok' : /low|limited|weaker/i.test(s) ? 'warn' : '';
     // Results: restate the key computed/reported effects
     const resultLines = eff.length ? eff.map(e => h('li', {}, `${e.measure} = ${K.fmt(e.est)} (95% CI ${K.fmt(e.lo)}–${K.fmt(e.hi)})${K.spansNull(e.lo, e.hi, e.log ? 1 : 0) ? ' — interval includes no effect' : ' — interval excludes no effect'}.`)) : [h('li', {}, (keyFinding(text) || 'No numeric effect with a confidence interval was reported in the text Evidara can read.'))];
@@ -259,7 +259,7 @@ export function analysisLab(a, full) {
     return h('div', {},
       h('div', { class: 'card soft' }, h('div', { class: 'rhead' }, h('h3', {}, 'Automatic appraisal'), h('span', { class: 'chip ' + (sc.score >= 60 ? 'ok' : 'warn') }, `${scoreStars(sc)} · ${sc.score}/100 · ${sc.band}`)),
         h('p', { class: 'meta' }, 'A transparent, rule-based read computed from the record and the numbers above — a signal of evidence strength, not a verdict on whether the findings are true, and never the authors’ own words. Always check against the paper.'),
-        h('div', { class: 'meters' }, meter('Reliability', reliability, lvlCls(reliability)), meter('Validity', validity, ''), meter('Precision', precision, lvlCls(precision)), meter('Registration', registered, /registered$/.test(registered) ? 'ok' : (/n\/a/.test(registered) ? '' : 'warn')))),
+        h('div', { class: 'statmeters' }, meter('Reliability', reliability, lvlCls(reliability)), meter('Validity', validity, ''), meter('Precision', precision, lvlCls(precision)), meter('Registration', registered, /registered$/.test(registered) ? 'ok' : (/n\/a/.test(registered) ? '' : 'warn')))),
       h('div', { class: 'card soft' }, h('h3', {}, 'Results (as reported / computed)'), h('ul', { class: 'disc' }, ...resultLines)),
       h('div', { class: 'card soft' }, h('h3', {}, 'Discussion'), h('ul', { class: 'disc' }, ...disc.map(d => h('li', {}, d)))),
       h('div', { class: 'card soft' }, h('h3', {}, 'Conclusion'), h('p', {}, conclusion),
