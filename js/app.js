@@ -76,3 +76,12 @@ startTilt();
 startPills();
 route();
 onboarding();
+
+// Always-fresh loads: a network-first service worker means a new deploy is applied automatically, so no manual
+// hard refresh. On a later visit, when a new worker takes over, reload once to apply it.
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
+  navigator.serviceWorker.register('sw.js').catch(() => { /* SW optional; site works without it */ });
+}

@@ -10,6 +10,8 @@ import { directoryPanel } from './directory.js';
 import { talkPanel } from './talk.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Leading+trailing throttle so streaming results repaint smoothly without thrashing the DOM.
+function throttle(fn, ms) { let last = 0, timer = 0; return (...a) => { const now = Date.now(), wait = ms - (now - last); if (wait <= 0) { clearTimeout(timer); timer = 0; last = now; fn(...a); } else if (!timer) { timer = setTimeout(() => { last = Date.now(); timer = 0; fn(...a); }, wait); } }; }
 
 // Umbrella topics for the whole sports fraternity. Each is a search expression sent to every database.
 export const UMBRELLAS = [
@@ -151,9 +153,13 @@ export async function hubPage() {
     const state = new Map(srcs.map(s => [s, '…']));
     const drawProg = () => progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...srcs.map(s => h('span', { class: 'chip sm' + (state.get(s) === '…' ? '' : /^\d/.test(state.get(s)) ? ' ok' : ' warn') }, `${A.ALL_SOURCES.find(x => x[0] === s)[1]} ${state.get(s)}`)));
     drawProg(); results.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering open-access articles from every database…'));
-    items = await A.searchAll(expr, { sources: srcs, want: depth === 'all' ? Infinity : Number(depth), onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
+    // Stream: show results as each database answers (fast first paint), repaint throttled, directory only at the end.
+    const paint = throttle(() => { if (items.length) drawResults(false); }, 600);
+    items = await A.searchAll(expr, { sources: srcs, want: depth === 'all' ? Infinity : Number(depth),
+      onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); },
+      onItems: ranked => { items = ranked; paint(); } });
     selected = new Set(items.slice(0, 40).map(x => x.id));
-    drawResults();
+    drawResults(true);
     if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
   }
   const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
@@ -169,7 +175,7 @@ export async function hubPage() {
     cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint));
-  function drawResults() {
+  function drawResults(withDirectory = true) {
     if (!items.length) { results.replaceChildren(h('div', { class: 'empty' }, 'Nothing found. Try a broader topic or fewer umbrella topics with "All".')); return; }
     fDesign.replaceChildren(h('option', { value: '' }, 'All designs'), ...count(items, x => x.design).map(([d, n]) => h('option', { value: d }, `${d} (${n})`)));
     const years = [...new Set(items.map(x => x.year).filter(Boolean))].sort().reverse();
@@ -183,7 +189,7 @@ export async function hubPage() {
         h('button', { class: 'btn small ghost', type: 'button', title: 'Put 2 to 6 selected studies side by side', onclick: compareSel }, 'Compare selected'),
         h('select', { class: 'btn small ghost', 'aria-label': 'Export citations', onchange: async e => { const f = e.target.value; e.target.value = ''; if (!f) return; (await import('./compare.js')).exportCitations(items.filter(x => selected.has(x.id)), f); } },
           h('option', { value: '' }, 'Export citations…'), h('option', { value: 'ris' }, 'RIS (Zotero, Mendeley, EndNote)'), h('option', { value: 'bib' }, 'BibTeX'))),
-      cmpBox, listBox, directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)));
+      cmpBox, listBox, withDirectory ? directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)) : null);
     drawList();
   }
   function drawList() {

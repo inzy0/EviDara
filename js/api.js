@@ -416,6 +416,10 @@ export const SPORTS_JOURNALS = [
   ['S62595639', 'Sports Biomechanics'], ['S19745436', 'Journal of Applied Biomechanics'], ['S96031117', 'Isokinetics and Exercise Science'],
   ['S127321891', 'Journal of Sports Science and Medicine'], ['S138433285', 'Journal of Sport Rehabilitation'], ['S128968821', 'Research Quarterly for Exercise and Sport'],
   ['S86871763', 'Sports Health'], ['S19541889', 'Clinical Journal of Sport Medicine'], ['S52732750', 'Frontiers in Physiology'],
+  // Kinesiology, exercise physiology and sport-psychology journals (OpenAlex source IDs, verified).
+  ['S128560994', 'Journal of Human Kinetics'], ['S131954271', 'Psychology of Sport and Exercise'], ['S83692137', 'Pediatric Exercise Science'],
+  ['S25740861', 'Research in Sports Medicine'], ['S4210208891', 'Journal of Science in Sport and Exercise'], ['S14216896', 'Sport Sciences for Health'],
+  ['S173941543', 'Applied Physiology, Nutrition, and Metabolism'], ['S25288619', 'Journal of Sport and Exercise Psychology'], ['S49185410', 'Journal of Aging and Physical Activity'],
 ];
 export const PHYSIO_JOURNALS = [
   ['S2764559620', 'International Journal of Sports Physical Therapy'], ['S99546260', 'Journal of Physiotherapy'], ['S4210231741', 'Archives of Physiotherapy'],
