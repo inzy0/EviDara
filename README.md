@@ -2,7 +2,7 @@
 
 A free platform for healthcare professionals and researchers: **read → verify → cite → create → publish → discuss**.
 
-**Live site:** https://inzy0.github.io/new-not-nammed-/
+**Live site:** https://inzy0.github.io/EviDara/
 
 ## What works now (v0.6)
 

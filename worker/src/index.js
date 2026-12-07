@@ -205,7 +205,7 @@ async function putExtItems(env, items, source = 'sportrxiv') {
 async function syncSportRxiv(env) {
   const get = k => env.DB.prepare('SELECT * FROM ext_sync WHERE key = ?1').bind(k).first();
   const set = (k, token, last, done) => env.DB.prepare('INSERT INTO ext_sync (key, token, last, done, at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET token = ?2, last = ?3, done = ?4, at = ?5').bind(k, token, last, done ? 1 : 0, new Date().toISOString()).run();
-  const ua = { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' };
+  const ua = { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' };
   // 1) current platform, OAI-PMH. Done + fresh (12 h) = nothing to do; otherwise fetch one page.
   const o = await get('sportrxiv-oai');
   const stale = !o || !o.done || (Date.now() - Date.parse(o.at)) > 12 * 3600e3;
@@ -266,7 +266,7 @@ async function syncMedrxiv(env) {
     // window start: first run from medRxiv's launch; refreshes re-read the last week to catch late additions
     const from = st?.done ? day(new Date(Date.now() - 7 * 864e5)) : (st?.last || '2019-06-01');
     const cursor = st?.done ? 0 : Number(st?.token || 0);
-    const r = await fetch(`https://api.biorxiv.org/details/medrxiv/${from}/${day(new Date())}/${cursor}?category=${cat}`, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
+    const r = await fetch(`https://api.biorxiv.org/details/medrxiv/${from}/${day(new Date())}/${cursor}?category=${cat}`, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' } });
     if (!r.ok) return;
     const j = await r.json();
     const msg = (j.messages || [])[0] || {};
@@ -393,7 +393,7 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'epmc:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.EPMC_PER_IP || 4000));
     // Keep fetching and caching even if the visitor's browser gives up and goes direct, so the next reader gets it instantly.
     const job = (async () => {
-      const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' }, signal: AbortSignal.timeout(ft ? 90000 : 45000) });
+      const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(ft ? 90000 : 45000) });
       const text = await r.text();
       if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } }));
       return { status: r.status, text };
@@ -420,7 +420,7 @@ async function route(req, env, url, u, ctx) {
     if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
     await rate(env, 'oa:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
     const keyed = env.OPENALEX_KEY ? upstream + (upstream.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(env.OPENALEX_KEY) : upstream;
-    const r = await fetch(keyed, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/new-not-nammed-/)' } });
+    const r = await fetch(keyed, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' } });
     const text = await r.text();
     const res = new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
     if (r.ok) await cache.put(ckey, res.clone());
@@ -522,7 +522,7 @@ async function route(req, env, url, u, ctx) {
     const q = clip(url.searchParams.get('q') || '', 200).trim();
     const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
     try {
-      const r = await fetch(`https://datadryad.org/api/v2/search?q=${encodeURIComponent(q)}&page=${page}&per_page=50`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/new-not-nammed-/)' }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`https://datadryad.org/api/v2/search?q=${encodeURIComponent(q)}&page=${page}&per_page=50`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
       const j = await r.json().catch(() => ({}));
       const ds = j?._embedded?.['stash:datasets'] || [];
       const items = ds.map(d => { const doi = String(d.identifier || '').replace(/^doi:/i, '');
@@ -1828,7 +1828,7 @@ async function route(req, env, url, u, ctx) {
     if (/^(localhost|.*\.local|.*\.internal|.*\.lan)$/.test(host) || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.includes(':') || /workers\.dev$/.test(host)) fail(400, 'That address is not a public website');
     if (!u.admin) await rate(env, 'scrape:' + u.id, Number(env.SCRAPE_PER_USER || 120));
     let r;
-    try { r = await fetch(target.href, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EvidaraNotebook/1.0; +https://inzy0.github.io/new-not-nammed-/)', 'Accept': 'text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5' }, signal: AbortSignal.timeout(25000) }); }
+    try { r = await fetch(target.href, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EvidaraNotebook/1.0; +https://inzy0.github.io/EviDara/)', 'Accept': 'text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5' }, signal: AbortSignal.timeout(25000) }); }
     catch (e) { fail(504, e?.name === 'TimeoutError' ? 'The website did not answer in time' : 'The website could not be reached'); }
     if (!r.ok) fail(502, `The website answered with an error (HTTP ${r.status})${r.status === 403 ? ': it blocks automated reading. Download the page or PDF and add it as a file instead.' : ''}`);
     const type = (r.headers.get('content-type') || '').toLowerCase();
