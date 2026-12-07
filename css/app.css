@@ -1987,3 +1987,15 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .creditledger li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface); }
 .creditledger li .ico { color: var(--accent); }
 .creditledger li .chip.ok { font-variant-numeric: tabular-nums; }
+
+/* ---------- v5.0: welcome tour / what-is-Evidara guide ---------- */
+.navguide { display: grid; gap: 8px; margin: 4px 0; }
+.navguide-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.navguide-row .ico { flex: none; color: var(--accent); margin-top: 1px; }
+.navguide-row b { font-size: 14px; }
+.navguide-h { margin: 14px 0 6px; font-size: 15px; }
+.tourcard { max-width: 620px; max-height: 86vh; overflow-y: auto; }
+.tourfoot { margin-top: 16px; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.onb-tour { margin: 12px 0 2px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.onb-tour > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.onb-tour[open] > summary { margin-bottom: 8px; }

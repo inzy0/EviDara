@@ -86,7 +86,8 @@ export function about() {
   const block = (t, ...kids) => h('div', { class: 'card' }, h('h3', {}, t), ...kids);
   view.replaceChildren(h('section', { class: 'section wide about' },
     h('div', { class: 'pwu-hero glass' }, h('div', {}, h('div', { class: 'kicker' }, 'ABOUT EVIDARA'), h('h1', {}, 'Read. Verify.', h('br'), 'Create. Share.'),
-      h('p', { class: 'sub' }, 'A free home for healthcare professionals and researchers: millions of open-access papers with a verification card, audio, video and reels made from the papers\' own words, a studio, publishing, a map of who works where, and a verified community.'))),
+      h('p', { class: 'sub' }, 'A free home for healthcare professionals and researchers: millions of open-access papers with a verification card, audio, video and reels made from the papers\' own words, a studio, publishing, a map of who works where, and a verified community.'),
+      h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'btn', type: 'button', onclick: () => welcomeTour() }, 'New here? Take the tour'), h('a', { class: 'btn ghost', href: '#hub' }, 'Try the Research hub')))),
     h('div', { class: 'grid' },
       block('How a paper reaches you', h('ol', {}, h('li', {}, 'Europe PMC supplies the open-access record and full text.'), h('li', {}, 'Evidara runs the verification card: retraction, corrections, design, licence, declarations, registration.'),
         h('li', {}, 'If the licence allows, audio, video and a reel are made from the paper\'s own sentences and figures.'), h('li', {}, 'You read, listen, cite, save and discuss.'))),
@@ -100,6 +101,38 @@ export function about() {
 }
 
 // First visit: pick your fields and a theme (skippable).
+// A plain-language "what it is" + where-everything-is guide, for new people. Shown on first visit and re-openable
+// any time (About page, the command palette). Keep in step with the sidebar (NAV in app.js).
+const GUIDE = [
+  ['explore', 'Explore', 'Your home feed — the newest open-access studies from every database, as plain-language cards.'],
+  ['search', 'Research hub', 'Search every database at once, pick the studies that matter, and analyse them together: charts, statistics and AI Q&A answered only from your chosen sources.'],
+  ['pdf', 'Any study', 'Open a paper to read it inside Evidara at Easy / Intermediate / Advanced, talk to the study, run its statistics workbench, and check its verification card.'],
+  ['reels', 'Reels & Podcasts', 'Short videos and audio overviews built from a paper’s own words — listen, watch, and join the conversation.'],
+  ['check', 'Learn & Credits', 'Quick one-question checks and study paths. Earn credits for genuine learning and valuable contribution.'],
+  ['people', 'People & Messages', 'A verified community of healthcare and sports-science professionals.'],
+  ['globe', 'Map', 'See who researches what, and where, around the world.'],
+  ['library', 'Library & History', 'Save studies, and revisit everything you’ve read, searched and discussed.'],
+];
+export function navGuide() {
+  return h('div', { class: 'navguide' }, ...GUIDE.map(([ic, name, desc]) =>
+    h('div', { class: 'navguide-row' }, h('span', { class: 'ico' }, icon(ic, 20)), h('div', {}, h('b', {}, name), h('div', { class: 'meta' }, desc)))));
+}
+
+// Re-openable welcome tour: what Evidara is + how to get around.
+export function welcomeTour() {
+  const close = () => { modal.classList.add('out'); setTimeout(() => modal.remove(), 300); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'What is Evidara', onclick: e => { if (e.target === modal) close(); } },
+    h('div', { class: 'modal-card glass tourcard' },
+      h('div', { class: 'kicker' }, 'WELCOME'), h('h2', {}, 'What is Evidara?'),
+      h('p', { class: 'meta' }, 'A free home for healthcare and sports-science professionals and researchers: millions of open-access studies you can read, verify, discuss and learn from — with audio, video, a world map and a verified community. Everything you read is quoted from the source; AI only helps you search and discuss, it never writes the science.'),
+      h('h3', { class: 'navguide-h' }, 'Find your way around'), navGuide(),
+      h('div', { class: 'row tourfoot' },
+        h('a', { class: 'btn ghost', href: '#about', onclick: close }, 'More about Evidara'),
+        h('div', { class: 'row' }, h('a', { class: 'btn ghost', href: '#hub', onclick: close }, 'Try the Research hub'), h('button', { class: 'btn', type: 'button', onclick: close }, 'Got it')))));
+  document.body.append(modal); document.addEventListener('keydown', esc);
+}
+
 export function onboarding() {
   if (store.get('onboarded', false)) return;
   const pr = profile();
@@ -111,8 +144,10 @@ export function onboarding() {
   const close = () => { store.set('onboarded', true); modal.classList.add('out'); setTimeout(() => modal.remove(), 350); };
   const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome to Evidara' },
     h('div', { class: 'modal-card glass' },
-      h('div', { class: 'kicker' }, 'WELCOME'), h('h2', {}, 'Make Evidara yours'),
-      h('p', { class: 'meta' }, 'Pick the fields you follow. Your feed, reels, podcasts and map start there. You can change this any time.'),
+      h('div', { class: 'kicker' }, 'WELCOME'), h('h2', {}, 'Welcome to Evidara'),
+      h('p', { class: 'meta' }, 'A free home for healthcare and sports-science professionals: read, verify, discuss and learn from millions of open-access studies. Everything is quoted from the source — AI only helps you search and discuss.'),
+      h('details', { class: 'onb-tour' }, h('summary', {}, 'New here? A 20-second tour of what’s where'), navGuide()),
+      h('div', { class: 'meta', style: 'margin:16px 0 6px' }, h('b', {}, 'Make it yours.'), ' Pick the fields you follow — your feed, reels, podcasts and map start there. Change it any time in Profile.'),
       chips, h('div', { class: 'meta', style: 'margin:14px 0 6px' }, 'Theme'), themes,
       h('div', { class: 'row', style: 'margin-top:18px;justify-content:flex-end' },
         h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Skip'),

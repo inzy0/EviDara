@@ -4,7 +4,7 @@ import { h } from './util.js';
 
 const PAGES = [['feed', 'Explore'], ['hub', 'Research hub'], ['history/conversations', 'History: AI conversations'], ['history/searches', 'History: searches'], ['history/following', 'Topics I follow'],
   ['history/notes', 'Highlights & notes'], ['reels', 'Reels'], ['podcasts', 'Podcasts'], ['messages', 'Messages'], ['learn', 'Learn'], ['map', 'Map'], ['studio', 'Studio'], ['publish-with-us', 'Publish with us'],
-  ['shortcuts', 'Keyboard shortcuts'], ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['admin', 'Admin portal']];
+  ['tour', 'What is Evidara — take the tour'], ['shortcuts', 'Keyboard shortcuts'], ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['admin', 'Admin portal']];
 let open = null;
 
 async function items(q) {
@@ -12,7 +12,7 @@ async function items(q) {
   const t = q.trim(), low = t.toLowerCase();
   const match = s => !low || s.toLowerCase().includes(low);
   const out = [];
-  const pages = PAGES.filter(([, l]) => match(l)).map(([r, l]) => r === 'shortcuts' ? { group: 'Go to', label: l, hint: '?', run: () => shortcutSheet() } : { group: 'Go to', label: l, href: '#' + r });
+  const pages = PAGES.filter(([, l]) => match(l)).map(([r, l]) => r === 'shortcuts' ? { group: 'Go to', label: l, hint: '?', run: () => shortcutSheet() } : r === 'tour' ? { group: 'Go to', label: l, run: () => import('./about.js').then(A => A.welcomeTour()) } : { group: 'Go to', label: l, href: '#' + r });
   if (low && pages.length) out.push(...pages); // a page name typed: jump there first
   if (t.length >= 2) out.push(
     { group: 'Search', label: `Search papers for “${t}”`, href: `#feed?q=${encodeURIComponent(t)}`, run: () => H.addSearch(t, 'explore') },
