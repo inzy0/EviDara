@@ -1838,3 +1838,28 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .authtabs .segb.on { background: var(--accent, #e8744a); border-color: var(--accent, #e8744a); color: #fff; }
 .authdiv { text-align: center; color: var(--muted, #8a8a8a); font-size: 12px; margin: 6px 0; position: relative; }
 .reccode { font-family: var(--font-mono, monospace); font-size: 22px; font-weight: 700; letter-spacing: 2px; text-align: center; padding: 16px; margin: 12px 0; background: var(--surface-2, rgba(127,127,127,.12)); border: 2px dashed var(--accent, #e8744a); border-radius: 12px; user-select: all; }
+
+/* v4.5 reels: Evidara score badge, score slide, conclusion reel on the article page */
+.rscore { position: absolute; top: 12px; left: 12px; z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55); backdrop-filter: blur(6px); color: #fff; text-decoration: none; font-size: 13px; border: 1px solid rgba(255,255,255,.18); }
+.rscore .rscore-stars { color: #ffc24b; letter-spacing: 1px; font-size: 12px; }
+.rscore b { font-size: 14px; } .rscore .rscore-lbl { font-size: 10px; opacity: .8; text-transform: uppercase; letter-spacing: .08em; }
+.rslide.score { text-align: center; }
+.rslide.score .rt { font-size: clamp(22px, 3.4vh, 34px); letter-spacing: 1px; }
+.rslide.score .rk { background: #ffc24b; color: #241a22; }
+.rslide.concl .rt { font-style: italic; }
+/* compact conclusion reel inside the article rail */
+.concwrap { padding: 12px; }
+.concreel { position: relative; width: 100%; aspect-ratio: 4 / 5; border-radius: 16px; overflow: hidden; background: #0b0810; color: #fff; cursor: pointer; margin-top: 4px; }
+.concreel .rbg { position: absolute; inset: 0; display: grid; place-items: center; }
+.concreel .rbg img { width: 100%; height: 100%; object-fit: cover; }
+.concreel .rshade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.5) 0%, rgba(0,0,0,.05) 35%, rgba(0,0,0,.9) 100%); }
+.concreel .rbars { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; gap: 4px; z-index: 3; }
+.concreel .rbars span { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); overflow: hidden; }
+.concreel .rbars span.done { background: #fff; } .concreel .rbars span.run i { display: block; height: 100%; background: #fff; animation: fillbar linear forwards; }
+.concreel .rslides { position: absolute; left: 14px; right: 14px; bottom: 16px; z-index: 2; }
+.concreel .rk { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; background: var(--accent, #e8744a); color: #fff; padding: 3px 9px; border-radius: 999px; margin-bottom: 8px; }
+.concreel .rt { font-family: var(--font-display); font-weight: 800; font-size: clamp(15px, 2vw, 19px); line-height: 1.25; text-shadow: 0 2px 12px rgba(0,0,0,.6); overflow-wrap: anywhere; }
+.concreel .rslide.quote .rt, .concreel .rslide.concl .rt { font-family: var(--font-body); font-weight: 600; font-size: clamp(13px, 1.7vw, 16px); }
+.concreel .rslide.score .rt { text-align: center; font-size: clamp(18px, 2.4vw, 24px); }
+.concreel .rs { font-size: 11px; opacity: .85; margin-top: 6px; }
+.concreel .rslide { display: none; } .concreel .rslide.on { display: block; animation: rise .5s ease; }

@@ -8,6 +8,8 @@ import { studyDesign, reuse } from './verify.js';
 import { domainByCode } from './ids.js';
 import { figImg } from './figures.js';
 import { coverDataUrl } from './imagegen.js';
+import { evidaraScore, scoreStars } from './score.js';
+import { sfxSwipe, sfxScore, sfxToggle, sfxOn } from './sfx.js';
 import * as Pod from './podcast.js';
 import { profile, bloomSVG } from './core.js';
 import { likes, share, saveToLibrary, loadPosts, toggleLike } from './feed.js';
@@ -21,7 +23,10 @@ function pickLines(a, full) {
   const secs = [...(abs.length ? abs : (full?.abstract || [])), ...(full?.sections || [])];
   const res = secs.filter(s => /result|finding|conclusion/i.test(s.title)).flatMap(s => splitSentences(s.text));
   const lim = secs.flatMap(s => splitSentences(s.text)).find(t => /\blimitation/i.test(t));
-  return { finding: res[0] || splitSentences(secs[0]?.text || '')[0] || '', limitation: lim || '' };
+  const concSecs = secs.filter(s => /conclusion|implication|interpretation|take[- ]?home|summary/i.test(s.title)).flatMap(s => splitSentences(s.text));
+  let conclusion = concSecs.filter(t => t.length > 30).slice(0, 3);
+  if (!conclusion.length) conclusion = res.filter(t => t.length > 30).slice(-2);
+  return { finding: res[0] || splitSentences(secs[0]?.text || '')[0] || '', limitation: lim || '', conclusion };
 }
 
 function reelEl(a) {
@@ -30,13 +35,16 @@ function reelEl(a) {
   const bars = h('div', { class: 'rbars' });
   const bg = h('div', { class: 'rbg' }, h('img', { class: 'rfig cover-img kb', src: coverDataUrl(a, { w: 540, h: 960, withText: false }), alt: '' }));
   const el = h('section', { class: 'reel', dataset: { key } }, bg, h('div', { class: 'rshade' }), bars, slides);
+  const scoreBadge = h('a', { class: 'rscore', href: `#paper/${encodeURIComponent(key)}`, title: 'Evidara evidence score — a signal from design & reporting, not a verdict' }); el.append(scoreBadge);
   let data = { finding: '', limitation: '', fig: null }, built = false, timer = null, idx = 0;
 
   const slideDefs = () => [
     { k: studyDesign(a), t: a.title, s: `${a.journal} · ${a.year}`, cls: 'title' },
     data.fig ? { k: data.fig.label || 'Figure', t: (data.fig.caption || '').slice(0, 220), s: 'Caption written by the authors', cls: 'fig' } : null,
     data.finding ? { k: 'What they found', t: data.finding, s: 'Read word for word from the paper', cls: 'quote' } : null,
+    (data.conclusion && data.conclusion.length) ? { k: 'Bottom line', t: data.conclusion.join(' ').slice(0, 320), s: 'The authors’ conclusion, word for word', cls: 'quote concl' } : null,
     { k: 'Limitation', t: data.limitation || 'No explicit limitation statement in the text available.', s: data.limitation ? 'Read word for word from the paper' : '', cls: 'quote' },
+    data.sc ? { k: 'Evidara evidence score', t: `${scoreStars(data.sc)} ${data.sc.score}/100`, s: `${data.sc.band} · ${data.sc.met}/${data.sc.total} reporting checks · ${data.sc.design}. A transparent signal from design & reporting — not a verdict on the findings.`, cls: 'score' } : null,
     { k: 'Source', t: a.doi ? `doi.org/${a.doi}` : (a.pmcid || `PMID ${a.pmid}`), s: `Licence ${reuse(a).label} · open the paper to read it all`, cls: 'cite' },
   ].filter(Boolean);
 
@@ -45,6 +53,7 @@ function reelEl(a) {
     let full = null;
     if (a.pmcid && a.hasFullText) { try { full = await getFullText(a.pmcid); } catch { /* abstract only */ } }
     Object.assign(data, pickLines(a, full));
+    try { data.sc = evidaraScore(a, full); } catch { data.sc = null; }
     data.fig = full?.figures?.find(f => f.href) || null;
     if (data.fig) { const img = figImg(a.pmcid, data.fig, 'rfig'); bg.replaceChildren(img); }
     render();
@@ -54,8 +63,9 @@ function reelEl(a) {
     slides.replaceChildren(...defs.map((d, i) => h('div', { class: `rslide ${d.cls}` + (i === idx ? ' on' : '') },
       h('div', { class: 'rk' }, d.k), h('div', { class: 'rt' }, d.t), d.s ? h('div', { class: 'rs' }, d.s) : null)));
     bars.replaceChildren(...defs.map((_, i) => h('span', { class: i < idx ? 'done' : i === idx ? 'run' : '' }, h('i', { style: i === idx ? `animation-duration:${SLIDE_MS}ms` : '' }))));
+    if (data.sc && !scoreBadge.childNodes.length) scoreBadge.replaceChildren(h('span', { class: 'rscore-stars' }, scoreStars(data.sc)), h('b', {}, String(data.sc.score)), h('span', { class: 'rscore-lbl' }, 'Evidara'));
   }
-  function step() { const n = slideDefs().length; idx = (idx + 1) % n; render(); }
+  function step() { const defs = slideDefs(); idx = (idx + 1) % defs.length; render(); if (/score/.test(defs[idx]?.cls || '')) sfxScore(); else sfxSwipe(); if (data.sc) scoreBadge.replaceChildren(h('span', { class: 'rscore-stars' }, scoreStars(data.sc)), h('b', {}, String(data.sc.score)), h('span', { class: 'rscore-lbl' }, 'Evidara')); }
   el._play = async () => { await build(); if (timer) return; render(); timer = setInterval(step, SLIDE_MS); };
   el._stop = () => { clearInterval(timer); timer = null; };
   el.addEventListener('click', e => { if (e.target.closest('.rside, a, button')) return; step(); el._stop(); el._play(); });
@@ -63,6 +73,7 @@ function reelEl(a) {
   const likeB = h('button', { class: 'rbtn' + (likes.has(key) ? ' on' : ''), type: 'button', 'aria-label': 'Like', dataset: { like: key }, onclick: () => toggleLike(key, likeB) }, icon('heart', 26), h('span', {}, 'Like'));
   el.append(h('div', { class: 'rside' }, likeB,
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Listen', onclick: () => Pod.enqueue(a, 'brief', { playNow: true }) }, icon('volume', 26), h('span', {}, 'Listen')),
+    (() => { const b = h('button', { class: 'rbtn' + (sfxOn() ? ' on' : ''), type: 'button', 'aria-label': 'Sound effects', title: 'Reel sound effects', onclick: () => b.classList.toggle('on', sfxToggle()) }, icon('reels', 24), h('span', {}, 'SFX')); return b; })(),
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Save', onclick: () => saveToLibrary(a) }, icon('bookmark', 26), h('span', {}, 'Save')),
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Share', onclick: () => share(a) }, icon('share', 26), h('span', {}, 'Share')),
     h('a', { class: 'rbtn', href: `#paper/${encodeURIComponent(key)}/discuss`, 'aria-label': 'Discuss' }, icon('chat', 26), h('span', {}, 'Discuss'))),
@@ -129,4 +140,35 @@ export async function reels([startKey]) {
   feed.focus({ preventScroll: true });
   const stopAll = () => { if (!document.body.contains(feed)) { feed.querySelectorAll('.reel').forEach(r => r._stop?.()); io.disconnect(); window.removeEventListener('hashchange', stopAll); } };
   window.addEventListener('hashchange', stopAll);
+}
+
+// Compact, auto-playing "conclusion reel" for an article page: title -> the authors' conclusion (a few sentences) ->
+// Evidara evidence score -> source. Built from real content only. Used on the paper page.
+export function conclusionReel(a, full) {
+  const key = keyOf(a);
+  const { conclusion, finding } = pickLines(a, full);
+  const sc = (() => { try { return evidaraScore(a, full); } catch { return null; } })();
+  const lines = (conclusion && conclusion.length ? conclusion : (finding ? [finding] : [])).join(' ').slice(0, 320);
+  const defs = [
+    { k: studyDesign(a), t: 'In conclusion', s: `${a.journal || ''}${a.year ? ' · ' + a.year : ''}`, cls: 'title' },
+    lines ? { k: 'Bottom line', t: lines, s: 'The authors’ own words', cls: 'quote concl' } : null,
+    sc ? { k: 'Evidara evidence score', t: `${scoreStars(sc)} ${sc.score}/100`, s: `${sc.band} · ${sc.met}/${sc.total} reporting checks. A signal from design & reporting, not a verdict.`, cls: 'score' } : null,
+    { k: 'Source', t: a.doi ? `doi.org/${a.doi}` : (a.pmcid || `PMID ${a.pmid}`), s: 'Open the paper to read it all', cls: 'cite' },
+  ].filter(Boolean);
+  const slides = h('div', { class: 'rslides' }), bars = h('div', { class: 'rbars' });
+  const bg = h('div', { class: 'rbg' }, h('img', { class: 'rfig cover-img kb', src: coverDataUrl(a, { w: 400, h: 500, withText: false }), alt: '' }));
+  let idx = 0, timer = null;
+  const render = () => {
+    slides.replaceChildren(...defs.map((d, i) => h('div', { class: `rslide ${d.cls}` + (i === idx ? ' on' : '') }, h('div', { class: 'rk' }, d.k), h('div', { class: 'rt' }, d.t), d.s ? h('div', { class: 'rs' }, d.s) : null)));
+    bars.replaceChildren(...defs.map((_, i) => h('span', { class: i < idx ? 'done' : i === idx ? 'run' : '' }, h('i', { style: i === idx ? `animation-duration:${SLIDE_MS}ms` : '' }))));
+  };
+  const el = h('div', { class: 'concreel', dataset: { key } }, bg, h('div', { class: 'rshade' }), bars, slides,
+    sc ? h('a', { class: 'rscore', href: `#paper/${encodeURIComponent(key)}` }, h('span', { class: 'rscore-stars' }, scoreStars(sc)), h('b', {}, String(sc.score)), h('span', { class: 'rscore-lbl' }, 'Evidara')) : null);
+  const step = () => { idx = (idx + 1) % defs.length; render(); if (/score/.test(defs[idx]?.cls || '')) sfxScore(); else sfxSwipe(); };
+  el.addEventListener('click', () => { step(); });
+  render();
+  // auto-advance while on screen
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { if (!timer) timer = setInterval(step, SLIDE_MS); } else { clearInterval(timer); timer = null; } }), { threshold: 0.4 });
+  io.observe(el);
+  return el;
 }

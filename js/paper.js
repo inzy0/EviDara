@@ -12,6 +12,7 @@ import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
+import { conclusionReel } from './reels.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
 import * as Vid from './video.js';
@@ -105,7 +106,13 @@ export async function paper([key, tabArg]) {
   const citeOut = h('pre', { class: 'mono cite-out' }, CITE.Vancouver(a));
   const citeTabs = h('div', { class: 'seg small' }, ...Object.keys(CITE).map((s, i) => h('button', { type: 'button', class: i === 0 ? 'on' : '', onclick: e => {
     citeOut.textContent = CITE[s](a); citeTabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, s)));
-  const rail = h('aside', { class: 'rail' }, railCard,
+  const concCard = h('div', { class: 'rcard concwrap' });
+  const drawConc = () => concCard.replaceChildren(
+    h('div', { class: 'rhead' }, h('b', {}, 'Conclusion reel'), h('span', { class: 'meta' }, 'Evidara score')),
+    conclusionReel(a, ctx.full),
+    h('p', { class: 'note' }, 'The authors’ conclusion in their own words, with Evidara’s evidence-strength signal (from design & reporting, not a verdict on the findings).'));
+  drawConc();
+  const rail = h('aside', { class: 'rail' }, concCard, railCard,
     h('div', { class: 'rcard' }, h('b', {}, 'Cite'), citeTabs, citeOut, h('div', { class: 'row' },
       h('button', { class: 'btn small', type: 'button', onclick: () => copyText(citeOut.textContent) }, 'Copy'),
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`${(a.authors[0]?.last || 'ref').replace(/\W/g, '')}${a.year}.bib`, CITE.BibTeX(a)) }, '.bib'))));
@@ -125,6 +132,7 @@ export async function paper([key, tabArg]) {
   ctx.loadFull = async () => {
     ctx.fullErr = null; ctx.full = null;
     try { ctx.full = await getFullText(a.pmcid); } catch (e) { ctx.fullErr = e.message; }
+    try { if (ctx.full) drawConc(); } catch { /* keep abstract reel */ }
     if (ctx.full && !ctx.full._en) { const sample = (ctx.full.sections || []).slice(0, 3).map(x => x.text).join(' ').slice(0, 2000); ctx.fullLang = TR.languageOf(sample, a.language); }
     if (ctx.full && ctx.fullLang && ctx.fullLang !== 'en' && !ctx.full._en) translateFull(ctx).then(() => { if (document.body.contains(body) && tab === 'read') draw(); }).catch(() => {});
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
