@@ -505,6 +505,36 @@ async function route(req, env, url, u, ctx) {
     const st = (await env.DB.prepare(`SELECT key, done, at FROM ext_sync WHERE key LIKE ?1`).bind(source + '-%').all()).results;
     return { total, page, items: rows.map(r => JSON.parse(r.data)), sync: st };
   }
+  // Dryad research-data repository — proxied because Dryad sends no CORS header. Live fetch, normalised.
+  if (seg[0] === 'ext' && seg[1] === 'dryad' && !seg[2] && M === 'GET') {
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
+    try {
+      const r = await fetch(`https://datadryad.org/api/v2/search?q=${encodeURIComponent(q)}&page=${page}&per_page=50`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/new-not-nammed-/)' }, signal: AbortSignal.timeout(15000) });
+      const j = await r.json().catch(() => ({}));
+      const ds = j?._embedded?.['stash:datasets'] || [];
+      const items = ds.map(d => { const doi = String(d.identifier || '').replace(/^doi:/i, '');
+        return { id: d.identifier || doi, title: d.title || 'Dataset', authors: (d.authors || []).map(a => [a.firstName, a.lastName].filter(Boolean).join(' ')).filter(Boolean), year: String(d.publicationDate || '').slice(0, 4),
+          journal: 'Dryad', abstract: String(d.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), doi: doi || null, url: doi ? `https://doi.org/${doi}` : (d.sharingLink || '') }; });
+      return { items };
+    } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
+  }
+  // Semantic Scholar — proxied with the owner's S2_API_KEY (free, higher rate limit). Dormant (empty) until the key is set.
+  if (seg[0] === 'ext' && seg[1] === 's2' && !seg[2] && M === 'GET') {
+    if (!env.S2_API_KEY) return { items: [], disabled: true };
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const size = Math.max(1, Math.min(100, Number(url.searchParams.get('size')) || 50));
+    const offset = Math.max(0, Math.min(990, Number(url.searchParams.get('offset')) || 0));
+    try {
+      const r = await fetch(`https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(q)}&offset=${offset}&limit=${size}&fields=title,abstract,year,authors,venue,externalIds,openAccessPdf`, { headers: { 'x-api-key': env.S2_API_KEY }, signal: AbortSignal.timeout(15000) });
+      const j = await r.json().catch(() => ({}));
+      const items = (j.data || []).map(x => { const ext = x.externalIds || {}; const pmc = ext.PubMedCentral ? ('PMC' + String(ext.PubMedCentral).replace(/^PMC/i, '')) : null;
+        return { id: ext.DOI || x.paperId, title: x.title || 'Untitled', authors: (x.authors || []).map(a => a.name).filter(Boolean), year: String(x.year || ''), journal: x.venue || '', abstract: x.abstract || '', doi: ext.DOI || null, pmcid: pmc, pmid: ext.PubMed || null, url: x.openAccessPdf?.url || (ext.DOI ? `https://doi.org/${ext.DOI}` : '') }; });
+      return { items };
+    } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
+  }
 
   // auth
   if (p === '/auth/google' && M === 'POST') {
