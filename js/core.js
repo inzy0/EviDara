@@ -8,33 +8,86 @@ import { fxSettings, setFx } from './anim.js';
 // ---------------- themes ----------------
 export const THEMES = [
   ['bloom', 'Bloom', 'Teal to plum, coral and orchid. Wide display type.', 'linear-gradient(135deg,#3F567F,#412653 60%,#E0563F)'],
+  ['midnight', 'Midnight', 'Modern deep indigo, cyan and violet glass.', 'linear-gradient(135deg,#0b1020,#7c8cff 55%,#22d3ee)'],
+  ['dawn', 'Dawn', 'Warm modern light: coral, rose and amber.', 'linear-gradient(135deg,#fff7f3,#ff6b5e 55%,#c2487a)'],
   ['ink', 'Ink', 'Editorial paper, serif headlines.', 'linear-gradient(135deg,#f3ede2,#b4442c)'],
   ['pulse', 'Pulse', 'Dark lab, neon mint and violet.', 'linear-gradient(135deg,#0a0e13,#7a5cff 60%,#39ffb6)'],
   ['saffron', 'Saffron', 'Warm Indian palette, Devanagari-ready fonts.', 'linear-gradient(135deg,#fff5e6,#e86a1f 60%,#8c1c3a)'],
   ['clinic', 'Clinic', 'Clean white and teal.', 'linear-gradient(135deg,#ffffff,#0e7c86)'],
 ];
-const PALETTE_NOTE = { bloom: 'teal, plum, coral #E0563F and orchid #D174D2', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy' };
-const FONT_NOTE = { bloom: 'wide geometric display type (Unbounded) with Red Hat Text', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope' };
-export function applyTheme(id) { document.documentElement.dataset.theme = id; store.set('theme', id); }
-applyTheme(store.get('theme', 'bloom'));
-const panel = document.getElementById('themesPanel');
-document.getElementById('themeBtn').addEventListener('click', () => {
-  panel.hidden = !panel.hidden;
-  if (!panel.hidden) {
-    const fx = fxSettings();
-    const seg = (label, key, opts) => h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), h('div', { class: 'seg small' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: String(fx[key]) === String(v) ? 'on' : '', onclick: e => { setFx({ [key]: v }); fx[key] = v; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l))));
-    const inten = h('input', { type: 'range', min: '0.4', max: '1.6', step: '0.1', value: String(fx.intensity), 'aria-label': 'Colour intensity' });
-    inten.addEventListener('input', () => setFx({ intensity: Number(inten.value) }));
-    panel.replaceChildren(h('div', { class: 'meta', style: 'margin-bottom:10px' }, 'Theme templates'),
-      ...THEMES.map(([id, name, desc, sw]) => h('button', { class: 'theme-opt', type: 'button', onclick: () => { applyTheme(id); } },
-        h('span', { class: 'sw', style: `background:${sw}` }), h('span', {}, h('b', {}, name), h('small', {}, desc)))),
-      h('div', { class: 'meta', style: 'margin:14px 0 8px' }, 'Effects'),
-      seg('Background', 'style', [['aurora', 'Aurora'], ['orbs', 'Orbs'], ['particles', 'Particles'], ['mesh', 'Mesh']]),
-      seg('Motion', 'motion', [['full', 'Full'], ['calm', 'Calm'], ['off', 'Off']]),
-      seg('Cursor glow', 'glow', [[true, 'On'], [false, 'Off']]),
-      h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, 'Colour intensity'), inten));
+const PALETTE_NOTE = { bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
+const FONT_NOTE = { bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
+
+// ---- custom theme builder ----
+const FONT_PAIRS = {
+  unbounded: ['"Unbounded", system-ui, sans-serif', '"Red Hat Text", system-ui, sans-serif', 'Unbounded + Red Hat Text'],
+  space: ['"Space Grotesk", system-ui, sans-serif', '"Manrope", system-ui, sans-serif', 'Space Grotesk + Manrope'],
+  sora: ['"Sora", system-ui, sans-serif', '"Manrope", system-ui, sans-serif', 'Sora + Manrope'],
+  fraunces: ['"Fraunces", Georgia, serif', '"Inter Tight", system-ui, sans-serif', 'Fraunces + Inter Tight'],
+  yatra: ['"Yatra One", "Mukta", serif', '"Mukta", system-ui, sans-serif', 'Yatra One + Mukta'],
+};
+export const ACCENT_PRESETS = ['#E0563F', '#7c8cff', '#ff6b5e', '#0e7c86', '#39ffb6', '#e86a1f', '#c2487a', '#22d3ee', '#a855f7', '#f2a541', '#2563eb', '#10b981'];
+export const customCfg = () => store.get('customTheme', { mode: 'dark', accent: '#7c8cff', accent2: '#22d3ee', radius: 18, font: 'space' });
+const CUSTOM_PROPS = ['--accent', '--accent-2', '--accent-3', '--deep', '--petal-a', '--petal-b', '--petal-c', '--bg', '--bg-grad', '--surface', '--surface-2', '--line', '--text', '--muted', '--frame', '--radius', '--font-display', '--font-body'];
+function clearCustomInline() { const s = document.documentElement.style; CUSTOM_PROPS.forEach(p => s.removeProperty(p)); s.colorScheme = ''; delete document.documentElement.dataset.mode; }
+export function applyCustom(c = customCfg()) {
+  const r = document.documentElement, S = (k, v) => r.style.setProperty(k, v);
+  const a = c.accent || '#7c8cff', a2 = c.accent2 || '#22d3ee', dark = c.mode !== 'light';
+  r.dataset.mode = dark ? 'dark' : 'light'; r.style.colorScheme = dark ? 'dark' : 'light';
+  S('--accent', a); S('--accent-2', a2); S('--accent-3', `color-mix(in srgb, ${a} 55%, ${a2})`);
+  S('--petal-a', a); S('--petal-b', a2); S('--petal-c', `color-mix(in srgb, ${a} 50%, ${a2})`);
+  if (dark) {
+    S('--bg', `color-mix(in srgb, ${a2} 8%, #0e0e16)`);
+    S('--bg-grad', `radial-gradient(95% 85% at 0% 0%, color-mix(in srgb, ${a2} 42%, transparent) 0%, transparent 55%), radial-gradient(85% 80% at 100% 100%, color-mix(in srgb, ${a} 36%, transparent) 0%, transparent 60%), linear-gradient(145deg, color-mix(in srgb, ${a2} 16%, #0e0e16) 0%, #0e0e16 100%)`);
+    S('--deep', `color-mix(in srgb, ${a2} 40%, #0b0b12)`); S('--frame', 'rgba(255,255,255,.04)');
+    S('--surface', 'rgba(255,255,255,.07)'); S('--surface-2', 'rgba(255,255,255,.12)'); S('--line', 'rgba(255,255,255,.2)');
+    S('--text', '#ffffff'); S('--muted', 'rgba(255,255,255,.72)');
+  } else {
+    S('--bg', `color-mix(in srgb, ${a} 5%, #ffffff)`);
+    S('--bg-grad', `radial-gradient(72% 62% at 100% 0%, color-mix(in srgb, ${a} 22%, transparent) 0%, transparent 60%), radial-gradient(60% 60% at 0% 100%, color-mix(in srgb, ${a2} 16%, transparent) 0%, transparent 60%), linear-gradient(160deg, #ffffff 0%, color-mix(in srgb, ${a2} 8%, #ffffff) 100%)`);
+    S('--deep', `color-mix(in srgb, ${a2} 55%, #2a1420)`); S('--frame', 'rgba(0,0,0,.03)');
+    S('--surface', '#ffffff'); S('--surface-2', `color-mix(in srgb, ${a} 8%, #ffffff)`); S('--line', 'rgba(20,20,30,.14)');
+    S('--text', '#161620'); S('--muted', '#5b5b6b');
   }
-});
+  S('--radius', (Number(c.radius) || 18) + 'px');
+  const fp = FONT_PAIRS[c.font] || FONT_PAIRS.space; S('--font-display', fp[0]); S('--font-body', fp[1]);
+  store.set('customTheme', c);
+}
+export function applyTheme(id) { document.documentElement.dataset.theme = id; store.set('theme', id); if (id === 'custom') applyCustom(); else clearCustomInline(); }
+applyTheme(store.get('theme', 'bloom'));
+
+const panel = document.getElementById('themesPanel');
+function renderThemePanel() {
+  const fx = fxSettings(), cur = theme(), c = customCfg();
+  const seg = (label, key, opts) => h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), h('div', { class: 'seg small' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: String(fx[key]) === String(v) ? 'on' : '', onclick: e => { setFx({ [key]: v }); fx[key] = v; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l))));
+  const range = (label, key, min, max, step) => { const i = h('input', { type: 'range', min, max, step, value: String(fx[key] ?? 1), 'aria-label': label }); i.addEventListener('input', () => setFx({ [key]: Number(i.value) })); return h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), i); };
+  // custom builder controls
+  const setCustom = patch => { const next = { ...customCfg(), ...patch }; applyCustom(next); if (theme() !== 'custom') applyTheme('custom'); renderThemePanel(); };
+  const modeSeg = h('div', { class: 'seg small' }, ...[['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => h('button', { type: 'button', class: (cur === 'custom' && c.mode === v) ? 'on' : '', onclick: () => setCustom({ mode: v }) }, l)));
+  const swatches = (which) => h('div', { class: 'tb-swatches' }, ...ACCENT_PRESETS.map(col => h('button', { type: 'button', class: 'tb-sw' + (cur === 'custom' && c[which] === col ? ' on' : ''), style: `background:${col}`, title: col, onclick: () => setCustom({ [which]: col }) })));
+  const colorIn = (which) => { const i = h('input', { type: 'color', class: 'tb-color', value: c[which] || '#7c8cff', 'aria-label': which }); i.addEventListener('input', () => setCustom({ [which]: i.value })); return i; };
+  const radius = h('input', { type: 'range', min: '0', max: '28', step: '2', value: String(c.radius ?? 18), 'aria-label': 'Corner radius' }); radius.addEventListener('input', () => setCustom({ radius: Number(radius.value) }));
+  const fontSel = h('select', {}, ...Object.entries(FONT_PAIRS).map(([k, v]) => h('option', { value: k, selected: c.font === k }, v[2]))); fontSel.addEventListener('change', () => setCustom({ font: fontSel.value }));
+
+  panel.replaceChildren(
+    h('div', { class: 'tb-section' }, 'Theme templates'),
+    h('div', { class: 'tb-presets' }, ...THEMES.map(([id, name, desc, sw]) => h('button', { class: 'tb-preset' + (cur === id ? ' on' : ''), type: 'button', title: desc, onclick: () => { applyTheme(id); renderThemePanel(); } },
+      h('span', { class: 'sw', style: `background:${sw}` }), h('span', {}, h('b', {}, name))))),
+    h('div', { class: 'tb-section' }, 'Make your own' + (cur === 'custom' ? ' · active' : '')),
+    h('div', { class: 'tb-row' }, h('span', {}, 'Base'), modeSeg),
+    h('div', { class: 'tb-row' }, h('span', {}, 'Accent'), colorIn('accent')), swatches('accent'),
+    h('div', { class: 'tb-row' }, h('span', {}, 'Secondary'), colorIn('accent2')), swatches('accent2'),
+    h('div', { class: 'tb-row' }, h('span', {}, 'Corners'), radius),
+    h('div', { class: 'tb-row' }, h('span', {}, 'Fonts'), fontSel),
+    h('div', { class: 'tb-section' }, 'Motion & effects'),
+    seg('Background', 'style', [['aurora', 'Aurora'], ['waves', 'Waves'], ['beams', 'Beams'], ['orbs', 'Orbs'], ['particles', 'Particles'], ['mesh', 'Mesh']]),
+    seg('Motion', 'motion', [['full', 'Full'], ['calm', 'Calm'], ['off', 'Off']]),
+    seg('Card entrance', 'reveal', [['rise', 'Rise'], ['zoom', 'Zoom'], ['slide', 'Slide'], ['fade', 'Fade'], ['off', 'Off']]),
+    seg('Cursor glow', 'glow', [[true, 'On'], [false, 'Off']]),
+    range('Colour intensity', 'intensity', '0.4', '1.6', '0.1'),
+    range('Parallax depth', 'parallax', '0', '2.5', '0.1'));
+}
+document.getElementById('themeBtn').addEventListener('click', () => { panel.hidden = !panel.hidden; if (!panel.hidden) renderThemePanel(); });
 document.addEventListener('click', e => { if (!panel.hidden && !panel.contains(e.target) && !e.target.closest('#themeBtn')) panel.hidden = true; });
 
 

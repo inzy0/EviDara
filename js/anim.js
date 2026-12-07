@@ -31,7 +31,8 @@ export function startReveal() {
 // ---------- living background ----------
 // Styles: aurora (flowing ribbons), orbs (drifting colour fields), particles (constellation that reacts to the cursor),
 // mesh (slow gradient wave). A soft glow follows the pointer. Settings live in Theme → Effects.
-const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1 };
+const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
+let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
 export function fxSettings() { try { return { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { return { ...FX_DEFAULT }; } }
 export function setFx(patch) { const v = { ...fxSettings(), ...patch }; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} applyFx(v); return v; }
 let bgEl = null, glowEl = null, canvas = null, particlesOn = false;
@@ -39,14 +40,18 @@ function applyFx(v = fxSettings()) {
   const root = document.documentElement;
   const motion = reduced() ? 'off' : v.motion;
   root.dataset.fxStyle = v.style; root.dataset.fxMotion = motion; root.dataset.fxGlow = v.glow && motion !== 'off' ? 'on' : 'off';
+  root.dataset.reveal = reduced() ? 'off' : (v.reveal || 'rise');
   root.style.setProperty('--fx-int', String(Math.max(0.3, Math.min(1.6, Number(v.intensity) || 1))));
   root.style.setProperty('--fx-speed', motion === 'calm' ? '2.4' : '1');
+  const par = Math.max(0, Math.min(2.5, Number(v.parallax ?? 1)));
+  parAmp = motion === 'off' ? 0 : 34 * par;
+  root.style.setProperty('--fx-par', String(par));
   particlesOn = v.style === 'particles' && motion !== 'off';
   if (particlesOn) startParticles();
 }
 export function startBackground() {
   bgEl = document.createElement('div'); bgEl.className = 'bgfx'; bgEl.setAttribute('aria-hidden', 'true');
-  bgEl.innerHTML = '<i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><b class="r1"></b><b class="r2"></b><b class="r3"></b><u class="mesh"></u>';
+  bgEl.innerHTML = '<i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><b class="r1"></b><b class="r2"></b><b class="r3"></b><u class="mesh"></u><em class="beams"></em>';
   canvas = document.createElement('canvas'); canvas.className = 'fxparticles'; canvas.setAttribute('aria-hidden', 'true');
   glowEl = document.createElement('div'); glowEl.className = 'cursorglow'; glowEl.setAttribute('aria-hidden', 'true');
   document.body.prepend(glowEl); document.body.prepend(canvas); document.body.prepend(bgEl);
@@ -56,7 +61,7 @@ export function startBackground() {
   const loop = () => {
     gx += (tx - gx) * 0.12; gy += (ty - gy) * 0.12;
     glowEl.style.transform = `translate(${gx}px, ${gy}px)`;
-    bgEl.style.setProperty('--px', `${(gx / innerWidth - 0.5) * 34}px`); bgEl.style.setProperty('--py', `${(gy / innerHeight - 0.5) * 34}px`);
+    bgEl.style.setProperty('--px', `${(gx / innerWidth - 0.5) * parAmp}px`); bgEl.style.setProperty('--py', `${(gy / innerHeight - 0.5) * parAmp}px`);
     pointer.x = gx; pointer.y = gy;
     if (Math.abs(tx - gx) + Math.abs(ty - gy) > 0.5) requestAnimationFrame(loop); else run = false;
   };
