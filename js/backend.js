@@ -75,8 +75,8 @@ function loadGis() {
 }
 
 // Sign-in sheet: Google button (production) or the local test form (only when the server allows dev logins).
-export async function openSignIn() {
-  const close = () => { modal.classList.add('out'); setTimeout(() => modal.remove(), 300); };
+export async function openSignIn({ onClose } = {}) {
+  const close = () => { modal.classList.add('out'); setTimeout(() => modal.remove(), 300);  if (typeof onClose === 'function') try { onClose(); } catch {} };
   const gbox = h('div', { class: 'gbtn', hidden: true });
   const err = h('p', { class: 'note bad', hidden: true });
   const showErr = m => { err.textContent = m; err.hidden = false; };

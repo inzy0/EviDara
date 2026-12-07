@@ -133,19 +133,24 @@ export function welcomeTour() {
   document.body.append(modal); document.addEventListener('keydown', esc);
 }
 
-export function onboarding() {
+export async function onboarding() {
   if (store.get('onboarded', false)) return;
   const pr = profile();
   let picks = [pr.domain];
-  const chips = h('div', { class: 'chips' });
-  const draw = () => chips.replaceChildren(...DOMAINS.map(([c, l]) => h('button', { type: 'button', class: 'chip pick' + (picks.includes(c) ? ' on' : ''), onclick: () => { picks = picks.includes(c) ? picks.filter(x => x !== c) : [...picks, c]; if (!picks.length) picks = [c]; draw(); } }, l)));
-  draw();
-  const themes = h('div', { class: 'row' }, ...THEMES.map(([id, name, , sw]) => h('button', { type: 'button', class: 'themechip', style: `background:${sw}`, title: name, onclick: () => applyTheme(id) }, name)));
   const close = () => { store.set('onboarded', true); modal.classList.add('out'); setTimeout(() => modal.remove(), 350); };
-  const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome to Evidara' },
-    h('div', { class: 'modal-card glass' },
+  const card = h('div', { class: 'modal-card glass' });
+  const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome to Evidara' }, card);
+  const whatItIs = () => h('p', { class: 'meta' }, 'A free home for healthcare and sports-science professionals: read, verify, discuss and learn from millions of open-access studies. Everything is quoted from the source — AI only helps you search and discuss.');
+
+  // Step 2: personalize (fields + theme) with the collapsible tour.
+  function renderPersonalize() {
+    const chips = h('div', { class: 'chips' });
+    const draw = () => chips.replaceChildren(...DOMAINS.map(([c, l]) => h('button', { type: 'button', class: 'chip pick' + (picks.includes(c) ? ' on' : ''), onclick: () => { picks = picks.includes(c) ? picks.filter(x => x !== c) : [...picks, c]; if (!picks.length) picks = [c]; draw(); } }, l)));
+    draw();
+    const themes = h('div', { class: 'row' }, ...THEMES.map(([id, name, , sw]) => h('button', { type: 'button', class: 'themechip', style: `background:${sw}`, title: name, onclick: () => applyTheme(id) }, name)));
+    card.replaceChildren(
       h('div', { class: 'kicker' }, 'WELCOME'), h('h2', {}, 'Welcome to Evidara'),
-      h('p', { class: 'meta' }, 'A free home for healthcare and sports-science professionals: read, verify, discuss and learn from millions of open-access studies. Everything is quoted from the source — AI only helps you search and discuss.'),
+      whatItIs(),
       h('details', { class: 'onb-tour' }, h('summary', {}, 'New here? A 20-second tour of what’s where'), navGuide()),
       h('div', { class: 'meta', style: 'margin:16px 0 6px' }, h('b', {}, 'Make it yours.'), ' Pick the fields you follow — your feed, reels, podcasts and map start there. Change it any time in Profile.'),
       chips, h('div', { class: 'meta', style: 'margin:14px 0 6px' }, 'Theme'), themes,
@@ -154,6 +159,18 @@ export function onboarding() {
         h('button', { class: 'btn', type: 'button', onclick: () => {
           const ex = store.get('explore', {}); ex.feeds = picks; store.set('explore', ex);
           store.set('profile', { ...profile(), domain: picks[0] }); close(); dispatchEvent(new HashChangeEvent('hashchange'));
-        } }, 'Start exploring'))));
+        } }, 'Start exploring')));
+  }
+
+  // Step 1: sign in / create account, or carry on for now. Then the tour (personalize) step.
+  const { online, user, openSignIn } = await import('./backend.js');
+  if (!(online() && !user())) { renderPersonalize(); document.body.append(modal); return; }
+  card.replaceChildren(
+    h('div', { class: 'kicker' }, 'WELCOME'), h('h2', {}, 'Welcome to Evidara'),
+    whatItIs(),
+    h('p', { class: 'meta' }, 'Sign in or create a free account to sync your library, likes and learning credits across every device — or carry on for now and do it whenever you like.'),
+    h('div', { class: 'row', style: 'margin-top:18px;gap:10px;flex-wrap:wrap' },
+      h('button', { class: 'btn', type: 'button', onclick: () => { modal.hidden = true; openSignIn({ onClose: () => { modal.hidden = false; renderPersonalize(); } }); } }, 'Sign in or create account'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: renderPersonalize }, 'Maybe later')));
   document.body.append(modal);
 }
