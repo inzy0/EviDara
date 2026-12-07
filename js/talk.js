@@ -19,15 +19,18 @@ export function talkPanel(opts) {
   const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
   const sendB = h('button', { class: 'btn', type: 'button', onclick: () => ask(input.value) }, mode === 'study' ? 'Ask the study' : 'Send');
   const startersEl = h('div', { class: 'chips talkstarters' });
-  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · Llama 3.3 70B'], ['device', 'On my device · unlimited']].map(([k, l]) =>
+  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · Llama 3.3 70B'], ['device', 'On my device · unlimited'], ['perplexity', 'Perplexity · web']].map(([k, l]) =>
     h('button', { type: 'button', class: k === engineSel ? 'on' : '', onclick: e => { engineSel = k; localStorage.setItem('evd:talkEngine', k); e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); engNote(); } }, l)));
   const engHint = h('div', { class: 'meta talkeng' });
+  const pplxKeyIn = h('input', { type: 'password', placeholder: 'Perplexity API key (pplx-…)', value: localStorage.getItem('evd:pplxKey') || '', style: 'width:220px',
+    oninput: e => localStorage.setItem('evd:pplxKey', e.target.value.trim()) });
   const engNote = async () => {
     const L = await import('./localai.js');
     const sel = h('select', { 'aria-label': 'On-device model' }, ...L.MODELS.map(m => h('option', { value: m.id, selected: m.id === L.modelId() }, m.name)));
     sel.addEventListener('change', () => L.setModel(sel.value));
     engHint.replaceChildren(engineSel === 'cloud' ? 'Free open-source Llama 3.3 70B in the Evidara cloud (daily allowance; needs sign-in).'
       : engineSel === 'device' ? h('span', {}, 'Open-source model running in your browser: free, unlimited and private. First use downloads it once. Model: ', sel)
+      : engineSel === 'perplexity' ? h('span', {}, 'Perplexity Sonar — web-grounded answers, still cited against these sources (needs sign-in). Perplexity is a paid service with no free unlimited tier: enter your own key (stays in this browser, sent only to the Evidara backend for the call), or it is used only if the owner has set a key. ', pplxKeyIn)
       : h('span', {}, 'Auto: the cloud Llama 3.3 70B first; if it is busy, used up or you are signed out, the open-source model on your device answers instead. On-device model: ', sel));
   };
   engNote();
@@ -57,7 +60,7 @@ export function talkPanel(opts) {
     const { online, user } = await import('./backend.js');
     if (!sources.some(s => s.text)) { toast('These articles have no text the AI can read'); return; }
     const cloudOk = online() && !!user();
-    if (engineSel === 'cloud' && !cloudOk) { const { openSignIn } = await import('./backend.js'); if (online()) openSignIn(); else toast('The cloud engine needs Evidara accounts; choose On my device'); return; }
+    if ((engineSel === 'cloud' || engineSel === 'perplexity') && !cloudOk) { const { openSignIn } = await import('./backend.js'); if (online()) openSignIn(); else toast('This engine needs an Evidara account; choose On my device'); return; }
     busy = true; sendB.disabled = true; input.value = '';
     import('./stats.js').then(S => S.track('ai', `${mode} · ${depth}`)).catch(() => {});
     const prior = history.map(m => ({ role: m.role, content: m.content }));
@@ -76,8 +79,10 @@ export function talkPanel(opts) {
     try {
       let r = null;
       if (engineSel !== 'device' && cloudOk) {
-        try { const A = await import('./api.js'); r = await A.askAI(q, src, depth, level, { mode, history: prior, engine: 'free' }); }
-        catch (e) { if (engineSel === 'cloud') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
+        const cloudEngine = engineSel === 'perplexity' ? 'perplexity' : 'free';
+        const pplxKey = engineSel === 'perplexity' ? (localStorage.getItem('evd:pplxKey') || '').trim() : '';
+        try { const A = await import('./api.js'); r = await A.askAI(q, src, depth, level, { mode, history: prior, engine: cloudEngine, pplxKey }); }
+        catch (e) { if (engineSel === 'cloud' || engineSel === 'perplexity') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
       } else r = await onDevice(engineSel === 'auto' && !cloudOk ? 'Not signed in, so' : '');
       history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
         meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper` });

@@ -120,6 +120,10 @@ export async function hubPage() {
   const A = await import('./api.js');
   const picked = new Set();
   let mode = 'any', items = [], selected = new Set(), aiPanel = null;
+  let depth = Number(localStorage.getItem('evd:hubDepth')) || 100;
+  const depthSel = h('select', { class: 'btn small ghost', 'aria-label': 'Results per database',
+    onchange: e => { depth = Number(e.target.value); localStorage.setItem('evd:hubDepth', String(depth)); } },
+    ...[[50, '50 per database'], [100, '100 per database'], [250, '250 per database'], [500, '500 per database'], [1000, '1000 per database (max)']].map(([v, l]) => h('option', { value: v, selected: v === depth }, l)));
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Your topic, e.g. "hamstring injury" or "concussion in rugby" (or pick umbrella topics below)', value: params.get('q') || '', 'aria-label': 'Topic' });
   const srcBoxes = A.ALL_SOURCES.map(([id, name]) => { const c = h('input', { type: 'checkbox', checked: true, value: id }); return [c, h('label', { class: 'chip pick' }, c, ' ' + name)]; });
   const umb = h('div', { class: 'umbrellas' }, ...UMBRELLAS.map(([group, list]) => h('div', { class: 'umbgroup' }, h('b', {}, group),
@@ -146,7 +150,7 @@ export async function hubPage() {
     const state = new Map(srcs.map(s => [s, '…']));
     const drawProg = () => progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...srcs.map(s => h('span', { class: 'chip sm' + (state.get(s) === '…' ? '' : /^\d/.test(state.get(s)) ? ' ok' : ' warn') }, `${A.ALL_SOURCES.find(x => x[0] === s)[1]} ${state.get(s)}`)));
     drawProg(); results.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering open-access articles from every database…'));
-    items = await A.searchAll(expr, { sources: srcs, onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
+    items = await A.searchAll(expr, { sources: srcs, want: depth, onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); } });
     selected = new Set(items.slice(0, 40).map(x => x.id));
     drawResults();
     if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
@@ -157,9 +161,9 @@ export async function hubPage() {
   const cmpBox = h('div', {});
   async function compareSel() {
     const sel = items.filter(x => selected.has(x.id));
-    if (sel.length < 2) { toast('Select 2 to 6 studies to compare'); return; }
-    if (sel.length > 6) toast('Comparing the first 6 selected studies');
-    cmpBox.replaceChildren((await import('./compare.js')).compareTable(sel));
+    if (sel.length < 2) { toast('Select at least 2 studies to compare'); return; }
+    if (sel.length > 50) toast('Comparing the first 50 selected; use the filter to focus');
+    cmpBox.replaceChildren((await import('./compare.js')).compareTable(sel, { limit: 50 }));
     import('./stats.js').then(S => S.track('feature', 'compared studies')).catch(() => {});
     cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -306,7 +310,13 @@ export async function hubPage() {
           h('div', { class: 'radar-box' }, h('div', { class: 'meta' }, 'Evidence-base profile'), (() => { const d = h('div', { class: 'hubchart' }); d.innerHTML = radarSvg; return d; })(),
             h('p', { class: 'meta' }, 'Each axis 0–1: study count, share randomised, share reviews, share from the last 5 years, share reporting a sample size.')))));
     }
-    analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content));
+    let workbench = null;
+    if (level !== 'easy') {
+      workbench = h('details', { class: 'card hub-workbench' }, h('summary', {}, h('b', {}, 'Full statistical workbench'), h('span', { class: 'meta' }, ' — each study’s reported effect, a pooled meta-analysis, and the spread of sample sizes and p-values, all editable')));
+      let built = false;
+      workbench.addEventListener('toggle', async () => { if (workbench.open && !built) { built = true; const slot = h('div', { class: 'meta' }, 'Building the workbench…'); workbench.append(slot); try { const { combinedLab } = await import('./statlab.js'); slot.replaceWith(combinedLab(sel)); } catch (e) { slot.textContent = 'Could not build the workbench: ' + e.message; } } });
+    }
+    analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content), workbench);
     drawAI(sel);
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -344,7 +354,9 @@ export async function hubPage() {
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
       umb,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'), progress)),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'),
+        h('span', { class: 'meta' }, 'Depth:'), depthSel,
+        h('span', { class: 'meta tiny' }, 'Higher depth pulls more records from every database (up to 1000 each) — a deeper search takes longer.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
   if (params.get('q')) gather();

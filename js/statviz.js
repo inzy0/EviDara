@@ -118,3 +118,26 @@ export function funnel(studies, pooled, { log = false } = {}) {
   x.save(); x.translate(12, T + ph / 2); x.rotate(-Math.PI / 2); x.fillText('Standard error', 0, 0); x.restore();
   x.textAlign = 'left'; return c;
 }
+
+// Histogram of a list of numbers (e.g. sample sizes, p-values across studies). Bars are counts per bin; nothing invented.
+export function histogram(values, { title = '', bins = 0, xlabel = '', color } = {}) {
+  const W = 460, H = 300; const { c, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  const vals = (values || []).map(Number).filter(Number.isFinite);
+  x.fillStyle = P.ink; x.font = `700 14px ${vcss('--font-head') || 'system-ui, sans-serif'}`; x.textAlign = 'left'; x.fillText(title, 12, 16);
+  if (vals.length < 1) { x.fillStyle = P.mut; x.font = '12px system-ui, sans-serif'; x.fillText('No values to plot.', 12, 40); return c; }
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  const k = bins || Math.max(4, Math.min(16, Math.ceil(Math.sqrt(vals.length))));
+  const counts = new Array(k).fill(0);
+  for (const v of vals) { const b = Math.min(k - 1, Math.floor((v - lo) / span * k)); counts[b]++; }
+  const top = Math.max(1, ...counts);
+  const L = 40, R = 14, T = 30, B = 42, pw = W - L - R, ph = H - T - B, bw = pw / k;
+  x.strokeStyle = P.grid; x.beginPath(); x.moveTo(L, T); x.lineTo(L, T + ph); x.lineTo(L + pw, T + ph); x.stroke();
+  x.fillStyle = color || P.A;
+  counts.forEach((n, i) => { const bh = ph * n / top; x.fillRect(L + i * bw + 1, T + ph - bh, bw - 2, bh);
+    if (n) { x.fillStyle = P.mut; x.font = '10px system-ui, sans-serif'; x.textAlign = 'center'; x.fillText(String(n), L + i * bw + bw / 2, T + ph - bh - 7); x.fillStyle = color || P.A; } });
+  x.fillStyle = P.mut; x.font = '10px system-ui, sans-serif'; x.textAlign = 'center';
+  for (let i = 0; i <= k; i += Math.ceil(k / 6)) x.fillText(fmt(lo + span * i / k, Math.abs(hi) < 10 ? 2 : 0), L + i * bw, T + ph + 14);
+  if (xlabel) { x.fillText(xlabel, L + pw / 2, H - 10); }
+  x.textAlign = 'left'; return c;
+}

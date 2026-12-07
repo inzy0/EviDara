@@ -382,9 +382,9 @@ export function zenodoQ(q) {
   const w = q.split(/\s+/).filter(x => x.length > 1 && !ZSTOP.has(x.toLowerCase())).map(x => '+' + x.replace(/[^\p{L}\p{N}-]/gu, '')).filter(x => x.length > 1);
   return w.length ? w.join(' ') : q;
 }
-export async function searchZenodo(query, { size = 25 } = {}) {
+export async function searchZenodo(query, { size = 25, page = 1 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy OR "sports science" OR rehabilitation';
-  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${zenodoQ(q)}) AND access_right:open`)}&size=${size}&type=publication&sort=mostrecent`);
+  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${zenodoQ(q)}) AND access_right:open`)}&size=${size}&page=${page}&type=publication&sort=mostrecent`);
   const items = (j.hits?.hits || []).map(r => {
     const m = r.metadata || {};
     return { id: String(r.id), title: m.title || 'Untitled', authors: (m.creators || []).map(c => c.name).filter(Boolean), year: (m.publication_date || '').slice(0, 4),
@@ -466,17 +466,17 @@ export async function searchOpenAIRE(query, { size = 25 } = {}) {
   return { total: j.header?.numFound || items.length, items };
 }
 // PLOS (every article CC BY).
-export async function searchPLOS(query, { rows = 25 } = {}) {
+export async function searchPLOS(query, { rows = 25, start = 0 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy OR "sports medicine" OR "exercise"';
-  const j = await getJSON(`https://api.plos.org/search?q=${encodeURIComponent(`everything:(${q.replace(/[\\:]/g, ' ')})`)}&fq=doc_type:full&rows=${rows}&sort=${encodeURIComponent('publication_date desc')}&fl=id,title_display,journal,publication_date,author_display,abstract,article_type`);
+  const j = await getJSON(`https://api.plos.org/search?q=${encodeURIComponent(`everything:(${q.replace(/[\\:]/g, ' ')})`)}&fq=doc_type:full&rows=${rows}&start=${start}&sort=${encodeURIComponent('publication_date desc')}&fl=id,title_display,journal,publication_date,author_display,abstract,article_type`);
   const items = (j.response?.docs || []).map(d => ({ id: d.id, doi: d.id, title: stripTags(d.title_display), journal: d.journal || 'PLOS', year: String(d.publication_date || '').slice(0, 4), date: String(d.publication_date || '').slice(0, 10),
     authors: d.author_display || [], abstract: stripTags((d.abstract || []).join(' ')), keywords: d.article_type ? [d.article_type] : [], url: `https://doi.org/${d.id}`, license: 'CC BY' }));
   return { total: j.response?.numFound || 0, items };
 }
 // Crossref, limited to journal articles published under CC BY 4.0 (so every one is open).
-export async function searchCrossrefCC(query, { rows = 25 } = {}) {
+export async function searchCrossrefCC(query, { rows = 25, offset = 0 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy sports medicine rehabilitation';
-  const j = await getJSON(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&filter=license.url:${encodeURIComponent(ccBy)},type:journal-article&rows=${rows}&sort=published&order=desc&select=DOI,title,container-title,published,author,abstract,URL`);
+  const j = await getJSON(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&filter=license.url:${encodeURIComponent(ccBy)},type:journal-article&rows=${rows}&offset=${offset}&sort=published&order=desc&select=DOI,title,container-title,published,author,abstract,URL`);
   const items = (j.message?.items || []).map(w => ({ id: w.DOI, doi: w.DOI, title: stripTags((w.title || [])[0] || 'Untitled'), journal: (w['container-title'] || [])[0] || 'Crossref',
     year: String((w.published?.['date-parts'] || [[]])[0][0] || ''), date: (w.published?.['date-parts'] || [[]])[0].join('-'), authors: (w.author || []).map(a => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean),
     abstract: stripTags(w.abstract), keywords: [], url: `https://doi.org/${w.DOI}`, license: 'CC BY 4.0' }));
@@ -526,49 +526,75 @@ const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').r
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
-async function fetchSource(id, q, page = 1) {
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
-  const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
-    journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
+// Largest number of records to pull from one database in a single request, and whether the source can page deeper.
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv']);
+// One page from a database. Returns { items, next } — `next` is only used by Europe PMC (cursorMark paging).
+async function fetchSourcePage(id, q, page, size, cursor, one) {
   switch (id) {
     case 'epmc': {
-      const r = await searchArticles({ query: q, days: 0, pageSize: 25, sort: 'date' });
-      return r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
-        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' }));
+      const r = await searchArticles({ query: q, days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
+      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
+        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' })), next: r.next };
     }
     case 'openalex': {
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=25&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
-      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
+      return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); });
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }) };
     }
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
-      return (await searchPubMed(q, { size: 25, page: page - 1 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` }));
+      return { items: (await searchPubMed(q, { size, page: page - 1 })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : { inside: 'MED:' + x.pmid, url: `#paper/MED:${x.pmid}` })) };
     }
     case 'oaall': {
       // Every journal, open or subscription: title + abstract as public metadata, with a legal free copy when one exists.
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=25&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
-      return (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=${size}&page=${page}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
+      return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
-          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); });
+          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
     }
-    case 'openaire': return (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
-    case 'doaj': return (await searchDOAJ(q, { pageSize: 25, page })).items.map(x => one(x));
-    case 'plos': return (await searchPLOS(q)).items.map(x => one(x));
-    case 'crossref': return (await searchCrossrefCC(q.includes(' OR ') ? firstAlt(q) : plainQ(q))).items.map(x => one(x));
-    case 'zenodo': return (await searchZenodo(q)).items.map(x => one(x));
-    case 'sportrxiv': return ((await searchSportRxiv(firstAlt(q))).items || []).map(x => one(x, { preprint: true }));
-    case 'medrxiv': return ((await searchMedrxiv(firstAlt(q))).items || []).map(x => one(x, { preprint: true }));
+    case 'openaire': return { items: (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q), { size })).items.map(x => one(x)) };
+    case 'doaj': return { items: (await searchDOAJ(q, { pageSize: size, page })).items.map(x => one(x)) };
+    case 'plos': return { items: (await searchPLOS(q, { rows: size, start: (page - 1) * size })).items.map(x => one(x)) };
+    case 'crossref': return { items: (await searchCrossrefCC(q.includes(' OR ') ? firstAlt(q) : plainQ(q), { rows: size, offset: (page - 1) * size })).items.map(x => one(x)) };
+    case 'zenodo': return { items: (await searchZenodo(q, { size, page })).items.map(x => one(x)) };
+    case 'sportrxiv': return { items: ((await searchSportRxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
+    case 'medrxiv': return { items: ((await searchMedrxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
   }
-  return [];
+  return { items: [] };
+}
+// Pull up to `want` records (capped at 1000) from one database, paging internally where the source supports it.
+async function fetchSource(id, q, { page = 1, want = 25 } = {}) {
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv' }[id];
+  const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
+    journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
+  want = Math.max(1, Math.min(Number(want) || 25, 1000));
+  const size = Math.min(want, SRC_MAX[id] || 50);
+  const acc = []; const seen = new Set();
+  let cursor = '*', prevCursor = '';
+  for (let p = page, guard = 0; acc.length < want && guard < 16; p++, guard++) {
+    let res;
+    try { res = await fetchSourcePage(id, q, p, size, cursor, one); }
+    catch (e) { if (!acc.length) throw e; break; }
+    const items = res.items || [];
+    if (id === 'epmc') { if (!res.next || res.next === prevCursor) guard = 16; prevCursor = cursor; cursor = res.next || cursor; }
+    if (!items.length) break;
+    for (const it of items) { if (seen.has(it.id)) continue; seen.add(it.id); acc.push(it); }
+    if (items.length < size) break;        // last page of this database
+    if (!SRC_PAGEABLE.has(id)) break;      // single-call source
+  }
+  return acc.slice(0, want);
 }
 // onSource(id, n, error) fires as each database answers. Returns merged items (duplicates folded together,
 // with every database that had them listed in .dbs) sorted newest first.
-export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems, page = 1 } = {}) {
+export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), onSource, onItems, page = 1, want = 100 } = {}) {
   if (page > 1) sources = sources.filter(x => PAGED_SOURCES.includes(x));
   const q = String(query || '').trim(); if (!q) return [];
+  want = Math.max(25, Math.min(Number(want) || 100, 1000));
+  const perWant = page > 1 ? 60 : want;                       // scroll fetches a page; first search honours the depth
+  const timeout = Math.min(90000, 25000 + perWant * 60);      // deeper pulls need more time
   const map = new Map();
   const test = relevanceTest(q);
   // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
@@ -579,7 +605,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   };
   await Promise.all(sources.map(async id => {
     try {
-      const items = await Promise.race([fetchSource(id, q, page), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), 30000))]);
+      const items = await Promise.race([fetchSource(id, q, { page, want: perWant }), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), timeout))]);
       for (const it of items) {
         if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);
@@ -595,10 +621,10 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   return ranked();
 }
 // Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
-export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [], engine = 'free' } = {}) {
+export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [], engine = 'free', pplxKey = '' } = {}) {
   if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
   const { api } = await import('./backend.js');
-  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level, mode, history, engine } });
+  return api('/ai/ask', { method: 'POST', body: { question, sources, depth, level, mode, history, engine, ...(pplxKey ? { pplxKey } : {}) } });
 }
 
 // Live record counts per database, for "Searchable right now" (no query) and "Found in" (with a query).

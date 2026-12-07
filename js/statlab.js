@@ -299,3 +299,103 @@ export function analysisLab(a, full) {
     h('p', { class: 'labnote' }, 'Everything here is computed from numbers this paper reports (or that you enter) with named, standard formulas — nothing is invented. Edit any value to recompute and redraw. Results are a tool for appraisal, not medical advice or the authors’ conclusions.'),
     seg, body);
 }
+
+// ---- Combined statistics workbench across MANY selected studies (used by the research hub) ----
+// Extracts each study's own reported effect, lines them up, pools them by inverse-variance meta-analysis, and shows
+// the spread of sample sizes / p-values — all editable. Same hard rule: only numbers the papers report, or ones you type.
+const parseSampleN = text => { const m = String(text || '').match(/\b(?:n\s*=\s*|sample of\s+|enrol+ed\s+|included\s+|randomi[sz]ed\s+|total of\s+)(\d[\d,]{1,6})\b/i); return m ? +m[1].replace(/,/g, '') : null; };
+const parsePvals = text => (String(text || '').match(/\bp\s*[<=]\s*(0?\.\d+)/gi) || []).map(s => parseFloat(s.replace(/[^\d.]/g, ''))).filter(v => v > 0 && v <= 1);
+
+export function combinedLab(studies) {
+  let conf = Number(localStorage.getItem('evd:statConf')) || 0.95;
+  const rows = (studies || []).map(s => { const text = `${s.title}. ${s.abstract || ''}`; const eff = X.extractEffects(text); return { s, text, eff, best: eff[0] || null }; });
+  const withEff = rows.filter(r => r.best);
+  const body = h('div', { class: 'lab-body' });
+  const TABS = [['across', 'Effects across studies'], ['meta', 'Pooled meta-analysis'], ['dist', 'Distributions'], ['talk', 'Talk to the analysis']];
+  let tab = 'across';
+  const seg = h('div', { class: 'seg wrap lab-tabs', role: 'tablist' });
+  const confSeg = h('div', { class: 'seg small', title: 'Confidence level for every interval' }, ...CONF.map(([v, l]) => h('button', { type: 'button', class: v === conf ? 'on' : '', onclick: () => { conf = v; localStorage.setItem('evd:statConf', v); drawConf(); render(); } }, l)));
+  const drawTabs = () => seg.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', role: 'tab', class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); render(); } }, l)));
+  const drawConf = () => confSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', CONF[i][0] === conf));
+  const bestRows = () => withEff.map(r => ({ label: (r.s.title || 'Study').slice(0, 38), est: r.best.est, lo: r.best.lo, hi: r.best.hi, log: r.best.log, measure: r.best.measure }));
+
+  function panelAcross() {
+    if (!withEff.length) return h('p', { class: 'meta' }, 'None of the selected studies reported an effect estimate with a 95% confidence interval in its abstract. Use the Distributions tab for sample sizes and reported p-values, or open an individual study for its own workbench.');
+    const table = h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Study'), h('th', {}, 'Measure'), h('th', { class: 'num' }, 'Estimate'), h('th', { class: 'num' }, '95% CI'), h('th', {}, 'Signal'))),
+      h('tbody', {}, ...withEff.map(r => { const e = r.best; const spans = K.spansNull(e.lo, e.hi, e.log ? 1 : 0);
+        return h('tr', {}, h('td', {}, (r.s.title || 'Study').slice(0, 60)), h('td', {}, e.measure), h('td', { class: 'num' }, K.fmt(e.est)), h('td', { class: 'num' }, `${K.fmt(e.lo)} to ${K.fmt(e.hi)}`), h('td', {}, spans ? h('span', { class: 'chip warn' }, 'crosses no-effect') : h('span', { class: 'chip ok' }, 'excludes no-effect'))); })));
+    const fr = bestRows().filter(r => [r.est, r.lo, r.hi].every(Number.isFinite) && r.lo <= r.hi);
+    const log = fr.some(r => r.log);
+    const chart = fr.length ? figBox(V.forestPlot(fr, { log, measure: 'Reported effect', nullValue: log ? 1 : 0, title: `Reported effect in ${fr.length} studies` }), 'hub-effects', 'Each study’s own reported effect, exactly as published. Measures may differ between studies — compare like with like. Pool comparable ones in the Meta-analysis tab.') : null;
+    return h('div', {}, h('p', { class: 'meta' }, `${withEff.length} of ${rows.length} selected studies report an effect estimate with a confidence interval in the abstract. Shown verbatim below; nothing is estimated for a study that did not report it.`), table, chart);
+  }
+
+  function panelMeta() {
+    let data = bestRows().filter(r => [r.est, r.lo, r.hi].every(Number.isFinite) && r.lo <= r.hi);
+    if (data.length < 2) return h('p', { class: 'meta' }, 'Fewer than two studies here report a comparable effect with a confidence interval, so there is nothing to pool. Add studies to the selection, or enter effects in an individual study’s workbench.');
+    const out = h('div', {});
+    const draw = () => {
+      const log = data.some(r => r.log);
+      const edit = h('table', { class: 'stattable editable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Study'), h('th', {}, 'Effect'), h('th', {}, 'CI low'), h('th', {}, 'CI high'), h('th', {}, ''))),
+        h('tbody', {}, ...data.map((r, i) => h('tr', {},
+          h('td', {}, h('input', { type: 'text', value: r.label, style: 'width:150px', oninput: e => { r.label = e.target.value; } })),
+          h('td', {}, numIn(r.est, e => { r.est = +e.target.value; draw(); }, 68)), h('td', {}, numIn(r.lo, e => { r.lo = +e.target.value; draw(); }, 68)), h('td', {}, numIn(r.hi, e => { r.hi = +e.target.value; draw(); }, 68)),
+          h('td', {}, h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { data.splice(i, 1); draw(); } }, '✕'))))));
+      const ivRows = data.map(r => ({ label: r.label, yi: log ? Math.log(r.est) : r.est, sei: K.seFromCI(r.lo, r.hi, conf, log) }));
+      const mr = K.metaIV(ivRows, { conf, log });
+      const charts = h('div', {}); let summary = null;
+      if (mr.ok) {
+        const fr = mr.studies.map(s => ({ label: s.label, est: s.est, lo: s.lo, hi: s.hi, weight: s.weightRandom }));
+        const pooled = { label: 'Pooled (random, DL)', est: mr.random.est, lo: mr.random.lo, hi: mr.random.hi };
+        charts.replaceChildren(figBox(V.forestPlot(fr, { log, measure: 'Effect', pooled, nullValue: log ? 1 : 0, title: `Random-effects meta-analysis (k = ${mr.k})` }), 'hub-meta-forest', 'Box size = study weight; diamond = pooled random-effects estimate.'),
+          figBox(V.funnel(mr.studies.map(s => ({ est: s.est, sei: s.sei })), pooled, { log }), 'hub-meta-funnel', 'Funnel plot — asymmetry can hint at small-study effects or publication bias.'));
+        summary = h('div', {}, resultsTable([{ name: 'Fixed effect', r: mr.fixed, nullVal: log ? 1 : 0, method: 'inverse-variance' }, { name: 'Random effects', r: mr.random, nullVal: log ? 1 : 0, method: 'DerSimonian–Laird' }], conf),
+          h('p', { class: 'meta' }, `Heterogeneity: I² = ${K.fmt(mr.I2, 0)}% (${mr.heterogeneity}), τ² = ${K.fmt(mr.tau2, 3)}, Q = ${K.fmt(mr.Q.stat)} (df ${mr.Q.df}, ${K.fmtP(mr.Q.p)}). With moderate-plus heterogeneity prefer the random-effects estimate.`));
+      } else summary = h('p', { class: 'warn' }, mr.error);
+      out.replaceChildren(intro, edit, h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { data.push({ label: 'New study', est: log ? 1 : 0, lo: log ? 0.8 : -0.2, hi: log ? 1.25 : 0.2, log }); draw(); } }, '+ Add study')), summary, charts);
+    };
+    const intro = h('p', { class: 'meta' }, 'Pooled across the selected studies that report a comparable effect, by inverse-variance meta-analysis (fixed + DerSimonian–Laird random effects). Edit, add or remove rows to explore. Ratio measures are pooled on the log scale. This is an exploratory pool, not a registered systematic review — the studies may measure different things.');
+    draw(); return out;
+  }
+
+  function panelDist() {
+    const samples = rows.map(r => parseSampleN(r.text)).filter(n => n && n >= 3 && n <= 5e6);
+    const pvals = rows.flatMap(r => parsePvals(r.text));
+    const years = rows.map(r => +r.s.year).filter(Boolean);
+    const dir = { reduction: 0, increase: 0, null: 0 };
+    for (const r of withEff) { const e = r.best; if (K.spansNull(e.lo, e.hi, e.log ? 1 : 0)) dir.null++; else if ((e.log && e.est < 1) || (!e.log && e.est < 0)) dir.reduction++; else dir.increase++; }
+    const stat = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const mean = a.reduce((x, y) => x + y, 0) / a.length; const med = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; const sd = Math.sqrt(a.reduce((x, y) => x + (y - mean) ** 2, 0) / a.length); return { n: a.length, mean, med, min: s[0], max: s.at(-1), sd }; };
+    const sS = stat(samples);
+    const figs = h('div', { class: 'statfigs' },
+      samples.length ? figBox(V.histogram(samples, { title: 'Sample sizes across studies', xlabel: 'Reported n' }), 'hub-samples', `${samples.length} studies state a sample size.`) : null,
+      pvals.length ? figBox(V.histogram(pvals, { title: 'Reported p-values', xlabel: 'p', color: '#3F567F' }), 'hub-pvals', `${pvals.length} p-values read from the abstracts.`) : null,
+      years.length ? figBox(V.histogram(years, { title: 'Publication years', xlabel: 'year', color: '#D174D2' }), 'hub-years', '') : null);
+    const descr = sS ? h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Measure'), h('th', { class: 'num' }, 'k'), h('th', { class: 'num' }, 'Mean'), h('th', { class: 'num' }, 'Median'), h('th', { class: 'num' }, 'Min'), h('th', { class: 'num' }, 'Max'), h('th', { class: 'num' }, 'SD'))),
+      h('tbody', {}, h('tr', {}, h('td', {}, 'Sample size (n)'), h('td', { class: 'num' }, sS.n), h('td', { class: 'num' }, K.fmt(sS.mean, 0)), h('td', { class: 'num' }, K.fmt(sS.med, 0)), h('td', { class: 'num' }, K.fmt(sS.min, 0)), h('td', { class: 'num' }, K.fmt(sS.max, 0)), h('td', { class: 'num' }, K.fmt(sS.sd, 0))))) : null;
+    return h('div', {}, h('p', { class: 'meta' }, 'The spread of what the selected studies report — sample sizes, p-values and years read from the abstracts, and the direction of each study’s effect. Read from text, so they cover only the studies that state them.'),
+      withEff.length ? h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `effect reduced / protective: ${dir.reduction}`), h('span', { class: 'chip' }, `effect increased: ${dir.increase}`), h('span', { class: 'chip warn' }, `CI crosses no-effect: ${dir.null}`)) : null,
+      descr, figs);
+  }
+
+  async function panelTalk(host) {
+    const { talkPanel } = await import('./talk.js');
+    const srcs = rows.filter(r => r.s.abstract).slice(0, 12).map(r => ({ title: r.s.title, journal: r.s.journal, year: r.s.year, doi: r.s.doi, text: (r.s.abstract || '').slice(0, 1800) }));
+    const summary = 'Combined analysis summary across the selected studies:\n' + (withEff.length ? withEff.slice(0, 12).map(r => `- ${(r.s.title || '').slice(0, 60)}: ${r.best.measure} = ${K.fmt(r.best.est)} (95% CI ${K.fmt(r.best.lo)}–${K.fmt(r.best.hi)})`).join('\n') : '- No effect-with-CI found in these abstracts.');
+    host.replaceChildren(talkPanel({ mode: 'review', key: 'hubstats:' + srcs.map(s => s.doi || s.title).join('|').slice(0, 200),
+      sources: srcs.length ? srcs : [{ title: 'Combined analysis', text: summary }],
+      title: 'Talk to the combined analysis', intro: 'Ask about the pooled numbers and the spread across these studies. The assistant answers only from these abstracts and the computed summary. Check every number against the papers.',
+      starters: ['Summarise what these studies show, like a systematic reviewer.', 'Which studies are the strongest and weakest, and why?', 'Is the pooled effect consistent across studies, or is there a lot of heterogeneity?', 'What are the main gaps and risks of bias here?'] }));
+  }
+
+  function render() {
+    if (tab === 'across') body.replaceChildren(panelAcross());
+    else if (tab === 'meta') body.replaceChildren(panelMeta());
+    else if (tab === 'dist') body.replaceChildren(panelDist());
+    else if (tab === 'talk') { body.replaceChildren(h('div', { class: 'meta' }, 'Loading…')); panelTalk(body); }
+  }
+  drawTabs(); render();
+  return h('div', { class: 'card statlab' },
+    h('div', { class: 'rhead' }, h('h3', {}, 'Combined statistical workbench'), confSeg),
+    h('p', { class: 'labnote' }, `Across the ${studies.length} selected studies. Every figure is each study’s own reported number (or one you enter), combined with named, standard formulas — nothing is invented. Edit any value to recompute. A tool for appraisal, not medical advice or the authors’ conclusions.`),
+    seg, body);
+}

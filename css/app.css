@@ -1899,3 +1899,16 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .analysiscard > summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .analysiscard > summary h3 { display: inline; margin: 0; }
 @media (max-width: 560px) { .statfig { padding: 6px; } .lab-tabs button { font-size: 12px; } }
+
+/* ---------- v4.7: hub combined workbench, deeper search, richer compare ---------- */
+.statfigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.hub-workbench { margin-top: 14px; }
+.hub-workbench > summary { cursor: pointer; font-weight: 600; padding: 4px 2px; list-style: none; }
+.hub-workbench > summary::-webkit-details-marker { display: none; }
+.hub-workbench > summary::before { content: '▸ '; color: var(--muted); }
+.hub-workbench[open] > summary::before { content: '▾ '; }
+.hub-workbench[open] > summary { margin-bottom: 8px; }
+.cmpcontrols { gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.cmpcontrols input[type="number"] { padding: 5px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; }
+.hubfilters .tiny, .meta.tiny, .row .tiny { font-size: 11px; }
+.hubsrc .tiny { font-size: 11px; }
