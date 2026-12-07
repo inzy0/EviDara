@@ -56,6 +56,17 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 })
   }
   throw last || new Error('No open-source AI engine is configured');
 }
+// Credits helpers: total for a user, and an AI quality check for a text contribution (0-3, strict, 0 = rubbish).
+async function creditTotal(env, userId) { return (await env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1').bind(userId).first()).n; }
+async function rateContribution(env, text, topic) {
+  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return 1;   // AI off: give the minimum for a genuine try
+  try {
+    const sys = 'You award learning credits on a research platform for healthcare and sports-science professionals. Judge ONLY whether the contribution below is a genuine, on-topic, substantive engagement with research — a real question, insight, synthesis, critique, explanation or discussion — not empty, generic, off-topic, test text or spam. Reply with ONLY compact JSON like {"score":2}. Scale: 0 = rubbish/empty/off-topic/spam; 1 = minimal but genuine; 2 = solid, specific and on-topic; 3 = rich, insightful and well-reasoned. Be strict and default low unless it clearly shows understanding.';
+    const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: (topic ? `Topic: ${topic}\n\n` : '') + 'Contribution:\n' + String(text).slice(0, 4000) }], max_tokens: 24, temperature: 0 });
+    const m = String(out?.response || '').match(/[0-3]/);
+    return m ? Math.min(3, Math.max(0, +m[0])) : 1;
+  } catch { return 1; }
+}
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 const toHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // Password hashing: PBKDF2-SHA256, 100k iterations, per-user random salt. Returns {hash, salt} as hex.
@@ -1026,6 +1037,15 @@ async function route(req, env, url, u, ctx) {
     if (had) await env.DB.prepare('DELETE FROM likes WHERE key = ?1 AND user_id = ?2').bind(key, u.id).run();
     else await env.DB.prepare('INSERT INTO likes (key, user_id, created_at) VALUES (?1, ?2, ?3)').bind(key, u.id, now()).run();
     const n = (await env.DB.prepare('SELECT COUNT(*) n FROM likes WHERE key = ?1').bind(key).first()).n;
+    // Human validation: when a member post others value reaches 5 likes, credit its author (once, not for self-likes).
+    if (!had && n >= 5 && key.startsWith('mp:')) {
+      try {
+        const post = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(key.slice(3)).first();
+        if (post && post.user_id && post.user_id !== u.id)
+          await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+            .bind(uid(), post.user_id, 'liked', key, 'A post the community valued', 2, JSON.stringify({ likes: n }), now()).run();
+      } catch { /* likes still succeed if the bonus can't be awarded */ }
+    }
     return { liked: !had, count: n };
   }
 
@@ -1327,11 +1347,12 @@ async function route(req, env, url, u, ctx) {
 
   // ---------- learning credits ----------
   if (p === '/credits' && M === 'POST') {
-    need(u); await rate(env, 'credit:' + u.id, 200);
+    need(u); await rate(env, 'credit:' + u.id, 300);
     const b = await body(40000);
-    const kind = ['listen', 'watch', 'study'].includes(b.kind) ? b.kind : null; if (!kind) fail(400, 'Unknown credit type');
+    const KINDS = ['listen', 'watch', 'study', 'read', 'discuss', 'contribute', 'research'];
+    const kind = KINDS.includes(b.kind) ? b.kind : null; if (!kind) fail(400, 'Unknown credit type');
     const key = clip(b.key, 200); if (!key) fail(400, 'Missing key');
-    if (!b.passed) fail(400, 'Answer the question correctly to earn the credit');
+    const day = now().slice(0, 10);
     let detail = { progress: Math.round(Number(b.progress) || 0), question: clip(b.question, 300) };
     let points = 1;
     if (kind === 'study') {
@@ -1343,11 +1364,28 @@ async function route(req, env, url, u, ctx) {
       if (papers.length < 2) fail(400, 'A study path needs at least two papers');
       detail = { ...detail, review, papers, overlap: Number(b.overlap) || 0 };
       points = papers.length + 2;
-    } else if ((Number(b.progress) || 0) < 80) fail(400, 'Listen to or watch at least 80% first');
+    } else if (kind === 'listen' || kind === 'watch') {
+      if (!b.passed) fail(400, 'Answer the question correctly to earn the credit');
+      if ((Number(b.progress) || 0) < 80) fail(400, 'Listen to or watch at least 80% first');
+    } else if (kind === 'read') {
+      if ((Number(b.progress) || 0) < 90) fail(400, 'Read the whole article first');
+      points = 2; detail = { progress: Math.round(Number(b.progress) || 0) };
+    } else if (kind === 'research') {
+      points = 2; detail = { topic: clip(b.topic, 200), studies: Number(b.studies) || 0 };
+    } else if (kind === 'discuss' || kind === 'contribute') {
+      // AI-validated: genuine, on-topic, substantive engagement earns 1-3; rubbish earns 0 (not an error).
+      const text = clip(b.text, 6000).trim();
+      if ((text.match(/\S+/g) || []).length < 12) fail(400, 'Too short to assess — add more of your own thinking.');
+      if (screenText(text)) fail(400, 'Remove patient-identifying details first');
+      if (await bump(env.DB, day, 'credit:ai:' + u.id, Number(env.CREDIT_AI_PER_DAY || 20)) === null) fail(429, "You have reached today's limit for validated contribution credits. It refreshes at 05:30 IST.");
+      const score = await rateContribution(env, text, clip(b.topic, 200));
+      if (score <= 0) return { awarded: 0, already: false, total: await creditTotal(env, u.id), reason: 'Not substantive enough yet — add specific, on-topic detail or a real question/insight.' };
+      points = score; detail = { topic: clip(b.topic, 200), words: (text.match(/\S+/g) || []).length, score };
+    }
     const r = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(uid(), u.id, kind, key, clip(b.title, 300), points, JSON.stringify(detail), now()).run();
-    const total = (await env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1').bind(u.id).first()).n;
-    return { awarded: r.meta?.changes ? points : 0, already: !r.meta?.changes, total };
+    const total = await creditTotal(env, u.id);
+    return { awarded: r.meta?.changes ? points : 0, already: !r.meta?.changes, total, points };
   }
   if (p === '/me/credits' && M === 'GET') {
     need(u);

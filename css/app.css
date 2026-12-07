@@ -1973,3 +1973,17 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .tb-preset b { font-size: 13px; display: block; } .tb-preset small { font-size: 11px; color: var(--muted); }
 .tb-preset.on { outline: 2px solid var(--accent); }
 .theme-opt { width: 100%; }
+
+/* ---------- v4.9: credits page ---------- */
+.creditsum { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.creditbig { display: grid; place-items: center; min-width: 120px; padding: 14px 20px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.creditbig b { font-size: 40px; line-height: 1; font-family: var(--font-display); }
+.creditbig span { font-size: 13px; color: var(--muted); }
+.creditways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.creditway { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.creditway .ico { flex: none; color: var(--accent); margin-top: 2px; }
+.creditway b { font-size: 14px; }
+.creditledger { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.creditledger li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface); }
+.creditledger li .ico { color: var(--accent); }
+.creditledger li .chip.ok { font-variant-numeric: tabular-nums; }

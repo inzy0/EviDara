@@ -326,6 +326,8 @@ export async function hubPage() {
     analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content), workbench);
     drawAI(sel);
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Credit a real research-hub analysis (once per topic).
+    { const topicKey = (q.value.trim() || topic).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 120); if (topicKey) import('./credits.js').then(C => C.awardCredit('research', 'hub:' + topicKey, { topic: q.value.trim() || 'selected studies', studies: sel.length })).catch(() => {}); }
   }
   function drawAI(sel) {
     const srcs = sel.filter(x => x.abstract).slice(0, 12).map(x => ({ ...x, text: x.abstract.slice(0, 1800) }));

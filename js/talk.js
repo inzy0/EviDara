@@ -83,6 +83,8 @@ export function talkPanel(opts) {
         meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper` });
     } catch (e) { history.pop(); toast(e.message); input.value = q; }
     persist(); busy = false; sendB.disabled = false; draw();
+    // Credit a substantive discussion once per conversation — the server AI-checks it is genuine, on-topic engagement.
+    { const userMsgs = history.filter(m => m.role === 'user'); if (userMsgs.length >= 2) import('./credits.js').then(C => C.awardCredit('discuss', 'talk:' + cid, { text: userMsgs.map(m => m.content).join('\n').slice(0, 4000), topic: (opts.subject || sources[0]?.title || title || '').slice(0, 160) })).catch(() => {}); }
   }
 
   // Turn the discussion into a member post others can comment on and build from.
@@ -108,7 +110,9 @@ export function talkPanel(opts) {
           const caption = `${titleIn.value.trim()}\n\n${body.value.trim()}`.slice(0, 2200);
           const tg = (tags.value.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)).concat(['evidara-ai']).slice(0, 8);
           const r = await api('/mposts', { method: 'POST', body: { kind: 'thought', caption, tags: tg, noPatients: true } });
-          import('./stats.js').then(S => S.track('feature', 'posted AI discussion')).catch(() => {}); toast('Posted. Members can now discuss it.'); close(); location.hash = `#mp/${r.id}`;
+          import('./stats.js').then(S => S.track('feature', 'posted AI discussion')).catch(() => {});
+          import('./credits.js').then(C => C.awardCredit('contribute', 'mp:' + r.id, { text: body.value.trim().slice(0, 4000), topic: titleIn.value.trim().slice(0, 160), title: titleIn.value.trim().slice(0, 120) })).catch(() => {});
+          toast('Posted. Members can now discuss it.'); close(); location.hash = `#mp/${r.id}`;
         } catch (e) { toast(e.message); }
       } }, 'Post'))));
     m.addEventListener('click', e => { if (e.target === m) close(); });

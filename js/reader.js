@@ -91,7 +91,7 @@ export function readerBar(doc, ctx) {
   const paras = () => [...doc.querySelectorAll('p, h2, h3, table, figure')];
   const fracNow = () => { const r = doc.getBoundingClientRect(); return r.height ? Math.min(1, Math.max(0, (innerHeight * 0.35 - r.top) / r.height)) : 0; };
   const paraNow = () => { const list = paras(); const y = innerHeight * 0.3; let i = 0; for (; i < list.length; i++) if (list[i].getBoundingClientRect().bottom > y) break; return Math.min(i, list.length - 1); };
-  let tSave = 0;
+  let tSave = 0, readAwarded = false;
   const onScroll = () => {
     if (!document.body.contains(doc)) return;
     const f = fracNow();
@@ -99,6 +99,8 @@ export function readerBar(doc, ctx) {
     pct.textContent = f > 0.01 ? `· ${Math.round(f * 100)}% read` : '';
     const now = Date.now();
     if (now - tSave > 1500 && ctx.key && f >= 0.02) { tSave = now; savePos(ctx.key, { frac: f, para: paraNow(), title: ctx.title || '', href: ctx.href || location.hash }); }
+    // Credit a full read once the reader reaches the end of the paper.
+    if (!readAwarded && f >= 0.9 && ctx.key) { readAwarded = true; import('./credits.js').then(C => C.awardCredit('read', ctx.key, { title: ctx.title || '', progress: Math.round(f * 100) })).catch(() => {}); }
   };
   document.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
