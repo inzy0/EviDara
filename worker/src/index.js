@@ -349,7 +349,7 @@ async function route(req, env, url, u, ctx) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, perplexity: !!env.PERPLEXITY_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // Admin custom covers: a server-wide cover image for a paper (by its key), shown in feeds, reels and the header.
   // Public read (small map, cached by the client). Writes need the 'moderate' admin permission.
@@ -1497,21 +1497,6 @@ async function route(req, env, url, u, ctx) {
         if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
-    }
-    // 1.5) Perplexity (optional, web-grounded): the owner's PERPLEXITY_API_KEY, or a key the reader supplies in the
-    // engine settings. NOT free — Perplexity bills per request; if it is unavailable the free engine answers instead.
-    if (!answer && b.engine === 'perplexity') {
-      const pk = clip(String(b.pplxKey || ''), 200).trim() || env.PERPLEXITY_API_KEY;
-      if (!pk) fail(400, 'Perplexity needs an API key. Add your own Perplexity key in the engine settings, or ask the owner to set one. Perplexity is a paid service with no free unlimited tier.');
-      try {
-        const pmodel = env.PERPLEXITY_MODEL || 'sonar';
-        const r = await fetch('https://api.perplexity.ai/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + pk, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: pmodel, messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 1800 : 1200, temperature: 0.2 }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(`${r.status} ${String(j?.error?.message || j?.error || '').slice(0, 160)}`);
-        answer = String(j?.choices?.[0]?.message?.content || '').trim();
-        if (answer) { model = `Perplexity ${pmodel} (web-grounded, paid key)`; engine = 'perplexity'; usage = { input_tokens: j.usage?.prompt_tokens || 0, output_tokens: j.usage?.completion_tokens || 0 }; }
-      } catch (e) { globalThis.__pplxLastError = String(e?.message || e); }
     }
     // 2) Free engine: Llama 3.3 70B on Cloudflare Workers AI
     if (!answer && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
