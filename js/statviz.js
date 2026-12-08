@@ -141,3 +141,63 @@ export function histogram(values, { title = '', bins = 0, xlabel = '', color } =
   if (xlabel) { x.fillText(xlabel, L + pw / 2, H - 10); }
   x.textAlign = 'left'; return c;
 }
+
+// Horizontal bar chart for categories. rows = [{label, value}]. Good for counts/means by group.
+export function barChart(rows, { title = '', unit = '', color, maxBars = 18 } = {}) {
+  const data = (rows || []).filter(r => Number.isFinite(+r.value)).slice(0, maxBars).map(r => ({ label: String(r.label), value: +r.value }));
+  const W = 560, rowH = 26, top = title ? 40 : 16, bottom = 16, H = top + Math.max(1, data.length) * rowH + bottom;
+  const { c, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  if (title) { x.fillStyle = P.ink; x.font = `700 14px ${vcss('--font-head') || 'system-ui, sans-serif'}`; x.fillText(title, 12, 20); }
+  if (!data.length) { x.fillStyle = P.mut; x.font = '12px system-ui, sans-serif'; x.fillText('No values to plot.', 12, top + 10); return c; }
+  const labelW = 170, plotL = labelW + 12, plotR = W - 54;
+  const max = Math.max(...data.map(r => Math.abs(r.value)), 1);
+  data.forEach((r, i) => {
+    const y = top + i * rowH + rowH / 2;
+    x.fillStyle = P.mut; x.font = '12px system-ui, sans-serif'; x.textAlign = 'right';
+    x.fillText(r.label.length > 24 ? r.label.slice(0, 23) + '…' : r.label, labelW, y);
+    const bw = (Math.abs(r.value) / max) * (plotR - plotL);
+    x.fillStyle = color || P.C; x.fillRect(plotL, y - 8, bw, 16);
+    x.fillStyle = P.ink; x.textAlign = 'left'; x.fillText(fmt(r.value, Math.abs(r.value) < 10 ? 2 : 0) + (unit ? ' ' + unit : ''), plotL + bw + 6, y);
+  });
+  x.textAlign = 'left'; return c;
+}
+
+// Line chart over an ordered numeric x (e.g. years). points = [{x, y}].
+export function lineChart(points, { title = '', xlabel = '', ylabel = '', color } = {}) {
+  const pts = (points || []).map(p => ({ x: +p.x, y: +p.y })).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a, b) => a.x - b.x);
+  const W = 520, H = 300; const { c, x, P } = canvas(W, H);
+  x.fillStyle = P.paper; x.fillRect(0, 0, W, H);
+  if (title) { x.fillStyle = P.ink; x.font = `700 14px ${vcss('--font-head') || 'system-ui, sans-serif'}`; x.fillText(title, 12, 18); }
+  if (pts.length < 2) { x.fillStyle = P.mut; x.font = '12px system-ui, sans-serif'; x.fillText('Not enough points to plot a line.', 12, 44); return c; }
+  const L = 46, R = 16, T = 34, B = 40, pw = W - L - R, ph = H - T - B;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const xlo = Math.min(...xs), xhi = Math.max(...xs), ylo = Math.min(0, ...ys), yhi = Math.max(...ys);
+  const sx = v => L + (v - xlo) / ((xhi - xlo) || 1) * pw, sy = v => T + ph - (v - ylo) / ((yhi - ylo) || 1) * ph;
+  x.strokeStyle = P.grid; x.beginPath(); x.moveTo(L, T); x.lineTo(L, T + ph); x.lineTo(L + pw, T + ph); x.stroke();
+  x.strokeStyle = color || P.A; x.lineWidth = 2; x.beginPath();
+  pts.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? x.lineTo(X, Y) : x.moveTo(X, Y); });
+  x.stroke(); x.fillStyle = color || P.A;
+  pts.forEach(p => { x.beginPath(); x.arc(sx(p.x), sy(p.y), 3, 0, 7); x.fill(); });
+  x.fillStyle = P.mut; x.font = '10px system-ui, sans-serif'; x.textAlign = 'center';
+  const step = Math.max(1, Math.ceil((xhi - xlo) / 8));
+  for (let v = xlo; v <= xhi; v += step) x.fillText(String(Math.round(v)), sx(v), T + ph + 14);
+  x.textAlign = 'right'; for (let i = 0; i <= 4; i++) { const v = ylo + (yhi - ylo) * i / 4; x.fillText(fmt(v, Math.abs(yhi) < 10 ? 1 : 0), L - 6, sy(v)); }
+  if (xlabel) { x.textAlign = 'center'; x.fillText(xlabel, L + pw / 2, H - 8); }
+  x.textAlign = 'left'; return c;
+}
+
+// Tiny inline sparkline. Returns a small canvas.
+export function sparkline(values, { w = 90, h = 24, color } = {}) {
+  const vals = (values || []).map(Number).filter(Number.isFinite);
+  const { c, x, P } = canvas(w, h);
+  x.clearRect(0, 0, w, h);
+  if (vals.length < 2) return c;
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  x.strokeStyle = color || P.C; x.lineWidth = 1.5; x.beginPath();
+  vals.forEach((v, i) => { const X = 2 + i / (vals.length - 1) * (w - 4), Y = h - 2 - (v - lo) / span * (h - 4); i ? x.lineTo(X, Y) : x.moveTo(X, Y); });
+  x.stroke();
+  const lastX = w - 2, lastY = h - 2 - (vals.at(-1) - lo) / span * (h - 4);
+  x.fillStyle = color || P.C; x.beginPath(); x.arc(lastX, lastY, 2, 0, 7); x.fill();
+  return c;
+}

@@ -2060,3 +2060,20 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .bgspin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); border-top-color: var(--accent); animation: bgspin .8s linear infinite; }
 @keyframes bgspin { to { transform: rotate(360deg); } }
 @media (max-width: 760px) { .bgdone, .bgbar { bottom: 150px; } }
+
+/* ===== v5.4 Explore variables: pivot, evidence map, practical read ===== */
+.labvars { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.labvar { display: grid; gap: 3px; }
+.labvar .meta { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.labvarsep { align-self: center; font-weight: 700; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); padding-left: 12px; }
+.labh4 { margin: 18px 0 6px; font-size: 15px; }
+.stattable.pivot td:first-child, .stattable.pivot th:first-child { text-align: left; }
+.stattable.pivot canvas { vertical-align: middle; }
+.evmap { display: grid; gap: 6px; margin: 6px 0; }
+.evtier { display: grid; grid-template-columns: 220px 1fr 40px; align-items: center; gap: 10px; }
+.evtier .evname { font-size: 13px; font-weight: 600; opacity: calc(1 - var(--rank, 0) * 0.07); }
+.evbarwrap { background: var(--surface-2); border-radius: 6px; overflow: hidden; height: 20px; }
+.evbar { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent))); min-width: 3px; }
+.evtier .evn { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.labdisc { margin: 4px 0 10px; padding-left: 18px; display: grid; gap: 4px; }
+@media (max-width: 760px) { .evtier { grid-template-columns: 130px 1fr 34px; } .evtier .evname { font-size: 12px; } }

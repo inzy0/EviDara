@@ -311,13 +311,15 @@ export function combinedLab(studies) {
   const rows = (studies || []).map(s => { const text = `${s.title}. ${s.abstract || ''}`; const eff = X.extractEffects(text); return { s, text, eff, best: eff[0] || null }; });
   const withEff = rows.filter(r => r.best);
   const body = h('div', { class: 'lab-body' });
-  const TABS = [['across', 'Effects across studies'], ['meta', 'Pooled meta-analysis'], ['dist', 'Distributions'], ['talk', 'Talk to the analysis']];
+  const TABS = [['across', 'Effects across studies'], ['explore', 'Explore variables'], ['meta', 'Pooled meta-analysis'], ['dist', 'Distributions'], ['talk', 'Talk to the analysis']];
   let tab = 'across';
   const seg = h('div', { class: 'seg wrap lab-tabs', role: 'tablist' });
   const confSeg = h('div', { class: 'seg small', title: 'Confidence level for every interval' }, ...CONF.map(([v, l]) => h('button', { type: 'button', class: v === conf ? 'on' : '', onclick: () => { conf = v; localStorage.setItem('evd:statConf', v); drawConf(); render(); } }, l)));
   const drawTabs = () => seg.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', role: 'tab', class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); render(); } }, l)));
   const drawConf = () => confSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', CONF[i][0] === conf));
   const bestRows = () => withEff.map(r => ({ label: (r.s.title || 'Study').slice(0, 38), est: r.best.est, lo: r.best.lo, hi: r.best.hi, log: r.best.log, measure: r.best.measure }));
+  const median = a => { const s = [...a].filter(Number.isFinite).sort((x, y) => x - y); if (!s.length) return null; return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  const designCountsOf = frows => { const m = new Map(); for (const r of frows) { const d = r.s.design || 'Unknown'; m.set(d, (m.get(d) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
 
   function panelAcross() {
     if (!withEff.length) return h('p', { class: 'meta' }, 'None of the selected studies reported an effect estimate with a 95% confidence interval in its abstract. Use the Distributions tab for sample sizes and reported p-values, or open an individual study for its own workbench.');
@@ -387,8 +389,112 @@ export function combinedLab(studies) {
       starters: ['Summarise what these studies show, like a systematic reviewer.', 'Which studies are the strongest and weakest, and why?', 'Is the pooled effect consistent across studies, or is there a lot of heterogeneity?', 'What are the main gaps and risks of bias here?'] }));
   }
 
+  // ---- Explore variables: pick an independent (group-by) and a dependent (measure) variable; pivot, chart, sparkline,
+  // an evidence map and a plain-language read — all from the studies' own reported values.
+  const IVS = [['design', 'Study design'], ['year', 'Publication year'], ['journal', 'Journal'], ['source', 'Database / source'], ['peer', 'Peer-reviewed / preprint'], ['direction', 'Effect direction']];
+  const DVS = [['count', 'Number of studies'], ['sample', 'Sample size (n)'], ['effect', 'Reported effect estimate'], ['year', 'Publication year'], ['cites', 'Citations'], ['pval', 'Reported p-value (lowest)']];
+  const AGGS = [['mean', 'Mean'], ['median', 'Median'], ['sum', 'Sum'], ['min', 'Min'], ['max', 'Max']];
+  const EV_TIERS = [['Systematic review / meta-analysis', /meta-?analysis|systematic/i], ['Randomised controlled trial', /random/i], ['Clinical trial', /trial/i], ['Observational study', /observational|cohort|case.?control|cross.?section|registry/i], ['Guideline', /guideline|consensus/i], ['Review', /review/i], ['Case report', /case report|case series/i]];
+  function evidenceMap(frows) {
+    const counts = new Map([...EV_TIERS.map(t => [t[0], 0]), ['Preprint', 0], ['Other', 0]]);
+    for (const r of frows) {
+      if (r.s.preprint) { counts.set('Preprint', counts.get('Preprint') + 1); continue; }
+      const d = r.s.design || ''; let placed = false;
+      for (const [name, re] of EV_TIERS) { if (re.test(d)) { counts.set(name, counts.get(name) + 1); placed = true; break; } }
+      if (!placed) counts.set('Other', counts.get('Other') + 1);
+    }
+    const shown = [...counts].filter(([, n]) => n); const max = Math.max(1, ...shown.map(([, n]) => n));
+    if (!shown.length) return h('p', { class: 'meta' }, 'No studies to map.');
+    return h('div', { class: 'evmap' }, ...shown.map(([name, n], i) => h('div', { class: 'evtier', style: `--rank:${i}` },
+      h('span', { class: 'evname' }, name), h('span', { class: 'evbarwrap' }, h('span', { class: 'evbar', style: `width:${Math.round(n / max * 100)}%` })), h('span', { class: 'evn' }, String(n)))));
+  }
+  function practical(frows) {
+    const n = frows.length;
+    const samples = frows.map(r => parseSampleN(r.text)).filter(x => x && x >= 3);
+    const years = frows.map(r => +r.s.year).filter(Boolean);
+    const we = frows.filter(r => r.best); const crosses = we.filter(r => K.spansNull(r.best.lo, r.best.hi, r.best.log ? 1 : 0)).length;
+    const dcs = designCountsOf(frows);
+    const tierPresent = EV_TIERS.find(([, re]) => frows.some(r => !r.s.preprint && re.test(r.s.design || '')));
+    const bullets = [];
+    bullets.push(`${n} stud${n === 1 ? 'y' : 'ies'} in this selection${years.length ? `, published ${Math.min(...years)}–${Math.max(...years)}` : ''}.`);
+    if (dcs.length) bullets.push(`Designs: ${dcs.slice(0, 4).map(([d, c]) => `${d} (${c})`).join(', ')}${dcs.length > 4 ? ', …' : ''}.`);
+    if (samples.length) bullets.push(`Sample size: median ${K.fmt(median(samples), 0)} (range ${K.fmt(Math.min(...samples), 0)}–${K.fmt(Math.max(...samples), 0)}) across the ${samples.length} studies that state n.`);
+    if (we.length) bullets.push(`${we.length} report an effect with a confidence interval; ${crosses} of those cross the no-effect line.`);
+    const practice = [`Strongest evidence tier present: ${tierPresent ? tierPresent[0] : (frows.some(r => r.s.preprint) ? 'Preprints only' : 'Other / unclassified')}.`];
+    const caveats = [];
+    if (samples.length && samples.filter(x => x < 100).length / samples.length > 0.5) caveats.push('many samples are small (under 100)');
+    if (we.length && crosses / we.length > 0.4) caveats.push('a large share of effects are not statistically clear (CIs cross no effect)');
+    const preN = frows.filter(r => r.s.preprint).length; if (preN) caveats.push(`${preN} ${preN === 1 ? 'is a preprint' : 'are preprints'} (not yet peer reviewed)`);
+    if (new Set(we.map(r => r.best.measure)).size > 1) caveats.push('effect measures differ between studies, so compare and pool with care');
+    if (caveats.length) practice.push(`Before acting on this: ${caveats.join('; ')}.`);
+    return h('div', {}, h('ul', { class: 'labdisc' }, ...bullets.map(b => h('li', {}, b))),
+      h('div', { class: 'note' }, h('b', {}, 'For practical implementation: '), practice.join(' ')),
+      h('p', { class: 'meta' }, 'A descriptive summary from the selection’s own data — not a clinical recommendation or the authors’ conclusions.'));
+  }
+  function panelExplore() {
+    let iv = localStorage.getItem('evd:labIV') || 'design', dv = localStorage.getItem('evd:labDV') || 'count', agg = localStorage.getItem('evd:labAgg') || 'mean';
+    let fDesign = '', fYearFrom = '', fPre = false;
+    const ivVal = r => { const s = r.s;
+      if (iv === 'design') return s.design || 'Unknown design';
+      if (iv === 'year') return s.year ? String(s.year) : 'Unknown year';
+      if (iv === 'journal') return (s.journal || 'Unknown').slice(0, 40);
+      if (iv === 'source') return (Array.isArray(s.dbs) && s.dbs[0]) || s.source || 'Unknown';
+      if (iv === 'peer') return s.preprint ? 'Preprint' : 'Peer-reviewed';
+      if (iv === 'direction') { const e = r.best; if (!e) return 'No effect reported'; if (K.spansNull(e.lo, e.hi, e.log ? 1 : 0)) return 'Crosses no-effect'; return ((e.log && e.est < 1) || (!e.log && e.est < 0)) ? 'Reduction / protective' : 'Increase'; }
+      return 'All'; };
+    const dvVal = r => { const s = r.s;
+      if (dv === 'count') return 1;
+      if (dv === 'sample') return parseSampleN(r.text);
+      if (dv === 'effect') return r.best ? r.best.est : null;
+      if (dv === 'year') return +s.year || null;
+      if (dv === 'cites') { const c = s.citedBy ?? s.cites; return Number.isFinite(+c) ? +c : null; }
+      if (dv === 'pval') { const ps = parsePvals(r.text); return ps.length ? Math.min(...ps) : null; }
+      return null; };
+    const aggregate = arr => { const a = arr.filter(Number.isFinite); if (!a.length) return null;
+      if (agg === 'sum') return a.reduce((x, y) => x + y, 0); if (agg === 'min') return Math.min(...a); if (agg === 'max') return Math.max(...a);
+      if (agg === 'median') return median(a); return a.reduce((x, y) => x + y, 0) / a.length; };
+    const out = h('div', {});
+    const draw = () => {
+      const frows = rows.filter(r => (!fDesign || r.s.design === fDesign) && (!fYearFrom || (+r.s.year || 0) >= +fYearFrom) && !(fPre && r.s.preprint));
+      const groups = new Map();
+      for (const r of frows) { const g = ivVal(r); if (!groups.has(g)) groups.set(g, { n: 0, vals: [], years: [] }); const G = groups.get(g); G.n++; const v = dvVal(r); if (Number.isFinite(v)) G.vals.push(v); if (+r.s.year) G.years.push(+r.s.year); }
+      let entries = [...groups.entries()].map(([g, G]) => ({ g, n: G.n, value: dv === 'count' ? G.n : aggregate(G.vals), years: G.years }));
+      entries = iv === 'year' ? entries.sort((a, b) => (+a.g || 0) - (+b.g || 0)) : entries.sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
+      const dvLabel = (DVS.find(d => d[0] === dv) || [])[1], dvIsCount = dv === 'count';
+      const measureCol = dvIsCount ? 'Studies' : `${(AGGS.find(a => a[0] === agg) || [])[1]} ${dvLabel.toLowerCase()}`;
+      const ivLabel = (IVS.find(i => i[0] === iv) || [])[1];
+      const yearsAll = [...new Set(frows.map(r => +r.s.year).filter(Boolean))].sort();
+      const table = h('table', { class: 'stattable pivot' }, h('thead', {}, h('tr', {}, h('th', {}, ivLabel), h('th', { class: 'num' }, 'Studies'), dvIsCount ? null : h('th', { class: 'num' }, measureCol), h('th', {}, 'Trend by year'))),
+        h('tbody', {}, ...(entries.length ? entries.map(e => { const counts = yearsAll.map(y => e.years.filter(yy => yy === y).length);
+          return h('tr', {}, h('td', {}, e.g), h('td', { class: 'num' }, e.n), dvIsCount ? null : h('td', { class: 'num' }, e.value == null ? '—' : K.fmt(e.value, Math.abs(e.value) < 10 ? 2 : 0)),
+            h('td', {}, counts.some(c => c) && counts.length > 1 ? V.sparkline(counts) : h('span', { class: 'meta' }, '—'))); }) : [h('tr', {}, h('td', { colspan: 4 }, h('span', { class: 'meta' }, 'No studies match the filters.')))])));
+      const chartRows = entries.filter(e => e.value != null).map(e => ({ label: e.g, value: e.value }));
+      let chart = null;
+      if (iv === 'year' && chartRows.length >= 2) chart = figBox(V.lineChart(chartRows.map(e => ({ x: +e.label, y: e.value })), { title: `${measureCol} by year`, xlabel: 'year' }), 'lab-explore-line', 'Recommended: a line chart for a measure over time.');
+      else if (chartRows.length) chart = figBox(V.barChart(chartRows, { title: `${measureCol} by ${ivLabel.toLowerCase()}` }), 'lab-explore-bar', 'Recommended: a bar chart to compare a measure across categories.');
+      out.replaceChildren(controls, table, chart,
+        h('h4', { class: 'labh4' }, 'Evidence map'), h('p', { class: 'meta' }, 'The selection placed on the usual evidence hierarchy (by each study’s reported design).'), evidenceMap(frows),
+        h('h4', { class: 'labh4' }, 'What this selection shows, and for practice'), practical(frows));
+    };
+    const sel = (opts, cur, on) => { const s = h('select', { class: 'btn small ghost' }, ...opts.map(o => h('option', { value: o[0], selected: o[0] === cur }, o[1]))); s.addEventListener('change', () => on(s.value)); return s; };
+    const aggWrap = h('label', { class: 'labvar', hidden: dv === 'count' }, h('span', { class: 'meta' }, 'Aggregate'), sel(AGGS, agg, v => { agg = v; localStorage.setItem('evd:labAgg', v); draw(); }));
+    const dvSel = sel(DVS, dv, v => { dv = v; localStorage.setItem('evd:labDV', v); aggWrap.hidden = v === 'count'; draw(); });
+    const fDesignSel = h('select', { class: 'btn small ghost' }, h('option', { value: '' }, 'All designs'), ...[...new Set(rows.map(r => r.s.design).filter(Boolean))].map(d => h('option', { value: d }, d)));
+    fDesignSel.addEventListener('change', () => { fDesign = fDesignSel.value; draw(); });
+    const fYearSel = h('select', { class: 'btn small ghost' }, h('option', { value: '' }, 'Any year'), ...[...new Set(rows.map(r => +r.s.year).filter(Boolean))].sort((a, b) => b - a).map(y => h('option', { value: y }, `${y}+`)));
+    fYearSel.addEventListener('change', () => { fYearFrom = fYearSel.value; draw(); });
+    const preCb = h('input', { type: 'checkbox' }); preCb.addEventListener('change', () => { fPre = preCb.checked; draw(); });
+    const controls = h('div', { class: 'labvars' },
+      h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Independent variable (group by)'), sel(IVS, iv, v => { iv = v; localStorage.setItem('evd:labIV', v); draw(); })),
+      h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Dependent variable (measure)'), dvSel), aggWrap,
+      h('span', { class: 'labvarsep' }, 'Filters'), fDesignSel, fYearSel, h('label', { class: 'row tiny' }, preCb, ' Hide preprints'));
+    draw();
+    return h('div', {}, h('p', { class: 'meta' }, 'Pull any two variables together: choose what to group by (independent) and what to measure (dependent), then read the pivot table, a recommended chart, per-group year sparklines, an evidence map and a plain-language summary. Every value is read from the studies themselves — nothing is invented.'), out);
+  }
+
   function render() {
     if (tab === 'across') body.replaceChildren(panelAcross());
+    else if (tab === 'explore') body.replaceChildren(panelExplore());
     else if (tab === 'meta') body.replaceChildren(panelMeta());
     else if (tab === 'dist') body.replaceChildren(panelDist());
     else if (tab === 'talk') { body.replaceChildren(h('div', { class: 'meta' }, 'Loading…')); panelTalk(body); }
