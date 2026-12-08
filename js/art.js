@@ -1,13 +1,14 @@
 // Article page: every article opens inside Evidara first, in our format, then links to the full text.
 // Items found anywhere (feeds, hub, search-all) are kept in memory/sessionStorage by id so the page can render
 // them; DOIs are enriched from OpenAlex (abstract, citations, topics, related work, legal free copy, PMCID).
-import { h, toast, copyText, download } from './util.js';
+import { h, toast, copyText, download, splitSentences } from './util.js';
 import { STYLES as CITE, recordFromNames } from './cite.js';
 import { icon } from './icons.js';
 import { coverDataUrl, adminCover, ensureAdminCovers } from './imagegen.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { deepRead, termsIn } from './deepread.js';
 import { conclusionReel } from './reels.js';
+import { finishReadingCard } from './learning.js';
 import { checks, score, reuse } from './verify.js';
 import { toggleLike, likes, saveToLibrary, share, refreshLikeCounts } from './feed.js';
 import { openSpotlight } from './spotlight.js';
@@ -414,6 +415,10 @@ export async function articlePage([id]) {
   view.replaceChildren(h('div', { class: 'cols paper' }, h('div', { class: 'center wide' }, header, tabBody), rail));
   drawRail();
   import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); if (tab === 'overview') showTab('overview'); }).catch(() => {});
+  try {
+    body.append(finishReadingCard({ key: it.id, title: it.title, design: it.design, href: location.hash.split('?')[0],
+      getSentences: () => splitSentences([it.abstract, ...(((typeof FT !== 'undefined' && FT) ? FT.sections : []) || []).map(x => x.text)].filter(Boolean).join(' ')) }));
+  } catch {}
   showTab('overview');
   draw();
 }

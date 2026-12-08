@@ -1368,8 +1368,15 @@ async function route(req, env, url, u, ctx) {
       if (!b.passed) fail(400, 'Answer the question correctly to earn the credit');
       if ((Number(b.progress) || 0) < 80) fail(400, 'Listen to or watch at least 80% first');
     } else if (kind === 'read') {
-      if ((Number(b.progress) || 0) < 90) fail(400, 'Read the whole article first');
-      points = 2; detail = { progress: Math.round(Number(b.progress) || 0) };
+      const total = Number(b.total) || 0, correct = Number(b.correct) || 0;
+      if (total >= 3) {
+        // Comprehension check built from the paper's own text: 70%+ earns the reading credit.
+        if (!b.passed || correct / total < 0.7) fail(400, 'Score at least 70% on the comprehension check to earn the credit');
+        points = 2; detail = { progress: 100, correct, total };
+      } else {
+        if ((Number(b.progress) || 0) < 90) fail(400, 'Read the whole article first');
+        points = 2; detail = { progress: Math.round(Number(b.progress) || 0) };
+      }
     } else if (kind === 'research') {
       points = 2; detail = { topic: clip(b.topic, 200), studies: Number(b.studies) || 0 };
     } else if (kind === 'discuss' || kind === 'contribute') {

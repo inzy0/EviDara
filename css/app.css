@@ -2038,3 +2038,11 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .treeself { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 3px 0; }
 .treecmt { padding-left: 18px; margin: 0 0 4px; }
 .treekids { margin-left: 10px; padding-left: 14px; border-left: 2px solid var(--line); margin-top: 2px; }
+
+/* ===== v5.2 Finish-reading comprehension check ===== */
+.finishread { margin: 16px 0; border: 1px solid var(--line); }
+.finishread.ready { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.quizdone { text-align: center; display: grid; gap: 10px; padding: 8px 0; }
+.quizscore { font-size: 40px; font-weight: 800; justify-self: center; width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; }
+.quizscore.ok { background: color-mix(in srgb, var(--ok) 22%, var(--surface)); color: var(--ok); }
+.quizscore.no { background: color-mix(in srgb, var(--bad) 18%, var(--surface)); color: var(--bad); }

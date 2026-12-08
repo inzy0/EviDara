@@ -99,8 +99,9 @@ export function readerBar(doc, ctx) {
     pct.textContent = f > 0.01 ? `· ${Math.round(f * 100)}% read` : '';
     const now = Date.now();
     if (now - tSave > 1500 && ctx.key && f >= 0.02) { tSave = now; savePos(ctx.key, { frac: f, para: paraNow(), title: ctx.title || '', href: ctx.href || location.hash }); }
-    // Credit a full read once the reader reaches the end of the paper.
-    if (!readAwarded && f >= 0.9 && ctx.key) { readAwarded = true; import('./credits.js').then(C => C.awardCredit('read', ctx.key, { title: ctx.title || '', progress: Math.round(f * 100) })).catch(() => {}); }
+    // Reaching the end reveals the "Finish reading" comprehension check (wired by the reader page); the reading
+    // credit is earned by passing that check (70%+), not by scrolling. We just flag arrival at the end here.
+    if (!readAwarded && f >= 0.9 && ctx.key) { readAwarded = true; document.querySelector('.finishread')?.classList.add('ready'); }
   };
   document.addEventListener('scroll', onScroll, { passive: true, capture: true });
 

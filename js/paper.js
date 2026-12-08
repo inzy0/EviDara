@@ -7,7 +7,7 @@ import { STYLES as CITE } from './cite.js';
 import { figImg, pdfUrl, figCandidates } from './figures.js';
 import { videoPlayer, paperSlides } from './vplayer.js';
 import { idb } from './idb.js';
-import { completed } from './learning.js';
+import { completed, finishReadingCard } from './learning.js';
 import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
@@ -372,6 +372,10 @@ function read(box, ctx) {
   box.append(h('div', { class: 'readwrap' }, toc, doc));
   import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: keyOf(a), title: a.title, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
   import('./notes.js').then(N => doc.prepend(N.enableNotes(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi }))).catch(() => {});
+  try {
+    box.append(finishReadingCard({ key: keyOf(a), title: a.title, design: studyDesign(a), href: `#paper/${encodeURIComponent(keyOf(a))}/read`,
+      getSentences: () => [...ctx.abs, ...(ctx.full?.sections || [])].flatMap(s => splitSentences(s.text)) }));
+  } catch {}
 }
 
 // ---------- Talk to this study (whole paper when the full text is available) ----------

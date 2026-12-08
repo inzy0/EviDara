@@ -47,6 +47,113 @@ export function makeQuestion({ key, title, design, sentences }) {
   return null;
 }
 
+// Several distinct questions from the paper itself (number-cloze, word-cloze, then study design). No AI.
+export function makeQuiz({ key, title, design, sentences }, n = 5) {
+  const seed = hash(key + title);
+  const sents = (sentences || []).filter(t => t && t.length > 50 && t.length < 320);
+  const qs = []; const usedSent = new Set();
+  const numRe = /\b\d+(?:\.\d+)?\s?%?/g;
+  const allNums = [...new Set(sents.flatMap(t => t.match(numRe) || []).map(x => x.trim()).filter(x => !/^(19|20)\d\d$/.test(x) && x.length <= 7))];
+  if (allNums.length >= 4) {
+    const withNum = shuffle(sents.filter(t => (t.match(numRe) || []).some(x => allNums.includes(x.trim()) && !/^(19|20)\d\d$/.test(x.trim()))), seed);
+    for (const s of withNum) {
+      if (qs.length >= n) break; if (usedSent.has(s)) continue;
+      const ans = (s.match(numRe) || []).map(x => x.trim()).find(x => allNums.includes(x)); if (!ans) continue;
+      const distract = shuffle(allNums.filter(x => x !== ans), seed + qs.length).slice(0, 3); if (distract.length < 3) continue;
+      usedSent.add(s);
+      qs.push({ type: 'cloze', prompt: 'Fill the blank, from the study:', text: blank(s, ans), options: shuffle([ans, ...distract], seed + qs.length + 1), answer: ans, source: s });
+    }
+  }
+  const words = [...new Set(sents.flatMap(t => t.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).map(w => w.toLowerCase()).filter(w => !STOP.has(w)))];
+  if (words.length >= 6) {
+    const withWord = shuffle(sents.filter(t => (t.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).some(w => words.includes(w.toLowerCase()))), seed + 99);
+    for (const s of withWord) {
+      if (qs.length >= n) break; if (usedSent.has(s)) continue;
+      const cand = (s.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).filter(w => words.includes(w.toLowerCase())); if (!cand.length) continue;
+      const ansRaw = cand[(seed + qs.length) % cand.length]; const ans = ansRaw.toLowerCase();
+      const distract = shuffle(words.filter(w => w !== ans), seed + qs.length).slice(0, 3); if (distract.length < 3) continue;
+      usedSent.add(s);
+      qs.push({ type: 'cloze', prompt: 'Fill the blank, from the study:', text: blank(s, ansRaw), options: shuffle([ans, ...distract], seed + qs.length + 2), answer: ans, source: s });
+    }
+  }
+  if (qs.length < n && design && DESIGNS.includes(design)) {
+    qs.push({ type: 'design', prompt: 'What kind of study was this?', text: title, options: shuffle([design, ...shuffle(DESIGNS.filter(d => d !== design), seed).slice(0, 3)], seed + 3), answer: design, source: `Publication type: ${design}` });
+  }
+  return qs.slice(0, n);
+}
+
+// Run a multi-question comprehension check; resolves { correct, total, passed }. Default pass mark 70%.
+export function runQuiz(questions, { title, pass = 0.7 } = {}) {
+  return new Promise(resolve => {
+    let i = 0, correct = 0, done = false;
+    const close = () => { if (done) return; done = true; m.classList.add('out'); setTimeout(() => m.remove(), 250); resolve({ correct, total: questions.length, passed: questions.length ? correct / questions.length >= pass : false }); };
+    const prog = h('div', { class: 'meta' }); const body = h('div', {});
+    const render = () => {
+      if (i >= questions.length) {
+        const ratio = questions.length ? correct / questions.length : 0; const passed = ratio >= pass; prog.textContent = '';
+        body.replaceChildren(h('div', { class: 'quizdone' }, h('div', { class: 'quizscore ' + (passed ? 'ok' : 'no') }, `${correct}/${questions.length}`),
+          h('p', {}, passed ? `${Math.round(ratio * 100)}% — you’ve shown you took it in.` : `${Math.round(ratio * 100)}%. You need 70% to earn the credit. Re-read and try the check again.`),
+          h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', type: 'button', onclick: close }, passed ? 'Claim credit' : 'Close'))));
+        return;
+      }
+      const q = questions[i]; prog.textContent = `Question ${i + 1} of ${questions.length}`;
+      const fb = h('div', { class: 'qfb' });
+      const opts = h('div', { class: 'qopts' }, ...q.options.map(o => h('button', { type: 'button', class: 'qopt', onclick: e => {
+        if (fb.textContent || fb.children.length) return;
+        const ok = String(o).toLowerCase() === String(q.answer).toLowerCase(); if (ok) correct++;
+        opts.querySelectorAll('button').forEach(b => { b.disabled = true; if (b.textContent.toLowerCase() === String(q.answer).toLowerCase()) b.classList.add('right'); });
+        if (!ok) e.currentTarget.classList.add('wrong');
+        fb.replaceChildren(h('b', {}, ok ? '✓ Correct' : '✗ Not quite'), h('p', { class: 'meta' }, 'From the study: ', h('i', {}, q.source)),
+          h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', type: 'button', onclick: () => { i++; render(); } }, i + 1 < questions.length ? 'Next question' : 'See my score')));
+      } }, o)));
+      body.replaceChildren(h('p', { class: 'meta' }, q.prompt), h('p', { class: 'qtext' }, q.text), opts, fb);
+    };
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Comprehension check' },
+      h('div', { class: 'modal-card glass quiz' }, h('div', { class: 'kicker' }, 'FINISH READING · COMPREHENSION CHECK'), h('h2', {}, title ? title.slice(0, 110) : 'Comprehension check'),
+        prog, body, h('div', { class: 'row', style: 'justify-content:space-between;margin-top:10px' }, h('span', { class: 'meta' }, 'Built from the study’s own text · no AI · 70% to earn the credit'), h('button', { class: 'linkbtn', type: 'button', onclick: close }, 'Close'))));
+    document.body.append(m); render();
+  });
+}
+
+// Finish-reading flow: build a quiz from the study, run it, and award the reading credit on a pass (70%+).
+export async function finishReading({ key, title, design, sentences, href }) {
+  const qs = makeQuiz({ key, title, design, sentences }, 5);
+  if (qs.length >= 3) {
+    const res = await runQuiz(qs, { title });
+    if (res.passed) await award({ kind: 'read', key, title, href, progress: 100, question: `comprehension ${res.correct}/${res.total}`, correct: res.correct, total: res.total });
+    else toast(`You scored ${res.correct}/${res.total}. Reach 70% to earn the credit — re-read and try the check again.`);
+    return res;
+  }
+  const q = qs[0] || makeQuestion({ key, title, design, sentences });
+  if (!q) { toast('Not enough text in this study to build a check.'); return null; }
+  const ok = await askQuestion(q, { title, reward: 'reading credit' });
+  if (ok) { await award({ kind: 'read', key, title, href, progress: 100, question: q.text }); return { correct: 1, total: 1, passed: true }; }
+  toast('Give it another read and try the check again.');
+  return { correct: 0, total: 1, passed: false };
+}
+
+// A card shown at the end of the reader: take the comprehension check to earn the reading credit.
+// getSentences() is called at click time so full text that loads later is included.
+export function finishReadingCard({ key, title, design, getSentences, href }) {
+  const card = h('div', { class: 'card finishread' });
+  const credited = () => store.get('credits', []).some(c => c.kind === 'read' && c.key === key);
+  const draw = () => {
+    const already = credited();
+    card.replaceChildren(
+      h('div', { class: 'rhead' }, h('h3', {}, already ? 'You’ve completed this study' : 'Finished reading?'), already ? h('span', { class: 'chip ok' }, '✓ Credit earned') : null),
+      h('p', { class: 'meta' }, already
+        ? 'You passed the comprehension check for this study. Credits are an Evidara learning record, not accredited CME/CPD.'
+        : 'Take a quick comprehension check built from the study’s own text. Score 70% or more to earn your reading credit — no AI writes the questions.'),
+      already ? null : h('button', { class: 'btn', type: 'button', onclick: async () => {
+        const sentences = (typeof getSentences === 'function' ? getSentences() : []).filter(Boolean);
+        const res = await finishReading({ key, title, design, sentences, href });
+        if (res && res.passed) draw();
+      } }, 'Finish reading & take the check'));
+  };
+  draw();
+  return card;
+}
+
 // One question; resolves true/false. One attempt.
 export function askQuestion(q, { title, reward = 'Evidara learning credit' } = {}) {
   return new Promise(resolve => {
@@ -77,11 +184,11 @@ export function addHistory(item) {
   store.set('history', list.slice(0, 300));
 }
 export const history = () => store.get('history', []);
-export async function award({ kind, key, title, progress = 100, question = '', review, papers, overlap }) {
+export async function award({ kind, key, title, progress = 100, question = '', review, papers, overlap, correct, total, href }) {
   const local = store.get('credits', []);
   const already = local.some(c => c.kind === kind && c.key === key);
   if (online() && user()) {
-    try { const r = await api('/credits', { method: 'POST', body: { kind, key, title, progress, question, passed: true, review, papers, overlap } });
+    try { const r = await api('/credits', { method: 'POST', body: { kind, key, title, progress, question, passed: true, review, papers, overlap, correct, total } });
       if (!already) { local.unshift({ kind, key, title, points: r.awarded || 1, at: new Date().toISOString() }); store.set('credits', local.slice(0, 500)); }
       toast(r.already ? 'Already credited for this one' : `+${r.awarded} Evidara credit${r.awarded > 1 ? 's' : ''} · total ${r.total}`); return r; } catch (e) { toast(e.message); return null; }
   }
