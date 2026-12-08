@@ -221,6 +221,26 @@ function btn(name, label, onclick, extra = '') {
   return h('button', { class: 'pbtn ' + extra, type: 'button', 'aria-label': label, title: label, onclick }, icon(name, 20));
 }
 
+// Customised analysis for the study you're listening to: the full workbench (variable explorer, pivot, charts,
+// distributions, pooled meta, talk) built from the episode's own sentences, in a modal so playback continues.
+async function openEpisodeAnalysis(ep) {
+  const text = (ep.lines || []).filter(l => l.t && !l.skip).map(l => l.t).join(' ');
+  const pseudo = { id: ep.key, title: ep.title, abstract: text, journal: ep.journal || '', year: ep.year || '', doi: null, design: ep.design || '', source: 'Europe PMC' };
+  const close = () => { m.classList.add('out'); setTimeout(() => m.remove(), 250); };
+  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Customised analysis', onclick: e => { if (e.target === m) close(); } },
+    h('div', { class: 'modal-card glass analysis-modal' },
+      h('div', { class: 'rhead' }, h('h2', {}, 'Customised analysis'), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 18))),
+      h('p', { class: 'meta' }, 'Built from this episode’s own sentences (the paper’s text). Variable explorer, charts, distributions and a talk-to-the-analysis — nothing invented.'),
+      h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the workbench…')));
+  document.body.append(m);
+  try {
+    const { combinedLab } = await import('./statlab.js');
+    const card = m.querySelector('.modal-card');
+    card.lastChild.replaceWith(combinedLab([pseudo]));
+    if (ep.key) card.append(h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'btn small', href: ep.href || `#paper/${encodeURIComponent(ep.key)}/analysis`, onclick: close }, 'Open the full study analysis')));
+  } catch (e) { m.querySelector('.modal-card').lastChild.replaceWith(h('div', { class: 'warn' }, 'Could not build the analysis: ' + e.message)); }
+}
+
 // Interactive mode: the listener asks a question; the hosts answer it from the sources, then carry on.
 function joinBox(ep) {
   const q = h('textarea', { rows: 2, maxlength: 400, placeholder: 'Type your question for the hosts…', 'aria-label': 'Your question to the hosts' });
@@ -321,6 +341,7 @@ function render() {
     h('div', { class: 'pl-x-body' },
       h('div', { class: 'pl-x-side' }, coverEl(ep, 'cover lg'), h('h3', {}, ep.title), h('div', { class: 'meta' }, `${ep.formatName} · ${ep.journal || ''} ${ep.year || ''}`),
         ep.key ? h('a', { class: 'btn small', href, onclick: () => { S.expanded = false; render(); } }, ep.href ? 'Open the notebook' : 'Open the study') : null,
+        ep.key ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEpisodeAnalysis(ep) }, '📊 Analyse this study') : null,
         ep.onJoin ? joinBox(ep) : null,
         h('p', { class: 'meta' }, ep.note || `Script basis: ${ep.basis || 'article'}. Content lines are the paper's own sentences; tap a line to jump to it.`)),
       h('ol', { class: 'pl-x-lines' }, ...ep.lines.map((l, i) => h('li', { class: (i === S.line ? 'on ' : '') + (l.who === 'B' ? 'b' : 'a') + (l.skip ? ' skip' : '') + (l.joined ? ' joined' : '') + (l.chapter ? ' chapstart' : ''), onclick: () => seekLine(i), title: l.skip ? `Not spoken: ${l.skip}` : '' },

@@ -39,7 +39,7 @@ export function analysisLab(a, full) {
   const design = studyDesign(a);
   let conf = Number(localStorage.getItem('evd:statConf')) || 0.95;
   const body = h('div', { class: 'lab-body' });
-  const TABS = [['found', 'Reported effects'], ['bin', '2×2 table'], ['means', 'Two means'], ['prop', 'Proportion'], ['corr', 'Correlation'], ['meta', 'Meta-analysis'], ['similar', 'Similar studies'], ['report', 'Appraisal & discussion'], ['talk', 'Talk to the analysis']];
+  const TABS = [['found', 'Reported effects'], ['bin', '2×2 table'], ['means', 'Two means'], ['prop', 'Proportion'], ['corr', 'Correlation'], ['meta', 'Meta-analysis'], ['similar', 'Similar studies'], ['custom', 'Customised analysis'], ['report', 'Appraisal & discussion'], ['talk', 'Talk to the analysis']];
   let tab = 'found';
   const seg = h('div', { class: 'seg wrap lab-tabs', role: 'tablist' });
   const confSeg = h('div', { class: 'seg small', title: 'Confidence level for every interval' }, ...CONF.map(([v, l]) => h('button', { type: 'button', class: v === conf ? 'on' : '', onclick: () => { conf = v; localStorage.setItem('evd:statConf', v); drawConf(); render(); } }, l)));
@@ -282,6 +282,37 @@ export function analysisLab(a, full) {
     host.replaceChildren(el);
   }
 
+  // ---- Customised analysis: the full combined workbench (variable explorer, pivots, charts, pooled meta, distributions,
+  // talk) run over this study placed beside the related studies OpenAlex lists. Lazy-built and cached.
+  let customEl = null;
+  function panelCustom() {
+    if (customEl) return customEl;
+    const out = h('div', {});
+    const info = h('p', { class: 'meta' }, 'A full customised workbench: this study placed beside the related studies OpenAlex lists, with the variable explorer (group-by / measure, pivot, recommended chart, sparklines, evidence map), pooled meta-analysis, distributions and a talk-to-the-analysis — all from the papers’ own reported numbers.');
+    const run = h('button', { class: 'btn', type: 'button', onclick: () => load() }, 'Build customised analysis');
+    let built = false;
+    async function load() {
+      if (built) return; built = true; run.disabled = true;
+      out.replaceChildren(info, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering this study and its related studies…'));
+      const self = { id: a.doi || a.pmcid || a.id, title: a.title, abstract: text, journal: a.journal, year: a.year, doi: a.doi, design, preprint: a.source === 'PPR', source: a.source, dbs: [a.source === 'PPR' ? 'Preprint' : (a.source || 'Europe PMC')], citedBy: a.citedBy };
+      let set = [self];
+      try {
+        const { relatedPapers, getArticle } = await import('./api.js');
+        const rel = a.doi ? await relatedPapers(a.doi) : [];
+        const arts = await Promise.all(rel.slice(0, 8).map(async w => {
+          try { const key = w.pmcid || (w.pmid ? 'MED:' + w.pmid : (w.doi || '')); const art = key ? await getArticle(key) : null;
+            if (art) return { id: key, title: art.title, abstract: X.articleText(art, null), journal: art.journal, year: art.year, doi: art.doi, design: studyDesign(art), preprint: art.source === 'PPR', source: art.source, citedBy: art.citedBy };
+          } catch {}
+          return { id: w.doi || w.title, title: w.title, abstract: '', journal: w.venue || '', year: w.year, doi: w.doi || null, design: '', preprint: false, source: 'OpenAlex', citedBy: w.cites };
+        }));
+        set = [self, ...arts.filter(Boolean)];
+      } catch { /* this study alone */ }
+      out.replaceChildren(h('p', { class: 'meta' }, `Customised analysis across this study${set.length > 1 ? ` and ${set.length - 1} related stud${set.length - 1 === 1 ? 'y' : 'ies'}` : ' (no related studies found)'}. Open “Explore variables” for the pivot, charts and evidence map.`), combinedLab(set));
+    }
+    customEl = out; out.replaceChildren(info, h('div', { class: 'row' }, run));
+    return out;
+  }
+
   function render(metaSeed) {
     if (tab === 'found') body.replaceChildren(panelFound());
     else if (tab === 'bin') body.replaceChildren(panelBin());
@@ -290,6 +321,7 @@ export function analysisLab(a, full) {
     else if (tab === 'corr') body.replaceChildren(panelCorr());
     else if (tab === 'meta') body.replaceChildren(panelMeta(metaSeed));
     else if (tab === 'similar') body.replaceChildren(panelSimilar());
+    else if (tab === 'custom') body.replaceChildren(panelCustom());
     else if (tab === 'report') body.replaceChildren(panelReport());
     else if (tab === 'talk') { body.replaceChildren(h('div', { class: 'meta' }, 'Loading…')); panelTalk(body); }
   }

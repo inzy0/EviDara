@@ -2087,3 +2087,7 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .eraserbtn.on { background: color-mix(in srgb, var(--bad) 18%, var(--surface)); border-color: var(--bad); color: var(--bad); }
 .erasing [data-note] { cursor: crosshair; }
 .erasing mark.hl:hover, .erasing .hl-para:hover { outline: 2px dashed var(--bad); outline-offset: 1px; opacity: .55; }
+
+/* ===== v5.6 Customised analysis modal (podcast) ===== */
+.analysis-modal { width: min(960px, 96vw); max-height: 88vh; overflow: auto; }
+.analysis-modal .statlab { box-shadow: none; }
