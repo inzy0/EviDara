@@ -59,37 +59,72 @@ function rng(seedStr) { let x = 2166136261; for (const c of seedStr) x = Math.im
 const hueOf = s => { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
 function wrap(x, text, maxW) { const ws = String(text).split(/\s+/); const out = []; let cur = ''; for (const w of ws) { const t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; }
 
-// ---------- signature minimalistic "marker" filler (red hand-drawn rings, plus-marks, dots, a topic tag) ----------
-// Seeded by the article so every cover gets a unique but stable set. A recurring Evidara motif across all images.
-const MARKER = '#ff4433';
-function handRing(x, cx, cy, rx, ry, col, lw, r) {
-  const turns = 1.06 + r() * 0.22, steps = 54, start = r() * Math.PI * 2, rot = (r() - 0.5) * 0.6;
-  const p1 = 2 + r() * 2, p2 = 1 + r() * 3, j = 0.03 + r() * 0.04;
-  x.save(); x.translate(cx, cy); x.rotate(rot); x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.lineJoin = 'round'; x.globalAlpha = 0.92;
-  x.beginPath();
-  for (let i = 0; i <= steps; i++) { const t = start + (i / steps) * Math.PI * 2 * turns; const wob = 1 + Math.sin(t * p1) * j + Math.sin(t * p2 + 1.5) * j * 0.6; const px = Math.cos(t) * rx * wob, py = Math.sin(t) * ry * wob; i ? x.lineTo(px, py) : x.moveTo(px, py); }
-  x.stroke(); x.restore(); x.globalAlpha = 1;
-}
-function plusMark(x, px, py, s, col, lw) { x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.beginPath(); x.moveTo(px - s, py); x.lineTo(px + s, py); x.moveTo(px, py - s); x.lineTo(px, py + s); x.stroke(); }
-function dotRow(x, px, py, n, s, gap, col) { x.fillStyle = col; for (let i = 0; i < n; i++) { x.beginPath(); x.arc(px + i * (s * 2 + gap), py, s, 0, Math.PI * 2); x.fill(); } }
-function markerFiller(x, w, h, r, kw) {
-  const S = Math.min(w, h), lw = Math.max(2, S * 0.006);
-  // One emphasis ring on the right (over the art, clear of the left-side title); sometimes a second small one.
-  handRing(x, w * (0.6 + r() * 0.28), h * (0.18 + r() * 0.5), S * (0.11 + r() * 0.08), S * (0.08 + r() * 0.06), MARKER, lw, r);
-  if (r() > 0.4) handRing(x, w * (0.84 + r() * 0.12), h * (0.7 + r() * 0.22), S * (0.05 + r() * 0.04), S * (0.045 + r() * 0.03), MARKER, lw * 0.9, r);
-  // "+ + +" clusters in a couple of corners.
-  const plus = (bx, by) => { const s = S * 0.018; for (let i = 0; i < 3; i++) plusMark(x, bx + i * s * 2.6, by, s, MARKER, lw); };
-  if (r() > 0.3) plus(w * (0.62 + r() * 0.2), h * (0.08 + r() * 0.06));
-  if (r() > 0.5) plus(w * 0.07, h * (0.2 + r() * 0.04));
-  // A small dot row.
-  if (r() > 0.45) dotRow(x, w * (0.66 + r() * 0.2), h * (0.9 + r() * 0.05), 3, S * 0.008, S * 0.012, MARKER);
-  // A minimal outlined topic tag, top-right.
+// ---------- signature minimalistic filler: a library of small abstract graphic elements ----------
+// Memphis / retro-futurist decorations (sparkles, stars, grids, hatching, triangles, half-moons, zigzags, wireframe
+// spheres, bursts, dots, concentric rings, chevrons, diamonds…). Scattered subtly, clear of the title, seeded per
+// article so every cover is unique but stable. A recurring Evidara motif used across all generated images.
+const DECO = [
+  // 4-point sparkle (filled)
+  (x, p, q, s, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(p, q - s); x.quadraticCurveTo(p, q, p + s, q); x.quadraticCurveTo(p, q, p, q + s); x.quadraticCurveTo(p, q, p - s, q); x.quadraticCurveTo(p, q, p, q - s); x.fill(); },
+  // burst / asterisk
+  (x, p, q, s, c, r) => { const n = 6 + Math.floor(r() * 3); x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.1); x.lineCap = 'round'; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; x.beginPath(); x.moveTo(p, q); x.lineTo(p + Math.cos(a) * s, q + Math.sin(a) * s); x.stroke(); } },
+  // concentric circles
+  (x, p, q, s, c, r) => { x.strokeStyle = c; x.lineWidth = Math.max(1.3, s * 0.07); const n = 2 + Math.floor(r() * 2); for (let i = 1; i <= n; i++) { x.beginPath(); x.arc(p, q, s * i / n, 0, Math.PI * 2); x.stroke(); } },
+  // small grid square
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = 1.2; const n = 4, st = s * 2 / n; for (let i = 0; i <= n; i++) { x.beginPath(); x.moveTo(p - s + i * st, q - s); x.lineTo(p - s + i * st, q + s); x.stroke(); x.beginPath(); x.moveTo(p - s, q - s + i * st); x.lineTo(p + s, q - s + i * st); x.stroke(); } },
+  // diagonal hatch box
+  (x, p, q, s, c) => { x.save(); x.beginPath(); x.rect(p - s, q - s, s * 2, s * 2); x.clip(); x.strokeStyle = c; x.lineWidth = 1.4; for (let o = -s * 2; o < s * 2; o += s * 0.36) { x.beginPath(); x.moveTo(p - s + o, q + s); x.lineTo(p - s + o + s * 2, q - s); x.stroke(); } x.restore(); },
+  // triangle outline
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.1); x.beginPath(); x.moveTo(p, q - s); x.lineTo(p + s, q + s); x.lineTo(p - s, q + s); x.closePath(); x.stroke(); },
+  // half-moon (filled)
+  (x, p, q, s, c, r) => { x.fillStyle = c; x.beginPath(); const a0 = r() * Math.PI; x.arc(p, q, s, a0, a0 + Math.PI); x.fill(); },
+  // zigzag
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.12); x.lineJoin = 'round'; x.beginPath(); const n = 4; for (let i = 0; i <= n; i++) { const xx = p - s + i / n * s * 2, yy = q + (i % 2 ? -s * 0.5 : s * 0.5); i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); } x.stroke(); },
+  // squiggle wave
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.1); x.beginPath(); for (let i = 0; i <= 20; i++) { const xx = p - s + i / 20 * s * 2, yy = q + Math.sin(i / 20 * Math.PI * 3) * s * 0.4; i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); } x.stroke(); },
+  // wireframe sphere
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = 1.3; x.beginPath(); x.arc(p, q, s, 0, Math.PI * 2); x.stroke(); for (const k of [0.45, 0.8]) { x.beginPath(); x.ellipse(p, q, s * k, s, 0, 0, Math.PI * 2); x.stroke(); } x.beginPath(); x.ellipse(p, q, s, s * 0.4, 0, 0, Math.PI * 2); x.stroke(); },
+  // chevrons
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.14); x.lineCap = 'round'; for (let i = 0; i < 3; i++) { const ox = p + i * s * 0.7 - s * 0.6; x.beginPath(); x.moveTo(ox - s * 0.4, q - s * 0.5); x.lineTo(ox + s * 0.2, q); x.lineTo(ox - s * 0.4, q + s * 0.5); x.stroke(); } },
+  // diamond outline
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.1); x.beginPath(); x.moveTo(p, q - s); x.lineTo(p + s, q); x.lineTo(p, q + s); x.lineTo(p - s, q); x.closePath(); x.stroke(); },
+  // 5-point star outline
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.4, s * 0.1); x.beginPath(); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; const xx = p + Math.cos(a) * s, yy = q + Math.sin(a) * s; i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); } x.closePath(); x.stroke(); },
+  // dot grid (halftone)
+  (x, p, q, s, c) => { x.fillStyle = c; const n = 3, st = s * 2 / (n - 1); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.beginPath(); x.arc(p - s + i * st, q - s + j * st, s * 0.14, 0, Math.PI * 2); x.fill(); } },
+  // plus mark
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.6, s * 0.16); x.lineCap = 'round'; x.beginPath(); x.moveTo(p - s, q); x.lineTo(p + s, q); x.moveTo(p, q - s); x.lineTo(p, q + s); x.stroke(); },
+  // dot row
+  (x, p, q, s, c) => { x.fillStyle = c; for (let i = 0; i < 3; i++) { x.beginPath(); x.arc(p - s + i * s, q, s * 0.18, 0, Math.PI * 2); x.fill(); } },
+  // thin ellipse ring
+  (x, p, q, s, c) => { x.strokeStyle = c; x.lineWidth = Math.max(1.3, s * 0.07); x.beginPath(); x.ellipse(p, q, s, s * 0.78, 0, 0, Math.PI * 2); x.stroke(); },
+];
+// Scatter a seeded, non-overlapping-ish set of elements in the areas away from the left-side title.
+function decoFiller(x, w, h, r, accents, kw) {
+  const S = Math.min(w, h);
+  const palette = ['#ffffff', '#ffffff', ...accents];
+  // Candidate zones: right band, top strip, and a small area above the title on the left.
+  const zones = [[0.60, 0.95, 0.10, 0.88], [0.58, 0.92, 0.04, 0.14], [0.05, 0.30, 0.17, 0.26], [0.35, 0.88, 0.82, 0.94], [0.60, 0.95, 0.88, 0.97]];
+  const placed = [];
+  const n = 8 + Math.floor(r() * 5); // 8–12 elements: present, varied, not cluttered
+  let guard = 0;
+  while (placed.length < n && guard++ < 120) {
+    const z = zones[Math.floor(r() * zones.length)];
+    const px = w * (z[0] + r() * (z[1] - z[0])), py = h * (z[2] + r() * (z[3] - z[2]));
+    const s = S * (0.016 + r() * 0.032);
+    if (placed.some(pp => Math.hypot(pp.px - px, pp.py - py) < (pp.s + s) * 1.7)) continue;
+    placed.push({ px, py, s });
+    const fn = DECO[Math.floor(r() * DECO.length)], col = palette[Math.floor(r() * palette.length)];
+    x.save(); x.globalAlpha = 0.42 + r() * 0.43; x.translate(px, py); x.rotate((r() - 0.5) * 0.6); fn(x, 0, 0, s, col, r); x.restore();
+  }
+  x.globalAlpha = 1;
+  // A minimal outlined topic tag, top-right (subtle white).
   if (kw) {
     const label = String(kw).toUpperCase().slice(0, 16);
     x.font = `700 ${Math.round(h * 0.026)}px ${(getComputedStyle(document.documentElement).getPropertyValue('--font-body') || 'sans-serif').trim()}`;
     const tw = x.measureText(label).width, padx = h * 0.02, tagW = tw + padx * 2, tagH = h * 0.055, tx = w - h * 0.06 - tagW, ty = h * 0.085;
-    x.strokeStyle = MARKER; x.lineWidth = lw; x.beginPath(); if (x.roundRect) x.roundRect(tx, ty, tagW, tagH, tagH / 2); else x.rect(tx, ty, tagW, tagH); x.stroke();
-    x.fillStyle = MARKER; x.fillText(label, tx + padx, ty + tagH * 0.68);
+    x.globalAlpha = 0.85; x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = Math.max(1.4, S * 0.004); x.beginPath(); if (x.roundRect) x.roundRect(tx, ty, tagW, tagH, tagH / 2); else x.rect(tx, ty, tagW, tagH); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,0.9)'; x.fillText(label, tx + padx, ty + tagH * 0.68); x.globalAlpha = 1;
   }
 }
 
@@ -138,8 +173,9 @@ export function designCover(a, { w = 1280, h = 720, withText = true } = {}) {
     x.globalAlpha = 1;
   }
   x.restore();
-  // Signature minimalistic marker filler (unique per article). Drawn before the title so the title stays crisp.
-  try { const kw = (topicOf(a) || a.title || '').split(/\s+/).find(wd => wd.replace(/[^A-Za-z]/g, '').length > 3) || ''; markerFiller(x, w, h, r, withText ? kw : ''); } catch { /* decoration only */ }
+  // Signature minimalistic filler: small abstract graphic elements (unique per article). Drawn before the title so
+  // the title stays crisp; coloured from the cover's own accents plus white.
+  try { const kw = (topicOf(a) || a.title || '').split(/\s+/).find(wd => wd.replace(/[^A-Za-z]/g, '').length > 3) || ''; decoFiller(x, w, h, r, [A, B, C], withText ? kw : ''); } catch { /* decoration only */ }
   if (withText) {
     const shade = x.createLinearGradient(0, 0, w * .75, 0); shade.addColorStop(0, 'rgba(0,0,0,.55)'); shade.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = shade; x.fillRect(0, 0, w, h);
     const disp = v('--font-display') || 'sans-serif', body = v('--font-body') || 'sans-serif';
