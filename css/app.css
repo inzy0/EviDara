@@ -2077,3 +2077,9 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .evtier .evn { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .labdisc { margin: 4px 0 10px; padding-left: 18px; display: grid; gap: 4px; }
 @media (max-width: 760px) { .evtier { grid-template-columns: 130px 1fr 34px; } .evtier .evname { font-size: 12px; } }
+
+/* ===== v5.5 Highlight eraser ===== */
+.noteptools { margin: 4px 0 8px; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eraserbtn.on { background: color-mix(in srgb, var(--bad) 18%, var(--surface)); border-color: var(--bad); color: var(--bad); }
+.erasing [data-note] { cursor: crosshair; }
+.erasing mark.hl:hover, .erasing .hl-para:hover { outline: 2px dashed var(--bad); outline-offset: 1px; opacity: .55; }

@@ -145,6 +145,11 @@ export function enableNotes(doc, ctx) {
   const apply = () => { for (const n of notesFor(ctx.key)) if (!doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id, n.color); };
   const flash = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
 
+  // Eraser tool: when on, clicking a highlight rubs it out (and its notes/links).
+  let eraser = false;
+  const setEraser = on => { eraser = on; doc.classList.toggle('erasing', on); drawPanel(); };
+  const eraseNote = id => { deleteNote(id); unmark(doc, id); drawPanel(); toast('Erased'); };
+
   // Floating comment bubble shown when a highlight is clicked.
   let bubble = null, bubbleDown = null;
   const closeBubble = () => { bubble?.remove(); bubble = null; if (bubbleDown) { document.removeEventListener('mousedown', bubbleDown, true); bubbleDown = null; } };
@@ -179,12 +184,15 @@ export function enableNotes(doc, ctx) {
     bubbleDown = e => { if (bubble && !bubble.contains(e.target) && !e.target.closest('[data-note]') && !e.target.closest('.notecomposer, .modal')) closeBubble(); };
     setTimeout(() => document.addEventListener('mousedown', bubbleDown, true), 0);
   }
-  doc.addEventListener('click', e => { const el = e.target.closest('[data-note]'); if (el && doc.contains(el)) { e.preventDefault(); openBubble(el.dataset.note, el); } });
+  doc.addEventListener('click', e => { const el = e.target.closest('[data-note]'); if (el && doc.contains(el)) { e.preventDefault(); if (eraser) eraseNote(el.dataset.note); else openBubble(el.dataset.note, el); } });
 
   // Side panel: all highlights for this paper.
   const drawPanel = () => {
     const ns = notesFor(ctx.key);
     panel.replaceChildren(h('summary', {}, `Your highlights and notes (${ns.length})`),
+      h('div', { class: 'row noteptools' },
+        h('button', { class: 'btn ghost small eraserbtn' + (eraser ? ' on' : ''), type: 'button', 'aria-pressed': String(eraser), title: 'Eraser: click a highlight to rub it out', onclick: () => setEraser(!eraser) }, eraser ? '🧽 Eraser on — click a highlight' : '🧽 Eraser'),
+        eraser ? h('span', { class: 'meta' }, 'Click any highlight to erase it. Turn off when done.') : null),
       ns.length ? h('ol', { class: 'notelist' }, ...ns.map(n => h('li', {},
         h('div', { class: 'row', style: 'align-items:flex-start;gap:8px' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
           h('blockquote', { class: 'quote', style: 'flex:1', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, `“${n.quote}”`)),
