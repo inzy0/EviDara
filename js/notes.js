@@ -1,107 +1,284 @@
-// Highlights and notes while reading: select text in the paper reader, highlight it, add your own note.
-// Saved on this device, shown again every time you open the paper, exportable as Markdown.
+// Highlights and notes while reading: select text in the paper reader, highlight it (choose a colour), and add your
+// own notes in Evidara's own composer (never the browser's prompt). Each highlight can hold several comments, and can
+// be interlinked to other highlights/notes to build a topic map you can see as a tree. Saved on this device, shown
+// again every time you open the paper, exportable as Markdown. No AI writes any of this — it is entirely your words.
 import { h, toast, download, uid } from './util.js';
+import { icon } from './icons.js';
 
 const K = 'evd:notes';
-const read = () => { try { const v = JSON.parse(localStorage.getItem(K) || '[]'); return Array.isArray(v) ? v.filter(n => n && typeof n.quote === 'string') : []; } catch { return []; } };
-const write = v => { try { localStorage.setItem(K, JSON.stringify(v)); return true; } catch { toast('This device is out of storage for notes'); return false; } };
-export const allNotes = read;
-export const notesFor = key => read().filter(n => n.key === key);
-export function addNote(n) { const list = read(); const x = { id: uid(), at: Date.now(), ...n }; list.unshift(x); write(list.slice(0, 2000)); import('./stats.js').then(S => S.track('feature', n.note ? 'added a note' : 'highlighted text')).catch(() => {}); return x; }
-export function updateNote(id, note) { const list = read(); const x = list.find(n => n.id === id); if (x) { x.note = note; x.edited = Date.now(); write(list); } }
-export function deleteNote(id) { write(read().filter(n => n.id !== id)); }
+// Highlight colours. [id, swatch, label]. The first is the default.
+export const COLORS = [['y', '#ffd868', 'Yellow'], ['g', '#8fe6a6', 'Green'], ['b', '#8cc8ff', 'Blue'], ['p', '#d6a8ff', 'Purple'], ['r', '#ff9fb0', 'Pink'], ['o', '#ffb780', 'Orange']];
+const colorSwatch = id => (COLORS.find(c => c[0] === id) || COLORS[0])[1];
+const colorLabel = id => (COLORS.find(c => c[0] === id) || COLORS[0])[2];
+let defColor = (() => { try { return localStorage.getItem('evd:notecolor') || 'y'; } catch { return 'y'; } })();
+const setDefColor = c => { defColor = c; try { localStorage.setItem('evd:notecolor', c); } catch {} };
 
-export function toMarkdown(list) {
+const read = () => { try { const v = JSON.parse(localStorage.getItem(K) || '[]'); return Array.isArray(v) ? v.filter(n => n && typeof n.quote === 'string').map(migrate) : []; } catch { return []; } };
+const write = v => { try { localStorage.setItem(K, JSON.stringify(v)); return true; } catch { toast('This device is out of storage for notes'); return false; } };
+// Old notes had a single `note` string; new notes keep a `comments` array and a `color`/`links`.
+function migrate(n) {
+  if (!n.comments) n.comments = n.note ? [{ id: uid(), text: n.note, at: n.edited || n.at }] : [];
+  if (!n.color) n.color = 'y';
+  if (!Array.isArray(n.links)) n.links = [];
+  return n;
+}
+export const allNotes = () => read();
+export const notesFor = key => read().filter(n => n.key === key);
+export const noteById = id => read().find(n => n.id === id);
+
+export function addNote(n) {
+  const list = read();
+  const x = { id: uid(), at: Date.now(), color: defColor, comments: [], links: [], ...n };
+  list.unshift(x); write(list.slice(0, 4000));
+  import('./stats.js').then(S => S.track('feature', x.comments.length ? 'added a note' : 'highlighted text')).catch(() => {});
+  return x;
+}
+export function deleteNote(id) {
+  const list = read().filter(n => n.id !== id);
+  for (const n of list) if (n.links?.includes(id)) n.links = n.links.filter(l => l !== id);
+  write(list);
+}
+export function setColor(id, color) { const list = read(); const x = list.find(n => n.id === id); if (x) { x.color = color; write(list); } }
+export function addComment(id, text) { const t = String(text || '').trim(); if (!t) return null; const list = read(); const x = list.find(n => n.id === id); if (!x) return null; const c = { id: uid(), text: t, at: Date.now() }; x.comments.push(c); write(list); return c; }
+export function updateComment(noteId, commentId, text) { const list = read(); const x = list.find(n => n.id === noteId); const c = x?.comments.find(c => c.id === commentId); if (c) { c.text = String(text || '').trim(); c.edited = Date.now(); write(list); } }
+export function deleteComment(noteId, commentId) { const list = read(); const x = list.find(n => n.id === noteId); if (x) { x.comments = x.comments.filter(c => c.id !== commentId); write(list); } }
+// Interlink two notes (bidirectional).
+export function linkNotes(a, b) { if (a === b) return; const list = read(); const x = list.find(n => n.id === a), y = list.find(n => n.id === b); if (!x || !y) return; if (!x.links.includes(b)) x.links.push(b); if (!y.links.includes(a)) y.links.push(a); write(list); }
+export function unlinkNotes(a, b) { const list = read(); const x = list.find(n => n.id === a), y = list.find(n => n.id === b); if (x) x.links = x.links.filter(l => l !== b); if (y) y.links = y.links.filter(l => l !== a); write(list); }
+
+function buildMarkdown(list) {
   const by = new Map(); for (const n of list) { if (!by.has(n.key)) by.set(n.key, []); by.get(n.key).push(n); }
+  const titleOf = id => { const x = list.find(n => n.id === id); return x ? `“${x.quote.slice(0, 60)}”` : null; };
   const out = ['# My Evidara highlights and notes', '', `Exported ${new Date().toLocaleString()}`];
   for (const [key, ns] of by) {
     const n0 = ns[0];
     out.push('', `## ${n0.title || key}`, `${[n0.journal, n0.year, n0.doi ? 'https://doi.org/' + n0.doi : ''].filter(Boolean).join(' · ')}`);
-    for (const n of ns.slice().reverse()) out.push('', `> ${n.quote}`, n.section ? `_${n.section}_` : '', n.note ? `\n**My note:** ${n.note}` : '');
+    for (const n of ns.slice().reverse()) {
+      out.push('', `> ${n.quote}`);
+      if (n.section) out.push(`_${n.section}_`);
+      for (const c of n.comments) out.push(`- ${c.text}`);
+      const links = (n.links || []).map(titleOf).filter(Boolean);
+      if (links.length) out.push(`↔ Linked to: ${links.join('; ')}`);
+    }
   }
   return out.join('\n');
 }
-export const exportNotes = (list, name = 'evidara-notes') => download(`${name}.md`, toMarkdown(list), 'text/markdown');
+export const toMarkdown = buildMarkdown;
+export const exportNotes = (list, name = 'evidara-notes') => download(`${name}.md`, buildMarkdown(list), 'text/markdown');
 
 // Wrap the first occurrence of `quote` inside `root` in a <mark>, when it sits inside one text node.
-function markText(root, quote, id) {
-  const q = quote.replace(/\s+/g, ' ').trim(); if (q.length < 3) return false;
+function markText(root, quote, id, color) {
+  const q = String(quote).replace(/\s+/g, ' ').trim(); if (q.length < 3) return false;
+  const paint = el => { el.dataset.note = id; el.style.setProperty('--hlc', colorSwatch(color)); };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
     if (node.parentElement?.closest('mark.hl, .refchip, button')) continue;
     const t = node.nodeValue.replace(/\s+/g, ' '); const i = t.indexOf(q);
-    if (i < 0 || node.nodeValue.length !== t.length) { if (i >= 0) { /* whitespace differs: fall through to paragraph mark */ } continue; }
+    if (i < 0 || node.nodeValue.length !== t.length) continue;
     const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i + q.length);
-    const m = document.createElement('mark'); m.className = 'hl'; m.dataset.note = id;
+    const m = document.createElement('mark'); m.className = 'hl'; paint(m);
     try { range.surroundContents(m); return m; } catch { return false; }
   }
-  // Spans several elements: mark the whole paragraph instead.
-  for (const p of root.querySelectorAll('p, td, li')) if (p.textContent.replace(/\s+/g, ' ').includes(q)) { p.classList.add('hl-para'); p.dataset.note = id; return p; }
+  for (const p of root.querySelectorAll('p, td, li')) if (p.textContent.replace(/\s+/g, ' ').includes(q)) { p.classList.add('hl-para'); paint(p); return p; }
   return false;
 }
+function recolor(doc, id, color) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => el.style.setProperty('--hlc', colorSwatch(color))); }
+function unmark(doc, id) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else { el.classList.remove('hl-para'); delete el.dataset.note; el.style.removeProperty('--hlc'); } }); }
 
-// Turn a rendered reader into a highlightable one. ctx = { key, title, journal, year, doi }
+// ---------- floating colour picker (shared) ----------
+function colorRow(current, onPick) {
+  const row = h('div', { class: 'notecolors', role: 'radiogroup', 'aria-label': 'Highlight colour' },
+    ...COLORS.map(([id, sw, label]) => h('button', { type: 'button', class: 'noteswatch' + (id === current ? ' on' : ''), style: `--sw:${sw}`, title: label, 'aria-label': label, 'aria-checked': String(id === current), 'data-c': id, onclick: () => { row.querySelectorAll('.noteswatch').forEach(b => b.classList.toggle('on', b.dataset.c === id)); onPick(id); } })));
+  return row;
+}
+
+// ---------- the Evidara note composer (replaces the browser prompt) ----------
+// Returns a promise of { text, color } or null if cancelled. Anchored near a rect when given.
+function composer({ rect, color = defColor, value = '', title = 'Add a note', confirm = 'Save note' } = {}) {
+  return new Promise(resolve => {
+    let picked = color, done = false;
+    const finish = v => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); document.removeEventListener('mousedown', onDown, true); box.remove(); resolve(v); };
+    const ta = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Write your note — your words, kept on this device…' }); ta.value = value;
+    const cRow = colorRow(picked, id => { picked = id; setDefColor(id); });
+    const box = h('div', { class: 'card notecomposer', role: 'dialog', 'aria-label': title },
+      h('div', { class: 'notecomp-head' }, h('b', {}, title), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: () => finish(null) }, icon('close', 16))),
+      h('div', { class: 'meta' }, 'Colour'), cRow, ta,
+      h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px' },
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => finish(null) }, 'Cancel'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => finish({ text: ta.value.trim(), color: picked }) }, confirm)));
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish({ text: ta.value.trim(), color: picked }); } };
+    const onDown = e => { if (!box.contains(e.target)) finish(null); };
+    document.body.append(box);
+    if (rect) { box.style.top = `${Math.max(window.scrollY + 12, Math.min(window.scrollY + window.innerHeight - box.offsetHeight - 12, rect.bottom + window.scrollY + 8))}px`; box.style.left = `${Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, rect.left + window.scrollX))}px`; }
+    else box.classList.add('centred');
+    setTimeout(() => { document.addEventListener('keydown', onKey, true); document.addEventListener('mousedown', onDown, true); ta.focus(); }, 0);
+  });
+}
+
+// ---------- link picker ----------
+function linkPicker(fromId) {
+  return new Promise(resolve => {
+    const others = read().filter(n => n.id !== fromId);
+    let done = false; const finish = v => { if (done) return; done = true; m.remove(); resolve(v); };
+    const q = h('input', { type: 'search', placeholder: 'Search your highlights to link…', 'aria-label': 'Search highlights' });
+    const listEl = h('div', { class: 'linklist' });
+    const draw = () => { const term = q.value.trim().toLowerCase();
+      const rows = others.filter(n => !term || n.quote.toLowerCase().includes(term) || (n.title || '').toLowerCase().includes(term) || n.comments.some(c => c.text.toLowerCase().includes(term)));
+      listEl.replaceChildren(...(rows.length ? rows.slice(0, 60).map(n => h('button', { type: 'button', class: 'linkrow', onclick: () => finish(n.id) },
+        h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }), h('span', {}, h('b', {}, `“${n.quote.slice(0, 80)}”`), h('span', { class: 'meta' }, ` · ${n.title || n.key}`)))) : [h('div', { class: 'meta', style: 'padding:10px' }, 'No other highlights yet. Make highlights on this or other papers, then link them.')])); };
+    q.addEventListener('input', draw); draw();
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Link to another note', onclick: e => { if (e.target === m) finish(null); } },
+      h('div', { class: 'modal-card glass' }, h('div', { class: 'rhead' }, h('h3', {}, 'Link this to another highlight'), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: () => finish(null) }, icon('close', 18))),
+        h('p', { class: 'meta' }, 'Connect related ideas across papers. Linked highlights show up together in your topic tree.'), q, listEl));
+    document.body.append(m); setTimeout(() => q.focus(), 0);
+  });
+}
+
+// ---------- turn a rendered reader into a highlightable one ----------
+// ctx = { key, title, journal, year, doi, href }
 export function enableNotes(doc, ctx) {
   const panel = h('details', { class: 'card notespanel' });
   const tip = h('div', { class: 'hltip', hidden: true, role: 'toolbar', 'aria-label': 'Highlight' });
   document.body.append(tip);
-  const sectionOf = node => { const el = node.nodeType === 1 ? node : node.parentElement; const sec = el?.closest('section, .artsec'); return sec?.querySelector('h2, h3')?.textContent || ''; };
-  const apply = () => { for (const n of notesFor(ctx.key)) if (!doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id); };
+  const sectionOf = node => { const el = node?.nodeType === 1 ? node : node?.parentElement; const sec = el?.closest('section, .artsec'); return sec?.querySelector('h2, h3')?.textContent || ''; };
+  const apply = () => { for (const n of notesFor(ctx.key)) if (!doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id, n.color); };
+  const flash = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
+
+  // Floating comment bubble shown when a highlight is clicked.
+  let bubble = null, bubbleDown = null;
+  const closeBubble = () => { bubble?.remove(); bubble = null; if (bubbleDown) { document.removeEventListener('mousedown', bubbleDown, true); bubbleDown = null; } };
+  function openBubble(id, atEl) {
+    closeBubble();
+    const n0 = noteById(id); if (!n0) return;
+    const draw = () => {
+      const cur = noteById(id); if (!cur) { closeBubble(); return; }
+      const links = (cur.links || []).map(noteById).filter(Boolean);
+      bubble.replaceChildren(
+        h('div', { class: 'notebub-head' }, colorRow(cur.color, c => { setColor(id, c); recolor(doc, id, c); }),
+          h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: closeBubble }, icon('close', 16))),
+        h('blockquote', { class: 'quote' }, `“${cur.quote}”`),
+        h('div', { class: 'notebub-comments' }, ...(cur.comments.length ? cur.comments.map(c =>
+          h('div', { class: 'cmt' }, h('div', { class: 'cmt-text' }, c.text), h('div', { class: 'cmt-tools' },
+            h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const r = await composer({ value: c.text, color: cur.color, title: 'Edit comment', confirm: 'Save' }); if (r) { updateComment(id, c.id, r.text); draw(); drawPanel(); } } }, 'Edit'),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteComment(id, c.id); draw(); drawPanel(); } }, 'Delete')))) : [h('div', { class: 'meta' }, 'No comments yet — add one below.')])),
+        links.length ? h('div', { class: 'notebub-links' }, h('div', { class: 'meta' }, 'Linked ideas'),
+          ...links.map(l => h('span', { class: 'linkchip' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(l.color)}` }),
+            l.key === ctx.key ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { const el = doc.querySelector(`[data-note="${l.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); openBubble(l.id); } }, `“${l.quote.slice(0, 40)}”`)
+              : h('a', { class: 'linkbtn', href: l.href || `#paper/${encodeURIComponent(l.key)}/read` }, `“${l.quote.slice(0, 40)}” ↗`),
+            h('button', { class: 'iconbtn xs', type: 'button', 'aria-label': 'Remove link', title: 'Remove link', onclick: () => { unlinkNotes(id, l.id); draw(); drawPanel(); } }, icon('close', 12))))) : null,
+        h('div', { class: 'row notebub-foot' },
+          h('button', { class: 'btn small', type: 'button', onclick: async () => { const cur2 = noteById(id); const r = await composer({ color: cur2.color, title: 'Add a comment', confirm: 'Add comment' }); if (r && r.text) { addComment(id, r.text); if (r.color !== cur2.color) { setColor(id, r.color); recolor(doc, id, r.color); } draw(); drawPanel(); } } }, '+ Add comment'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const other = await linkPicker(id); if (other) { linkNotes(id, other); draw(); drawPanel(); toast('Linked'); } } }, '↔ Link'),
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(id); unmark(doc, id); closeBubble(); drawPanel(); } }, 'Delete')));
+    };
+    bubble = h('div', { class: 'card notebubble', role: 'dialog', 'aria-label': 'Highlight note' });
+    document.body.append(bubble); draw();
+    const r = (atEl || doc.querySelector(`[data-note="${id}"]`))?.getBoundingClientRect();
+    if (r) { bubble.style.top = `${r.bottom + window.scrollY + 8}px`; bubble.style.left = `${Math.max(12, Math.min(window.innerWidth - bubble.offsetWidth - 12, r.left + window.scrollX))}px`; }
+    bubbleDown = e => { if (bubble && !bubble.contains(e.target) && !e.target.closest('[data-note]') && !e.target.closest('.notecomposer, .modal')) closeBubble(); };
+    setTimeout(() => document.addEventListener('mousedown', bubbleDown, true), 0);
+  }
+  doc.addEventListener('click', e => { const el = e.target.closest('[data-note]'); if (el && doc.contains(el)) { e.preventDefault(); openBubble(el.dataset.note, el); } });
+
+  // Side panel: all highlights for this paper.
   const drawPanel = () => {
     const ns = notesFor(ctx.key);
     panel.replaceChildren(h('summary', {}, `Your highlights and notes (${ns.length})`),
-      ns.length ? h('ol', { class: 'notelist' }, ...ns.map(n => {
-        const ta = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Add a note…' }); ta.value = n.note || '';
-        ta.addEventListener('change', () => { updateNote(n.id, ta.value.trim()); toast('Note saved'); });
-        return h('li', {}, h('blockquote', { class: 'quote', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } } }, `“${n.quote}”`),
-          n.section ? h('div', { class: 'meta' }, n.section) : null, ta,
-          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); doc.querySelectorAll(`[data-note="${n.id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else { el.classList.remove('hl-para'); delete el.dataset.note; } }); drawPanel(); } }, 'Delete'));
-      })) : h('p', { class: 'meta' }, 'Select any text in the paper to highlight it or add a note. Highlights stay on this device and come back whenever you open this paper.'),
-      ns.length ? h('div', { class: 'row' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportNotes(ns, `evidara-notes-${String(ctx.key).replace(/[^\w]+/g, '-')}`) }, 'Export as Markdown'), h('a', { class: 'linkbtn', href: '#history/notes' }, 'All my notes')) : null);
+      ns.length ? h('ol', { class: 'notelist' }, ...ns.map(n => h('li', {},
+        h('div', { class: 'row', style: 'align-items:flex-start;gap:8px' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
+          h('blockquote', { class: 'quote', style: 'flex:1', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, `“${n.quote}”`)),
+        n.section ? h('div', { class: 'meta' }, n.section) : null,
+        n.comments.length ? h('ul', { class: 'cmtmini' }, ...n.comments.map(c => h('li', {}, c.text))) : null,
+        n.links?.length ? h('div', { class: 'meta' }, `↔ ${n.links.length} link${n.links.length > 1 ? 's' : ''}`) : null,
+        h('div', { class: 'row' },
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => openBubble(n.id) }, n.comments.length ? 'Open' : '+ Comment'),
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); unmark(doc, n.id); drawPanel(); } }, 'Delete')))))
+        : h('p', { class: 'meta' }, 'Select any text in the paper to highlight it or add a note in Evidara\'s own composer. Highlights stay on this device and come back whenever you open this paper. Click a highlight to add more comments or link it to related ideas.'),
+      h('div', { class: 'row' },
+        ns.length ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportNotes(ns, `evidara-notes-${String(ctx.key).replace(/[^\w]+/g, '-')}`) }, 'Export as Markdown') : null,
+        h('a', { class: 'linkbtn', href: '#history/notes' }, 'All my notes & tree')));
   };
+
+  // Selection toolbar: Highlight (default colour) or Add note (opens composer).
   let sel = null;
   const hideTip = () => { tip.hidden = true; sel = null; };
-  const save = withNote => {
-    if (!sel) return;
-    let note = '';
-    if (withNote) { note = prompt('Your note on this passage:', '') ?? null; if (note === null) { hideTip(); return; } }
-    const n = addNote({ key: ctx.key, title: ctx.title, journal: ctx.journal, year: ctx.year, doi: ctx.doi, href: ctx.href || '', quote: sel.text, section: sel.section || '', note: note.trim() });
-    window.getSelection()?.removeAllRanges();
-    markText(doc, n.quote, n.id); drawPanel(); hideTip(); toast(withNote ? 'Note saved' : 'Highlighted');
+  const highlightOnly = () => { if (!sel) return; const n = addNote({ key: ctx.key, title: ctx.title, journal: ctx.journal, year: ctx.year, doi: ctx.doi, href: ctx.href || '', quote: sel.text, section: sel.section || '', color: defColor }); window.getSelection()?.removeAllRanges(); markText(doc, n.quote, n.id, n.color); drawPanel(); hideTip(); toast('Highlighted'); };
+  const addWithNote = async () => {
+    if (!sel) return; const s = sel; const r = s.rect; hideTip(); window.getSelection()?.removeAllRanges();
+    const res = await composer({ rect: r });
+    if (!res) return;
+    const n = addNote({ key: ctx.key, title: ctx.title, journal: ctx.journal, year: ctx.year, doi: ctx.doi, href: ctx.href || '', quote: s.text, section: s.section || '', color: res.color, comments: res.text ? [{ id: uid(), text: res.text, at: Date.now() }] : [] });
+    markText(doc, n.quote, n.id, n.color); drawPanel(); toast(res.text ? 'Note saved' : 'Highlighted');
   };
-  tip.append(h('button', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => save(false) }, '🖍 Highlight'), h('button', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => save(true) }, '✎ Add note'));
+  tip.append(
+    h('button', { type: 'button', onmousedown: e => e.preventDefault(), onclick: highlightOnly }, '🖍 Highlight'),
+    h('button', { type: 'button', onmousedown: e => e.preventDefault(), onclick: addWithNote }, '✎ Add note'));
   const onUp = () => setTimeout(() => {
     const s = window.getSelection(); const text = s && !s.isCollapsed ? s.toString().replace(/\s+/g, ' ').trim() : '';
     if (!text || text.length < 3 || text.length > 1500 || !doc.contains(s.anchorNode)) { hideTip(); return; }
     const r = s.getRangeAt(0).getBoundingClientRect();
-    sel = { text, section: sectionOf(s.anchorNode) };
+    sel = { text, section: sectionOf(s.anchorNode), rect: r };
     tip.hidden = false;
     tip.style.top = `${Math.max(8, r.top + window.scrollY - 46)}px`;
     tip.style.left = `${Math.min(window.innerWidth - 220, Math.max(8, r.left + window.scrollX + r.width / 2 - 100))}px`;
   }, 0);
   doc.addEventListener('mouseup', onUp); doc.addEventListener('keyup', onUp); doc.addEventListener('touchend', onUp);
   document.addEventListener('mousedown', e => { if (!tip.contains(e.target)) hideTip(); });
-  // Clean up the floating toolbar when the reader leaves the page.
-  const mo = new MutationObserver(() => { if (!document.body.contains(doc)) { tip.remove(); mo.disconnect(); } });
+  const mo = new MutationObserver(() => { if (!document.body.contains(doc)) { tip.remove(); closeBubble(); mo.disconnect(); } });
   mo.observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
   apply(); drawPanel();
   panel.apply = apply;
   return panel;
 }
 
-// History tab: every note, grouped by paper.
+// ---------- History tab: list + interlink tree ----------
 export function notesPanel(body) {
-  const draw = () => {
+  let mode = 'list';
+  const head = h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;margin:10px 0' });
+  const content = h('div', {});
+  const drawList = () => {
     const list = read();
     const by = new Map(); for (const n of list) { if (!by.has(n.key)) by.set(n.key, []); by.get(n.key).push(n); }
-    body.replaceChildren(list.length ? h('div', {}, h('div', { class: 'row', style: 'justify-content:flex-end;margin:10px 0' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportNotes(list) }, `Export all ${list.length} as Markdown`)),
-      h('div', { class: 'histconvos' }, ...[...by].map(([key, ns]) => h('div', { class: 'card histconvo' },
-        h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'meta' }, `${ns.length} highlight${ns.length > 1 ? 's' : ''} · ${[ns[0].journal, ns[0].year].filter(Boolean).join(' · ')}`), h('h3', {}, ns[0].title || key)),
-          h('a', { class: 'btn small', href: ns[0].href || `#paper/${encodeURIComponent(key)}/read` }, ns[0].href ? 'Open article' : 'Open in reader')),
-        h('ul', { class: 'notelist' }, ...ns.map(n => h('li', {}, h('blockquote', { class: 'quote' }, `“${n.quote}”`), n.note ? h('p', {}, h('b', {}, 'Note: '), n.note) : null,
-          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); draw(); } }, 'Delete'))))))))
-      : h('div', { class: 'empty' }, 'No highlights yet. Open any paper in the reader ("Read paper"), select text, and tap Highlight or Add note.'));
+    content.replaceChildren(list.length ? h('div', { class: 'histconvos' }, ...[...by].map(([key, ns]) => h('div', { class: 'card histconvo' },
+      h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'meta' }, `${ns.length} highlight${ns.length > 1 ? 's' : ''} · ${[ns[0].journal, ns[0].year].filter(Boolean).join(' · ')}`), h('h3', {}, ns[0].title || key)),
+        h('a', { class: 'btn small', href: ns[0].href || `#paper/${encodeURIComponent(key)}/read` }, ns[0].href ? 'Open article' : 'Open in reader')),
+      h('ul', { class: 'notelist' }, ...ns.map(n => h('li', {},
+        h('div', { class: 'row', style: 'gap:8px;align-items:flex-start' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }), h('blockquote', { class: 'quote', style: 'flex:1' }, `“${n.quote}”`)),
+        ...n.comments.map(c => h('p', {}, h('b', {}, '• '), c.text)),
+        n.links?.length ? h('div', { class: 'meta' }, `↔ linked to ${n.links.length}`) : null,
+        h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); drawList(); } }, 'Delete'))))))) : h('div', { class: 'empty' }, 'No highlights yet. Open any paper in the reader ("Read paper"), select text, and tap Highlight or Add note.'));
   };
-  draw();
+  // Tree: cluster the linked highlights and show each cluster as an expandable branch.
+  const drawTree = () => {
+    const list = read();
+    const byId = new Map(list.map(n => [n.id, n]));
+    const linked = list.filter(n => n.links?.length);
+    if (!linked.length) { content.replaceChildren(h('div', { class: 'empty' }, 'No links yet. Open a highlight (click it in the reader) and use ↔ Link to connect it to related ideas on this or other papers. Your connected topics appear here as a tree you can expand.')); return; }
+    const seen = new Set(); const comps = [];
+    for (const n of linked) { if (seen.has(n.id)) continue; const comp = []; const stack = [n.id];
+      while (stack.length) { const id = stack.pop(); if (seen.has(id)) continue; seen.add(id); const x = byId.get(id); if (!x) continue; comp.push(x); for (const l of x.links || []) if (!seen.has(l)) stack.push(l); }
+      comps.push(comp); }
+    const branch = (n, shown) => {
+      const kids = (n.links || []).map(id => byId.get(id)).filter(x => x && !shown.has(x.id));
+      kids.forEach(k => shown.add(k.id));
+      const node = h('div', { class: 'treenode' },
+        h('div', { class: 'treeself' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
+          h('a', { href: n.href || `#paper/${encodeURIComponent(n.key)}/read`, title: n.title || n.key }, `“${n.quote.slice(0, 70)}”`),
+          h('span', { class: 'meta' }, ` · ${n.title || n.key}`)),
+        n.comments.length ? h('div', { class: 'treecmt meta' }, n.comments.map(c => c.text).join(' · ')) : null);
+      if (kids.length) node.append(h('div', { class: 'treekids' }, ...kids.map(k => branch(k, shown))));
+      return node;
+    };
+    content.replaceChildren(h('p', { class: 'meta', style: 'margin:0 0 10px' }, `${comps.length} topic cluster${comps.length > 1 ? 's' : ''} from your linked highlights.`),
+      ...comps.map(comp => { const shown = new Set([comp[0].id]); return h('div', { class: 'card treecard' }, branch(comp[0], shown)); }));
+  };
+  const seg = h('div', { class: 'seg small' },
+    h('button', { type: 'button', class: 'on', onclick: e => { mode = 'list'; setSeg(e); drawList(); } }, 'List'),
+    h('button', { type: 'button', onclick: e => { mode = 'tree'; setSeg(e); drawTree(); } }, 'Topic tree'));
+  const setSeg = e => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget));
+  const total = read().length;
+  head.replaceChildren(seg, total ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportNotes(read()) }, `Export all ${total} as Markdown`) : h('span', {}));
+  body.replaceChildren(head, content);
+  drawList();
 }

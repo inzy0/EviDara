@@ -1311,8 +1311,8 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .follow { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--surface); text-decoration: none; color: var(--text); font-size: 14px; }
 .follow:hover { background: var(--surface-2); }
 .newbadge { font-size: 11px; font-weight: 800; color: #fff; background: var(--accent); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-mark.hl, .hl-para { background: color-mix(in srgb, #fde047 45%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
-.hl-para { box-shadow: -4px 0 0 #fde047; padding-left: 6px; }
+mark.hl, .hl-para { background: color-mix(in srgb, var(--hlc, #fde047) 48%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; cursor: pointer; }
+.hl-para { box-shadow: -4px 0 0 var(--hlc, #fde047); padding-left: 6px; }
 mark.hl.flash, .hl-para.flash { outline: 2px solid var(--accent); }
 .hltip { position: absolute; z-index: 90; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
 .hltip button { border: 0; background: var(--surface); color: var(--text); padding: 8px 12px; border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 700; }
@@ -1999,3 +1999,42 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .onb-tour { margin: 12px 0 2px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .onb-tour > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
 .onb-tour[open] > summary { margin-bottom: 8px; }
+
+/* ===== v5.1 Evidara notes: composer, comment bubble, colours, interlinks, topic tree ===== */
+.iconbtn.xs { width: 22px; height: 22px; border-radius: 6px; }
+.swatchdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--sw, #fde047); flex: 0 0 auto; border: 1px solid rgba(0,0,0,.18); margin-top: 4px; }
+.notecolors { display: flex; gap: 6px; margin: 4px 0 8px; }
+.noteswatch { width: 22px; height: 22px; border-radius: 50%; background: var(--sw); border: 2px solid transparent; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.noteswatch.on { border-color: var(--text); transform: scale(1.12); }
+
+/* Floating composer (replaces the browser prompt) */
+.notecomposer { position: absolute; z-index: 120; width: min(340px, calc(100vw - 24px)); padding: 12px; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.4); border: 1px solid var(--line); background: var(--bg); display: grid; gap: 6px; }
+.notecomposer.centred { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.notecomposer .notecomp-head { display: flex; align-items: center; justify-content: space-between; }
+.notecomposer textarea { width: 100%; resize: vertical; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 8px 10px; font: inherit; }
+
+/* Comment bubble on a highlight */
+.notebubble { position: absolute; z-index: 115; width: min(360px, calc(100vw - 24px)); padding: 12px; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.4); border: 1px solid var(--line); background: var(--bg); display: grid; gap: 8px; }
+.notebubble .notebub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notebubble .quote { margin: 0; font-size: 13px; }
+.notebub-comments { display: grid; gap: 6px; }
+.cmt { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+.cmt-text { white-space: pre-wrap; word-break: break-word; }
+.cmt-tools { display: flex; gap: 10px; margin-top: 4px; }
+.notebub-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.linkchip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+.linkchip .iconbtn.xs { width: 16px; height: 16px; background: transparent; border: 0; }
+.notebub-foot { flex-wrap: wrap; gap: 8px; }
+.cmtmini { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
+
+/* Link picker */
+.linklist { display: grid; gap: 4px; max-height: 50vh; overflow: auto; margin-top: 8px; }
+.linkrow { display: flex; gap: 8px; align-items: flex-start; text-align: left; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; color: var(--text); }
+.linkrow:hover { border-color: var(--accent); }
+
+/* Topic tree */
+.treecard { padding: 14px; }
+.treenode { position: relative; }
+.treeself { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 3px 0; }
+.treecmt { padding-left: 18px; margin: 0 0 4px; }
+.treekids { margin-left: 10px; padding-left: 14px; border-left: 2px solid var(--line); margin-top: 2px; }

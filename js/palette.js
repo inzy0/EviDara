@@ -23,7 +23,7 @@ async function items(q) {
   out.push(...F.follows().filter(f => match(f.q)).slice(0, 5).map(f => ({ group: 'Topics you follow', label: f.q, hint: f.newCount ? `${f.newCount} new` : '', href: `#feed?q=${encodeURIComponent(f.q)}`, run: () => F.markSeen(f.q) })));
   out.push(...[...new Map(H.searches().filter(s => match(s.q)).map(s => [s.q.toLowerCase() + s.where, s])).values()].slice(0, 6).map(s => ({ group: 'Recent searches', label: s.q, hint: s.where === 'hub' ? 'Research hub' : 'Explore', href: s.where === 'hub' ? `#hub?q=${encodeURIComponent(s.q)}` : `#feed?q=${encodeURIComponent(s.q)}` })));
   out.push(...H.conversations().filter(c => match(`${c.subject} ${c.title} ${c.first}`)).slice(0, 5).map(c => ({ group: 'Conversations', label: c.subject || c.title, hint: `${c.n} messages`, href: c.mode === 'study' && c.href ? c.href : `#history/conversations/${encodeURIComponent(c.id)}` })));
-  out.push(...N.allNotes().filter(n => match(`${n.quote} ${n.note} ${n.title}`)).slice(0, 4).map(n => ({ group: 'Notes', label: n.note || n.quote, hint: n.title?.slice(0, 50), href: n.href || `#paper/${encodeURIComponent(n.key)}/read` })));
+  out.push(...N.allNotes().map(n => ({ ...n, _c: (n.comments || []).map(c => c.text).join(' ') })).filter(n => match(`${n.quote} ${n._c} ${n.title}`)).slice(0, 4).map(n => ({ group: 'Notes', label: n._c || n.quote, hint: n.title?.slice(0, 50), href: n.href || `#paper/${encodeURIComponent(n.key)}/read` })));
   return out.slice(0, 40);
 }
 
