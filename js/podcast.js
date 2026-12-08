@@ -1,7 +1,7 @@
 // Podcast player: a persistent Spotify-style bar that keeps playing across pages.
 // Episodes are built by audio.js from the paper's own sentences (NotebookLM-style formats).
 // Speech comes from the device's built-in voices: free, offline, no limits beyond the daily counter.
-import { h, toast, store } from './util.js';
+import { h, toast, store, splitSentences } from './util.js';
 import { icon } from './icons.js';
 import { getFullText, abstractSections, keyOf } from './api.js';
 import { reuse } from './verify.js';
@@ -53,8 +53,24 @@ export async function buildEpisode(a, format = 'short', length = 'normal', parts
   const absUse = abs.length ? abs : (full?.abstract || []);
   const script = Audio.buildScript(a, { format, length, abstract: absUse, full, parts });
   const fig = full?.figures?.find(f => f.href);
+  // Talk to the podcast: the hosts pause and answer your question from this paper, then continue. Every answer is
+  // drawn from the paper's own text (Evidara AI, grounded in the sources) and is labelled as such in the transcript.
+  const joinText = [a.title, ...absUse.map(sx => `${sx.title}: ${sx.text}`), ...((full?.sections) || []).map(sx => `## ${sx.title}\n${sx.text}`)].join('\n\n').slice(0, 24000);
   return { key: keyOf(a), design: studyDesign(a), title: a.title, journal: a.journal, year: a.year, format, formatName: Audio.FORMATS[format].name,
-    lines: script.lines, basis: script.basis, cover: fig ? figCandidates(a.pmcid, fig.href) : [] };
+    lines: script.lines, basis: script.basis, cover: fig ? figCandidates(a.pmcid, fig.href) : [],
+    onJoin: joinText.length > 40 ? (q => joinAnswerPaper(a, joinText, q)) : null };
+}
+
+// Answer a listener's question about the paper, as host lines drawn from the paper (Evidara AI, grounded in the text).
+async function joinAnswerPaper(a, text, q) {
+  const { askAI } = await import('./api.js');
+  const r = await askAI(q, [{ title: a.title, journal: a.journal, year: a.year, doi: a.doi, text }], 'standard', 'intermediate', { mode: 'study', engine: 'free' });
+  const plain = String(r.answer || '').replace(/\[[^\]]*\]/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+  const sents = splitSentences(plain).filter(t => t && t.length > 3).slice(0, 6);
+  if (!sents.length) throw new Error('The hosts could not answer that from this paper.');
+  const lines = [{ who: 'B', t: q, joined: true, src: 'your question' }];
+  sents.forEach(t => lines.push({ who: 'A', t, joined: true, src: 'from the paper · Evidara AI' }));
+  return lines;
 }
 
 export async function enqueue(a, format = 'short', { playNow = false, length = 'normal', parts = null } = {}) {
