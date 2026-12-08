@@ -35,7 +35,7 @@ async function openFromOpenAlex(key) {
   if (!q) return false;
   try {
     const { oaUrl } = await import('./api.js'); const { articleHref } = await import('./art.js');
-    const w = await (await fetch(oaUrl(`https://api.openalex.org/works/${encodeURIComponent(q)}?select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
+    const w = await (await fetch(oaUrl(`https://api.openalex.org/works/${encodeURIComponent(q)}?select=id,display_name,doi,publication_year,primary_location,authorships`), { signal: AbortSignal.timeout(6000) })).json();
     if (w?.display_name) {
       const d = w.doi ? w.doi.replace('https://doi.org/', '') : null;
       location.replace(articleHref({ id: d ? 'doi:' + d.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }));
@@ -46,13 +46,26 @@ async function openFromOpenAlex(key) {
 }
 
 export async function paper([key, tabArg]) {
-  view.replaceChildren(spinner('Loading paper'));
+  const loadEl = spinner('Loading paper');
+  view.replaceChildren(loadEl);
+  // Sweet spot: show the paper fast. Europe PMC can be slow (up to ~90 s on a cold record), so we race it against a
+  // 7 s deadline and, if it is slow, open the same paper from OpenAlex instead of waiting. The Europe PMC request
+  // keeps running and warms the cache for next time. A short message tells the reader we are switching sources.
+  const slowMsg = setTimeout(() => { if (loadEl.isConnected) loadEl.append(h('div', { class: 'meta', style: 'margin-top:8px' }, 'Europe PMC is taking a moment — opening it from another source…')); }, 3500);
+  const SLOW = Symbol('slow');
+  const got = getArticle(key); got.catch(() => {}); // stay handled if the deadline wins first
   let a;
-  try { a = await getArticle(key); } catch (e) {
+  try {
+    const r = await Promise.race([got, new Promise(res => setTimeout(() => res(SLOW), 7000))]);
+    if (r === SLOW) { clearTimeout(slowMsg); if (await openFromOpenAlex(key)) return; a = await got; }
+    else a = r;
+  } catch (e) {
+    clearTimeout(slowMsg);
     // Europe PMC down or too slow: open the same paper as an Evidara article page built from OpenAlex.
     if (await openFromOpenAlex(key)) { toast('Europe PMC is not answering right now, so this paper opens from OpenAlex.'); return; }
     view.replaceChildren(h('div', { class: 'empty' }, `Could not load this paper: ${e.message}. `, h('button', { class: 'btn small', type: 'button', onclick: () => paper([key, tabArg]) }, 'Retry'))); return;
   }
+  clearTimeout(slowMsg);
   // Europe PMC answered but has no such record: fall back to OpenAlex before giving up, so shared / direct links still open.
   if (!a) { if (await openFromOpenAlex(key)) return; view.replaceChildren(h('div', { class: 'empty' }, 'This paper is not in Europe PMC or OpenAlex. ', h('a', { class: 'btn small ghost', href: `https://www.ncbi.nlm.nih.gov/pmc/articles/${encodeURIComponent(key)}/`, target: '_blank', rel: 'noopener noreferrer' }, 'Try PubMed Central ↗'))); return; }
   const k = keyOf(a);
