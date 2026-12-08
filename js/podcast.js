@@ -223,8 +223,8 @@ function btn(name, label, onclick, extra = '') {
 
 // Interactive mode: the listener asks a question; the hosts answer it from the sources, then carry on.
 function joinBox(ep) {
-  const q = h('input', { type: 'text', maxlength: 400, placeholder: 'Ask the hosts something…', 'aria-label': 'Your question to the hosts' });
-  const status = h('span', { class: 'meta' });
+  const q = h('textarea', { rows: 2, maxlength: 400, placeholder: 'Type your question for the hosts…', 'aria-label': 'Your question to the hosts' });
+  const status = h('span', { class: 'meta joinstatus' });
   const go = async () => {
     const text = q.value.trim(); if (text.length < 4) { q.focus(); return; }
     pause(); status.replaceChildren(h('span', { class: 'spinner' }), ' The hosts are looking it up in your sources…');
@@ -234,9 +234,9 @@ function joinBox(ep) {
       q.value = ''; status.textContent = ''; S.joinOpen = false; playFromNext();
     } catch (e) { status.textContent = e.message; }
   };
-  q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const mic = SR ? h('button', { class: 'btn small ghost', type: 'button', title: 'Speak your question', onclick: () => {
+  const mic = SR ? h('button', { class: 'btn small ghost join-mic', type: 'button', title: 'Speak your question', 'aria-label': 'Speak your question', onclick: () => {
     try {
       const r = new SR(); r.lang = Voice.hosts().A?.lang || 'en-US'; r.interimResults = false;
       r.onresult = e => { q.value = e.results[0][0].transcript; go(); };
@@ -246,7 +246,9 @@ function joinBox(ep) {
   } }, '🎤') : null;
   const box = h('div', { class: 'joinbox' + (S.joinOpen ? ' open' : '') }, h('b', {}, '✋ Join the conversation'),
     h('div', { class: 'meta' }, 'Pause and ask. The hosts answer from your sources, then continue where they left off.'),
-    h('div', { class: 'row' }, q, mic, h('button', { class: 'btn small', type: 'button', onclick: go }, 'Ask')), status);
+    q,
+    h('div', { class: 'joinrow' }, mic, h('button', { class: 'btn small join-ask', type: 'button', onclick: go }, 'Ask')),
+    status);
   if (S.joinOpen) setTimeout(() => q.focus(), 50);
   return box;
 }

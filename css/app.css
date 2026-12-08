@@ -1573,10 +1573,14 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .pl-x-lines li.joined { border-left: 3px solid var(--accent); padding-left: 6px; }
 .pl-x-lines li .chap { display: block; font-family: var(--font-display); font-weight: 800; margin: 10px 0 4px; }
 .pl-x-lines li .src.warn { color: #d98a00; }
-.joinbox { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; margin: 8px 0; }
+.joinbox { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; margin: 8px 0; }
 .joinbox.open { border-color: var(--accent); }
-.joinbox .row { flex-wrap: nowrap; }
-.joinbox input { flex: 1; min-width: 0; }
+.joinbox textarea, .joinbox input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); padding: 9px 11px; font: inherit; line-height: 1.4; resize: vertical; min-height: 40px; }
+.joinbox textarea:focus, .joinbox input:focus { outline: none; border-color: var(--accent); }
+.joinbox .joinrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.joinbox .join-mic { flex: 0 0 auto; width: 40px; padding: 0; }
+.joinbox .join-ask { flex: 0 0 auto; min-width: 78px; }
+.joinbox .joinstatus:empty { display: none; }
 .voicesheet .field { display: grid; gap: 4px; margin: 10px 0; }
 .voicesheet select { max-width: 100%; min-width: 0; flex: 1; }
 .voicesheet .row { flex-wrap: nowrap; }
