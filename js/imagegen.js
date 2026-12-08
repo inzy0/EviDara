@@ -59,6 +59,40 @@ function rng(seedStr) { let x = 2166136261; for (const c of seedStr) x = Math.im
 const hueOf = s => { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
 function wrap(x, text, maxW) { const ws = String(text).split(/\s+/); const out = []; let cur = ''; for (const w of ws) { const t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; }
 
+// ---------- signature minimalistic "marker" filler (red hand-drawn rings, plus-marks, dots, a topic tag) ----------
+// Seeded by the article so every cover gets a unique but stable set. A recurring Evidara motif across all images.
+const MARKER = '#ff4433';
+function handRing(x, cx, cy, rx, ry, col, lw, r) {
+  const turns = 1.06 + r() * 0.22, steps = 54, start = r() * Math.PI * 2, rot = (r() - 0.5) * 0.6;
+  const p1 = 2 + r() * 2, p2 = 1 + r() * 3, j = 0.03 + r() * 0.04;
+  x.save(); x.translate(cx, cy); x.rotate(rot); x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.lineJoin = 'round'; x.globalAlpha = 0.92;
+  x.beginPath();
+  for (let i = 0; i <= steps; i++) { const t = start + (i / steps) * Math.PI * 2 * turns; const wob = 1 + Math.sin(t * p1) * j + Math.sin(t * p2 + 1.5) * j * 0.6; const px = Math.cos(t) * rx * wob, py = Math.sin(t) * ry * wob; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+  x.stroke(); x.restore(); x.globalAlpha = 1;
+}
+function plusMark(x, px, py, s, col, lw) { x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.beginPath(); x.moveTo(px - s, py); x.lineTo(px + s, py); x.moveTo(px, py - s); x.lineTo(px, py + s); x.stroke(); }
+function dotRow(x, px, py, n, s, gap, col) { x.fillStyle = col; for (let i = 0; i < n; i++) { x.beginPath(); x.arc(px + i * (s * 2 + gap), py, s, 0, Math.PI * 2); x.fill(); } }
+function markerFiller(x, w, h, r, kw) {
+  const S = Math.min(w, h), lw = Math.max(2, S * 0.006);
+  // One emphasis ring on the right (over the art, clear of the left-side title); sometimes a second small one.
+  handRing(x, w * (0.6 + r() * 0.28), h * (0.18 + r() * 0.5), S * (0.11 + r() * 0.08), S * (0.08 + r() * 0.06), MARKER, lw, r);
+  if (r() > 0.4) handRing(x, w * (0.84 + r() * 0.12), h * (0.7 + r() * 0.22), S * (0.05 + r() * 0.04), S * (0.045 + r() * 0.03), MARKER, lw * 0.9, r);
+  // "+ + +" clusters in a couple of corners.
+  const plus = (bx, by) => { const s = S * 0.018; for (let i = 0; i < 3; i++) plusMark(x, bx + i * s * 2.6, by, s, MARKER, lw); };
+  if (r() > 0.3) plus(w * (0.62 + r() * 0.2), h * (0.08 + r() * 0.06));
+  if (r() > 0.5) plus(w * 0.07, h * (0.2 + r() * 0.04));
+  // A small dot row.
+  if (r() > 0.45) dotRow(x, w * (0.66 + r() * 0.2), h * (0.9 + r() * 0.05), 3, S * 0.008, S * 0.012, MARKER);
+  // A minimal outlined topic tag, top-right.
+  if (kw) {
+    const label = String(kw).toUpperCase().slice(0, 16);
+    x.font = `700 ${Math.round(h * 0.026)}px ${(getComputedStyle(document.documentElement).getPropertyValue('--font-body') || 'sans-serif').trim()}`;
+    const tw = x.measureText(label).width, padx = h * 0.02, tagW = tw + padx * 2, tagH = h * 0.055, tx = w - h * 0.06 - tagW, ty = h * 0.085;
+    x.strokeStyle = MARKER; x.lineWidth = lw; x.beginPath(); if (x.roundRect) x.roundRect(tx, ty, tagW, tagH, tagH / 2); else x.rect(tx, ty, tagW, tagH); x.stroke();
+    x.fillStyle = MARKER; x.fillText(label, tx + padx, ty + tagH * 0.68);
+  }
+}
+
 export function designCover(a, { w = 1280, h = 720, withText = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d');
@@ -104,6 +138,8 @@ export function designCover(a, { w = 1280, h = 720, withText = true } = {}) {
     x.globalAlpha = 1;
   }
   x.restore();
+  // Signature minimalistic marker filler (unique per article). Drawn before the title so the title stays crisp.
+  try { const kw = (topicOf(a) || a.title || '').split(/\s+/).find(wd => wd.replace(/[^A-Za-z]/g, '').length > 3) || ''; markerFiller(x, w, h, r, withText ? kw : ''); } catch { /* decoration only */ }
   if (withText) {
     const shade = x.createLinearGradient(0, 0, w * .75, 0); shade.addColorStop(0, 'rgba(0,0,0,.55)'); shade.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = shade; x.fillRect(0, 0, w, h);
     const disp = v('--font-display') || 'sans-serif', body = v('--font-body') || 'sans-serif';
