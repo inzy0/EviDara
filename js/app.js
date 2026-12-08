@@ -66,6 +66,7 @@ function route() {
 window.addEventListener('hashchange', route);
 window.addEventListener('unhandledrejection', e => { console.warn('Unhandled:', e.reason); });
 mountAccount(document.getElementById('acct'));
+import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
 startUnreadBadge();
 loadMe().then(u => { if (u) syncLibrary(); });
 let lastUid = null;

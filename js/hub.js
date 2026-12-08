@@ -143,24 +143,38 @@ export async function hubPage() {
     const free = q.value.trim();
     return [free && (topic ? `(${free})` : free), topic && (free ? `(${topic})` : topic)].filter(Boolean).join(' AND ');
   };
+  let bgUnsub = null, curJob = null, askFired = false;
+  const srcName = id => A.ALL_SOURCES.find(x => x[0] === id)?.[1] || id;
+  const paint = throttle(() => { if (items.length) drawResults(false); }, 600);
+  // Render the hub from a background-search job (live or already finished/cached).
+  function renderJob(job) {
+    curJob = job; items = job.items;
+    const srcs = [...job.sources.keys()];
+    if (job.done) {
+      progress.replaceChildren();
+      if (!selected.size) selected = new Set(items.slice(0, 40).map(x => x.id));
+      drawResults(true);
+      if (!askFired && params.get('ask') && items.length >= 2) { askFired = true; selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
+    } else {
+      progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...(srcs.length ? srcs : []).map(s => h('span', { class: 'chip sm' + (job.sources.get(s) === '…' ? '' : /^\d/.test(job.sources.get(s)) ? ' ok' : ' warn') }, `${srcName(s)} ${job.sources.get(s)}`)));
+      if (items.length) paint(); else results.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering open-access articles from every database… you can keep using Evidara; we’ll tell you when it’s ready.'));
+    }
+  }
   async function gather() {
     const expr = exprFor();
     if (!expr) { toast('Type a topic or pick at least one umbrella topic'); return; }
     const srcs = srcBoxes.filter(([c]) => c.checked).map(([c]) => c.value);
     import('./history.js').then(H => H.addSearch(q.value.trim() || expr.slice(0, 200), 'hub'));
     import('./stats.js').then(S => S.track('search', q.value.trim() || expr.slice(0, 80))).catch(() => {});
-    analysis.replaceChildren(); ai.replaceChildren();
-    const state = new Map(srcs.map(s => [s, '…']));
-    const drawProg = () => progress.replaceChildren(h('span', { class: 'meta' }, 'Searching: '), ...srcs.map(s => h('span', { class: 'chip sm' + (state.get(s) === '…' ? '' : /^\d/.test(state.get(s)) ? ' ok' : ' warn') }, `${A.ALL_SOURCES.find(x => x[0] === s)[1]} ${state.get(s)}`)));
-    drawProg(); results.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering open-access articles from every database…'));
-    // Stream: show results as each database answers (fast first paint), repaint throttled, directory only at the end.
-    const paint = throttle(() => { if (items.length) drawResults(false); }, 600);
-    items = await A.searchAll(expr, { sources: srcs, want: depth === 'all' ? Infinity : Number(depth),
-      onSource: (id, n, err) => { state.set(id, err ? 'unavailable' : String(n)); drawProg(); },
-      onItems: ranked => { items = ranked; paint(); } });
-    selected = new Set(items.slice(0, 40).map(x => x.id));
-    drawResults(true);
-    if (params.get('ask') && items.length >= 2) { selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
+    analysis.replaceChildren(); ai.replaceChildren(); selected = new Set();
+    const want = depth === 'all' ? Infinity : Number(depth);
+    const label = q.value.trim() || expr.replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const BG = await import('./bgsearch.js');
+    const job = BG.startSearch({ where: 'hub', key: `${expr}|${srcs.join(',')}|${want}`, q: q.value.trim(), label,
+      href: `#hub?q=${encodeURIComponent(q.value.trim())}`,
+      runner: ({ onSource, onItems }) => A.searchAll(expr, { sources: srcs, want, onSource, onItems }) });
+    if (bgUnsub) bgUnsub();
+    bgUnsub = BG.subscribe(job.id, j => renderJob(j));
   }
   const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
   [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => drawList()));
@@ -368,5 +382,9 @@ export async function hubPage() {
         h('span', { class: 'meta tiny' }, 'Minimum 1000 records per database; “All available” pages each database until it is exhausted. A deeper search pulls far more and takes longer.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
+  // When the hub view is navigated away, stop watching the job (it keeps running in the background and will pop up
+  // when done); re-subscribe automatically if the hub is reopened.
+  const mo = new MutationObserver(() => { if (!document.body.contains(results)) { if (bgUnsub) { bgUnsub(); bgUnsub = null; } mo.disconnect(); } });
+  mo.observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
   if (params.get('q')) gather();
 }
