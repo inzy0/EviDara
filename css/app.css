@@ -2138,3 +2138,8 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .dimitem-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .valsec-body { padding: 8px 0 2px; max-width: 78ch; }
 .valsec-body p { margin: 0 0 8px; line-height: 1.55; }
+/* Validator: full-width sections, judgement reasons wrap fully, key numbers */
+.valsec-body { max-width: none; }
+.valbrief .meta { white-space: normal; overflow-wrap: anywhere; }
+.knum-group { margin: 8px 0; }
+.knum-group .chips { margin-top: 2px; }

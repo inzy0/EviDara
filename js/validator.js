@@ -194,6 +194,8 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
   push('h2', 'Classification'); for (const [k, v] of classify(doc)) push('li', `${k}: ${v}`); push('sp');
   push('h2', 'Statistical appraisal'); for (const [label, tone, detail] of statChecks(doc)) push('li', `${label} [${tone === 'ok' ? 'OK' : tone === 'warn' ? 'CHECK' : 'NOTE'}]: ${detail}`); push('sp');
+  const kn = keyNumbers(doc); const knAll = [...kn.effects.map(x => 'Effect: ' + x), ...kn.cis.map(x => 'CI: ' + x), ...kn.pvals.map(x => x), ...kn.ns.map(x => x), ...kn.reliab.map(x => 'Reliability: ' + x)];
+  if (knAll.length) { push('h2', 'Key reported numbers'); for (const x of knAll) push('li', x); push('sp'); }
   const nb = noveltyBrief(doc);
   if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
   const byIdW = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -317,11 +319,16 @@ function aiBriefsCard(doc) {
 
 // ---------- P4b: two-engine agreement on judgment questions ----------
 const JUDGE = [
-  ['Clear primary outcome', 'Is there a single, clearly pre-specified primary outcome? Answer "Yes" or "No" first, then one short reason, using only the text.'],
-  ['Effects with intervals', 'Are the main results reported with effect sizes AND confidence intervals (not only p-values)? Answer "Yes" or "No" first, then one short reason, using only the text.'],
-  ['Conclusions supported', 'Do the authors’ conclusions follow from the results without over-claiming? Answer "Yes" or "No" first, then one short reason, using only the text.'],
-  ['Limitations discussed', 'Are the study’s limitations adequately discussed? Answer "Yes" or "No" first, then one short reason, using only the text.'],
-  ['Design appropriate', 'Is the study design appropriate for its research question as described? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+  ['Clear primary outcome', 'Is there a single, clearly pre-specified primary outcome? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Effects with intervals', 'Are the main results reported with effect sizes AND confidence intervals (not only p-values)? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Conclusions supported', 'Do the authors’ conclusions follow from the results without over-claiming? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Limitations discussed', 'Are the study’s limitations adequately discussed? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Design appropriate', 'Is the study design appropriate for its research question as described? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Ethics & consent', 'Does the study report ethics approval and informed consent (or justify their absence)? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Sample adequately justified', 'Is the sample size justified (power/precision) and adequate for the analysis? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Methods reproducible', 'Are the methods described in enough detail to be reproduced by another team? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Results address the aim', 'Do the reported results directly address the stated aim or research question? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
+  ['Generalisability addressed', 'Do the authors state to whom the findings generalise (external validity)? Answer "Yes" or "No" first, then a concise one-to-two-sentence reason, using only the text.'],
 ];
 const yesno = a => { const m = String(a).toLowerCase().match(/\b(yes|no)\b/); return m ? m[1] : 'unclear'; };
 async function cloudAnswer(question, text, title) {
@@ -350,7 +357,7 @@ function judgmentCard(doc, state) {
       const cv = c.status === 'fulfilled' && c.value ? c.value : null, dv = d.status === 'fulfilled' && d.value ? d.value : null;
       const have = [cv, dv].filter(Boolean);
       if (!have.length) { row.replaceChildren(h('b', {}, label), h('div', { class: 'meta warn' }, 'No free engine available (sign in for the cloud model, or allow the on-device model).')); results.push({ label, verdict: 'unavailable', confidence: 'no engine available', answers: [] }); continue; }
-      const ans = have.map(x => ({ v: yesno(x.answer), model: x.model, reason: plainText(x.answer).replace(/^(yes|no)[\s,.:-]*/i, '').slice(0, 160) }));
+      const ans = have.map(x => ({ v: yesno(x.answer), model: x.model, reason: plainText(x.answer).replace(/^(yes|no)[\s,.:-]*/i, '').trim() }));
       let conf, cls, verdict;
       if (ans.length === 2) { if (ans[0].v === ans[1].v && ans[0].v !== 'unclear') { conf = 'High (both engines agree)'; cls = 'ok'; verdict = ans[0].v; } else { conf = 'Low — engines disagree, review'; cls = 'warn'; verdict = 'disagree'; } }
       else { conf = 'Medium (one engine only)'; cls = ''; verdict = ans[0].v; }
@@ -363,7 +370,7 @@ function judgmentCard(doc, state) {
     status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Each judgment is checked by two free engines; agreement raises confidence, disagreement is flagged. These are AI appraisals from the text — verify them. They are now included in the Word report.'));
   };
   card.replaceChildren(h('h3', {}, 'AI judgement · two-engine cross-check'),
-    h('p', { class: 'meta' }, 'Five judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Run this before exporting to include it in the Word report. Needs sign-in for the cloud engine and/or the on-device model.'),
+    h('p', { class: 'meta' }, 'Ten judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Run this before exporting to include it in the Word report. Needs sign-in for the cloud engine and/or the on-device model.'),
     h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => run(e.currentTarget) }, 'Run two-engine judgement')), status, body);
   return card;
 }
@@ -506,6 +513,25 @@ function talkCard(doc, rep) {
   return card;
 }
 
+// Every statistic the study reports, pulled straight from the text (deterministic).
+function keyNumbers(doc) {
+  const t = doc.fullText; const uniq = a => [...new Set(a)];
+  const effects = uniq((t.match(/\b(?:hazard ratio|odds ratio|risk ratio|relative risk|mean difference|\bHR\b|\bOR\b|\bRR\b|\bSMD\b)\b[^.\d]{0,12}\d+(?:\.\d+)?(?:\s*\(?\s*95\s*%?\s*(?:CI|confidence interval)[^)]{0,34}\))?/gi) || []).map(x => x.replace(/\s+/g, ' ').trim())).slice(0, 24);
+  const cis = uniq((t.match(/95\s*%?\s*(?:CI|confidence interval)[^.)\d]{0,8}\d+(?:\.\d+)?\s*(?:to|–|-)\s*\d+(?:\.\d+)?/gi) || []).map(x => x.replace(/\s+/g, ' ').trim())).slice(0, 24);
+  const pvals = uniq((t.match(/\bp\s*[<=>]\s*0?\.\d+/gi) || []).map(x => x.replace(/\s+/g, '').toLowerCase())).slice(0, 24);
+  const ns = uniq((t.match(/\bn\s*=\s*\d[\d,]*/gi) || []).map(x => x.replace(/\s+/g, ''))).slice(0, 24);
+  const reliab = uniq((t.match(/\b(?:cronbach'?s?\s*(?:alpha|α)|\bKMO\b|\bICC\b|kappa|κ|\br\b)\s*(?:was|were|of|is|=|:|≈)?\s*(?:=|:)?\s*0?\.?\d+/gi) || []).map(x => x.replace(/\s+/g, ' ').trim())).slice(0, 16);
+  return { effects, cis, pvals, ns, reliab };
+}
+function keyNumbersCard(doc) {
+  const k = keyNumbers(doc);
+  const total = k.effects.length + k.cis.length + k.pvals.length + k.ns.length + k.reliab.length;
+  const group = (label, arr) => arr.length ? h('div', { class: 'knum-group' }, h('div', { class: 'meta' }, label), h('div', { class: 'chips' }, ...arr.map(x => h('span', { class: 'chip' }, x)))) : null;
+  return h('div', { class: 'card' }, h('h3', {}, 'Key reported numbers'),
+    h('p', { class: 'meta' }, total ? 'Every statistic the study reports, pulled straight from the text so you can scan them and check them against the tables.' : 'No reported statistics were detected in the text.'),
+    group('Effect estimates', k.effects), group('Confidence intervals', k.cis), group('p-values', k.pvals), group('Sample sizes', k.ns), group('Reliability / validity (alpha, KMO, ICC, kappa, r)', k.reliab));
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -580,6 +606,9 @@ function render(doc) {
 
     // Statistical appraisal
     statCard(doc),
+
+    // Key reported numbers
+    keyNumbersCard(doc),
 
     // References & written literature
     referencesCard(doc),
