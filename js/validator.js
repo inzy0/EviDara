@@ -107,7 +107,7 @@ function crossVerify(doc) {
   return { effs: [...new Set(effs)].slice(0, 12), ns, consistency, claims, refs };
 }
 
-function reportBlocks(doc, rep, dims, cv) {
+function reportBlocks(doc, rep, dims, cv, judgement) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
@@ -119,6 +119,16 @@ function reportBlocks(doc, rep, dims, cv) {
   for (const c of cv.consistency) push('p', c.text);
   push('p', `Effect measures found: ${cv.effs.length ? cv.effs.join('; ') : 'none detected'}. Sample sizes (n=): ${cv.ns.length ? cv.ns.join(', ') : 'none detected'}. Citation-like references: ${cv.refs}.`);
   if (cv.claims.length) { push('p', 'Statements to double-check for over-claiming (strong causal/absolute wording):'); for (const c of cv.claims) push('li', `“${c.slice(0, 220)}”`); }
+  push('sp');
+  push('h2', 'AI judgement (two-engine cross-check)');
+  if (judgement && judgement.length) {
+    for (const j of judgement) {
+      const v = j.verdict === 'disagree' ? 'Engines disagree' : j.verdict === 'unavailable' ? 'Not assessed' : j.verdict.toUpperCase();
+      push('p', `${j.label}: ${v} — ${j.confidence}`);
+      for (const a of (j.answers || [])) push('li', `${a.model}: ${a.v.toUpperCase()}${a.reason ? ' — ' + a.reason : ''}`);
+    }
+    push('p', 'These are AI appraisals from the text, cross-checked by two free engines; agreement raises confidence and disagreement is flagged. Verify them against the paper.');
+  } else push('p', 'Not run. Open the Validator and click “Run two-engine judgement” before exporting to include it here.');
   push('sp');
   push('h2', 'Sections'); for (const s of doc.sections) push('p', `${s.title} — ${s.sentences.length} sentences`); push('sp');
   push('p', 'Evidara Research Validator — a reporting-completeness and rigour appraisal from the study’s own text. It is a signal and a gap list, not a verdict on whether the findings are true and not a guarantee of journal acceptance. Verify every quoted item against the paper.');
@@ -198,7 +208,7 @@ async function deviceAnswer(question, text, title) {
   const L = await import('./localai.js'); const r = await L.ask({ question, sources: [{ title, text: String(text).slice(0, 6000) }], mode: 'study', level: 'intermediate' });
   return { answer: r.answer, model: (r.model || 'open-source model') + ' (on device)' };
 }
-function judgmentCard(doc) {
+function judgmentCard(doc, state) {
   const card = h('div', { class: 'card' });
   const body = h('div', { class: 'valbriefs' });
   const status = h('div', { class: 'meta' });
@@ -206,6 +216,7 @@ function judgmentCard(doc) {
   let done = false;
   const run = async (btn) => {
     if (done) return; done = true; btn.disabled = true; body.replaceChildren();
+    const results = [];
     for (let i = 0; i < JUDGE.length; i++) {
       const [label, q] = JUDGE[i];
       status.replaceChildren(h('span', { class: 'spinner' }), ` Asking two engines: ${label} (${i + 1}/${JUDGE.length})…`);
@@ -213,18 +224,21 @@ function judgmentCard(doc) {
       const [c, d] = await Promise.allSettled([cloudAnswer(q, text, doc.title).catch(() => null), deviceAnswer(q, text, doc.title).catch(() => null)]);
       const cv = c.status === 'fulfilled' && c.value ? c.value : null, dv = d.status === 'fulfilled' && d.value ? d.value : null;
       const have = [cv, dv].filter(Boolean);
-      if (!have.length) { row.replaceChildren(h('b', {}, label), h('div', { class: 'meta warn' }, 'No free engine available (sign in for the cloud model, or allow the on-device model).')); continue; }
+      if (!have.length) { row.replaceChildren(h('b', {}, label), h('div', { class: 'meta warn' }, 'No free engine available (sign in for the cloud model, or allow the on-device model).')); results.push({ label, verdict: 'unavailable', confidence: 'no engine available', answers: [] }); continue; }
       const ans = have.map(x => ({ v: yesno(x.answer), model: x.model, reason: plainText(x.answer).replace(/^(yes|no)[\s,.:-]*/i, '').slice(0, 160) }));
       let conf, cls, verdict;
       if (ans.length === 2) { if (ans[0].v === ans[1].v && ans[0].v !== 'unclear') { conf = 'High (both engines agree)'; cls = 'ok'; verdict = ans[0].v; } else { conf = 'Low — engines disagree, review'; cls = 'warn'; verdict = 'disagree'; } }
       else { conf = 'Medium (one engine only)'; cls = ''; verdict = ans[0].v; }
+      results.push({ label, verdict, confidence: conf, answers: ans });
+      if (state) state.judgement = results.slice();
       row.replaceChildren(h('b', {}, label), ' ', h('span', { class: 'chip ' + cls }, verdict === 'disagree' ? '⚠ disagree' : verdict.toUpperCase()), h('span', { class: 'chip' }, conf),
         ...ans.map(a => h('div', { class: 'meta' }, `${a.model}: ${a.v.toUpperCase()}${a.reason ? ' — ' + a.reason : ''}`)));
     }
-    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Each judgment is checked by two free engines; agreement raises confidence, disagreement is flagged. These are AI appraisals from the text — verify them.'));
+    if (state) state.judgement = results;
+    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Each judgment is checked by two free engines; agreement raises confidence, disagreement is flagged. These are AI appraisals from the text — verify them. They are now included in the Word report.'));
   };
   card.replaceChildren(h('h3', {}, 'AI judgement · two-engine cross-check'),
-    h('p', { class: 'meta' }, 'Five judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Needs sign-in for the cloud engine and/or the on-device model.'),
+    h('p', { class: 'meta' }, 'Five judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Run this before exporting to include it in the Word report. Needs sign-in for the cloud engine and/or the on-device model.'),
     h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => run(e.currentTarget) }, 'Run two-engine judgement')), status, body);
   return card;
 }
@@ -233,6 +247,7 @@ function render(doc) {
   const rep = reportingReport(doc);
   const dims = dimensionScores(rep);
   const cv = crossVerify(doc);
+  const state = { judgement: null };
   const [bandLabel, bandCls] = scoreBand(rep.pct);
   const numStats = (() => {
     const t = doc.fullText;
@@ -296,11 +311,11 @@ function render(doc) {
     aiBriefsCard(doc),
 
     // AI judgement, two-engine cross-check (P4b)
-    judgmentCard(doc),
+    judgmentCard(doc, state),
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMd(doc, rep) }, 'Export as Markdown'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-validation.json', JSON.stringify({ title: doc.title, type: rep.guidelines.type, guidelines: rep.guidelines.lists, score: rep.pct, items: rep.items }, null, 2), 'application/json') }, 'Export as JSON')),
     h('p', { class: 'meta' }, 'Next phases (being built): AI section briefs, full guideline item-level scoring (CONSORT/STROBE/PRISMA…) with justification and confidence, cross-verification, and a Word (.docx) report.')));
