@@ -1,0 +1,221 @@
+// Research Validator — P0: read a study sentence by sentence, structure it into sections, detect the study type and
+// the reporting guidelines that apply, and run a deterministic, cited reporting-completeness checklist. Works on any
+// study already in Evidara (full text) or on your own upload (PDF / Word / Excel / text / paste). Later phases add
+// AI section briefs, full guideline item-level scoring, cross-verification and a Word report. HONEST SCOPE: this is a
+// reporting-completeness and rigour appraisal — a signal and a gap list, never a verdict on truth or a guarantee of
+// journal acceptance. Every item shows the sentence it was found in; nothing is invented.
+import { h, toast, store, download, splitSentences } from './util.js';
+import { icon } from './icons.js';
+
+const view = document.getElementById('view');
+
+// Study type -> the reporting guideline(s) and risk-of-bias tool(s) that a high-impact journal would expect.
+function guidelinesFor(design) {
+  const d = (design || '').toLowerCase();
+  if (/meta|systematic/.test(d)) return { type: 'Systematic review / meta-analysis', lists: ['PRISMA 2020', 'AMSTAR-2', 'GRADE'] };
+  if (/random/.test(d)) return { type: 'Randomised controlled trial', lists: ['CONSORT 2010', 'RoB 2', 'GRADE'] };
+  if (/diagnostic/.test(d)) return { type: 'Diagnostic accuracy study', lists: ['STARD 2015', 'QUADAS-2'] };
+  if (/observational|cohort|case-control|case–control|cross-section|registry/.test(d)) return { type: 'Observational study', lists: ['STROBE', 'ROBINS-I'] };
+  if (/case report|case series/.test(d)) return { type: 'Case report / series', lists: ['CARE'] };
+  if (/guideline|consensus/.test(d)) return { type: 'Guideline', lists: ['AGREE II'] };
+  if (/trial/.test(d)) return { type: 'Clinical trial', lists: ['CONSORT (adapted)', 'RoB 2'] };
+  if (/review/.test(d)) return { type: 'Narrative review', lists: ['SANRA'] };
+  return { type: design || 'Study', lists: ['General appraisal', 'GRADE'] };
+}
+
+// Deterministic reporting-completeness items. Each: id, label, test regex, and which designs it applies to (null = all).
+const CHECK = [
+  ['reg', 'Registration / protocol ID', /\b(NCT\d{6,}|ISRCTN\d+|ACTRN\d+|CTRI\/\d|PROSPERO|CRD\d{6,}|prospectively registered|registration (number|no)|trial registr)/i, ['Randomised controlled trial', 'Clinical trial', 'Systematic review / meta-analysis']],
+  ['ethics', 'Ethics / IRB approval', /\b(ethics (committee|approval|board)|institutional review board|\bIRB\b|research ethics|approved by the|declaration of helsinki)/i, null],
+  ['consent', 'Informed consent', /\b(informed consent|consent (was|were) obtained|written (informed )?consent|participant consent)/i, null],
+  ['ssize', 'Sample-size / power calculation', /\b(sample[- ]size (calculation|estimation)|power (analysis|calculation)|powered to detect|to achieve \d+\s*% power|α\s*=|alpha (of|=)|significance level of)/i, null],
+  ['random', 'Randomisation / allocation', /\b(randomi[sz]ed|randomi[sz]ation|allocation (concealment|sequence)|computer-generated|block randomi)/i, ['Randomised controlled trial', 'Clinical trial']],
+  ['blind', 'Blinding / masking', /\b(double-?blind|single-?blind|triple-?blind|blinded|masking|placebo-controlled)/i, ['Randomised controlled trial', 'Clinical trial']],
+  ['primary', 'Primary outcome defined', /\b(primary (outcome|endpoint|end point)|main outcome measure)/i, null],
+  ['ci', 'Confidence intervals reported', /(\b95\s*%?\s*(confidence interval|CI)\b|\bCI[:,]?\s*[\d.–-]|confidence intervals?)/i, null],
+  ['pval', 'Exact p-values reported', /\bp\s*[<=>]\s*0?\.\d+/i, null],
+  ['effect', 'Effect size reported', /\b(hazard ratio|odds ratio|risk ratio|relative risk|mean difference|cohen'?s d|hedges'? g|standardi[sz]ed mean difference|\bHR\b|\bOR\b|\bRR\b|\bSMD\b)\b/i, null],
+  ['flow', 'Participant flow / attrition', /\b(flow (chart|diagram)|lost to follow-?up|withdraw|drop-?out|attrition|excluded \d|CONSORT diagram|PRISMA (flow|diagram))/i, ['Randomised controlled trial', 'Clinical trial', 'Observational study', 'Systematic review / meta-analysis']],
+  ['limits', 'Limitations stated', /\blimitation/i, null],
+  ['funding', 'Funding statement', /\b(funded by|funding|grant (number|no)|financial support|no (external )?funding|supported by)/i, null],
+  ['coi', 'Conflicts of interest', /\b(conflict(s)? of interest|competing interest|declare no|no (competing|conflicts)|disclosure(s)?|financial disclosure)/i, null],
+  ['data', 'Data availability', /\b(data (are|is|will be)? ?availab|available (from|on request|upon request|in the)|data sharing|deposited (in|at)|accession (number|code)|data repository|supplementary data)/i, null],
+  ['code', 'Code / reproducibility', /\b(code (is )?availab|github\.com|gitlab\.com|zenodo|analysis (code|scripts?)|scripts? (are )?availab|reproducib|open source)/i, null],
+  ['guideline', 'Reporting guideline followed', /\b(CONSORT|STROBE|PRISMA|STARD|TRIPOD|ARRIVE|CARE guideline|SPIRIT|CHEERS|AGREE|reporting (guideline|checklist))/i, null],
+];
+
+function normalizeDoc({ title, sections, design, journal, year, source, retracted }) {
+  const secs = (sections || []).map(s => {
+    const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
+    const text = paras.join(' ');
+    return { title: s.title || 'Section', paras, text, sentences: splitSentences(text).filter(t => t && t.length > 2) };
+  }).filter(s => s.paras.length);
+  const fullText = secs.map(s => s.text).join('\n');
+  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText };
+}
+
+function reportingReport(doc) {
+  const g = guidelinesFor(doc.design);
+  const sents = splitSentences(doc.fullText);
+  const findEv = re => { const s = sents.find(t => re.test(t)); return s ? s.trim().slice(0, 220) : ''; };
+  const items = CHECK.map(([id, label, re, applies]) => {
+    const applicable = !applies || applies.includes(g.type);
+    const ev = applicable ? findEv(re) : '';
+    return { id, label, applicable, present: !!ev, evidence: ev };
+  });
+  const scored = items.filter(i => i.applicable);
+  const present = scored.filter(i => i.present).length;
+  const pct = scored.length ? Math.round(present / scored.length * 100) : 0;
+  return { guidelines: g, items, present, total: scored.length, pct };
+}
+
+function scoreBand(p) { return p >= 80 ? ['Strong reporting', 'ok'] : p >= 55 ? ['Adequate reporting', ''] : ['Incomplete reporting', 'warn']; }
+
+function render(doc) {
+  const rep = reportingReport(doc);
+  const [bandLabel, bandCls] = scoreBand(rep.pct);
+  const numStats = (() => {
+    const t = doc.fullText;
+    const n = (re) => (t.match(re) || []).length;
+    return { p: n(/\bp\s*[<=>]\s*0?\.\d+/gi), ci: n(/\b95\s*%?\s*(?:confidence interval|CI)\b/gi), eff: n(/\b(?:hazard ratio|odds ratio|risk ratio|relative risk|\bHR\b|\bOR\b|\bRR\b)\b/gi), nn: n(/\bn\s*=\s*\d/gi) };
+  })();
+  const missing = rep.items.filter(i => i.applicable && !i.present);
+
+  view.replaceChildren(h('section', { class: 'section wide validator' },
+    h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'kicker' }, 'RESEARCH VALIDATOR'), h('h2', {}, doc.title)),
+      h('a', { class: 'btn ghost small', href: '#validate' }, 'Validate another')),
+    doc.retracted ? h('div', { class: 'note bad' }, '⚠ This work is marked as RETRACTED in the record.') : null,
+    h('p', { class: 'sub' }, 'A reporting-completeness and rigour appraisal, read from the study’s own text. It is a signal and a gap list — not a verdict on whether the findings are true, and not a guarantee of journal acceptance.'),
+
+    // Summary row
+    h('div', { class: 'valtop' },
+      h('div', { class: 'card valscore' }, h('div', { class: 'valbig ' + bandCls }, `${rep.pct}%`),
+        h('div', {}, h('b', {}, bandLabel), h('div', { class: 'meta' }, `${rep.present} of ${rep.total} expected reporting items found`))),
+      h('div', { class: 'card' }, h('h3', {}, 'Detected study type'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, rep.guidelines.type)),
+        h('div', { class: 'meta', style: 'margin-top:6px' }, 'Guidelines a high-impact journal would apply:'),
+        h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => h('span', { class: 'chip' }, l)))),
+      h('div', { class: 'card' }, h('h3', {}, 'What was read'),
+        h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences`),
+        h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'chip' }, `${numStats.nn} × n=`), h('span', { class: 'chip' }, `${numStats.p} p-values`), h('span', { class: 'chip' }, `${numStats.ci} CIs`), h('span', { class: 'chip' }, `${numStats.eff} effect terms`)))),
+
+    // Reporting checklist
+    h('div', { class: 'card' }, h('h3', {}, 'Reporting completeness checklist'),
+      h('p', { class: 'meta' }, 'Each item is matched in the study’s own text; the sentence it was found in is shown so you can check it. Items not applicable to this design are greyed out and excluded from the score.'),
+      h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Found'), h('th', {}, 'Evidence (from the text)'))),
+        h('tbody', {}, ...rep.items.map(i => h('tr', { class: i.applicable ? '' : 'na' },
+          h('td', {}, i.label), h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
+          h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
+
+    // Gap list
+    missing.length ? h('div', { class: 'card' }, h('h3', {}, `Gaps to close for a top-journal submission (${missing.length})`),
+      h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type)))),
+      h('p', { class: 'meta' }, 'A reporting item “not found” may be reported in wording this scan did not catch — check the paper. These are prompts, not failures.')) : null,
+
+    // Section-by-section structure
+    h('div', { class: 'card' }, h('h3', {}, 'Section-by-section'),
+      h('div', { class: 'valsecs' }, ...doc.sections.map(s => h('details', { class: 'valsec' },
+        h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'}`)),
+        h('p', { class: 'meta' }, s.sentences.slice(0, 2).join(' ').slice(0, 300) + (s.text.length > 300 ? '…' : '')))))),
+
+    // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMd(doc, rep) }, 'Export as Markdown'),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-validation.json', JSON.stringify({ title: doc.title, type: rep.guidelines.type, guidelines: rep.guidelines.lists, score: rep.pct, items: rep.items }, null, 2), 'application/json') }, 'Export as JSON')),
+    h('p', { class: 'meta' }, 'Next phases (being built): AI section briefs, full guideline item-level scoring (CONSORT/STROBE/PRISMA…) with justification and confidence, cross-verification, and a Word (.docx) report.')));
+}
+
+function gapAdvice(id, type) {
+  const A = {
+    reg: 'State the prospective registration ID (e.g. ClinicalTrials.gov NCT, or PROSPERO for reviews). Unregistered studies are commonly desk-rejected.',
+    ethics: 'Name the ethics committee / IRB and the approval reference, and cite the Declaration of Helsinki where relevant.',
+    consent: 'State that informed consent was obtained (written, where applicable), or why it was waived.',
+    ssize: 'Report an a-priori sample-size / power calculation (effect, power, alpha), or justify the sample otherwise.',
+    random: 'Describe sequence generation, allocation concealment and who was blinded.',
+    blind: 'State who was blinded (participants, carers, assessors) or that the study was open-label and why.',
+    primary: 'Name a single pre-specified primary outcome and its measurement.',
+    ci: 'Report effect estimates with confidence intervals, not just p-values.',
+    pval: 'Give exact p-values rather than p<0.05.',
+    effect: 'Report the effect size with its measure (HR/OR/RR/mean difference), not only significance.',
+    flow: 'Add a participant flow diagram (CONSORT/PRISMA) with numbers screened, included, lost.',
+    limits: 'Add an explicit limitations paragraph.',
+    funding: 'Add a funding statement (or state no external funding).',
+    coi: 'Add a conflicts-of-interest / disclosure statement.',
+    data: 'Add a data-availability statement (repository + accession, or on reasonable request).',
+    code: 'Share the analysis code (e.g. a GitHub/Zenodo link) for reproducibility.',
+    guideline: `State that reporting follows the relevant guideline for a ${type} and attach its checklist.`,
+  };
+  return A[id] || 'Report this item explicitly.';
+}
+
+function exportMd(doc, rep) {
+  const out = [`# Validation report: ${doc.title}`, '', `Detected type: ${rep.guidelines.type}`, `Guidelines: ${rep.guidelines.lists.join(', ')}`, `Reporting completeness: ${rep.pct}% (${rep.present}/${rep.total})`, '', '## Reporting checklist', ''];
+  for (const i of rep.items) out.push(`- ${i.applicable ? (i.present ? '[x]' : '[ ]') : '[-]'} ${i.label}${i.evidence ? ` — “${i.evidence}…”` : ''}`);
+  out.push('', '## Sections', '');
+  for (const s of doc.sections) out.push(`### ${s.title} (${s.sentences.length} sentences)`, s.sentences.slice(0, 2).join(' '), '');
+  out.push('', '_Evidara Research Validator — a reporting-completeness appraisal, not a verdict on the findings._');
+  download('evidara-validation.md', out.join('\n'), 'text/markdown');
+}
+
+// ---------- entry ----------
+async function fromEvidara(key) {
+  const { getArticle, getFullText, abstractSections } = await import('./api.js');
+  const { studyDesign } = await import('./verify.js');
+  const a = await getArticle(key);
+  if (!a) throw new Error('That study was not found.');
+  let full = null;
+  if (a.pmcid && a.hasFullText) { try { full = await getFullText(a.pmcid); } catch { /* abstract only */ } }
+  const abs = abstractSections(a.abstractHtml);
+  const sections = [
+    ...(abs.length ? [{ title: 'Abstract', paras: abs.map(s => (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text) }] : []),
+    ...((full?.sections) || []).map(s => ({ title: s.title, paras: s.paras && s.paras.length ? s.paras : (s.text ? [s.text] : []) })),
+  ];
+  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')) });
+}
+
+async function fromFile(file) {
+  const nb = await import('./nbsrc.js');
+  const { designOf } = await import('./api.js');
+  const r = await nb.readFile(file);
+  const sections = r.sections || [];
+  const text = sections.map(s => (s.paras || []).join(' ')).join(' ');
+  return normalizeDoc({ title: r.title || file.name.replace(/\.[^.]+$/, ''), sections, design: designOf(text) });
+}
+
+async function fromText(text) {
+  const nb = await import('./nbsrc.js');
+  const { designOf } = await import('./api.js');
+  const r = nb.readPlain(text);
+  return normalizeDoc({ title: (r.sections[0]?.paras[0] || 'Pasted study').slice(0, 90), sections: r.sections, design: designOf(text) });
+}
+
+function landing() {
+  const idIn = h('input', { type: 'text', class: 'bigsearch', placeholder: 'PMCID, DOI or PubMed ID of a study in Evidara', 'aria-label': 'Study id' });
+  const fileIn = h('input', { type: 'file', accept: '.pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.html,.htm', hidden: true, onchange: () => fileIn.files[0] && run(() => fromFile(fileIn.files[0])) });
+  const paste = h('textarea', { rows: 5, maxlength: 200000, placeholder: 'Or paste the full study text here…' });
+  const run = async (builder) => {
+    view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Reading the study sentence by sentence…')));
+    try { const doc = await builder(); if (!doc.sections.length) { toast('No readable text found in that study.'); return landing(); } render(doc); }
+    catch (e) { view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, 'Could not read that: ' + e.message, ' ', h('button', { class: 'btn small', type: 'button', onclick: landing }, 'Back')))); }
+  };
+  view.replaceChildren(h('section', { class: 'section narrow validator' },
+    h('div', { class: 'kicker' }, 'RESEARCH VALIDATOR'), h('h2', {}, 'Validate a study'),
+    h('p', { class: 'sub' }, 'Reads a study sentence by sentence, structures every section, detects the study type, maps the reporting guidelines a top journal would apply, and runs a cited reporting-completeness checklist with a gap list. It is an appraisal and a signal — never a verdict on the findings or a promise of acceptance.'),
+    h('div', { class: 'card' }, h('h3', {}, 'A study already in Evidara'),
+      h('div', { class: 'searchrow' }, idIn, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Validate', onclick: () => idIn.value.trim() && (location.hash = '#validate/' + encodeURIComponent(idIn.value.trim())) }, '→')),
+      h('p', { class: 'meta' }, 'Reads the full text when it is open access; otherwise the abstract.')),
+    h('div', { class: 'card' }, h('h3', {}, 'Or upload your own manuscript'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => fileIn.click() }, 'Choose a file'), fileIn, h('span', { class: 'meta' }, 'PDF, Word (.docx), Excel (.xlsx), text or Markdown')),
+      h('details', { style: 'margin-top:10px' }, h('summary', { class: 'meta' }, 'Or paste the text'), paste,
+        h('button', { class: 'btn small', type: 'button', style: 'margin-top:8px', onclick: () => paste.value.trim().length > 200 ? run(() => fromText(paste.value)) : toast('Paste at least a few sentences') }, 'Validate pasted text'))),
+    h('p', { class: 'note' }, 'Your uploads and pasted text stay in this browser; nothing is sent anywhere for this reading-and-structure pass.')));
+}
+
+export async function validatePage([arg]) {
+  if (arg) {
+    view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Reading the study sentence by sentence…')));
+    try { render(await fromEvidara(decodeURIComponent(arg))); }
+    catch (e) { view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, 'Could not load that study: ' + e.message, ' ', h('a', { class: 'btn small', href: '#validate' }, 'Validate another')))); }
+    return;
+  }
+  landing();
+}

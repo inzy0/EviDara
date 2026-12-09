@@ -164,6 +164,34 @@ export async function readDocx(file) {
   return { pages: 0, sections: sections.filter(s => !SKIP.test(s.title)), title: '' };
 }
 
+// ---------- Excel (.xlsx): read the first worksheet (+ shared strings) from the ZIP with no library ----------
+export async function readXlsx(file) {
+  let shared = [];
+  try { const sd = new DOMParser().parseFromString(await unzipEntry(file, 'xl/sharedStrings.xml'), 'application/xml'); shared = [...sd.getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')); } catch { /* inline strings only */ }
+  let xml = null;
+  for (const name of ['xl/worksheets/sheet1.xml', 'xl/worksheets/sheet01.xml', 'xl/worksheets/Sheet1.xml']) { try { xml = await unzipEntry(file, name); break; } catch { /* try next */ } }
+  if (!xml) throw new Error('could not read the spreadsheet (no first worksheet found)');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const colIdx = ref => { const m = String(ref || '').match(/^([A-Z]+)/); if (!m) return 0; let k = 0; for (const ch of m[1]) k = k * 26 + (ch.charCodeAt(0) - 64); return k - 1; };
+  const rows = [];
+  for (const row of doc.getElementsByTagName('row')) {
+    const cells = [];
+    for (const c of row.getElementsByTagName('c')) {
+      const t = c.getAttribute('t'), vEl = c.getElementsByTagName('v')[0], isEl = c.getElementsByTagName('is')[0];
+      let val = '';
+      if (t === 's' && vEl) val = shared[+vEl.textContent] || '';
+      else if (t === 'inlineStr' && isEl) val = [...isEl.getElementsByTagName('t')].map(x => x.textContent).join('');
+      else if (vEl) val = vEl.textContent;
+      cells[colIdx(c.getAttribute('r'))] = val;
+    }
+    rows.push(cells);
+  }
+  const trimmed = rows.filter(r => r.some(c => (c || '').trim()));
+  const paras = trimmed.slice(0, 800).map(r => [...r].map(c => (c || '').trim()).join(' | ')).filter(p => p.replace(/[|\s]/g, ''));
+  if (!paras.length) throw new Error('the spreadsheet has no readable cells');
+  return { pages: 0, sections: [{ title: 'Spreadsheet data', paras }], title: file.name.replace(/\.xlsx$/i, '') };
+}
+
 // ---------- HTML (files and web pages): main content, headings, paragraphs, lists, tables ----------
 export function readHtml(html, baseUrl = '') {
   const d = new DOMParser().parseFromString(html, 'text/html');
@@ -216,6 +244,7 @@ export async function readFile(file, onProgress) {
   if (/\.docx$/.test(n)) return { kind: 'Word', ...(await readDocx(file)) };
   if (/\.doc$/.test(n)) throw new Error('old .doc files cannot be read; save it as .docx or PDF');
   if (/\.html?$/.test(n)) { const r = readHtml(await file.text()); return { kind: 'Web page', ...r }; }
+  if (/\.xlsx$/.test(n)) return { kind: 'Spreadsheet', ...(await readXlsx(file)) };
   if (/\.(txt|md|markdown|csv)$/.test(n) || /^text\//.test(file.type)) return { kind: 'Text', ...readPlain(await file.text()) };
   throw new Error('this file type is not supported (use PDF, Word .docx, HTML, Markdown or text)');
 }
