@@ -25,23 +25,23 @@ function guidelinesFor(design) {
 
 // Deterministic reporting-completeness items. Each: id, label, test regex, and which designs it applies to (null = all).
 const CHECK = [
-  ['reg', 'Registration / protocol ID', /\b(NCT\d{6,}|ISRCTN\d+|ACTRN\d+|CTRI\/\d|PROSPERO|CRD\d{6,}|prospectively registered|registration (number|no)|trial registr)/i, ['Randomised controlled trial', 'Clinical trial', 'Systematic review / meta-analysis']],
-  ['ethics', 'Ethics / IRB approval', /\b(ethics (committee|approval|board)|institutional review board|\bIRB\b|research ethics|approved by the|declaration of helsinki)/i, null],
-  ['consent', 'Informed consent', /\b(informed consent|consent (was|were) obtained|written (informed )?consent|participant consent)/i, null],
-  ['ssize', 'Sample-size / power calculation', /\b(sample[- ]size (calculation|estimation)|power (analysis|calculation)|powered to detect|to achieve \d+\s*% power|α\s*=|alpha (of|=)|significance level of)/i, null],
-  ['random', 'Randomisation / allocation', /\b(randomi[sz]ed|randomi[sz]ation|allocation (concealment|sequence)|computer-generated|block randomi)/i, ['Randomised controlled trial', 'Clinical trial']],
-  ['blind', 'Blinding / masking', /\b(double-?blind|single-?blind|triple-?blind|blinded|masking|placebo-controlled)/i, ['Randomised controlled trial', 'Clinical trial']],
-  ['primary', 'Primary outcome defined', /\b(primary (outcome|endpoint|end point)|main outcome measure)/i, null],
-  ['ci', 'Confidence intervals reported', /(\b95\s*%?\s*(confidence interval|CI)\b|\bCI[:,]?\s*[\d.–-]|confidence intervals?)/i, null],
-  ['pval', 'Exact p-values reported', /\bp\s*[<=>]\s*0?\.\d+/i, null],
-  ['effect', 'Effect size reported', /\b(hazard ratio|odds ratio|risk ratio|relative risk|mean difference|cohen'?s d|hedges'? g|standardi[sz]ed mean difference|\bHR\b|\bOR\b|\bRR\b|\bSMD\b)\b/i, null],
-  ['flow', 'Participant flow / attrition', /\b(flow (chart|diagram)|lost to follow-?up|withdraw|drop-?out|attrition|excluded \d|CONSORT diagram|PRISMA (flow|diagram))/i, ['Randomised controlled trial', 'Clinical trial', 'Observational study', 'Systematic review / meta-analysis']],
-  ['limits', 'Limitations stated', /\blimitation/i, null],
-  ['funding', 'Funding statement', /\b(funded by|funding|grant (number|no)|financial support|no (external )?funding|supported by)/i, null],
-  ['coi', 'Conflicts of interest', /\b(conflict(s)? of interest|competing interest|declare no|no (competing|conflicts)|disclosure(s)?|financial disclosure)/i, null],
-  ['data', 'Data availability', /\b(data (are|is|will be)? ?availab|available (from|on request|upon request|in the)|data sharing|deposited (in|at)|accession (number|code)|data repository|supplementary data)/i, null],
-  ['code', 'Code / reproducibility', /\b(code (is )?availab|github\.com|gitlab\.com|zenodo|analysis (code|scripts?)|scripts? (are )?availab|reproducib|open source)/i, null],
-  ['guideline', 'Reporting guideline followed', /\b(CONSORT|STROBE|PRISMA|STARD|TRIPOD|ARRIVE|CARE guideline|SPIRIT|CHEERS|AGREE|reporting (guideline|checklist))/i, null],
+  ['reg', 'Registration / protocol ID', /\b(NCT\d{6,}|ISRCTN\d+|ACTRN\d{6,}|CTRI\/\d|ChiCTR[-\w]*\d|DRKS\d+|UMIN\d+|EudraCT|PROSPERO|CRD\d{6,}|clinicaltrials\.gov|registered (prospectively|at|on|with|in|under)|prospectively registered|(trial|study|protocol) (was )?registr|registration (number|no|id)|registry (number|identifier))/i, ['Randomised controlled trial', 'Clinical trial', 'Systematic review / meta-analysis']],
+  ['ethics', 'Ethics / IRB approval', /\b(ethic(s|al)? (committee|approval|board|statement|clearance|number)|institutional review board|\bIRB\b|research ethics|approved by (the )?[a-z]|approval (was )?(granted|obtained)|declaration of helsinki|ethics review)/i, null],
+  ['consent', 'Informed consent', /\b(informed consent|consent (was|were|to participate|form)|written (informed )?consent|(parental|verbal|oral|opt-out) consent|consent (was )?obtained|assent (was )?obtained|waiver of consent)/i, null],
+  ['ssize', 'Sample-size / power calculation', /\b(sample[- ]size (calculation|estimation|was (calculated|estimated|determined))|power (analysis|calculation)|powered to detect|to (detect|achieve) .{0,30}(power|difference)|\d{2,3}\s*% power|G\*?Power|α\s*=|alpha (of|=|was set)|significance level of|required (a )?(total )?(sample|n)|minimum (sample|detectable))/i, null],
+  ['random', 'Randomisation / allocation', /\b(randomi[sz]ed|randomi[sz]ation|randomly (assigned|allocated)|random (assignment|allocation|sequence)|allocation (concealment|sequence)|computer-generated|(permuted|random) block|stratified randomi|1\s*:\s*1 (ratio|allocation)|sequentially numbered)/i, ['Randomised controlled trial', 'Clinical trial']],
+  ['blind', 'Blinding / masking', /\b(double-?blind|single-?blind|triple-?blind|blinded|blinding|mask(ed|ing)|open-?label|(participants|investigators|assessors|outcome assessors|patients|clinicians)[^.]{0,40}(blind|unaware|masked)|placebo-controlled)/i, ['Randomised controlled trial', 'Clinical trial']],
+  ['primary', 'Primary outcome defined', /\b((co-)?primary (outcome|endpoint|end point|efficacy)|main (outcome|endpoint|end point)|primary (measure|analysis))/i, null],
+  ['ci', 'Confidence intervals reported', /(\b\d{2,3}\s*%?\s*(confidence interval|CI)\b|\bCI[:,]?\s*[\d.–−-]|confidence intervals?|\(\s*\d+(?:\.\d+)?\s*(?:to|–|−|-)\s*\d+(?:\.\d+)?\s*\))/i, null],
+  ['pval', 'Exact p-values reported', /\bp(-?value)?s?\s*[<=>]\s*0?\.\d+/i, null],
+  ['effect', 'Effect size reported', /\b(hazard ratio|odds ratio|risk ratio|relative risk|rate ratio|incidence rate ratio|prevalence ratio|mean difference|cohen'?s d|hedges'? g|standardi[sz]ed mean difference|number needed to treat|\bHR\b|\bOR\b|\bRR\b|\bIRR\b|\bSMD\b|\bNNT\b|β\s*(coefficient|=)|beta (coefficient|=))\b/i, null],
+  ['flow', 'Participant flow / attrition', /\b(flow (chart|diagram)|CONSORT (diagram|flow)|PRISMA (flow|diagram)|assessed for eligibility|lost to follow-?up|withdraw|drop-?outs?|attrition|excluded \d|intention-to-treat|per-protocol|\d+ (were |patients |participants )?(analy[sz]ed|randomi[sz]ed|included|enrolled))/i, ['Randomised controlled trial', 'Clinical trial', 'Observational study', 'Systematic review / meta-analysis']],
+  ['limits', 'Limitations stated', /\b(limitation|strengths and (weaknesses|limitations)|caveat|shortcoming)/i, null],
+  ['funding', 'Funding statement', /\b(funded by|funding (was|source|statement|for)|grant (number|no|from)|financial support|(no|without) (external |specific )?funding|received no funding|supported (by|in part)|sponsor)/i, null],
+  ['coi', 'Conflicts of interest', /\b(conflicts? of interest|competing (financial )?interest|declare(d)? no|no (competing|conflicts)|nothing to disclose|(financial )?disclosure(s)?|authors? (report|declare)|ICMJE)/i, null],
+  ['data', 'Data availability', /\b(data (are|is|will be)? ?availab|availab[a-z]* (from|on (reasonable )?request|upon request|in the|at)|data sharing|deposited (in|at)|accession (number|code)|data repository|supplementary (data|material)|github\.com|figshare|dryad|osf\.io|zenodo|underlying data|individual participant data)/i, null],
+  ['code', 'Code / reproducibility', /\b(code (is |are )?availab|(source |analysis )?code|github\.com|gitlab\.com|bitbucket|osf\.io|zenodo|(R|python|stata|analysis) (scripts?|code)|scripts? (are )?availab|reproducib|open source)/i, null],
+  ['guideline', 'Reporting guideline followed', /\b(CONSORT|STROBE|PRISMA|STARD|TRIPOD|ARRIVE|CARE (guideline|checklist)|SPIRIT|CHEERS|AGREE|SQUIRE|EQUATOR|reporting (guideline|checklist|standard)|(followed|according to|in accordance with) the .{0,20}(statement|guideline|checklist))/i, null],
 ];
 
 function normalizeDoc({ title, sections, design, journal, year, source, retracted }) {
@@ -57,11 +57,13 @@ function normalizeDoc({ title, sections, design, journal, year, source, retracte
 function reportingReport(doc) {
   const g = guidelinesFor(doc.design);
   const sents = splitSentences(doc.fullText);
-  const findEv = re => { const s = sents.find(t => re.test(t)); return s ? s.trim().slice(0, 220) : ''; };
+  // Presence is tested against the whole text (robust to sentence-splitting); evidence is a representative sentence,
+  // or a short snippet around the match when the match straddles a sentence boundary.
+  const findEv = re => { const s = sents.find(t => re.test(t)); if (s) return s.trim().slice(0, 220); const m = doc.fullText.match(re); if (m) { const i = Math.max(0, doc.fullText.indexOf(m[0]) - 30); return doc.fullText.slice(i, i + 200).replace(/\s+/g, ' ').trim(); } return ''; };
   const items = CHECK.map(([id, label, re, applies]) => {
     const applicable = !applies || applies.includes(g.type);
-    const ev = applicable ? findEv(re) : '';
-    return { id, label, applicable, present: !!ev, evidence: ev };
+    const present = applicable && re.test(doc.fullText);
+    return { id, label, applicable, present, evidence: present ? findEv(re) : '' };
   });
   const scored = items.filter(i => i.applicable);
   const present = scored.filter(i => i.present).length;
@@ -178,6 +180,55 @@ function aiBriefsCard(doc) {
   return card;
 }
 
+// ---------- P4b: two-engine agreement on judgment questions ----------
+const JUDGE = [
+  ['Clear primary outcome', 'Is there a single, clearly pre-specified primary outcome? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+  ['Effects with intervals', 'Are the main results reported with effect sizes AND confidence intervals (not only p-values)? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+  ['Conclusions supported', 'Do the authors’ conclusions follow from the results without over-claiming? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+  ['Limitations discussed', 'Are the study’s limitations adequately discussed? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+  ['Design appropriate', 'Is the study design appropriate for its research question as described? Answer "Yes" or "No" first, then one short reason, using only the text.'],
+];
+const yesno = a => { const m = String(a).toLowerCase().match(/\b(yes|no)\b/); return m ? m[1] : 'unclear'; };
+async function cloudAnswer(question, text, title) {
+  const { online, user } = await import('./backend.js'); if (!(online() && user())) return null;
+  const A = await import('./api.js'); const r = await A.askAI(question, [{ title, text: String(text).slice(0, 6000) }], 'standard', 'intermediate', { mode: 'study', engine: 'free' });
+  return { answer: r.answer, model: r.model || 'Cloud model' };
+}
+async function deviceAnswer(question, text, title) {
+  const L = await import('./localai.js'); const r = await L.ask({ question, sources: [{ title, text: String(text).slice(0, 6000) }], mode: 'study', level: 'intermediate' });
+  return { answer: r.answer, model: (r.model || 'open-source model') + ' (on device)' };
+}
+function judgmentCard(doc) {
+  const card = h('div', { class: 'card' });
+  const body = h('div', { class: 'valbriefs' });
+  const status = h('div', { class: 'meta' });
+  const text = doc.sections.filter(s => /method|result|discuss|conclusion|abstract/i.test(s.title)).map(s => s.text).join('\n') || doc.fullText;
+  let done = false;
+  const run = async (btn) => {
+    if (done) return; done = true; btn.disabled = true; body.replaceChildren();
+    for (let i = 0; i < JUDGE.length; i++) {
+      const [label, q] = JUDGE[i];
+      status.replaceChildren(h('span', { class: 'spinner' }), ` Asking two engines: ${label} (${i + 1}/${JUDGE.length})…`);
+      const row = h('div', { class: 'valbrief' }, h('b', {}, label), h('div', { class: 'meta' }, 'Thinking…')); body.append(row);
+      const [c, d] = await Promise.allSettled([cloudAnswer(q, text, doc.title).catch(() => null), deviceAnswer(q, text, doc.title).catch(() => null)]);
+      const cv = c.status === 'fulfilled' && c.value ? c.value : null, dv = d.status === 'fulfilled' && d.value ? d.value : null;
+      const have = [cv, dv].filter(Boolean);
+      if (!have.length) { row.replaceChildren(h('b', {}, label), h('div', { class: 'meta warn' }, 'No free engine available (sign in for the cloud model, or allow the on-device model).')); continue; }
+      const ans = have.map(x => ({ v: yesno(x.answer), model: x.model, reason: plainText(x.answer).replace(/^(yes|no)[\s,.:-]*/i, '').slice(0, 160) }));
+      let conf, cls, verdict;
+      if (ans.length === 2) { if (ans[0].v === ans[1].v && ans[0].v !== 'unclear') { conf = 'High (both engines agree)'; cls = 'ok'; verdict = ans[0].v; } else { conf = 'Low — engines disagree, review'; cls = 'warn'; verdict = 'disagree'; } }
+      else { conf = 'Medium (one engine only)'; cls = ''; verdict = ans[0].v; }
+      row.replaceChildren(h('b', {}, label), ' ', h('span', { class: 'chip ' + cls }, verdict === 'disagree' ? '⚠ disagree' : verdict.toUpperCase()), h('span', { class: 'chip' }, conf),
+        ...ans.map(a => h('div', { class: 'meta' }, `${a.model}: ${a.v.toUpperCase()}${a.reason ? ' — ' + a.reason : ''}`)));
+    }
+    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Each judgment is checked by two free engines; agreement raises confidence, disagreement is flagged. These are AI appraisals from the text — verify them.'));
+  };
+  card.replaceChildren(h('h3', {}, 'AI judgement · two-engine cross-check'),
+    h('p', { class: 'meta' }, 'Five judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Needs sign-in for the cloud engine and/or the on-device model.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => run(e.currentTarget) }, 'Run two-engine judgement')), status, body);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const dims = dimensionScores(rep);
@@ -243,6 +294,9 @@ function render(doc) {
 
     // AI section briefs (P2)
     aiBriefsCard(doc),
+
+    // AI judgement, two-engine cross-check (P4b)
+    judgmentCard(doc),
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
