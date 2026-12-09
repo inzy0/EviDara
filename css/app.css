@@ -2126,3 +2126,15 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .classgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .classrow { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .classrow .meta { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+/* Validator v2: dimension dropdowns + full section text */
+details.valdim { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
+details.valdim > summary { cursor: pointer; list-style: none; display: grid; gap: 3px; }
+details.valdim > summary::-webkit-details-marker { display: none; }
+details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+.valdim-detail .dimitems { display: grid; gap: 8px; padding-left: 0; list-style: none; margin: 6px 0 0; }
+.valdim-detail .dimitems li { border-left: 3px solid var(--line); padding: 4px 0 4px 10px; }
+.valdim-detail .dimitems li.done { border-left-color: var(--ok); }
+.valdim-detail .dimitems li.todo { border-left-color: var(--bad); }
+.dimitem-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.valsec-body { padding: 8px 0 2px; max-width: 78ch; }
+.valsec-body p { margin: 0 0 8px; line-height: 1.55; }

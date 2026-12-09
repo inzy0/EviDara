@@ -151,6 +151,14 @@ const DIMS = {
   'Ethical conduct': ['ethics', 'consent'],
   'Limitations acknowledged': ['limits'],
 };
+// What each dimension means (brief, for the expandable explanation).
+const DIM_WHY = {
+  'Internal validity': 'How well the design controls bias so its claims can be trusted — fair allocation (randomisation), blinding, a full participant flow, a pre-specified primary outcome, and adequate power.',
+  'Statistical validity': 'Whether the analysis and its reporting are sound — confidence intervals, exact p-values, effect sizes, and an a-priori sample-size/power calculation.',
+  'Reproducibility & transparency': 'Whether others could repeat the work and judge bias — registration, data and code availability, funding and conflict statements, and a named reporting guideline.',
+  'Ethical conduct': 'Whether the study was independently approved and participants gave informed consent.',
+  'Limitations acknowledged': 'Whether the authors honestly state the study’s limitations.',
+};
 function dimensionScores(rep) {
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
   return Object.entries(DIMS).map(([name, ids]) => { const app = ids.map(id => byId[id]).filter(i => i && i.applicable); const pres = app.filter(i => i.present).length; return { name, present: pres, total: app.length, score: app.length ? Math.round(pres / app.length * 100) : null }; }).filter(d => d.total);
@@ -188,7 +196,13 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   push('h2', 'Statistical appraisal'); for (const [label, tone, detail] of statChecks(doc)) push('li', `${label} [${tone === 'ok' ? 'OK' : tone === 'warn' ? 'CHECK' : 'NOTE'}]: ${detail}`); push('sp');
   const nb = noveltyBrief(doc);
   if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
-  push('h2', 'Rigour dimensions'); for (const d of dims) push('p', `${d.name}: ${d.score}% (${d.present}/${d.total})`); push('sp');
+  const byIdW = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  push('h2', 'Rigour dimensions');
+  for (const d of dims) {
+    push('p', `${d.name}: ${d.score}% (${d.present}/${d.total} items). ${DIM_WHY[d.name] || ''}`);
+    for (const id of (DIMS[d.name] || [])) { const it = byIdW[id]; if (!it || !it.applicable) continue; push('li', `${it.present ? 'Done' : 'Missing'}: ${it.label}${it.present ? '' : ` — ${gapAdvice(it.id, rep.guidelines.type)}`}`); }
+  }
+  push('sp');
   push('h2', 'Reporting checklist'); for (const i of rep.items) { if (!i.applicable) continue; push('li', `${i.present ? 'PRESENT' : 'NOT FOUND'} — ${i.label}${i.evidence ? ` — “${i.evidence}”` : ''}`); } push('sp');
   const missing = rep.items.filter(i => i.applicable && !i.present);
   if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
@@ -222,7 +236,9 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
     push('p', 'These are AI appraisals from the text, cross-checked by two free engines; agreement raises confidence and disagreement is flagged. Verify them against the paper.');
   } else push('p', 'Not run. Open the Validator and click “Run two-engine judgement” before exporting to include it here.');
   push('sp');
-  push('h2', 'Sections'); for (const s of doc.sections) push('p', `${s.title} — ${s.sentences.length} sentences`); push('sp');
+  push('h2', 'Full text, section by section');
+  for (const s of doc.sections) { push('h2', s.title); for (const p of s.paras) push('p', p); }
+  push('sp');
   push('p', 'Evidara Research Validator — a reporting-completeness and rigour appraisal from the study’s own text. It is a signal and a gap list, not a verdict on whether the findings are true and not a guarantee of journal acceptance. Verify every quoted item against the paper.');
   return B;
 }
@@ -492,6 +508,7 @@ function talkCard(doc, rep) {
 
 function render(doc) {
   const rep = reportingReport(doc);
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
   const dims = dimensionScores(rep);
   const cv = crossVerify(doc);
   const overall = overallScore(rep, dims, cv);
@@ -543,13 +560,23 @@ function render(doc) {
           h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
           h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
 
-    // Rigour dimensions (P3)
+    // Rigour dimensions (P3) — each a dropdown with what it means and what's done vs missing
     h('div', { class: 'card' }, h('h3', {}, 'Rigour dimensions'),
-      h('p', { class: 'meta' }, 'Derived from which reporting items are present, grouped into the dimensions reviewers weigh. A low score flags a reporting gap, not necessarily a flawed study.'),
-      h('div', { class: 'valdims' }, ...dims.map(d => h('div', { class: 'valdim' },
-        h('div', { class: 'valdim-top' }, h('span', {}, d.name), h('b', {}, d.score + '%')),
-        h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })),
-        h('div', { class: 'meta' }, `${d.present} of ${d.total} items`))))),
+      h('p', { class: 'meta' }, 'Grouped from the reporting items reviewers weigh. A low score flags a reporting gap, not necessarily a flawed study. Click a dimension to see what it means and exactly what is done and what is missing.'),
+      h('div', { class: 'valdims' }, ...dims.map(d => {
+        const items = (DIMS[d.name] || []).map(x => byId[x]).filter(i => i && i.applicable);
+        return h('details', { class: 'valdim' },
+          h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, d.name), h('b', {}, d.score + '%')),
+            h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })),
+            h('div', { class: 'meta' }, `${d.present} of ${d.total} items reported · click to expand`)),
+          h('div', { class: 'valdim-detail' },
+            h('p', { class: 'meta' }, DIM_WHY[d.name] || ''),
+            h('ul', { class: 'dimitems' }, ...items.map(i => h('li', { class: i.present ? 'done' : 'todo' },
+              h('div', { class: 'dimitem-head' }, h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Done' : 'Missing'), ' ', h('b', {}, i.label)),
+              WHY[i.id] ? h('div', { class: 'meta' }, WHY[i.id]) : null,
+              i.present ? (i.evidence ? h('div', { class: 'ev' }, '“' + i.evidence.slice(0, 180) + '…”') : null) : h('div', { class: 'meta' }, 'To fix: ' + gapAdvice(i.id, rep.guidelines.type)),
+              REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null)))));
+      }))),
 
     // Statistical appraisal
     statCard(doc),
@@ -576,10 +603,13 @@ function render(doc) {
     requirementsCard(rep),
 
     // Section-by-section structure
-    h('div', { class: 'card' }, h('h3', {}, 'Section-by-section'),
+    h('div', { class: 'card' }, h('h3', {}, 'Section-by-section (full text)'),
+      h('p', { class: 'meta' }, 'Every section of the study, in full, exactly as written. Click a heading to read it.'),
+      h('div', { class: 'row', style: 'gap:8px;margin:6px 0' },
+        h('button', { class: 'btn ghost small', type: 'button', onclick: e => { const op = e.currentTarget.closest('.card').querySelectorAll('details.valsec'); const anyClosed = [...op].some(d => !d.open); op.forEach(d => (d.open = anyClosed)); e.currentTarget.textContent = anyClosed ? 'Collapse all' : 'Expand all'; } }, 'Expand all')),
       h('div', { class: 'valsecs' }, ...doc.sections.map(s => h('details', { class: 'valsec' },
-        h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'}`)),
-        h('p', { class: 'meta' }, s.sentences.slice(0, 2).join(' ').slice(0, 300) + (s.text.length > 300 ? '…' : '')))))),
+        h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'} · ${(s.text.match(/\S+/g) || []).length} words`)),
+        h('div', { class: 'valsec-body' }, ...s.paras.map(p => h('p', {}, p))))))),
 
     // AI section briefs (P2)
     aiBriefsCard(doc),
