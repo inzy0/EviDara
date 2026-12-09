@@ -71,6 +71,58 @@ function reportingReport(doc) {
 
 function scoreBand(p) { return p >= 80 ? ['Strong reporting', 'ok'] : p >= 55 ? ['Adequate reporting', ''] : ['Incomplete reporting', 'warn']; }
 
+// ---------- P3: rigour dimensions (derived from the reporting checklist) ----------
+const DIMS = {
+  'Internal validity': ['random', 'blind', 'flow', 'primary', 'ssize'],
+  'Statistical validity': ['ci', 'pval', 'effect', 'ssize'],
+  'Reproducibility & transparency': ['reg', 'data', 'code', 'funding', 'coi', 'guideline'],
+  'Ethical conduct': ['ethics', 'consent'],
+  'Limitations acknowledged': ['limits'],
+};
+function dimensionScores(rep) {
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  return Object.entries(DIMS).map(([name, ids]) => { const app = ids.map(id => byId[id]).filter(i => i && i.applicable); const pres = app.filter(i => i.present).length; return { name, present: pres, total: app.length, score: app.length ? Math.round(pres / app.length * 100) : null }; }).filter(d => d.total);
+}
+
+// ---------- P4: cross-verification (internal consistency, over-claiming, references) ----------
+function crossVerify(doc) {
+  const text = doc.fullText;
+  const effRe = /\b(hazard ratio|odds ratio|risk ratio|relative risk|HR|OR|RR)\b[^.\d]{0,12}(\d+(?:\.\d+)?)/gi;
+  const effs = [...text.matchAll(effRe)].map(m => `${m[1].toUpperCase()} ${m[2]}`);
+  const ns = [...new Set([...text.matchAll(/\bn\s*=\s*(\d[\d,]*)/gi)].map(m => m[1].replace(/,/g, '')))];
+  const consistency = [];
+  const absSec = doc.sections.find(s => /abstract|summary/i.test(s.title));
+  if (absSec) {
+    const absNums = [...new Set((absSec.text.match(/\b\d+(?:\.\d+)?/g) || []).filter(x => x.length >= 2 && !/^(19|20)\d\d$/.test(x)))];
+    const body = doc.sections.filter(s => s !== absSec).map(s => s.text).join(' ').replace(/\s/g, '');
+    if (body) { const missing = absNums.filter(x => !body.includes(x)); consistency.push(missing.length ? { tone: 'warn', text: `${missing.length} number(s) in the abstract are not repeated in the body — verify: ${missing.slice(0, 8).join(', ')}` } : { tone: 'ok', text: 'Every number in the abstract re-appears in the body.' }); }
+  }
+  if (new Set(effs).size !== effs.length) consistency.push({ tone: 'warn', text: 'The same effect measure is stated more than once — check the values match.' });
+  const strong = /\b(prov(e|es|en|ed)|confirms?\b|causes?\b|caused\b|guarantee|definitiv|unequivocal|undeniabl|first to (show|demonstrate|report|prove)|cure[sd]?\b|clearly demonstrates)\b/i;
+  const dsc = doc.sections.filter(s => /discuss|conclusion|interpret/i.test(s.title)).map(s => s.text).join(' ') || text;
+  const claims = splitSentences(dsc).filter(s => strong.test(s)).slice(0, 6).map(s => s.trim());
+  const refs = (text.match(/\b(doi\.org|10\.\d{4,9}\/|et al\.|\[\d{1,3}\])/gi) || []).length;
+  return { effs: [...new Set(effs)].slice(0, 12), ns, consistency, claims, refs };
+}
+
+function reportBlocks(doc, rep, dims, cv) {
+  const B = []; const push = (t, text) => B.push({ t, text });
+  push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
+  push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
+  push('h2', 'Rigour dimensions'); for (const d of dims) push('p', `${d.name}: ${d.score}% (${d.present}/${d.total})`); push('sp');
+  push('h2', 'Reporting checklist'); for (const i of rep.items) { if (!i.applicable) continue; push('li', `${i.present ? 'PRESENT' : 'NOT FOUND'} — ${i.label}${i.evidence ? ` — “${i.evidence}”` : ''}`); } push('sp');
+  const missing = rep.items.filter(i => i.applicable && !i.present);
+  if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}`); push('sp'); }
+  push('h2', 'Cross-verification');
+  for (const c of cv.consistency) push('p', c.text);
+  push('p', `Effect measures found: ${cv.effs.length ? cv.effs.join('; ') : 'none detected'}. Sample sizes (n=): ${cv.ns.length ? cv.ns.join(', ') : 'none detected'}. Citation-like references: ${cv.refs}.`);
+  if (cv.claims.length) { push('p', 'Statements to double-check for over-claiming (strong causal/absolute wording):'); for (const c of cv.claims) push('li', `“${c.slice(0, 220)}”`); }
+  push('sp');
+  push('h2', 'Sections'); for (const s of doc.sections) push('p', `${s.title} — ${s.sentences.length} sentences`); push('sp');
+  push('p', 'Evidara Research Validator — a reporting-completeness and rigour appraisal from the study’s own text. It is a signal and a gap list, not a verdict on whether the findings are true and not a guarantee of journal acceptance. Verify every quoted item against the paper.');
+  return B;
+}
+
 // ---------- P2: AI section briefs (grounded in each section's own text; numbers not in the section are flagged) ----------
 function roleOf(title) {
   const t = (title || '').toLowerCase();
@@ -128,6 +180,8 @@ function aiBriefsCard(doc) {
 
 function render(doc) {
   const rep = reportingReport(doc);
+  const dims = dimensionScores(rep);
+  const cv = crossVerify(doc);
   const [bandLabel, bandCls] = scoreBand(rep.pct);
   const numStats = (() => {
     const t = doc.fullText;
@@ -161,6 +215,21 @@ function render(doc) {
           h('td', {}, i.label), h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
           h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
 
+    // Rigour dimensions (P3)
+    h('div', { class: 'card' }, h('h3', {}, 'Rigour dimensions'),
+      h('p', { class: 'meta' }, 'Derived from which reporting items are present, grouped into the dimensions reviewers weigh. A low score flags a reporting gap, not necessarily a flawed study.'),
+      h('div', { class: 'valdims' }, ...dims.map(d => h('div', { class: 'valdim' },
+        h('div', { class: 'valdim-top' }, h('span', {}, d.name), h('b', {}, d.score + '%')),
+        h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })),
+        h('div', { class: 'meta' }, `${d.present} of ${d.total} items`))))),
+
+    // Cross-verification (P4)
+    h('div', { class: 'card' }, h('h3', {}, 'Cross-verification'),
+      h('p', { class: 'meta' }, 'Simple internal checks on the study’s own text — consistency, effect/sample reporting, over-claiming and references. Prompts to verify, not verdicts.'),
+      ...cv.consistency.map(c => h('div', { class: 'note ' + (c.tone === 'ok' ? '' : 'bad') }, (c.tone === 'ok' ? '✓ ' : '⚠ ') + c.text)),
+      h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
+      cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.')),
+
     // Gap list
     missing.length ? h('div', { class: 'card' }, h('h3', {}, `Gaps to close for a top-journal submission (${missing.length})`),
       h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type)))),
@@ -177,6 +246,7 @@ function render(doc) {
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMd(doc, rep) }, 'Export as Markdown'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-validation.json', JSON.stringify({ title: doc.title, type: rep.guidelines.type, guidelines: rep.guidelines.lists, score: rep.pct, items: rep.items }, null, 2), 'application/json') }, 'Export as JSON')),
     h('p', { class: 'meta' }, 'Next phases (being built): AI section briefs, full guideline item-level scoring (CONSORT/STROBE/PRISMA…) with justification and confidence, cross-verification, and a Word (.docx) report.')));
