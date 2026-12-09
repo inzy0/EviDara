@@ -252,27 +252,44 @@ function aiBriefsCard(doc) {
   const card = h('div', { class: 'card' });
   const body = h('div', { class: 'valbriefs' });
   const status = h('div', { class: 'meta' });
-  const secs = doc.sections.filter(s => s.text.length > 120).slice(0, 10);
+  // Every substantive section, through to the conclusion (cap generous so Results/Discussion/Conclusion are included).
+  const secs = doc.sections.filter(s => s.text.length > 100).slice(0, 24);
   let done = false;
   const gen = async (btn) => {
     if (done) return; done = true; btn.disabled = true; body.replaceChildren();
+    // Whole-study synthesis first ("in plain words").
+    status.replaceChildren(h('span', { class: 'spinner' }), ' Reading the whole study…');
+    const synRow = h('div', { class: 'valbrief' }, h('b', {}, 'In plain words (whole study)'), h('div', { class: 'meta' }, 'Thinking…')); body.append(synRow);
+    try {
+      const r = await freeAnswer('In 3–4 sentences and in plain language, what is this whole study about, what did it do, and what did it find? Use only the text provided.', doc.fullText, doc.title);
+      const a = plainText(r.answer); const flags = numsNotIn(a, doc.fullText);
+      synRow.replaceChildren(h('b', {}, 'In plain words (whole study)'), h('p', {}, a),
+        flags.length ? h('div', { class: 'note bad' }, `Numbers not found anywhere in the paper — verify: ${flags.join(', ')}` ) : null,
+        h('div', { class: 'meta' }, `${r.model} · grounded in the paper · check against the text`));
+    } catch (e) { synRow.replaceChildren(h('b', {}, 'In plain words (whole study)'), h('div', { class: 'meta warn' }, 'Could not generate: ' + e.message)); }
+    // Per-section briefs. The question embeds the section title so each is unique (no shared-cache collisions) and
+    // the number flag checks the whole paper, so a figure quoted from a nearby section is not mislabelled as invented.
+    let prev = '';
     for (let i = 0; i < secs.length; i++) {
       const s = secs[i];
       status.replaceChildren(h('span', { class: 'spinner' }), ` Reading “${s.title}” (${i + 1}/${secs.length})…`);
       const row = h('div', { class: 'valbrief' }, h('b', {}, s.title), h('div', { class: 'meta' }, 'Thinking…'));
       body.append(row);
       try {
-        const r = await freeAnswer(BRIEF_Q[roleOf(s.title)] || BRIEF_Q.other, s.text, doc.title);
-        const a = plainText(r.answer); const flags = numsNotIn(a, s.text);
+        const q = `For the section titled “${s.title}” only: ${BRIEF_Q[roleOf(s.title)] || BRIEF_Q.other}`;
+        const r = await freeAnswer(q, s.text, `${doc.title} — ${s.title}`);
+        const a = plainText(r.answer); const flags = numsNotIn(a, doc.fullText);
+        const dup = a && a === prev; prev = a;
         row.replaceChildren(h('b', {}, s.title), h('p', {}, a),
-          flags.length ? h('div', { class: 'note bad' }, `Numbers in this brief are not in the section — verify: ${flags.join(', ')}`) : null,
+          dup ? h('div', { class: 'note warn' }, 'This brief is identical to the previous section — the two sections may contain the same text.') : null,
+          flags.length ? h('div', { class: 'note bad' }, `Numbers not found anywhere in the paper — verify: ${flags.join(', ')}`) : null,
           h('div', { class: 'meta' }, `${r.model} · grounded in this section · check against the text`));
       } catch (e) { row.replaceChildren(h('b', {}, s.title), h('div', { class: 'meta warn' }, 'Could not generate: ' + e.message)); }
     }
-    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Briefs are drafted by the free open-source AI from each section’s own sentences — verify every number against the paper.'));
+    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, `All ${secs.length} sections through the conclusion. Briefs are drafted by the free open-source AI from the text — verify every number against the paper.`));
   };
   card.replaceChildren(h('h3', {}, 'AI section briefs'),
-    h('p', { class: 'meta' }, 'A short, plain-language brief of each section — what it sets out to do, the gap and novelty, the plan, and the findings — written by the free Evidara AI strictly from that section’s own text. Numbers that are not in the section are flagged. Needs sign-in for the cloud model, or it runs an open-source model on your device.'),
+    h('p', { class: 'meta' }, 'A plain-language brief of the whole study and then of every section through the conclusion — what it sets out to do, the gap and novelty, the plan, and the findings — written by the free Evidara AI strictly from the text. Numbers not found anywhere in the paper are flagged, and sections that repeat each other are noted. Needs sign-in for the cloud model, or it runs an open-source model on your device.'),
     h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => gen(e.currentTarget) }, 'Generate section briefs (free AI)')), status, body);
   return card;
 }
