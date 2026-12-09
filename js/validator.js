@@ -71,6 +71,61 @@ function reportingReport(doc) {
 
 function scoreBand(p) { return p >= 80 ? ['Strong reporting', 'ok'] : p >= 55 ? ['Adequate reporting', ''] : ['Incomplete reporting', 'warn']; }
 
+// ---------- P2: AI section briefs (grounded in each section's own text; numbers not in the section are flagged) ----------
+function roleOf(title) {
+  const t = (title || '').toLowerCase();
+  if (/abstract|summary/.test(t)) return 'abstract';
+  if (/introduc|background|aim|objective|rationale/.test(t)) return 'intro';
+  if (/method|material|design|participant|procedure|statistic|analys|protocol|measure/.test(t)) return 'methods';
+  if (/result|finding/.test(t)) return 'results';
+  if (/discuss|interpret|conclusion|implication|limitation/.test(t)) return 'discussion';
+  return 'other';
+}
+const BRIEF_Q = {
+  abstract: 'In 2–3 sentences, what is this study about and what did it find? Use only the text provided.',
+  intro: 'Using only this section: what gap or problem does the study address, what is its aim, and what is novel about it? 2–3 sentences.',
+  methods: 'Using only this section: what study design was used, who or what was studied, what was measured or tested, and how was it analysed? 2–3 sentences.',
+  results: 'Using only this section: what are the main findings and the key numbers? 2–3 sentences.',
+  discussion: 'Using only this section: what do the authors claim their findings mean, and what limitations do they state? 2–3 sentences.',
+  other: 'Summarise this section in 2 sentences, using only its own text.',
+};
+const briefNums = a => [...new Set((String(a).match(/\b\d+(?:\.\d+)?\s?%?/g) || []).map(s => s.trim()).filter(x => x && !/^(19|20)\d\d$/.test(x) && x.length <= 7))];
+const numsNotIn = (answer, text) => { const tn = text.replace(/\s/g, ''); return briefNums(answer).filter(x => !tn.includes(x.replace(/\s/g, ''))); };
+const plainText = t => String(t || '').replace(/\[[^\]]*\]/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
+async function freeAnswer(question, text, title) {
+  const src = [{ title: title || 'Study', text: String(text).slice(0, 6000) }];
+  try { const { online, user } = await import('./backend.js'); if (online() && user()) { const A = await import('./api.js'); const r = await A.askAI(question, src, 'standard', 'intermediate', { mode: 'study', engine: 'free' }); return { answer: r.answer, model: r.model || 'Evidara AI' }; } throw new Error('cloud needs sign-in'); }
+  catch { const L = await import('./localai.js'); const r = await L.ask({ question, sources: src, mode: 'study', level: 'intermediate' }); return { answer: r.answer, model: (r.model || 'open-source model') + ' (on device)' }; }
+}
+function aiBriefsCard(doc) {
+  const card = h('div', { class: 'card' });
+  const body = h('div', { class: 'valbriefs' });
+  const status = h('div', { class: 'meta' });
+  const secs = doc.sections.filter(s => s.text.length > 120).slice(0, 10);
+  let done = false;
+  const gen = async (btn) => {
+    if (done) return; done = true; btn.disabled = true; body.replaceChildren();
+    for (let i = 0; i < secs.length; i++) {
+      const s = secs[i];
+      status.replaceChildren(h('span', { class: 'spinner' }), ` Reading “${s.title}” (${i + 1}/${secs.length})…`);
+      const row = h('div', { class: 'valbrief' }, h('b', {}, s.title), h('div', { class: 'meta' }, 'Thinking…'));
+      body.append(row);
+      try {
+        const r = await freeAnswer(BRIEF_Q[roleOf(s.title)] || BRIEF_Q.other, s.text, doc.title);
+        const a = plainText(r.answer); const flags = numsNotIn(a, s.text);
+        row.replaceChildren(h('b', {}, s.title), h('p', {}, a),
+          flags.length ? h('div', { class: 'note bad' }, `Numbers in this brief are not in the section — verify: ${flags.join(', ')}`) : null,
+          h('div', { class: 'meta' }, `${r.model} · grounded in this section · check against the text`));
+      } catch (e) { row.replaceChildren(h('b', {}, s.title), h('div', { class: 'meta warn' }, 'Could not generate: ' + e.message)); }
+    }
+    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Briefs are drafted by the free open-source AI from each section’s own sentences — verify every number against the paper.'));
+  };
+  card.replaceChildren(h('h3', {}, 'AI section briefs'),
+    h('p', { class: 'meta' }, 'A short, plain-language brief of each section — what it sets out to do, the gap and novelty, the plan, and the findings — written by the free Evidara AI strictly from that section’s own text. Numbers that are not in the section are flagged. Needs sign-in for the cloud model, or it runs an open-source model on your device.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => gen(e.currentTarget) }, 'Generate section briefs (free AI)')), status, body);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const [bandLabel, bandCls] = scoreBand(rep.pct);
@@ -116,6 +171,9 @@ function render(doc) {
       h('div', { class: 'valsecs' }, ...doc.sections.map(s => h('details', { class: 'valsec' },
         h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'}`)),
         h('p', { class: 'meta' }, s.sentences.slice(0, 2).join(' ').slice(0, 300) + (s.text.length > 300 ? '…' : '')))))),
+
+    // AI section briefs (P2)
+    aiBriefsCard(doc),
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },

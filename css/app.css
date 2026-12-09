@@ -2103,3 +2103,6 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .gaplist { display: grid; gap: 7px; padding-left: 18px; margin: 4px 0; }
 .valsecs { display: grid; gap: 6px; }
 .valsec > summary { cursor: pointer; }
+.valbriefs { display: grid; gap: 10px; margin-top: 8px; }
+.valbrief { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; }
+.valbrief p { margin: 4px 0; }
