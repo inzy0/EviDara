@@ -44,6 +44,76 @@ const CHECK = [
   ['guideline', 'Reporting guideline followed', /\b(CONSORT|STROBE|PRISMA|STARD|TRIPOD|ARRIVE|CARE (guideline|checklist)|SPIRIT|CHEERS|AGREE|SQUIRE|EQUATOR|reporting (guideline|checklist|standard)|(followed|according to|in accordance with) the .{0,20}(statement|guideline|checklist))/i, null],
 ];
 
+// A one-line "why it matters" for each checklist item (brief, plain language).
+const WHY = {
+  reg: 'Pre-registration guards against selective reporting; ICMJE journals require it for trials.',
+  ethics: 'Shows the study was independently approved and ethically conducted.',
+  consent: 'Confirms participants agreed to take part (or why consent was waived).',
+  ssize: 'Shows the study was large enough to answer its question, set in advance.',
+  random: 'Fair allocation is the core defence against selection bias in a trial.',
+  blind: 'Blinding reduces performance and detection bias.',
+  primary: 'A single pre-specified primary outcome prevents cherry-picking results.',
+  ci: 'Confidence intervals show the precision of an estimate, not just significance.',
+  pval: 'Exact p-values let readers judge the strength of evidence.',
+  effect: 'The size of an effect matters more than whether it is "significant".',
+  flow: 'A flow diagram accounts for everyone screened, included and lost.',
+  limits: 'Honest limitations show the authors understand their study’s bounds.',
+  funding: 'Funding sources are a potential source of bias readers must see.',
+  coi: 'Competing interests must be declared for transparency.',
+  data: 'Sharing data supports verification and reuse (FAIR principles).',
+  code: 'Sharing analysis code makes the results reproducible.',
+  guideline: 'Following the field’s reporting guideline is expected by leading journals.',
+};
+// A reference link for each item (what to read / where to act).
+const REF = {
+  reg: ['Register a trial (ICMJE/WHO)', 'https://clinicaltrials.gov/'],
+  ethics: ['Declaration of Helsinki', 'https://www.wma.net/policies-post/wma-declaration-of-helsinki-ethical-principles-for-medical-research-involving-human-subjects/'],
+  consent: ['Informed consent (ICH-GCP)', 'https://ichgcp.net/'],
+  ssize: ['Sample size & power (EQUATOR)', 'https://www.equator-network.org/'],
+  random: ['CONSORT guideline', 'https://www.equator-network.org/reporting-guidelines/consort/'],
+  blind: ['CONSORT guideline', 'https://www.equator-network.org/reporting-guidelines/consort/'],
+  primary: ['SPIRIT / CONSORT outcomes', 'https://www.equator-network.org/reporting-guidelines/spirit-2013-statement-defining-standard-protocol-items-for-clinical-trials/'],
+  ci: ['SAMPL statistical reporting', 'https://www.equator-network.org/reporting-guidelines/sampl/'],
+  pval: ['SAMPL statistical reporting', 'https://www.equator-network.org/reporting-guidelines/sampl/'],
+  effect: ['SAMPL statistical reporting', 'https://www.equator-network.org/reporting-guidelines/sampl/'],
+  flow: ['CONSORT / PRISMA flow', 'https://www.equator-network.org/'],
+  limits: ['EQUATOR Network', 'https://www.equator-network.org/'],
+  funding: ['ICMJE recommendations', 'https://www.icmje.org/recommendations/'],
+  coi: ['ICMJE disclosure of interest', 'https://www.icmje.org/disclosure-of-interest/'],
+  data: ['FAIR data principles', 'https://www.go-fair.org/fair-principles/'],
+  code: ['Reproducible research', 'https://www.nature.com/articles/d41586-021-01260-z'],
+  guideline: ['EQUATOR reporting guidelines', 'https://www.equator-network.org/'],
+};
+// Link each named guideline chip to its home page.
+const GUIDE_LINK = {
+  'CONSORT 2010': 'https://www.equator-network.org/reporting-guidelines/consort/', 'CONSORT (adapted)': 'https://www.equator-network.org/reporting-guidelines/consort/',
+  'STROBE': 'https://www.equator-network.org/reporting-guidelines/strobe/', 'PRISMA 2020': 'https://www.equator-network.org/reporting-guidelines/prisma-2020/',
+  'STARD 2015': 'https://www.equator-network.org/reporting-guidelines/stard/', 'TRIPOD': 'https://www.equator-network.org/reporting-guidelines/tripod-statement/',
+  'CARE': 'https://www.equator-network.org/reporting-guidelines/care/', 'AGREE II': 'https://www.agreetrust.org/', 'SANRA': 'https://www.equator-network.org/reporting-guidelines/sanra/',
+  'GRADE': 'https://www.gradeworkinggroup.org/', 'RoB 2': 'https://www.riskofbias.info/welcome/rob-2-0-tool', 'ROBINS-I': 'https://www.riskofbias.info/welcome/home/current-version-of-robins-i',
+  'AMSTAR-2': 'https://amstar.ca/', 'QUADAS-2': 'https://www.bristol.ac.uk/population-health-sciences/projects/quadas/quadas-2/', 'PROBAST': 'https://www.probast.org/',
+};
+// The core expected items for the detected design (brief) — a requirements checklist to follow.
+const REQUIREMENTS = {
+  'Randomised controlled trial': ['Trial design & registration', 'Eligibility criteria & setting', 'Interventions in enough detail to replicate', 'Pre-specified primary & secondary outcomes', 'Sample-size calculation', 'Randomisation: sequence, concealment, implementation', 'Blinding of participants/assessors', 'Statistical methods', 'Participant flow (CONSORT diagram)', 'Numbers analysed & effect estimates with CIs', 'Harms / adverse events', 'Limitations, funding, registration, protocol access'],
+  'Observational study': ['Design stated in title/abstract', 'Setting, dates & eligibility', 'Variables & data sources/measurement', 'Bias handling & confounders adjusted', 'Study size justification', 'Statistical methods incl. missing data', 'Participant numbers (flow)', 'Descriptive & outcome data', 'Adjusted estimates with CIs', 'Limitations, generalisability, funding'],
+  'Systematic review / meta-analysis': ['Protocol & registration (PROSPERO)', 'Eligibility criteria (PICO)', 'Information sources & full search strategy', 'Selection & data-collection process', 'Risk-of-bias assessment of studies', 'Effect measures & synthesis methods', 'Study-selection flow (PRISMA)', 'Risk of bias across studies / publication bias', 'Syntheses with CIs & heterogeneity', 'Certainty of evidence (GRADE)', 'Limitations, funding, registration'],
+  'Diagnostic accuracy study': ['Study design & clinical question', 'Participants & sampling', 'Index test & reference standard', 'Sensitivity/specificity with CIs', 'Flow & timing (STARD diagram)', 'Limitations, registration'],
+  'Prediction model': ['Source of data & participants', 'Outcome & candidate predictors', 'Sample size & missing-data handling', 'Model development & validation', 'Performance: calibration & discrimination', 'Limitations (TRIPOD)'],
+  default: ['A clear aim / research question', 'Methods in enough detail to replicate', 'Results with effect sizes & intervals', 'An honest limitations section', 'Ethics, funding and conflicts statements', 'Data & code availability'],
+};
+const requirementsFor = type => REQUIREMENTS[type] || REQUIREMENTS.default;
+const artcl = w => /^[aeiou]/i.test(String(w)) ? 'an' : 'a';
+const PRIORITY = ['reg', 'ethics', 'primary', 'ssize', 'random', 'blind', 'ci', 'effect', 'flow', 'pval', 'data', 'code', 'coi', 'funding', 'guideline', 'limits'];
+
+// Deterministic novelty / aim / contribution read (from the text's own wording).
+function noveltyBrief(doc) {
+  const sents = splitSentences(doc.fullText);
+  const aim = sents.find(s => /\b(we aim(ed)?|the (aim|objective|purpose|goal)s? (of|was|is|were)|this (study|paper|work|article) (aim|sought|aimed|examine|investigate|evaluate|assess|present|develop|propose)|we (investigate|examine|evaluate|assess|develop|propose|present|report|describe))\b/i.test(s));
+  const novelty = sents.filter(s => /\b(first|novel|to our knowledge|for the first time|unique|new (method|approach|model|tool|framework|questionnaire|scale)|unlike (previous|prior)|no (previous|prior) stud|gap in the (literature|knowledge)|has not (yet )?been|remains (unknown|unclear)|we (propose|introduce|develop))\b/i.test(s)).slice(0, 3);
+  return { aim: aim ? aim.trim().slice(0, 300) : '', novelty: novelty.map(s => s.trim().slice(0, 300)) };
+}
+
 function normalizeDoc({ title, sections, design, journal, year, source, retracted }) {
   const secs = (sections || []).map(s => {
     const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
@@ -111,10 +181,27 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
+  const nb = noveltyBrief(doc);
+  if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
   push('h2', 'Rigour dimensions'); for (const d of dims) push('p', `${d.name}: ${d.score}% (${d.present}/${d.total})`); push('sp');
   push('h2', 'Reporting checklist'); for (const i of rep.items) { if (!i.applicable) continue; push('li', `${i.present ? 'PRESENT' : 'NOT FOUND'} — ${i.label}${i.evidence ? ` — “${i.evidence}”` : ''}`); } push('sp');
   const missing = rep.items.filter(i => i.applicable && !i.present);
-  if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}`); push('sp'); }
+  if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
+  // Where to improve · pending tasks (prioritised)
+  const ranked = missing.slice().sort((a, b) => PRIORITY.indexOf(a.id) - PRIORITY.indexOf(b.id));
+  push('h2', 'Where to improve · pending tasks');
+  let nTask = 0;
+  for (const i of ranked) { push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` — ${REF[i.id][0]}: ${REF[i.id][1]}` : ''}`); nTask++; }
+  for (const c of cv.consistency) if (c.tone === 'warn') { push('li', c.text); nTask++; }
+  if (cv.claims.length) { push('li', `Soften or support ${cv.claims.length} strongly-worded claim(s) in the discussion so they match the evidence.`); nTask++; }
+  for (const d of dims) if (d.score != null && d.score < 50) { push('li', `Strengthen ${d.name.toLowerCase()} (${d.present}/${d.total} items reported).`); nTask++; }
+  if (!nTask) push('p', 'No major reporting gaps detected by this scan.');
+  push('sp');
+  // Requirements for this design
+  push('h2', `What ${artcl(rep.guidelines.type)} ${rep.guidelines.type} must report`);
+  for (const r of requirementsFor(rep.guidelines.type)) push('li', r);
+  const gl = rep.guidelines.lists.map(l => GUIDE_LINK[l]).find(Boolean); if (gl) push('p', `Full guideline: ${gl}`);
+  push('sp');
   push('h2', 'Cross-verification');
   for (const c of cv.consistency) push('p', c.text);
   push('p', `Effect measures found: ${cv.effs.length ? cv.effs.join('; ') : 'none detected'}. Sample sizes (n=): ${cv.ns.length ? cv.ns.join(', ') : 'none detected'}. Citation-like references: ${cv.refs}.`);
@@ -243,6 +330,35 @@ function judgmentCard(doc, state) {
   return card;
 }
 
+function noveltyCard(doc) {
+  const nb = noveltyBrief(doc); if (!nb.aim && !nb.novelty.length) return null;
+  return h('div', { class: 'card' }, h('h3', {}, 'Aim & novelty'),
+    h('p', { class: 'meta' }, 'What the study set out to do and what it claims is new — in its own words.'),
+    nb.aim ? h('p', {}, h('b', {}, 'Aim: '), nb.aim) : null,
+    nb.novelty.length ? h('div', {}, h('div', { class: 'meta' }, 'Claimed novelty / contribution:'), h('ul', { class: 'gaplist' }, ...nb.novelty.map(s => h('li', {}, h('span', { class: 'ev' }, '“' + s + '”'))))) : null);
+}
+function requirementsCard(rep) {
+  const req = requirementsFor(rep.guidelines.type);
+  const link = rep.guidelines.lists.map(l => GUIDE_LINK[l]).find(Boolean);
+  return h('div', { class: 'card' }, h('h3', {}, `What ${artcl(rep.guidelines.type)} ${rep.guidelines.type} must report`),
+    h('p', { class: 'meta' }, 'The core items the applicable guideline expects — use it as a checklist when writing or revising.'),
+    h('ul', { class: 'reqlist' }, ...req.map(r => h('li', {}, r))),
+    link ? h('a', { class: 'linkbtn', href: link, target: '_blank', rel: 'noopener noreferrer' }, 'Open the full guideline ↗') : null);
+}
+function suggestionsCard(doc, rep, dims, cv, missing) {
+  const ranked = missing.slice().sort((a, b) => PRIORITY.indexOf(a.id) - PRIORITY.indexOf(b.id));
+  const tasks = [];
+  for (const i of ranked) tasks.push({ text: `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}`, ref: REF[i.id] });
+  for (const c of cv.consistency) if (c.tone === 'warn') tasks.push({ text: c.text });
+  if (cv.claims.length) tasks.push({ text: `Soften or support ${cv.claims.length} strongly-worded claim${cv.claims.length > 1 ? 's' : ''} in the discussion so they match the evidence.` });
+  for (const d of dims) if (d.score != null && d.score < 50) tasks.push({ text: `Strengthen ${d.name.toLowerCase()} — only ${d.present}/${d.total} of its items are reported.` });
+  tasks.push({ text: 'Generate the AI section briefs below for a plain-language read of each section (free).' });
+  tasks.push({ text: 'Run the two-engine AI judgement below for a cross-checked quality read (free).' });
+  return h('div', { class: 'card' }, h('h3', {}, `Where to improve · pending tasks (${tasks.length})`),
+    h('p', { class: 'meta' }, 'A prioritised to-do list toward a high-impact-journal standard — highest-impact first, with a reference to act on each.'),
+    h('ol', { class: 'suglist' }, ...tasks.map(t => h('li', {}, t.text, t.ref ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: t.ref[1], target: '_blank', rel: 'noopener noreferrer' }, t.ref[0] + ' ↗')) : null))));
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const dims = dimensionScores(rep);
@@ -268,17 +384,21 @@ function render(doc) {
         h('div', {}, h('b', {}, bandLabel), h('div', { class: 'meta' }, `${rep.present} of ${rep.total} expected reporting items found`))),
       h('div', { class: 'card' }, h('h3', {}, 'Detected study type'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, rep.guidelines.type)),
         h('div', { class: 'meta', style: 'margin-top:6px' }, 'Guidelines a high-impact journal would apply:'),
-        h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => h('span', { class: 'chip' }, l)))),
+        h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => GUIDE_LINK[l] ? h('a', { class: 'chip', href: GUIDE_LINK[l], target: '_blank', rel: 'noopener noreferrer' }, l + ' ↗') : h('span', { class: 'chip' }, l)))),
       h('div', { class: 'card' }, h('h3', {}, 'What was read'),
         h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences`),
         h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'chip' }, `${numStats.nn} × n=`), h('span', { class: 'chip' }, `${numStats.p} p-values`), h('span', { class: 'chip' }, `${numStats.ci} CIs`), h('span', { class: 'chip' }, `${numStats.eff} effect terms`)))),
+
+    // Aim & novelty
+    noveltyCard(doc),
 
     // Reporting checklist
     h('div', { class: 'card' }, h('h3', {}, 'Reporting completeness checklist'),
       h('p', { class: 'meta' }, 'Each item is matched in the study’s own text; the sentence it was found in is shown so you can check it. Items not applicable to this design are greyed out and excluded from the score.'),
       h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Found'), h('th', {}, 'Evidence (from the text)'))),
         h('tbody', {}, ...rep.items.map(i => h('tr', { class: i.applicable ? '' : 'na' },
-          h('td', {}, i.label), h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
+          h('td', {}, h('b', {}, i.label), WHY[i.id] ? h('div', { class: 'meta valwhy' }, WHY[i.id]) : null, REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null),
+          h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
           h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
 
     // Rigour dimensions (P3)
@@ -296,10 +416,16 @@ function render(doc) {
       h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
       cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.')),
 
-    // Gap list
+    // Where to improve · pending tasks (prioritised, with links)
+    suggestionsCard(doc, rep, dims, cv, missing),
+
+    // Gap list (each with a reference link)
     missing.length ? h('div', { class: 'card' }, h('h3', {}, `Gaps to close for a top-journal submission (${missing.length})`),
-      h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type)))),
+      h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type), REF[i.id] ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗')) : null))),
       h('p', { class: 'meta' }, 'A reporting item “not found” may be reported in wording this scan did not catch — check the paper. These are prompts, not failures.')) : null,
+
+    // What this design must report (requirements listing)
+    requirementsCard(rep),
 
     // Section-by-section structure
     h('div', { class: 'card' }, h('h3', {}, 'Section-by-section'),
