@@ -180,7 +180,12 @@ function crossVerify(doc) {
 function reportBlocks(doc, rep, dims, cv, judgement) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
+  const overall = overallScore(rep, dims, cv);
+  push('p', `Overall submission-readiness: ${overall.score}% — ${overall.band[0]}.`);
+  push('p', `(Reporting completeness ${overall.parts[0][1]}% × 50%, rigour dimensions ${overall.parts[1][1]}% × 30%, internal consistency ${overall.parts[2][1]}% × 20%.)`);
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
+  push('h2', 'Classification'); for (const [k, v] of classify(doc)) push('li', `${k}: ${v}`); push('sp');
+  push('h2', 'Statistical appraisal'); for (const [label, tone, detail] of statChecks(doc)) push('li', `${label} [${tone === 'ok' ? 'OK' : tone === 'warn' ? 'CHECK' : 'NOTE'}]: ${detail}`); push('sp');
   const nb = noveltyBrief(doc);
   if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
   push('h2', 'Rigour dimensions'); for (const d of dims) push('p', `${d.name}: ${d.score}% (${d.present}/${d.total})`); push('sp');
@@ -347,6 +352,53 @@ function judgmentCard(doc, state) {
   return card;
 }
 
+// ---------- Overall submission-readiness (weighted blend) ----------
+function overallScore(rep, dims, cv) {
+  const ds = dims.filter(d => d.score != null).map(d => d.score);
+  const dimAvg = ds.length ? Math.round(ds.reduce((a, b) => a + b, 0) / ds.length) : rep.pct;
+  const flags = cv.consistency.filter(c => c.tone === 'warn').length + (cv.claims.length ? 1 : 0);
+  const cvScore = Math.max(0, 100 - flags * 15);
+  const score = Math.round(0.5 * rep.pct + 0.3 * dimAvg + 0.2 * cvScore);
+  const band = score >= 80 ? ['Submission-ready', 'ok'] : score >= 60 ? ['Minor revisions needed', ''] : score >= 40 ? ['Major revisions needed', 'warn'] : ['Not ready for submission', 'warn'];
+  return { score, band, parts: [['Reporting completeness', rep.pct, 50], ['Rigour dimensions', dimAvg, 30], ['Internal consistency', cvScore, 20]] };
+}
+
+// ---------- Multi-signal classification ----------
+function classify(doc) {
+  const t = doc.fullText; const out = [];
+  out.push(['Study design', doc.design || 'Unclassified']);
+  out.push(['Research type', /\b(systematic review|meta-?analysis|scoping review|umbrella review|narrative review)\b/i.test(t) ? 'Secondary (evidence synthesis)' : 'Primary research']);
+  const qual = /\b(interview|focus group|thematic analysis|grounded theory|qualitative|phenomenolog|open-ended|lived experience)\b/i.test(t);
+  const quant = /\b(\bp\s*[<=>]|mean\b|standard deviation|regression|correlation|cronbach|odds ratio|hazard ratio|prevalence|incidence|\bSD\b)\b/i.test(t);
+  out.push(['Data type', qual && quant ? 'Mixed methods' : qual ? 'Qualitative' : quant ? 'Quantitative' : 'Unclear']);
+  const temp = /\bprospectiv/i.test(t) ? 'Prospective' : /\bretrospectiv/i.test(t) ? 'Retrospective' : /\bcross-?section/i.test(t) ? 'Cross-sectional' : /\b(longitudinal|cohort|follow-?up)\b/i.test(t) ? 'Longitudinal' : '';
+  if (temp) out.push(['Temporality', temp]);
+  if (/\bmulti-?cent(re|er)/i.test(t)) out.push(['Setting', 'Multi-centre']); else if (/\bsingle-?cent(re|er)/i.test(t)) out.push(['Setting', 'Single-centre']);
+  if (/\b(in vitro)\b/i.test(t)) out.push(['Subjects', 'In vitro']); else if (/\b(animal|murine|\brat(s)?\b|\bmice\b|rodent|zebrafish)\b/i.test(t)) out.push(['Subjects', 'Animal']); else if (/\b(patients|participants|subjects|human|adults|children|volunteers)\b/i.test(t)) out.push(['Subjects', 'Human']);
+  const ladder = ['Systematic review / meta-analysis', 'Randomised controlled trial', 'Clinical trial', 'Observational study', 'Diagnostic accuracy study', 'Case report / series', 'Narrative review'];
+  const li = ladder.indexOf(guidelinesFor(doc.design).type);
+  if (li >= 0) out.push(['Evidence ladder', `${li + 1} of ${ladder.length} (1 = systematic reviews; ranks designs, not this study’s quality)`]);
+  return out;
+}
+
+// ---------- Statistical appraisal ----------
+function statChecks(doc) {
+  const t = doc.fullText; const out = [];
+  const pCount = (t.match(/\bp\s*[<=>]\s*0?\.\d+/gi) || []).length;
+  const correction = /\b(bonferroni|holm|šid[aá]k|benjamini|hochberg|false discovery|\bFDR\b|adjusted for multiple|multiple comparison|multiplicity|family-?wise)\b/i.test(t);
+  out.push(['Multiple testing', pCount > 5 && !correction ? 'warn' : '', pCount > 5 && !correction ? `${pCount} p-values reported without a stated correction for multiple comparisons.` : pCount ? `${pCount} p-value(s)${correction ? '; a multiple-comparison correction is mentioned.' : '.'}` : 'No p-values detected.']);
+  const power = /\b(power (analysis|calculation)|sample[- ]size calculation|powered to detect|a priori (sample|power))\b/i.test(t);
+  const n = +((t.match(/\bn\s*=\s*(\d[\d,]*)/i) || [])[1] || '').replace(/,/g, '');
+  if (n) out.push(['Sample size', n < 30 ? 'warn' : '', `Largest reported n = ${n}${n < 30 ? ' — small, interpret with caution.' : '.'} ${power ? 'An a-priori power/sample-size calculation is reported.' : 'No power/sample-size calculation found.'}`]);
+  const ci = /\b(confidence interval|\bCI\b|credible interval)\b/i.test(t);
+  out.push(['Estimation with intervals', ci ? 'ok' : 'warn', ci ? 'Confidence/credible intervals are reported.' : 'No intervals found — report effect estimates with confidence intervals, not only p-values.']);
+  const effect = /\b(effect size|cohen’?s? d|hedges|hazard ratio|odds ratio|risk ratio|mean difference|cronbach’?s? (alpha|α)|η²|r\s*=)\b/i.test(t);
+  out.push(['Effect sizes', effect ? 'ok' : 'warn', effect ? 'Effect sizes / magnitudes are reported.' : 'Report the size of effects, not only whether they are significant.']);
+  const assume = /\b(normality|shapiro|levene|homogeneity of variance|assumptions were (met|checked|tested)|kolmogorov)\b/i.test(t);
+  out.push(['Assumption checks', assume ? 'ok' : '', assume ? 'Statistical assumptions were checked.' : 'No explicit check of statistical assumptions found.']);
+  return out;
+}
+
 function noveltyCard(doc) {
   const nb = noveltyBrief(doc); if (!nb.aim && !nb.novelty.length) return null;
   return h('div', { class: 'card' }, h('h3', {}, 'Aim & novelty'),
@@ -376,10 +428,73 @@ function suggestionsCard(doc, rep, dims, cv, missing) {
     h('ol', { class: 'suglist' }, ...tasks.map(t => h('li', {}, t.text, t.ref ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: t.ref[1], target: '_blank', rel: 'noopener noreferrer' }, t.ref[0] + ' ↗')) : null))));
 }
 
+function classificationCard(doc) {
+  const rows = classify(doc);
+  return h('div', { class: 'card' }, h('h3', {}, 'Detailed classification'),
+    h('p', { class: 'meta' }, 'What kind of study this is, read from multiple signals in the text — to pick the right guidelines and the right expectations.'),
+    h('div', { class: 'classgrid' }, ...rows.map(([k, v]) => h('div', { class: 'classrow' }, h('span', { class: 'meta' }, k), h('b', {}, v)))));
+}
+function statCard(doc) {
+  const rows = statChecks(doc);
+  return h('div', { class: 'card' }, h('h3', {}, 'Statistical appraisal'),
+    h('p', { class: 'meta' }, 'Simple, transparent checks on how the statistics are reported — prompts to verify, not a re-analysis.'),
+    h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Check'), h('th', {}, ''), h('th', {}, 'Detail'))),
+      h('tbody', {}, ...rows.map(([label, tone, detail]) => h('tr', {}, h('td', {}, h('b', {}, label)), h('td', {}, h('span', { class: 'chip ' + (tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : '') }, tone === 'ok' ? 'OK' : tone === 'warn' ? 'Check' : 'Note')), h('td', {}, detail))))));
+}
+function referencesCard(doc) {
+  const card = h('div', { class: 'card' }); const body = h('div', {});
+  const refSec = doc.sections.find(s => /references|bibliography|works cited|literature cited/i.test(s.title));
+  const text = refSec ? refSec.text : doc.fullText;
+  const dois = [...new Set((text.match(/10\.\d{4,9}\/[^\s"'<>,;)\]}]+/g) || []).map(d => d.replace(/[.,;]+$/, '')))];
+  const inText = (doc.fullText.match(/\[\d{1,3}(?:[,–-]\s?\d{1,3})*\]|\([A-Z][A-Za-z]+(?: et al\.?)?,?\s*\d{4}[a-z]?\)/g) || []).length;
+  async function resolve(btn) {
+    btn.disabled = true; body.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Resolving references via OpenAlex (free)…'));
+    try {
+      const { oaUrl } = await import('./api.js'); const sample = dois.slice(0, 20); const rows = []; let retracted = 0; const years = [];
+      for (const d of sample) {
+        try { const w = await (await fetch(oaUrl(`https://api.openalex.org/works/doi:${encodeURIComponent(d)}?select=display_name,publication_year,is_retracted`), { signal: AbortSignal.timeout(8000) })).json();
+          if (w && w.display_name) { if (w.is_retracted) retracted++; if (w.publication_year) years.push(w.publication_year); rows.push({ d, ok: true, year: w.publication_year, retracted: w.is_retracted, title: w.display_name }); } else rows.push({ d, ok: false }); }
+        catch { rows.push({ d, ok: false }); }
+      }
+      const resolved = rows.filter(r => r.ok).length; const med = years.length ? [...years].sort((a, b) => a - b)[Math.floor(years.length / 2)] : null;
+      const recent = years.filter(y => y >= new Date().getFullYear() - 5).length;
+      body.replaceChildren(h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${resolved}/${sample.length} resolved`),
+        retracted ? h('span', { class: 'chip warn' }, `⚠ ${retracted} RETRACTED reference${retracted > 1 ? 's' : ''}`) : h('span', { class: 'chip' }, 'no retractions found'),
+        med ? h('span', { class: 'chip' }, `median year ${med}`) : null, years.length ? h('span', { class: 'chip' }, `${recent}/${years.length} from the last 5 years`) : null),
+        retracted ? h('ul', { class: 'gaplist' }, ...rows.filter(r => r.retracted).map(r => h('li', {}, h('b', {}, 'Retracted: '), `${r.title} (${r.d})`))) : null,
+        h('p', { class: 'meta' }, 'Citing retracted work is a serious issue reviewers check. The first 20 DOIs are resolved to stay fast; this reads the written literature the study relies on.'));
+    } catch (e) { body.replaceChildren(h('div', { class: 'warn' }, 'Could not resolve references: ' + e.message)); btn.disabled = false; }
+  }
+  card.replaceChildren(h('h3', {}, 'References & written literature'),
+    h('p', { class: 'meta' }, 'The reference list and in-text citations, read from the study. Resolving checks each DOI exists, its year, and whether it has been retracted (OpenAlex, free).'),
+    h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${dois.length} DOIs`), h('span', { class: 'chip' }, `${inText} in-text citations`), refSec ? h('span', { class: 'chip ok' }, 'reference section found') : h('span', { class: 'chip warn' }, 'no explicit reference section')),
+    dois.length ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => resolve(e.currentTarget) }, 'Check the references (resolve DOIs)')) : h('p', { class: 'meta' }, 'No DOIs detected to resolve.'), body);
+  return card;
+}
+function talkCard(doc, rep) {
+  const card = h('div', { class: 'card' }); const mount = h('div', {}); let built = false;
+  const btn = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    if (built) return; built = true; btn.disabled = true; mount.replaceChildren(h('div', { class: 'meta' }, 'Loading…'));
+    try {
+      const { talkPanel } = await import('./talk.js');
+      const summary = `Validator appraisal: detected type ${rep.guidelines.type}; reporting completeness ${rep.pct}% (${rep.present} of ${rep.total} items); guidelines applied ${rep.guidelines.lists.join(', ')}.`;
+      mount.replaceChildren(talkPanel({ mode: 'review', key: 'validate:' + String(doc.title).slice(0, 80),
+        sources: [{ title: doc.title, text: doc.fullText.slice(0, 9000) }, { title: 'Evidara validator appraisal', text: summary }],
+        title: 'Talk to the validator', intro: 'Ask about the study and this appraisal — design, methods, statistics, gaps, and how to improve it for a top journal. Answers come from the paper and the appraisal; verify every number against the text.',
+        starters: ['Explain the main methodological weaknesses in plain words.', 'What must I fix first to submit to a high-impact journal?', 'Are the statistics appropriate for this study design?', 'Summarise this study for a non-specialist.'] }));
+    } catch (e) { mount.replaceChildren(h('div', { class: 'meta warn' }, 'Could not start the conversation: ' + e.message)); }
+  } }, 'Talk to the validator about this study');
+  card.replaceChildren(h('h3', {}, 'Talk to the validator'),
+    h('p', { class: 'meta' }, 'A conversation about the study and its appraisal — the free AI answers from the paper and the validator’s findings. Needs sign-in for the cloud model, or an on-device model.'),
+    h('div', { class: 'row' }, btn), mount);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const dims = dimensionScores(rep);
   const cv = crossVerify(doc);
+  const overall = overallScore(rep, dims, cv);
   const state = { judgement: null };
   const [bandLabel, bandCls] = scoreBand(rep.pct);
   const numStats = (() => {
@@ -394,6 +509,16 @@ function render(doc) {
       h('a', { class: 'btn ghost small', href: '#validate' }, 'Validate another')),
     doc.retracted ? h('div', { class: 'note bad' }, '⚠ This work is marked as RETRACTED in the record.') : null,
     h('p', { class: 'sub' }, 'A reporting-completeness and rigour appraisal, read from the study’s own text. It is a signal and a gap list — not a verdict on whether the findings are true, and not a guarantee of journal acceptance.'),
+
+    // Overall submission-readiness (weighted blend)
+    h('div', { class: 'card valbanner' },
+      h('div', { class: 'readyscore' }, h('div', { class: 'readybig ' + overall.band[1] }, `${overall.score}%`), h('div', {}, h('div', { class: 'kicker' }, 'SUBMISSION-READINESS'), h('b', {}, overall.band[0]))),
+      h('div', { class: 'readybars' }, ...overall.parts.map(([name, val, wt]) => h('div', { class: 'readybar' },
+        h('div', { class: 'valdim-top' }, h('span', {}, `${name} `, h('span', { class: 'meta' }, `(${wt}% weight)`)), h('b', {}, `${val}%`)),
+        h('div', { class: 'valbar' }, h('i', { style: `width:${val}%` })))))),
+
+    // Detailed classification
+    classificationCard(doc),
 
     // Summary row
     h('div', { class: 'valtop' },
@@ -426,6 +551,12 @@ function render(doc) {
         h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })),
         h('div', { class: 'meta' }, `${d.present} of ${d.total} items`))))),
 
+    // Statistical appraisal
+    statCard(doc),
+
+    // References & written literature
+    referencesCard(doc),
+
     // Cross-verification (P4)
     h('div', { class: 'card' }, h('h3', {}, 'Cross-verification'),
       h('p', { class: 'meta' }, 'Simple internal checks on the study’s own text — consistency, effect/sample reporting, over-claiming and references. Prompts to verify, not verdicts.'),
@@ -455,6 +586,9 @@ function render(doc) {
 
     // AI judgement, two-engine cross-check (P4b)
     judgmentCard(doc, state),
+
+    // Talk to the validator
+    talkCard(doc, rep),
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
