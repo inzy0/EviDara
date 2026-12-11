@@ -690,11 +690,45 @@ function exportMd(doc, rep) {
 }
 
 // ---------- entry ----------
+// Reconstruct an OpenAlex inverted-index abstract.
+const reconstructAbstract = inv => { if (!inv) return ''; const out = []; for (const [w, ps] of Object.entries(inv)) for (const i of ps) out[i] = w; return out.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(); };
+// Build a validator doc from OpenAlex when Europe PMC is down or has no record (DOI/PMID/PMCID).
+async function openAlexDoc(key) {
+  const { oaUrl, designOf } = await import('./api.js');
+  let q = null;
+  if (/^PMC\d+$/i.test(key)) q = `pmcid:${key.toUpperCase()}`;
+  else if (/^MED:\d+$/i.test(key)) q = `pmid:${key.split(':')[1]}`;
+  else if (/^\d+$/.test(key)) q = `pmid:${key}`;
+  else if (/^10\.\d{4,}\//.test(key)) q = `doi:${key.replace(/^doi:/i, '')}`;
+  else if (/^W\d+$/i.test(key)) q = key.toUpperCase();
+  else return null;
+  const base = `https://api.openalex.org/works/${encodeURIComponent(q)}?select=display_name,abstract_inverted_index,publication_year,primary_location,type,doi`;
+  const grab = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+  try {
+    let w = null;
+    try { w = await grab(oaUrl(base)); } catch { w = await grab(base); } // relay (keyed) first, else OpenAlex direct (CORS-open)
+    if (!w || !w.display_name) return null;
+    const abs = reconstructAbstract(w.abstract_inverted_index);
+    const sections = abs ? [{ title: 'Abstract', paras: [abs] }] : [];
+    return normalizeDoc({ title: w.display_name, sections, design: designOf(`${w.display_name} ${abs}`), journal: w.primary_location?.source?.display_name || '', year: String(w.publication_year || ''), source: 'OpenAlex' });
+  } catch { return null; }
+}
+
 async function fromEvidara(key) {
   const { getArticle, getFullText, abstractSections } = await import('./api.js');
   const { studyDesign } = await import('./verify.js');
-  const a = await getArticle(key);
-  if (!a) throw new Error('That study was not found.');
+  let a = null;
+  // Europe PMC can 503 (overloaded) or simply not hold a record (e.g. a dataset/DOI). Try once, retry a transient
+  // failure once, then fall back to OpenAlex. A dataset or text-less record ends with a clear, actionable message.
+  for (let attempt = 0; attempt < 2 && !a; attempt++) {
+    try { a = await getArticle(key); break; }
+    catch (e) { if (attempt === 0 && /\b(HTTP 5\d\d|took over|cannot reach)\b/i.test(e.message)) { await new Promise(r => setTimeout(r, 1200)); continue; } break; }
+  }
+  if (!a) {
+    const oa = await openAlexDoc(key);
+    if (oa && oa.sections.length) return oa;
+    throw new Error('This study could not be read from Europe PMC or OpenAlex (it may be a dataset, paywalled, or a temporary outage). Upload the manuscript PDF/Word, or paste its text, to validate it.');
+  }
   let full = null;
   if (a.pmcid && a.hasFullText) { try { full = await getFullText(a.pmcid); } catch { /* abstract only */ } }
   const abs = abstractSections(a.abstractHtml);
@@ -702,6 +736,7 @@ async function fromEvidara(key) {
     ...(abs.length ? [{ title: 'Abstract', paras: abs.map(s => (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text) }] : []),
     ...((full?.sections) || []).map(s => ({ title: s.title, paras: s.paras && s.paras.length ? s.paras : (s.text ? [s.text] : []) })),
   ];
+  if (!sections.length) { const oa = await openAlexDoc(key); if (oa && oa.sections.length) return oa; throw new Error('This record has no readable abstract or full text to validate. Upload the manuscript PDF/Word, or paste its text.'); }
   return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')) });
 }
 
