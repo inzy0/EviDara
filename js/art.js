@@ -347,7 +347,7 @@ export async function articlePage([id]) {
     h('button', { class: 'act', type: 'button', onclick: () => saveToLibrary(concA) }, icon('bookmark', 18), h('span', {}, 'Save')),
     h('button', { class: 'act', type: 'button', onclick: () => share(concA) }, icon('share', 18), h('span', {}, 'Share')),
     h('button', { class: 'act', type: 'button', title: 'A shareable research-spotlight image built from this study', onclick: () => { try { openSpotlight(concA, FT); } catch (e) { toast(e.message); } } }, icon('studio', 18), h('span', {}, 'Spotlight')),
-    h('a', { class: 'act', href: `#validate/${encodeURIComponent(it.doi || it.pmcid || k)}`, title: 'Appraise this study against reporting guidelines (CONSORT, STROBE, PRISMA…)' }, icon('check', 18), h('span', {}, 'Validate')),
+    h('a', { class: 'act', href: `#validate/${encodeURIComponent(it.pmcid || it.doi || k)}`, title: 'Appraise this study against reporting guidelines (CONSORT, STROBE, PRISMA…)' }, icon('check', 18), h('span', {}, 'Validate')),
     audioBtn,
     (der && it.pmcid) ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(it.pmcid)}` }, icon('reels', 18), h('span', {}, 'Reel')) : null,
     (der && it.pmcid) ? h('a', { class: 'act', href: `#studio?paper=${encodeURIComponent(it.pmcid)}`, title: 'Make a video, voice-over and post from this paper in Studio' }, icon('studio', 18), h('span', {}, 'Make a video')) : null,

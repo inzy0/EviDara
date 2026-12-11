@@ -692,7 +692,17 @@ function exportMd(doc, rep) {
 // ---------- entry ----------
 // Reconstruct an OpenAlex inverted-index abstract.
 const reconstructAbstract = inv => { if (!inv) return ''; const out = []; for (const [w, ps] of Object.entries(inv)) for (const i of ps) out[i] = w; return out.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(); };
-// Build a validator doc from OpenAlex when Europe PMC is down or has no record (DOI/PMID/PMCID).
+// Normalise whatever key the Validate links pass (PMC/MED/pmid/bare DOI/doi:…/DOI URL/oa:…/W…).
+function normalizeKey(key) {
+  let k = String(key || '').trim();
+  k = k.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');       // DOI URL -> bare DOI
+  k = k.replace(/^doi:\s*/i, '');                             // doi:10.x -> 10.x
+  if (/^oa:/i.test(k)) k = k.replace(/^oa:\s*/i, '').toUpperCase(); // oa:Wxxx -> Wxxx
+  if (/^openalex:/i.test(k)) k = k.replace(/^openalex:\s*/i, '').toUpperCase();
+  return k;
+}
+
+// Build a validator doc from OpenAlex when Europe PMC is down or has no record (DOI/PMID/PMCID/OpenAlex id).
 async function openAlexDoc(key) {
   const { oaUrl, designOf } = await import('./api.js');
   let q = null;
@@ -714,7 +724,8 @@ async function openAlexDoc(key) {
   } catch { return null; }
 }
 
-async function fromEvidara(key) {
+async function fromEvidara(rawKey) {
+  const key = normalizeKey(rawKey);
   const { getArticle, getFullText, abstractSections } = await import('./api.js');
   const { studyDesign } = await import('./verify.js');
   let a = null;
