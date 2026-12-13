@@ -21,6 +21,15 @@ export function epmcUrl(url) {
   if (!CONFIG.apiUrl || !url.startsWith(EPMC)) return url;
   return CONFIG.apiUrl.replace(/\/$/, '') + '/epmc' + url.slice(EPMC.length);
 }
+// WHO Global Health Observatory: the GHO data API (ghoapi.azureedge.net) sends no CORS header, so a browser cannot
+// call it directly — requests MUST go through the Evidara relay (/who/...). Returns null when no relay is configured,
+// so the WHO burden feature degrades to "unavailable" rather than throwing a CORS error.
+const GHO_HOST = 'https://ghoapi.azureedge.net/api';
+export function whoUrl(url) {
+  if (!url.startsWith(GHO_HOST)) return url;
+  if (CONFIG.apiUrl) return CONFIG.apiUrl.replace(/\/$/, '') + '/who' + url.slice(GHO_HOST.length);
+  return null;
+}
 const withKey = url => epmcUrl(oaUrl(url));
 // Fetch with a timeout; when the relay cannot be reached or is rate-limited, try the original host directly.
 async function fetchVia(url, ms) {

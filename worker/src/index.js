@@ -427,6 +427,27 @@ async function route(req, env, url, u, ctx) {
     return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
   }
 
+  // WHO Global Health Observatory (GHO) relay. The GHO data API (ghoapi.azureedge.net) serves real burden/mortality
+  // indicators but sends no CORS header, so a browser cannot call it directly. We proxy allow-listed, read-only GET
+  // paths and cache them hard (the catalogue changes rarely). WHO GHO data is used under WHO's non-commercial data
+  // terms with attribution; Evidara is a free, non-commercial research/education site. IHME GBD is NOT proxied here:
+  // it has no public API and its non-commercial agreement restricts derivative works, so GBD is deep-linked, not embedded.
+  if (seg[0] === 'who' && M === 'GET') {
+    const rest = '/' + seg.slice(1).map(s => encodeURIComponent(s)).join('/');
+    // Allow: the indicator catalogue, dimensions, or a single indicator's data (code = caps/digits/underscore).
+    if (!/^\/(Indicator|DIMENSION(\/[A-Za-z]+(\/DimensionValues)?)?|[A-Za-z][A-Za-z0-9_-]{2,60})$/.test(rest)) fail(400, 'Not an allowed WHO GHO path');
+    const upstream = `https://ghoapi.azureedge.net/api${rest}${url.search}`;
+    const cache = caches.default, ckey = new Request(upstream);
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'X-Evidara-Cache': 'hit' } });
+    await rate(env, 'who:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.WHO_PER_IP || 3000));
+    let r; try { r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(30000) }); }
+    catch (e) { fail(504, e?.name === 'TimeoutError' ? 'WHO GHO did not answer in time' : 'WHO GHO could not be reached'); }
+    const text = await r.text();
+    if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } }));
+    return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'X-Evidara-Cache': 'miss' } });
+  }
+
   // SportRxiv (sports-science preprints, CC BY). Kept as a local copy in D1 so search is instant:
   //  - current platform sportrxiv.org (2022+) via its OAI-PMH feed, refreshed incrementally;
   //  - the earlier OSF archive (2017-2021), harvested once.

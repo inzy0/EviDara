@@ -2166,6 +2166,11 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .rvviline { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border, rgba(127,127,127,.28)); line-height: 1.5; }
 .rvviline b { color: var(--accent); }
 .relcard .proofblock { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border, rgba(127,127,127,.28)); }
+/* Claim-evidence graph: hovering a claim row brightens exactly its own edges */
+svg.cig .cig-c { cursor: default; }
+svg.cig .cig-c .cig-edge { transition: stroke-opacity .12s, stroke-width .12s; }
+svg.cig .cig-c:hover .cig-edge { stroke-opacity: .95; stroke-width: 2.4; }
+svg.cig:hover .cig-c:not(:hover) .cig-edge { stroke-opacity: .16; }
 .confstrip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
 /* Validator visuals */
 .visgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; margin-top: 6px; }

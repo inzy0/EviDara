@@ -1240,14 +1240,52 @@ function relevanceCard(doc, rep, RV) {
       h('div', { class: 'valdim-top' }, h('span', {}, c.label), h('b', {}, `${c.score}`)),
       h('div', { class: 'valbar' }, h('i', { style: `width:${c.score}%` })),
       h('div', { class: 'meta' }, c.note)))));
-  // Burden link-out (IHME GBD non-commercial — not embedded; verify magnitude externally) + WHO GHO
-  const q = encodeURIComponent((rel.kw || []).slice(0, 3).join(' '));
-  card.append(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Verify the real burden (not embedded here)'),
-    h('p', { class: 'meta' }, 'The magnitude of a condition’s burden (DALYs, prevalence) comes from IHME’s Global Burden of Disease, which is licensed for non-commercial use only — so it is not built into this public tool. The scores above read the burden the study itself reports. To confirm the real magnitude for ' + (rel.condition ? '“' + rel.condition + '”' : 'this condition') + ', open:'),
+  // ---- Real burden data: LIVE WHO GHO (free, non-commercial, attributed) + verified IHME GBD deep-links ----
+  // Advisory only: NEVER folded into the R score, so R stays reproducible from the paper's text (fingerprint-safe).
+  const kws = (rel.kw || []).slice(0, 4);
+  const q = encodeURIComponent(kws.slice(0, 3).join(' '));
+  const burdenBlock = h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'How big is this problem, really? — real WHO data + IHME GBD'));
+  burdenBlock.append(h('p', { class: 'meta' }, 'The scores above read the burden the study itself states. Here is independent data. WHO Global Health Observatory figures are fetched live below (free, used under WHO’s non-commercial terms, with attribution). IHME’s Global Burden of Disease — the richest source of DALYs and prevalence — has no public API, and its non-commercial agreement does not permit embedding or re-deriving its numbers in a tool like this, so it is deep-linked to the official tools rather than copied in.'));
+  const whoOut = h('div', { class: 'regout' });
+  if (kws.length) {
+    const whoBtn = h('button', { class: 'btn small', type: 'button' }, 'Fetch WHO burden data for this topic');
+    whoBtn.onclick = async () => { whoBtn.disabled = true; whoOut.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Querying WHO Global Health Observatory…'));
+      try {
+        const { whoUrl } = await import('./api.js');
+        if (!whoUrl('https://ghoapi.azureedge.net/api/Indicator')) { whoOut.replaceChildren(h('div', { class: 'note' }, 'Live WHO data needs the Evidara backend relay (the GHO API has no cross-origin access). Use the IHME GBD links below.')); whoBtn.disabled = false; return; }
+        const grab = async u => { const ru = whoUrl(u); const r = await fetch(ru, { signal: AbortSignal.timeout(18000) }); return r.ok ? r.json() : null; };
+        const found = new Map();
+        for (const kw of kws) { const j = await grab(`https://ghoapi.azureedge.net/api/Indicator?$filter=contains(IndicatorName,'${encodeURIComponent(kw)}')&$select=IndicatorCode,IndicatorName`);
+          (j?.value || []).forEach(i => { if (i.IndicatorName && !/archived/i.test(i.IndicatorName)) found.set(i.IndicatorCode, i.IndicatorName); }); }
+        if (!found.size) { whoOut.replaceChildren(h('div', { class: 'note' }, `No WHO GHO indicator name matches ${kws.map(k => '“' + k + '”').join(', ')}. This topic may not map to a WHO indicator — use the IHME GBD links below.`)); return; }
+        const burdenTerm = /death|mortalit|dalys?|disability[- ]adjusted|prevalence|incidence|burden|years of life|years lived/i;
+        const ranked = [...found.entries()].sort((a, b) => (burdenTerm.test(b[1]) ? 1 : 0) - (burdenTerm.test(a[1]) ? 1 : 0)).slice(0, 8);
+        const top = ranked.find(([, n]) => burdenTerm.test(n)) || ranked[0];
+        let valNote = null;
+        if (top) { const d = await grab(`https://ghoapi.azureedge.net/api/${top[0]}?$orderby=TimeDim desc&$top=80&$select=SpatialDim,SpatialDimType,Dim1,TimeDim,NumericValue,Low,High,Value`);
+          const rows = (d?.value || []).filter(r => r.Value != null || r.NumericValue != null);
+          const pick = rows.find(r => r.SpatialDim === 'GLOBAL' && (r.Dim1 === 'SEX_BTSX' || !r.Dim1)) || rows.find(r => r.SpatialDim === 'GLOBAL') || rows.find(r => r.Dim1 === 'SEX_BTSX') || rows[0];
+          if (pick) { const scope = pick.SpatialDim === 'GLOBAL' ? 'global' : `${pick.SpatialDimType === 'COUNTRY' ? 'country-level' : (pick.SpatialDimType || 'regional').toLowerCase()} data (${new Set(rows.map(r => r.SpatialDim)).size} areas)`;
+            const sex = pick.Dim1 === 'SEX_BTSX' ? ', both sexes' : pick.Dim1 === 'SEX_MLE' ? ', males' : pick.Dim1 === 'SEX_FMLE' ? ', females' : '';
+            valNote = h('div', { class: 'note' }, '📊 ', h('b', {}, top[1]), ': ', h('b', {}, String(pick.Value ?? pick.NumericValue)), pick.Low != null && pick.High != null ? ` [${pick.Low}–${pick.High}]` : '', ` — ${scope}${sex}, year ${pick.TimeDim}.`); } }
+        whoOut.replaceChildren(
+          valNote,
+          h('div', { class: 'meta', style: 'margin-top:6px' }, `WHO GHO indicators matching this topic (${ranked.length} shown) — real indicator names from WHO’s catalogue:`),
+          h('div', { class: 'chips' }, ...ranked.map(([code, name]) => h('span', { class: 'chip', title: code }, name.length > 60 ? name.slice(0, 60) + '…' : name))),
+          h('div', { class: 'row', style: 'margin-top:6px' }, h('a', { class: 'chip', href: 'https://www.who.int/data/gho', target: '_blank', rel: 'noopener noreferrer' }, 'Open WHO GHO portal ↗')),
+          h('p', { class: 'meta' }, 'Source: WHO Global Health Observatory (who.int/data/gho), used under WHO’s non-commercial data terms. Live figures; the topic match is approximate — confirm the indicator fits your study. Deliberately NOT folded into the R score.'));
+      } catch (e) { whoOut.replaceChildren(h('div', { class: 'note bad' }, 'Could not reach WHO GHO: ' + e.message)); whoBtn.disabled = false; }
+    };
+    burdenBlock.append(whoBtn, whoOut);
+  }
+  burdenBlock.append(
+    h('div', { class: 'meta', style: 'margin-top:12px' }, 'IHME Global Burden of Disease — the authoritative source for DALYs, prevalence and deaths by cause, age, sex and location. Open the official tools for ' + (rel.condition ? '“' + rel.condition + '”' : 'this condition') + ':'),
     h('div', { class: 'chips' },
-      h('a', { class: 'chip', href: 'https://vizhub.healthdata.org/gbd-compare/', target: '_blank', rel: 'noopener noreferrer' }, 'GBD Compare (IHME) ↗'),
-      h('a', { class: 'chip', href: 'https://www.who.int/data/gho', target: '_blank', rel: 'noopener noreferrer' }, 'WHO Global Health Observatory ↗'),
-      q ? h('a', { class: 'chip', href: `https://www.who.int/data/gho/search?query=${q}`, target: '_blank', rel: 'noopener noreferrer' }, 'Search WHO GHO ↗') : null)));
+      h('a', { class: 'chip', href: 'https://vizhub.healthdata.org/gbd-compare/', target: '_blank', rel: 'noopener noreferrer' }, 'GBD Compare ↗'),
+      h('a', { class: 'chip', href: 'https://vizhub.healthdata.org/gbd-results/', target: '_blank', rel: 'noopener noreferrer' }, 'GBD Results tool ↗'),
+      q ? h('a', { class: 'chip', href: `https://ghdx.healthdata.org/search/site/${q}`, target: '_blank', rel: 'noopener noreferrer' }, 'Search GHDx ↗') : null),
+    h('p', { class: 'meta' }, 'IHME GBD is free for non-commercial use, but its licence does not permit embedding or building a derivative dataset from its numbers, and it has no public API — so Evidara links to the official source rather than copying the data in. © IHME, used by reference.'));
+  card.append(burdenBlock);
   // Advisory neglect enrichment — OpenAlex research volume (NEVER folded into R)
   if ((rel.kw || []).length) {
     const out = h('div', { class: 'regout' });
@@ -1527,7 +1565,8 @@ function claimEvidenceGraph(doc) {
     const k = t.slice(0, 60).toLowerCase(); if (seen.has(k)) return; seen.add(k);
     candidates.push({ text: t, section: s.title });
   }));
-  const claims = candidates.slice(0, 12).map((c, i) => {
+  const CAP = 40; const total = candidates.length;
+  const claims = candidates.slice(0, CAP).map((c, i) => {
     const cites = (c.text.match(CITE_RE) || []).length;
     const tabs = (c.text.match(/\b(?:table|fig(?:ure|\.)?)\s*\d/gi) || []).length;
     const selfNum = NUM_RE.test(c.text);
@@ -1535,44 +1574,57 @@ function claimEvidenceGraph(doc) {
     const strongStat = r => /\bp\s*[<=>]\s*0?\.\d+|95\s*%\s*(?:CI|confidence)|\bCI\b|\b(?:hazard|odds|risk|rate) ratio|\b[HOR]R\s*[=:]/i.test(r);
     const support = resultSents.filter(r => { if (!NUM_RE.test(r)) return false; const hits = ceTok(r).filter(w => toks.has(w)).length; return hits >= 2 || (hits >= 1 && strongStat(r)); }).slice(0, 3);
     const linked = { cites, tabs, nums: selfNum, results: support.length };
-    const supported = cites > 0 || tabs > 0 || selfNum || support.length > 0;
-    return { id: 'C' + (i + 1), text: c.text, section: c.section, linked, support, supported };
+    const types = (cites > 0 ? 1 : 0) + (tabs > 0 ? 1 : 0) + (selfNum ? 1 : 0) + (support.length > 0 ? 1 : 0);
+    const supported = types > 0;
+    const strength = types >= 3 ? 'Strong' : types === 2 ? 'Moderate' : types === 1 ? 'Weak' : 'None';
+    return { id: 'C' + (i + 1), text: c.text, section: c.section, linked, support, supported, types, strength };
   });
+  // Sort so the weakest links surface first — unsupported, then by support strength (the actionable ordering).
+  claims.sort((a, b) => a.types - b.types || (parseInt(a.id.slice(1)) - parseInt(b.id.slice(1))));
   const unsupported = claims.filter(c => !c.supported);
-  return { claims, unsupported, resultCount: resultSents.length };
+  const evCounts = { nums: claims.filter(c => c.linked.nums).length, results: claims.filter(c => c.linked.results > 0).length, tabs: claims.filter(c => c.linked.tabs > 0).length, cites: claims.filter(c => c.linked.cites > 0).length };
+  return { claims, unsupported, resultCount: resultSents.length, evCounts, total, truncated: total > CAP };
 }
-function claimGraphSVG(claims) {
+function claimGraphSVG(claims, evCounts) {
   if (!claims.length) return null;
-  const W = 1000, rowH = 34, H = Math.max(claims.length, 4) * rowH + 40, lx = 60, rx = W - 230;
-  const accent = vcol('--accent', '#e0563f'), ok = vcol('--ok', '#2ea043'), bad = vcol('--bad', '#e5484d'), mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
-  const ev = [['Reported numbers', 'nums'], ['Results text', 'results'], ['Tables / figures', 'tabs'], ['Citations', 'cites']];
-  const eY = i => 40 + i * ((H - 60) / (ev.length - 1));
-  const cY = i => 30 + i * rowH;
+  const W = 1000, rowH = 32, H = Math.max(claims.length, 4) * rowH + 46, lx = 60, rx = W - 240;
+  const ok = vcol('--ok', '#2ea043'), bad = vcol('--bad', '#e5484d'), mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  // Each evidence type gets its own colour so an edge says which kind of support it is.
+  const ev = [['Reported numbers', 'nums', '#3aa0d6'], ['Results text', 'results', '#2ea043'], ['Tables / figures', 'tabs', '#b06bd0'], ['Citations', 'cites', '#e0863f']];
+  const eY = i => 46 + i * ((H - 72) / (ev.length - 1));
+  const cY = i => 34 + i * rowH;
   const parts = [];
-  // edges
-  claims.forEach((c, ci) => ev.forEach(([, key], ei) => { const on = key === 'nums' ? c.linked.nums : key === 'results' ? c.linked.results > 0 : key === 'tabs' ? c.linked.tabs > 0 : c.linked.cites > 0;
-    if (on) parts.push(`<line x1="${lx + 14}" y1="${cY(ci)}" x2="${rx - 10}" y2="${eY(ei).toFixed(1)}" stroke="${accent}" stroke-opacity="0.35" stroke-width="1.3"/>`); }));
-  // claim nodes
-  claims.forEach((c, ci) => { const col = c.supported ? ok : bad;
-    parts.push(`<circle cx="${lx}" cy="${cY(ci)}" r="7" fill="${col}22" stroke="${col}" stroke-width="2"/><text x="${lx}" y="${cY(ci) + 3.5}" font-size="9" font-weight="700" text-anchor="middle" fill="${col}">${c.id.slice(1)}</text><text x="${lx + 16}" y="${cY(ci) + 3.5}" font-size="10" fill="${text}">${(c.text.slice(0, 60) + (c.text.length > 60 ? '…' : '')).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`); });
-  // evidence nodes
-  ev.forEach(([lab], ei) => { parts.push(`<rect x="${rx}" y="${(eY(ei) - 13).toFixed(1)}" width="200" height="26" rx="8" fill="${mut}18" stroke="${mut}66"/><text x="${rx + 100}" y="${(eY(ei) + 4).toFixed(1)}" font-size="10.5" font-weight="600" text-anchor="middle" fill="${text}">${lab}</text>`); });
-  return svgEl(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:720px" role="img" aria-label="Claim to evidence graph">${parts.join('')}</svg>`);
+  // One group per claim: holds its edges + node, so hovering the claim highlights exactly its links (CSS).
+  claims.forEach((c, ci) => {
+    const col = c.supported ? ok : bad; const g = [];
+    ev.forEach(([, key, ecol], ei) => { const on = key === 'nums' ? c.linked.nums : key === 'results' ? c.linked.results > 0 : key === 'tabs' ? c.linked.tabs > 0 : c.linked.cites > 0;
+      if (on) g.push(`<line class="cig-edge" x1="${lx + 14}" y1="${cY(ci)}" x2="${rx - 10}" y2="${eY(ei).toFixed(1)}" stroke="${ecol}" stroke-opacity="0.4" stroke-width="1.4"/>`); });
+    g.push(`<circle cx="${lx}" cy="${cY(ci)}" r="7" fill="${col}22" stroke="${col}" stroke-width="2"/><text x="${lx}" y="${cY(ci) + 3.5}" font-size="8.5" font-weight="700" text-anchor="middle" fill="${col}">${c.id.slice(1)}</text><text x="${lx + 16}" y="${cY(ci) + 3.5}" font-size="10" fill="${text}">${esc(c.text.slice(0, 58) + (c.text.length > 58 ? '…' : ''))}</text>`);
+    parts.push(`<g class="cig-c"><title>${esc(c.id)} — ${c.strength} support (${c.types}/4 evidence types)</title>${g.join('')}</g>`);
+  });
+  // Evidence nodes with a live count of how many claims link to each.
+  ev.forEach(([lab, key, ecol], ei) => { const n = evCounts ? evCounts[key] : null;
+    parts.push(`<rect x="${rx}" y="${(eY(ei) - 13).toFixed(1)}" width="210" height="26" rx="8" fill="${ecol}1f" stroke="${ecol}88"/><text x="${rx + 105}" y="${(eY(ei) + 4).toFixed(1)}" font-size="10.5" font-weight="600" text-anchor="middle" fill="${text}">${lab}${n != null ? ` · ${n}` : ''}</text>`); });
+  return svgEl(`<svg class="cig" viewBox="0 0 ${W} ${H}" width="100%" style="min-width:720px" role="img" aria-label="Claim to evidence graph — each claim linked to the kinds of support it has">${parts.join('')}</svg>`);
 }
 function claimGraphCard(doc) {
   const G = claimEvidenceGraph(doc);
   const card = h('div', { class: 'card' }, h('h3', {}, 'Claim-evidence graph'),
     h('p', { class: 'meta' }, 'Each main claim in the abstract/discussion/conclusion is linked to the support it has inside the paper — reported numbers, results text, tables/figures and citations. A claim with no link is flagged: a conclusion the text does not visibly back. Heuristic — read the paper to confirm.'));
   if (!G.claims.length) { card.append(h('div', { class: 'note' }, 'No clear claim sentences were detected to map (the text may be very short or an abstract only).')); return card; }
+  const strong = G.claims.filter(c => c.types >= 3).length, moderate = G.claims.filter(c => c.types === 2).length;
   card.append(h('div', { class: 'chips', style: 'margin:2px 0 8px' },
-    h('span', { class: 'chip' }, `${G.claims.length} claims`), h('span', { class: 'chip ok' }, `${G.claims.length - G.unsupported.length} supported`),
+    h('span', { class: 'chip' }, `${G.claims.length}${G.truncated ? ' of ' + G.total : ''} claims`),
+    h('span', { class: 'chip ok' }, `${strong} strongly linked`), h('span', { class: 'chip' }, `${moderate} moderate`),
     h('span', { class: 'chip ' + (G.unsupported.length ? 'warn' : '') }, `${G.unsupported.length} with no visible support`)),
-    h('div', { class: 'proofscroll' }, claimGraphSVG(G.claims)),
+    G.truncated ? h('p', { class: 'meta' }, `Showing the first ${G.claims.length} of ${G.total} claim sentences detected (the weakest-linked are listed first).`) : null,
+    h('div', { class: 'proofscroll' }, claimGraphSVG(G.claims, G.evCounts)),
     G.unsupported.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Claims with no visible support'),
       h('ul', { class: 'gaplist' }, ...G.unsupported.map(c => h('li', {}, h('b', {}, c.id + '. '), h('span', { class: 'ev' }, '“' + c.text.slice(0, 220) + '”'), h('div', { class: 'meta' }, 'No reported number, results sentence, table/figure or citation is attached to this claim in the text — support it or soften it.'))))) : h('p', { class: 'note' }, '✓ Every detected claim links to at least one piece of in-text support.'),
     h('details', { class: 'exrev', style: 'margin-top:8px' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, 'All claims and their evidence'))),
       h('div', { class: 'exbody' }, h('ul', { class: 'gaplist' }, ...G.claims.map(c => h('li', { class: c.supported ? '' : 'warn' },
-        h('b', {}, c.id + ' '), h('span', { class: 'chip ' + (c.supported ? 'ok' : 'warn') }, c.supported ? 'supported' : 'unsupported'), ' ',
+        h('b', {}, c.id + ' '), h('span', { class: 'chip ' + (c.types >= 3 ? 'ok' : c.types === 2 ? '' : 'warn') }, `${c.strength} (${c.types}/4)`), ' ',
         h('span', { class: 'meta' }, [c.linked.nums ? 'numbers' : null, c.linked.results ? `${c.linked.results} result sentence(s)` : null, c.linked.tabs ? `${c.linked.tabs} table/fig` : null, c.linked.cites ? `${c.linked.cites} citation(s)` : null].filter(Boolean).join(' · ') || 'no link'),
         h('div', {}, h('span', { class: 'ev' }, '“' + c.text.slice(0, 240) + '”'))))))));
   return card;
