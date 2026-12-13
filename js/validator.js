@@ -298,6 +298,21 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
     else push('li', 'No registration-timing, outcome-switching or sample-size discrepancy detected against the registry.');
     push('sp');
   }
+  // Claim-evidence graph (§23.5)
+  {
+    const G = claimEvidenceGraph(doc);
+    if (G.claims.length) {
+      push('h2', 'Claim-evidence graph');
+      push('p', `${G.claims.length} claims detected; ${G.claims.length - G.unsupported.length} link to in-text support (numbers, results text, tables/figures or citations), ${G.unsupported.length} have no visible support.`);
+      for (const c of G.unsupported) push('li', `Unsupported claim ${c.id}: “${c.text}”`);
+      push('sp');
+    }
+  }
+  // Sibling / duplicate-reporting signals (§23.3)
+  {
+    const S = siblingSignals(doc);
+    if (S.flags.length) { push('h2', 'Sibling publications & duplicate reporting'); for (const f of S.flags) push('li', `[${f.sev}] ${f.text}`); push('sp'); }
+  }
   // Expert-review panel simulation (§25.2)
   {
     const P = expertPanel(doc, rep, dims, cv, RV);
@@ -588,11 +603,17 @@ function referencesCard(doc) {
       }
       const resolved = rows.filter(r => r.ok).length; const med = years.length ? [...years].sort((a, b) => a - b)[Math.floor(years.length / 2)] : null;
       const recent = years.filter(y => y >= new Date().getFullYear() - 5).length;
-      body.replaceChildren(h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${resolved}/${sample.length} resolved`),
-        retracted ? h('span', { class: 'chip warn' }, `⚠ ${retracted} RETRACTED reference${retracted > 1 ? 's' : ''}`) : h('span', { class: 'chip' }, 'no retractions found'),
-        med ? h('span', { class: 'chip' }, `median year ${med}`) : null, years.length ? h('span', { class: 'chip' }, `${recent}/${years.length} from the last 5 years`) : null),
-        retracted ? h('ul', { class: 'gaplist' }, ...rows.filter(r => r.retracted).map(r => h('li', {}, h('b', {}, 'Retracted: '), `${r.title} (${r.d})`))) : null,
-        h('p', { class: 'meta' }, 'Citing retracted work is a serious issue reviewers check. The first 20 DOIs are resolved to stay fast; this reads the written literature the study relies on.'));
+      const real = rows.filter(r => r.ok && !r.retracted).length; const unresolved = rows.filter(r => !r.ok).length;
+      const donut = donutSVG([{ label: 'Resolved (real)', value: real, color: vcol('--ok', '#2ea043') }, { label: 'Retracted', value: retracted, color: vcol('--bad', '#e5484d') }, { label: 'Unverifiable', value: unresolved, color: '#d9a400' }]);
+      body.replaceChildren(h('div', { class: 'refaudit' }, donut,
+        h('div', {}, h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${real} resolved (real)`),
+          retracted ? h('span', { class: 'chip warn' }, `⚠ ${retracted} RETRACTED`) : h('span', { class: 'chip' }, 'no retractions'),
+          h('span', { class: 'chip ' + (unresolved ? 'warn' : '') }, `${unresolved} unverifiable`),
+          med ? h('span', { class: 'chip' }, `median year ${med}`) : null, years.length ? h('span', { class: 'chip' }, `${recent}/${years.length} last 5 yrs`) : null),
+          h('p', { class: 'meta' }, `${real} of ${sample.length} sampled DOIs resolved to a real indexed work. An unverifiable DOI may be a typo, a very new/obscure source, or — rarely — a fabricated citation; check each by hand.`))),
+        retracted ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '⚠ Retracted references cited'), h('ul', { class: 'gaplist' }, ...rows.filter(r => r.retracted).map(r => h('li', {}, h('b', {}, 'Retracted: '), `${r.title} (${r.d})`)))) : null,
+        unresolved ? h('details', { class: 'exrev', style: 'margin-top:8px' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Unverifiable DOIs (${unresolved}) — check for fabrication`))), h('div', { class: 'exbody' }, h('ul', { class: 'gaplist' }, ...rows.filter(r => !r.ok).map(r => h('li', {}, r.d))))) : null,
+        h('p', { class: 'meta' }, 'Citing retracted work, or a reference that does not resolve, is exactly what reviewers and integrity checks look for. The first 20 DOIs are resolved to stay fast.'));
     } catch (e) { body.replaceChildren(h('div', { class: 'warn' }, 'Could not resolve references: ' + e.message)); btn.disabled = false; }
   }
   card.replaceChildren(h('h3', {}, 'References & written literature'),
@@ -697,6 +718,18 @@ function rvvi(doc, rep, dims, cv, levelKey) {
 // ---------- Validation visuals (§33): domain radar, reporting heat map, risk-of-bias traffic lights, forest ----------
 const svgEl = html => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
 const vcol = (n, f) => { const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || f; };
+// Donut chart (reference audit §7.4 etc.): segments = [{label, value, color}].
+function donutSVG(segments) {
+  const total = segments.reduce((a, s) => a + s.value, 0) || 1; const R = 54, r = 32, cx = 64, cy = 64; let a0 = -Math.PI / 2; const parts = [];
+  const mut = vcol('--muted', '#888');
+  if (!segments.some(s => s.value)) parts.push(`<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${mut}44" stroke-width="${R - r}"/>`);
+  segments.forEach(s => { if (!s.value) return; const a1 = a0 + s.value / total * 2 * Math.PI; const big = a1 - a0 > Math.PI ? 1 : 0;
+    const p = (ang, rad) => [(cx + Math.cos(ang) * rad).toFixed(2), (cy + Math.sin(ang) * rad).toFixed(2)];
+    const [x0, y0] = p(a0, R), [x1, y1] = p(a1, R), [x2, y2] = p(a1, r), [x3, y3] = p(a0, r);
+    parts.push(`<path d="M${x0},${y0} A${R},${R} 0 ${big} 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 ${big} 0 ${x3},${y3} Z" fill="${s.color}"><title>${s.label}: ${s.value}</title></path>`); a0 = a1; });
+  parts.push(`<text x="${cx}" y="${cy - 2}" font-size="20" font-weight="800" text-anchor="middle" fill="var(--text)">${total}</text><text x="${cx}" y="${cy + 14}" font-size="9" text-anchor="middle" fill="${mut}">checked</text>`);
+  return svgEl(`<svg viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Reference audit donut">${parts.join('')}</svg>`);
+}
 function radarSVG(domains) {
   const n = domains.length, cx = 170, cy = 165, R = 120;
   const accent = vcol('--accent', '#e0563f'), mut = vcol('--muted', '#888');
@@ -1309,6 +1342,163 @@ function registryCard(doc, rep) {
   return card;
 }
 
+// ---------- Claim-evidence graph (§23.5 / §33.6): tie every conclusion to its support; flag unsupported claims ----------
+const CE_STOP = new Set('with from that this these those were have been than other among only also into over will each more most both such been using used based group groups study trial studies patients participants subjects outcome outcomes result results finding findings there their they them when what which while because however therefore thus here would could should about between after before during significant significantly associated increase decrease higher lower effect effects shown show found observed compared conclusion conclude suggests suggest indicate demonstrate present data analysis'.split(' '));
+const ceTok = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !CE_STOP.has(w));
+const CITE_RE = /\[\d{1,3}(?:[,–-]\s?\d{1,3})*\]|\((?:[A-Z][A-Za-z'’-]+(?:\s+(?:et al\.?|and|&)\s+[A-Z][A-Za-z'’-]+)?),?\s*\d{4}[a-z]?\)/g;
+const NUM_RE = /\bp\s*[<=>]\s*0?\.\d+|\b\d+(?:\.\d+)?\s*%|95\s*%\s*(?:CI|confidence)|\b(?:hazard|odds|risk|rate) ratio|\b[HOR]R\s*[=:]|\bn\s*=\s*\d|\bmean\b|\bmedian\b|±|\bSD\b|\bCI\b|\b\d+\.\d+\b/i;
+// Leading \b only — these are stems (demonstrat, improv, reduc…) that are followed by more letters, so a trailing \b must NOT be required.
+const CLAIM_RE = /\b(?:conclude|conclusion|demonstrat|showed|shows|shown|suggest|indicat|reveal|prove|confirm|support the|associat|correlat|predict|effective|efficac|improv|reduc|increas|decreas|lower|higher|benefit|superior|caus|lead to|leads to|result in|results in|resulted in|is (?:a )?(?:safe|effective)|was (?:significant|associated|superior)|were (?:significant|associated))/i;
+// Decimal-safe sentence split (the shared splitSentences shreds "1.2"/"0.001"): only break at .!? + space + capital/open-paren.
+const ceSentences = txt => (txt || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z(])/).map(s => s.trim()).filter(s => s.length > 1);
+function claimEvidenceGraph(doc) {
+  const claimSecs = doc.sections.filter(s => /abstract|discussion|conclusion|interpretation|summary|comment/i.test(s.title));
+  // Pull claim-bearing sentences by meaning, not by section title (plain-paste often lands in one "Opening" block).
+  const resultSents = [];
+  const allSents = doc.sections.flatMap(s => ceSentences(s.text));
+  const resultTitled = doc.sections.filter(s => /result|finding|outcome/i.test(s.title)).flatMap(s => ceSentences(s.text));
+  (resultTitled.length ? resultTitled : allSents).forEach(x => { if (NUM_RE.test(x)) resultSents.push(x); });
+  const seen = new Set(); const candidates = [];
+  const pool = (claimSecs.length ? claimSecs : doc.sections).map(s => ({ title: s.title, sentences: ceSentences(s.text) }));
+  pool.forEach(s => s.sentences.forEach(x => {
+    const t = x.trim(); if (t.length < 30 || t.length > 320) return; if (!CLAIM_RE.test(t)) return;
+    const k = t.slice(0, 60).toLowerCase(); if (seen.has(k)) return; seen.add(k);
+    candidates.push({ text: t, section: s.title });
+  }));
+  const claims = candidates.slice(0, 12).map((c, i) => {
+    const cites = (c.text.match(CITE_RE) || []).length;
+    const tabs = (c.text.match(/\b(?:table|fig(?:ure|\.)?)\s*\d/gi) || []).length;
+    const selfNum = NUM_RE.test(c.text);
+    const toks = new Set(ceTok(c.text));
+    const strongStat = r => /\bp\s*[<=>]\s*0?\.\d+|95\s*%\s*(?:CI|confidence)|\bCI\b|\b(?:hazard|odds|risk|rate) ratio|\b[HOR]R\s*[=:]/i.test(r);
+    const support = resultSents.filter(r => { if (!NUM_RE.test(r)) return false; const hits = ceTok(r).filter(w => toks.has(w)).length; return hits >= 2 || (hits >= 1 && strongStat(r)); }).slice(0, 3);
+    const linked = { cites, tabs, nums: selfNum, results: support.length };
+    const supported = cites > 0 || tabs > 0 || selfNum || support.length > 0;
+    return { id: 'C' + (i + 1), text: c.text, section: c.section, linked, support, supported };
+  });
+  const unsupported = claims.filter(c => !c.supported);
+  return { claims, unsupported, resultCount: resultSents.length };
+}
+function claimGraphSVG(claims) {
+  if (!claims.length) return null;
+  const W = 1000, rowH = 34, H = Math.max(claims.length, 4) * rowH + 40, lx = 60, rx = W - 230;
+  const accent = vcol('--accent', '#e0563f'), ok = vcol('--ok', '#2ea043'), bad = vcol('--bad', '#e5484d'), mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
+  const ev = [['Reported numbers', 'nums'], ['Results text', 'results'], ['Tables / figures', 'tabs'], ['Citations', 'cites']];
+  const eY = i => 40 + i * ((H - 60) / (ev.length - 1));
+  const cY = i => 30 + i * rowH;
+  const parts = [];
+  // edges
+  claims.forEach((c, ci) => ev.forEach(([, key], ei) => { const on = key === 'nums' ? c.linked.nums : key === 'results' ? c.linked.results > 0 : key === 'tabs' ? c.linked.tabs > 0 : c.linked.cites > 0;
+    if (on) parts.push(`<line x1="${lx + 14}" y1="${cY(ci)}" x2="${rx - 10}" y2="${eY(ei).toFixed(1)}" stroke="${accent}" stroke-opacity="0.35" stroke-width="1.3"/>`); }));
+  // claim nodes
+  claims.forEach((c, ci) => { const col = c.supported ? ok : bad;
+    parts.push(`<circle cx="${lx}" cy="${cY(ci)}" r="7" fill="${col}22" stroke="${col}" stroke-width="2"/><text x="${lx}" y="${cY(ci) + 3.5}" font-size="9" font-weight="700" text-anchor="middle" fill="${col}">${c.id.slice(1)}</text><text x="${lx + 16}" y="${cY(ci) + 3.5}" font-size="10" fill="${text}">${(c.text.slice(0, 60) + (c.text.length > 60 ? '…' : '')).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`); });
+  // evidence nodes
+  ev.forEach(([lab], ei) => { parts.push(`<rect x="${rx}" y="${(eY(ei) - 13).toFixed(1)}" width="200" height="26" rx="8" fill="${mut}18" stroke="${mut}66"/><text x="${rx + 100}" y="${(eY(ei) + 4).toFixed(1)}" font-size="10.5" font-weight="600" text-anchor="middle" fill="${text}">${lab}</text>`); });
+  return svgEl(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:720px" role="img" aria-label="Claim to evidence graph">${parts.join('')}</svg>`);
+}
+function claimGraphCard(doc) {
+  const G = claimEvidenceGraph(doc);
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Claim-evidence graph'),
+    h('p', { class: 'meta' }, 'Each main claim in the abstract/discussion/conclusion is linked to the support it has inside the paper — reported numbers, results text, tables/figures and citations. A claim with no link is flagged: a conclusion the text does not visibly back. Heuristic — read the paper to confirm.'));
+  if (!G.claims.length) { card.append(h('div', { class: 'note' }, 'No clear claim sentences were detected to map (the text may be very short or an abstract only).')); return card; }
+  card.append(h('div', { class: 'chips', style: 'margin:2px 0 8px' },
+    h('span', { class: 'chip' }, `${G.claims.length} claims`), h('span', { class: 'chip ok' }, `${G.claims.length - G.unsupported.length} supported`),
+    h('span', { class: 'chip ' + (G.unsupported.length ? 'warn' : '') }, `${G.unsupported.length} with no visible support`)),
+    h('div', { class: 'proofscroll' }, claimGraphSVG(G.claims)),
+    G.unsupported.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Claims with no visible support'),
+      h('ul', { class: 'gaplist' }, ...G.unsupported.map(c => h('li', {}, h('b', {}, c.id + '. '), h('span', { class: 'ev' }, '“' + c.text.slice(0, 220) + '”'), h('div', { class: 'meta' }, 'No reported number, results sentence, table/figure or citation is attached to this claim in the text — support it or soften it.'))))) : h('p', { class: 'note' }, '✓ Every detected claim links to at least one piece of in-text support.'),
+    h('details', { class: 'exrev', style: 'margin-top:8px' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, 'All claims and their evidence'))),
+      h('div', { class: 'exbody' }, h('ul', { class: 'gaplist' }, ...G.claims.map(c => h('li', { class: c.supported ? '' : 'warn' },
+        h('b', {}, c.id + ' '), h('span', { class: 'chip ' + (c.supported ? 'ok' : 'warn') }, c.supported ? 'supported' : 'unsupported'), ' ',
+        h('span', { class: 'meta' }, [c.linked.nums ? 'numbers' : null, c.linked.results ? `${c.linked.results} result sentence(s)` : null, c.linked.tabs ? `${c.linked.tabs} table/fig` : null, c.linked.cites ? `${c.linked.cites} citation(s)` : null].filter(Boolean).join(' · ') || 'no link'),
+        h('div', {}, h('span', { class: 'ev' }, '“' + c.text.slice(0, 240) + '”'))))))));
+  return card;
+}
+
+// ---------- Sibling / salami detection (§23.3): duplicate or split reporting from the same dataset ----------
+function siblingSignals(doc) {
+  const t = doc.fullText; const sents = splitSentences(t); const flags = [];
+  const add = (sev, text, ev) => flags.push({ sev, text, ev: ev ? ev.trim().slice(0, 200) : '' });
+  const nct = [...new Set((t.match(/\bNCT0*\d{8}\b/gi) || []).map(x => x.toUpperCase().replace(/NCT0*/, 'NCT').padStart(0)))];
+  const nctIds = [...new Set(t.match(/\bNCT\d{8}\b/gi) || [])];
+  if (nctIds.length > 1) add('major', `More than one trial registration ID is cited (${nctIds.join(', ')}) — check whether results from separate trials are being combined or split.`, '');
+  const pat = [
+    [/\b(secondary|post[- ]hoc|exploratory) analysis of\b/i, 'Describes itself as a secondary/post-hoc analysis of another study — verify it is not double-counting a primary report.'],
+    [/\b(sub-?study|ancillary study|companion (paper|study|article)|part of (a|the) (larger|parent))\b/i, 'Describes itself as a sub-study / companion to a parent study — check for overlapping participants with sibling papers.'],
+    [/\b(previously (reported|published|described)|as (we|previously) (reported|described)|same (cohort|sample|dataset|participants))\b/i, 'Refers to a previously reported cohort/sample — overlap with earlier papers is possible (salami slicing risk).'],
+    [/\b(pooled|combined) (data|analysis|cohort) (from|of)\b/i, 'Pools data from multiple sources — confirm each source is reported once, not re-used.'],
+  ];
+  for (const [re, msg] of pat) { const s = sents.find(x => re.test(x)); if (s) add('minor', msg, s); }
+  return { flags, nctIds };
+}
+function siblingCard(doc) {
+  const S = siblingSignals(doc);
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Sibling publications & duplicate-reporting check'),
+    h('p', { class: 'meta' }, 'Looks for signs that this paper shares a dataset or cohort with other publications (salami slicing, duplicate or split reporting). In-text signals below; use the search to look for other papers from the same registered trial.'));
+  if (S.flags.length) card.append(h('ul', { class: 'gaplist' }, ...S.flags.map(f => h('li', {}, h('span', { class: 'chip ' + (f.sev === 'major' ? 'warn' : '') }, f.sev), ' ', f.text, f.ev ? h('div', { class: 'ev' }, '“' + f.ev + '…”') : null))));
+  else card.append(h('div', { class: 'note' }, '✓ No in-text signal of duplicate or split reporting (secondary analysis, shared cohort, multiple trial IDs). Absence of a signal is not proof of none.'));
+  if (S.nctIds.length) {
+    const out = h('div', { class: 'regout' });
+    const btn = h('button', { class: 'btn small', type: 'button' }, `Find other papers citing ${S.nctIds[0]}`);
+    btn.onclick = async () => { btn.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Searching OpenAlex…'));
+      try { const { oaUrl } = await import('./api.js'); const url = `https://api.openalex.org/works?search=${encodeURIComponent(S.nctIds[0])}&per-page=10&select=display_name,publication_year,doi,id`;
+        let j; try { j = await (await fetch(oaUrl(url), { signal: AbortSignal.timeout(9000) })).json(); } catch { j = await (await fetch(url, { signal: AbortSignal.timeout(9000) })).json(); }
+        const works = (j.results || []).filter(w => (w.display_name || '').toLowerCase() !== String(doc.title).toLowerCase());
+        if (!works.length) out.replaceChildren(h('p', { class: 'note' }, 'No other indexed papers mention this trial ID. Sibling papers may still exist under different wording.'));
+        else out.replaceChildren(h('p', { class: 'meta' }, `${works.length} other work(s) mention ${S.nctIds[0]} — potential sibling publications from the same trial (verify overlap):`),
+          h('ul', { class: 'gaplist' }, ...works.slice(0, 8).map(w => h('li', {}, w.doi ? h('a', { href: w.doi, target: '_blank', rel: 'noopener noreferrer' }, w.display_name) : w.display_name, h('span', { class: 'meta' }, ` · ${w.publication_year || ''}`)))));
+      } catch (e) { out.replaceChildren(h('div', { class: 'note bad' }, 'Search failed: ' + e.message)); } finally { btn.disabled = false; }
+    };
+    card.append(h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, btn), out);
+  }
+  return card;
+}
+
+// ---------- Topic landscape & trends (§26): where the paper sits, how fast the field moves, currency ----------
+function topicKeywords(doc) {
+  const t = (doc.title + ' ' + (doc.sections.find(s => /abstract/i.test(s.title)) || {}).text || '').toLowerCase();
+  const stop = CE_STOP; const freq = {};
+  (t.match(/[a-z][a-z-]{3,}/g) || []).forEach(w => { if (!stop.has(w) && w.length > 4) freq[w] = (freq[w] || 0) + 1; });
+  return Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+}
+function topicCard(doc) {
+  const kw = topicKeywords(doc);
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Topic landscape & currency'),
+    h('p', { class: 'meta' }, 'Where this paper sits in its field: how much is published on the topic each year, whether the field is growing or mature, and whether newer evidence may have superseded it. Topic is matched from the title/abstract keywords (approximate); fetched live from OpenAlex on request.'));
+  if (!kw.length) { card.append(h('div', { class: 'note' }, 'Not enough title/abstract text to identify a topic.')); return card; }
+  const out = h('div', { class: 'regout' });
+  card.append(h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Topic keywords: '), ...kw.map(k => h('span', { class: 'chip' }, k))));
+  const btn = h('button', { class: 'btn small', type: 'button', style: 'margin-top:8px' }, 'Build the topic landscape');
+  btn.onclick = async () => { btn.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Querying OpenAlex…'));
+    try {
+      const { oaUrl } = await import('./api.js'); const q = encodeURIComponent(kw.slice(0, 3).join(' '));
+      const grab = async u => { try { return await (await fetch(oaUrl(u), { signal: AbortSignal.timeout(10000) })).json(); } catch { return await (await fetch(u, { signal: AbortSignal.timeout(10000) })).json(); } };
+      const trend = await grab(`https://api.openalex.org/works?search=${q}&group_by=publication_year`);
+      const rev = await grab(`https://api.openalex.org/works?search=${q}&filter=type:review,from_publication_date:${new Date().getFullYear() - 2}-01-01&per-page=5&select=display_name,publication_year,doi`);
+      const groups = (trend.group_by || []).map(g => ({ y: +g.key, n: g.count })).filter(g => g.y >= 2000 && g.y <= new Date().getFullYear()).sort((a, b) => a.y - b.y);
+      const total = groups.reduce((a, g) => a + g.n, 0);
+      const last3 = groups.filter(g => g.y >= new Date().getFullYear() - 3).reduce((a, g) => a + g.n, 0);
+      const prev3 = groups.filter(g => g.y >= new Date().getFullYear() - 6 && g.y < new Date().getFullYear() - 3).reduce((a, g) => a + g.n, 0);
+      const slope = prev3 ? (last3 - prev3) / prev3 : 0;
+      const status = !total ? 'Unknown' : slope > 0.25 ? 'Growing' : slope < -0.25 ? 'Declining' : last3 > 0 ? 'Mature' : 'Emerging';
+      const paperYear = +doc.year || null; const newer = (rev.results || []).filter(r => !paperYear || (r.publication_year || 0) >= paperYear);
+      const { lineChart } = await import('./statviz.js').catch(() => ({}));
+      let chart = null; try { if (lineChart) chart = lineChart(groups.map(g => ({ x: g.y, y: g.n })), { title: 'Publications per year on this topic', xlabel: 'Year' }); } catch {}
+      out.replaceChildren(
+        h('div', { class: 'chips' }, h('span', { class: 'chip ' + (status === 'Growing' ? 'ok' : status === 'Declining' ? 'warn' : '') }, 'Field: ' + status),
+          h('span', { class: 'chip' }, `${total.toLocaleString()} works (2000–now)`), h('span', { class: 'chip' }, `${last3.toLocaleString()} in the last 3 years`)),
+        chart ? h('div', { class: 'proofscroll', style: 'margin-top:8px' }, chart) : null,
+        newer.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '⚠ Possible newer evidence (currency)'),
+          h('p', { class: 'meta' }, 'Recent reviews on this topic that may supersede this paper — check whether they change the conclusion:'),
+          h('ul', { class: 'gaplist' }, ...newer.slice(0, 5).map(r => h('li', {}, r.doi ? h('a', { href: r.doi, target: '_blank', rel: 'noopener noreferrer' }, r.display_name) : r.display_name, h('span', { class: 'meta' }, ` · ${r.publication_year || ''}`))))) : h('p', { class: 'note', style: 'margin-top:8px' }, 'No very recent review surfaced for these keywords. (Keyword match is approximate.)'),
+        h('p', { class: 'meta' }, 'Volumes and reviews from OpenAlex, matched by keyword — a landscape sketch, not a systematic search.'));
+    } catch (e) { out.replaceChildren(h('div', { class: 'note bad' }, 'Could not build the landscape: ' + e.message)); } finally { btn.disabled = false; }
+  };
+  card.append(h('div', { class: 'row', style: 'gap:8px' }, btn), out);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1433,6 +1623,15 @@ function render(doc) {
 
     // Registry-vs-paper diff (§23.3): registration timing, outcome switching, planned-vs-reported N — live, advisory
     registryCard(doc, rep),
+
+    // Claim-evidence graph (§23.5): every conclusion tied to its support; unsupported claims flagged
+    claimGraphCard(doc),
+
+    // Sibling publications & duplicate/split-reporting check (§23.3)
+    siblingCard(doc),
+
+    // Topic landscape & currency (§26): field volume/trend + possible newer evidence — live, on request
+    topicCard(doc),
 
     // Expert-review panel simulation (§25.2): role reports, disagreement, red team, decision letter
     expertPanelCard(doc, rep, dims, cv, RV),

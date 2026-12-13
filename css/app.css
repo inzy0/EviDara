@@ -2224,3 +2224,8 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .reghead b { font-variant-numeric: tabular-nums; }
 .regmeta { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
 .regout:empty { display: none; }
+/* Reference audit donut */
+.refaudit { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.refaudit svg { flex: 0 0 auto; }
+.refaudit > div:last-child { flex: 1 1 240px; min-width: 240px; }
+.gaplist li.warn b { color: var(--bad, #e5484d); }
