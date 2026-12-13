@@ -274,6 +274,19 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
     if (NA.frag) push('li', NA.frag.startSig && NA.frag.index != null ? `Fragility index ≈ ${NA.frag.index}${NA.frag.index < 5 ? ' (fragile)' : ''}.` : 'Fragility: result not significant or not computable.');
     push('p', 'Numerical audit detects inconsistency, not fraud. Verify each against the paper.'); push('sp');
   }
+  // Systematic-review & meta-analysis (§33.7) — only when there is extractable data
+  {
+    const M = metaExtract(doc); const stats = M.studies.length >= 3 ? metaStats(M.studies, M.isRatio) : null;
+    if (stats || M.pvals.length >= 5 || M.prisma.identified != null || M.grade.length) {
+      push('h2', 'Systematic review / meta-analysis');
+      if (stats) { push('li', `Pooled ${M.isRatio ? 'ratio' : 'effect'} (random effects, k=${stats.k}): ${srFmt(stats.pooled.est)} (95% CI ${srFmt(stats.pooled.lo)}–${srFmt(stats.pooled.hi)}); I² = ${stats.I2}%; 95% prediction interval ${srFmt(stats.pred.lo)}–${srFmt(stats.pred.hi)}.`);
+        if (stats.egger) push('li', `Egger test: intercept ${srFmt(stats.egger.intercept)}, p = ${stats.egger.p.toFixed(3)}${stats.egger.asym ? ' — possible small-study/publication bias' : ''}.`); }
+      if (M.pvals.length >= 3) push('li', `P-curve: ${M.pvals.length} significant p-values, ${M.pvals.filter(p => p < 0.025).length} below 0.025.`);
+      if (M.prisma.identified != null) push('li', `PRISMA: identified ${M.prisma.identified}${M.prisma.included != null ? `, included ${M.prisma.included}` : ''}.`);
+      if (M.grade.length) push('li', `GRADE ratings found: ${[...new Set(M.grade)].join(', ')}.`);
+      push('sp');
+    }
+  }
   const nb = noveltyBrief(doc);
   if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
   const byIdW = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1499,6 +1512,109 @@ function topicCard(doc) {
   return card;
 }
 
+// ---------- Systematic-review & meta-analysis visuals (§33.7): funnel+Egger, p-curve, leave-one-out, heterogeneity, PRISMA, GRADE ----------
+const srFmt = v => Number.isFinite(v) ? (+v.toFixed(2)).toString() : '—';
+const tcrit = df => { const T = { 1: 12.71, 2: 4.3, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 10: 2.23, 12: 2.18, 15: 2.13, 20: 2.09, 25: 2.06, 30: 2.04 }; if (df <= 0) return 1.96; if (T[df]) return T[df]; if (df > 30) return 1.96; const ks = Object.keys(T).map(Number).filter(k => k <= df); return T[ks[ks.length - 1]] || 2.04; };
+function metaExtract(doc) {
+  const t = doc.fullText;
+  const isRatio = (t.match(/\b(odds ratio|risk ratio|hazard ratio|rate ratio|\bOR\b|\bRR\b|\bHR\b|\bIRR\b)/gi) || []).length >= (t.match(/\b(mean difference|standardi[sz]ed mean difference|\bSMD\b|\bWMD\b|\bMD\b|cohen)/gi) || []).length;
+  const studies = []; const re = /(-?\d+\.\d+)\s*[\(\[]\s*(?:95\s*%?\s*(?:CI|confidence interval)?\s*[:,]?\s*)?(-?\d+\.\d+)\s*(?:to|,|–|—|-)\s*(-?\d+\.\d+)\s*[\)\]]/gi;
+  let m, i = 0;
+  while ((m = re.exec(t))) {
+    const est = +m[1], lo = +m[2], hi = +m[3];
+    if (!(lo <= est + 1e-9 && est <= hi + 1e-9 && lo < hi)) continue;
+    if (isRatio && lo <= 0) continue;
+    const pre = t.slice(Math.max(0, m.index - 44), m.index);
+    if (/\b(pooled|overall|summary|combined|total|random[- ]effects?|fixed[- ]effects?|meta[- ]analy)\b[^.]{0,30}$/i.test(pre)) continue; // skip the review's own pooled estimate
+    const lm = pre.match(/([A-Z][A-Za-z'’.\-]+(?:\s+(?:et al\.?|and|&)\s+[A-Z][A-Za-z'’.\-]+)?(?:\s*,?\s*\d{4}[a-z]?)?)\s*$/);
+    studies.push({ label: lm ? lm[1].trim().slice(0, 32) : 'Study ' + (i + 1), est, lo, hi });
+    i++; if (studies.length >= 60) break;
+  }
+  const seen = new Set(); const uniq = studies.filter(s => { const k = s.est + '|' + s.lo + '|' + s.hi; if (seen.has(k)) return false; seen.add(k); return true; });
+  const pvals = []; for (const mm of t.matchAll(/\bp\s*=\s*(0?\.\d+)\b/gi)) { const p = +mm[1]; if (p > 0 && p < 0.05) pvals.push(p); }
+  const num = re2 => { const mm = t.match(re2); return mm ? +mm[1].replace(/,/g, '') : null; };
+  const prisma = {
+    identified: num(/(\d[\d,]*)\s+(?:records|citations|studies|articles|reports|references)\s+(?:were\s+)?(?:identified|retrieved|found)/i),
+    duplicates: num(/(\d[\d,]*)\s+duplicates?/i),
+    screened: num(/(\d[\d,]*)\s+(?:records|titles|abstracts|studies)\s+(?:were\s+)?screened/i),
+    fulltext: num(/(\d[\d,]*)\s+(?:full[- ]text|reports)\s+(?:articles?\s+)?(?:were\s+)?(?:assessed|reviewed|retrieved|sought)/i),
+    included: num(/(\d[\d,]*)\s+studies\s+(?:were\s+)?(?:included|eligible)/i),
+    excluded: [...t.matchAll(/(\d[\d,]*)\s+(?:were\s+)?excluded/gi)].map(x => +x[1].replace(/,/g, '')),
+  };
+  const grade = [...t.matchAll(/\b(high|moderate|low|very low)[- ]?(?:certainty|quality)(?:\s+(?:of\s+)?evidence)?/gi)].map(x => x[1].toLowerCase());
+  return { isRatio, studies: uniq, pvals, prisma, grade };
+}
+function metaStats(studies, isRatio) {
+  const z = 1.959964;
+  const rows = studies.map(s => { const y = isRatio ? Math.log(s.est) : s.est; const se = (isRatio ? Math.log(s.hi) - Math.log(s.lo) : s.hi - s.lo) / (2 * z); return { ...s, y, se, w: se > 0 ? 1 / (se * se) : 0 }; }).filter(r => r.w > 0 && Number.isFinite(r.y));
+  const k = rows.length; if (k < 2) return null;
+  const Sw = rows.reduce((a, r) => a + r.w, 0); const ybar = rows.reduce((a, r) => a + r.w * r.y, 0) / Sw;
+  const Q = rows.reduce((a, r) => a + r.w * (r.y - ybar) ** 2, 0); const df = k - 1; const I2 = Q > 0 ? Math.max(0, (Q - df) / Q) * 100 : 0;
+  const C = Sw - rows.reduce((a, r) => a + r.w * r.w, 0) / Sw; const tau2 = C > 0 ? Math.max(0, (Q - df) / C) : 0;
+  const Sw2 = rows.reduce((a, r) => a + 1 / (r.se * r.se + tau2), 0); const ybarR = rows.reduce((a, r) => a + (1 / (r.se * r.se + tau2)) * r.y, 0) / Sw2; const seR = Math.sqrt(1 / Sw2);
+  const tc = tcrit(df); const spread = Math.sqrt(tau2 + seR * seR); const bt = v => isRatio ? Math.exp(v) : v;
+  const pooled = { est: bt(ybarR), lo: bt(ybarR - z * seR), hi: bt(ybarR + z * seR) };
+  const pred = { lo: bt(ybarR - tc * spread), hi: bt(ybarR + tc * spread) };
+  let egger = null;
+  if (k >= 3) { const xs = rows.map(r => 1 / r.se), ys = rows.map(r => r.y / r.se), n = k; const Sx = xs.reduce((a, b) => a + b, 0), Sy = ys.reduce((a, b) => a + b, 0), Sxx = xs.reduce((a, b) => a + b * b, 0), Sxy = xs.reduce((a, b, idx) => a + b * ys[idx], 0); const den = n * Sxx - Sx * Sx;
+    if (den !== 0 && n > 2) { const b = (n * Sxy - Sx * Sy) / den, a = (Sy - b * Sx) / n; const res = ys.map((yy, idx) => yy - (a + b * xs[idx])); const s2 = res.reduce((s, r) => s + r * r, 0) / (n - 2); const seA = Math.sqrt(s2 * Sxx / den); const tA = seA > 0 ? a / seA : 0; egger = { intercept: a, t: tA, p: pFromT(Math.abs(tA), n - 2), asym: pFromT(Math.abs(tA), n - 2) < 0.1 }; } }
+  return { rows, k, pooled, pred, I2: Math.round(I2), tau2, egger, isRatio };
+}
+function leaveOneOut(rows, isRatio) {
+  const z = 1.959964, bt = v => isRatio ? Math.exp(v) : v;
+  return rows.map((_, idx) => { const sub = rows.filter((__, j) => j !== idx); const Sw = sub.reduce((a, r) => a + r.w, 0); const ybar = sub.reduce((a, r) => a + r.w * r.y, 0) / Sw; const Q = sub.reduce((a, r) => a + r.w * (r.y - ybar) ** 2, 0); const dfj = sub.length - 1; const C = Sw - sub.reduce((a, r) => a + r.w * r.w, 0) / Sw; const tau2 = C > 0 ? Math.max(0, (Q - dfj) / C) : 0; const Sw2 = sub.reduce((a, r) => a + 1 / (r.se * r.se + tau2), 0); const yr = sub.reduce((a, r) => a + (1 / (r.se * r.se + tau2)) * r.y, 0) / Sw2; const seR = Math.sqrt(1 / Sw2); return { label: rows[idx].label, est: bt(yr), lo: bt(yr - z * seR), hi: bt(yr + z * seR) }; });
+}
+function prismaFlow(p) {
+  const boxes = [['Identified', p.identified], ['After duplicates removed', p.identified != null && p.duplicates != null ? p.identified - p.duplicates : null], ['Screened', p.screened], ['Full-text assessed', p.fulltext], ['Included', p.included]].filter(b => b[1] != null);
+  if (boxes.length < 2) return null;
+  const flags = [];
+  if (p.identified != null && p.duplicates != null && p.screened != null && (p.identified - p.duplicates) !== p.screened) flags.push(`Identified − duplicates (${p.identified}−${p.duplicates}=${p.identified - p.duplicates}) does not equal screened (${p.screened}).`);
+  if (p.fulltext != null && p.included != null && p.included > p.fulltext) flags.push(`Included (${p.included}) exceeds full-text assessed (${p.fulltext}).`);
+  const totalExcluded = (p.excluded || []).reduce((a, b) => a + b, 0);
+  const W = 560, bh = 46, gap = 24, H = boxes.length * (bh + gap) + 6; const accent = vcol('--accent', '#e0563f'), text = vcol('--text', '#222'); const parts = [];
+  boxes.forEach(([lab, n], i) => { const y = 6 + i * (bh + gap); parts.push(`<rect x="140" y="${y}" width="280" height="${bh}" rx="10" fill="${accent}1f" stroke="${accent}" stroke-opacity=".7"/><text x="280" y="${y + 19}" font-size="11" font-weight="600" text-anchor="middle" fill="${text}">${lab}</text><text x="280" y="${y + 36}" font-size="13" font-weight="800" text-anchor="middle" fill="${accent}">n = ${n.toLocaleString()}</text>`); if (i < boxes.length - 1) { const ay = y + bh, aye = y + bh + gap; parts.push(`<line x1="280" y1="${ay}" x2="280" y2="${aye - 7}" stroke="${text}" stroke-opacity=".5" stroke-width="1.5"/><polygon points="275,${aye - 7} 285,${aye - 7} 280,${aye}" fill="${text}" fill-opacity=".6"/>`); } });
+  const svg = svgEl(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="PRISMA flow rebuilt">${parts.join('')}</svg>`);
+  return h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'PRISMA flow (rebuilt from reported counts)'), h('div', { class: 'proofscroll' }, svg),
+    totalExcluded ? h('p', { class: 'meta' }, `${totalExcluded.toLocaleString()} record(s) reported excluded in total.`) : null,
+    flags.length ? h('ul', { class: 'gaplist' }, ...flags.map(f => h('li', {}, h('span', { class: 'chip warn' }, 'check'), ' ', f))) : h('div', { class: 'note' }, '✓ The reported counts reconcile.'));
+}
+function systematicReviewCard(doc, rep) {
+  const type = rep.guidelines.type; const M = metaExtract(doc);
+  const isSR = /systematic review|meta.?analysis/i.test(type + ' ' + doc.fullText.slice(0, 600));
+  const enough = M.studies.length >= 3;
+  if (!isSR && !enough && M.pvals.length < 5 && M.prisma.identified == null && !M.grade.length) return null;
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Systematic review & meta-analysis visuals'),
+    h('p', { class: 'meta' }, 'For reviews and meta-analyses: a publication-bias funnel with an Egger test, a p-curve, a leave-one-out sensitivity plot, pooled effect with heterogeneity and a prediction interval, a rebuilt PRISMA flow, and a GRADE summary. Built from numbers extracted from the text — approximate; read the forest plot and tables to confirm.'));
+  const mount = h('div', {}, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the meta-analysis visuals…'));
+  card.append(mount);
+  (async () => {
+    let viz; try { viz = await import('./statviz.js'); } catch { viz = {}; }
+    const stats = enough ? metaStats(M.studies, M.isRatio) : null; const blocks = []; const measure = M.isRatio ? 'Ratio' : 'Effect';
+    if (stats) {
+      try { const fp = viz.forestPlot(stats.rows.map(r => ({ label: r.label, est: r.est, lo: r.lo, hi: r.hi, weight: r.w })), { log: M.isRatio, measure, title: `Pooled effect — random effects, k=${stats.k}`, pooled: { label: 'Pooled', est: stats.pooled.est, lo: stats.pooled.lo, hi: stats.pooled.hi } });
+        blocks.push(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Pooled effect & heterogeneity'), h('div', { class: 'proofscroll' }, fp),
+          h('div', { class: 'chips' }, h('span', { class: 'chip ' + (stats.I2 >= 75 ? 'warn' : stats.I2 >= 50 ? '' : 'ok') }, `I² = ${stats.I2}%`), h('span', { class: 'chip' }, `pooled ${srFmt(stats.pooled.est)} (${srFmt(stats.pooled.lo)}–${srFmt(stats.pooled.hi)})`), h('span', { class: 'chip' }, `95% prediction interval ${srFmt(stats.pred.lo)}–${srFmt(stats.pred.hi)}`)),
+          h('p', { class: 'meta' }, stats.I2 >= 75 ? 'High heterogeneity (I² ≥ 75%) — pooling may not be appropriate; the prediction interval shows where a new study’s true effect could plausibly lie.' : 'The prediction interval is wider than the confidence interval — it shows the spread of true effects across settings, not just the uncertainty of the mean.'))); } catch (e) { }
+      try { const fn = viz.funnel(stats.rows.map(r => ({ est: r.est, sei: r.se })), { est: stats.pooled.est }, { log: M.isRatio }); const eg = stats.egger;
+        blocks.push(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Publication bias — funnel plot & Egger test'), h('div', { class: 'proofscroll' }, fn),
+          h('p', { class: 'meta' }, stats.k < 10 ? `With fewer than 10 studies, funnel-plot asymmetry tests are unreliable${eg ? ` (Egger intercept ${srFmt(eg.intercept)}, p = ${eg.p.toFixed(3)})` : ''} — read as indicative only.` : (eg && eg.asym ? `Egger test suggests asymmetry (intercept ${srFmt(eg.intercept)}, p = ${eg.p.toFixed(3)}) — possible small-study or publication-bias effect.` : `No strong funnel asymmetry${eg ? ` (Egger p = ${eg.p.toFixed(3)})` : ''}.`)))); } catch (e) { }
+      try { const loo = leaveOneOut(stats.rows, M.isRatio); const fp2 = viz.forestPlot(loo.map(r => ({ label: '− ' + r.label, est: r.est, lo: r.lo, hi: r.hi })), { log: M.isRatio, measure, title: 'Leave-one-out (pooled with each study removed)' });
+        const ests = loo.map(r => r.est); const swing = ests.length ? (Math.max(...ests) - Math.min(...ests)) / (stats.pooled.est || 1) : 0;
+        blocks.push(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Leave-one-out sensitivity'), h('div', { class: 'proofscroll' }, fp2),
+          h('p', { class: 'meta' }, swing > 0.2 ? 'Removing one study shifts the pooled estimate noticeably — the result leans on individual studies.' : 'The pooled estimate is stable when any single study is removed.'))); } catch (e) { }
+    } else if (isSR) blocks.push(h('div', { class: 'note' }, `Only ${M.studies.length} study-level effect estimate(s) with a confidence interval were found in the text — not enough to pool or draw a funnel. Paste the forest-plot data (effect and 95% CI per study) to enable the pooled visuals.`));
+    if (M.pvals.length >= 3) { try { const low = M.pvals.filter(p => p < 0.025).length, high = M.pvals.length - low; const hist = viz.histogram ? viz.histogram(M.pvals, { title: 'P-curve — significant p-values', bins: 5, xlabel: 'p-value' }) : null;
+      blocks.push(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'P-curve'), hist ? h('div', { class: 'proofscroll' }, hist) : null,
+        h('p', { class: 'meta' }, `${M.pvals.length} significant p-values. ` + (low > high ? 'Right-skewed (more values near 0) — consistent with a genuine effect (evidential value).' : 'Flat or left-skewed — a pattern also seen with selective reporting / p-hacking; interpret with caution.')))); } catch (e) { } }
+    const pf = prismaFlow(M.prisma); if (pf) blocks.push(pf);
+    if (M.grade.length) { const counts = {}; M.grade.forEach(g => counts[g] = (counts[g] || 0) + 1); const high = counts['high'] || 0;
+      blocks.push(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'GRADE certainty of evidence'), h('div', { class: 'chips' }, ...Object.entries(counts).map(([g, n]) => h('span', { class: 'chip ' + (g === 'high' ? 'ok' : g === 'low' || g === 'very low' ? 'warn' : '') }, `${g}: ${n}`))),
+        h('p', { class: 'meta' }, high ? 'Some outcomes are rated high certainty — check the downgrading for risk of bias, inconsistency, indirectness, imprecision and publication bias is justified.' : 'Certainty ratings extracted from the text; verify each against the GRADE evidence profile.'))); }
+    mount.replaceChildren(...(blocks.filter(Boolean).length ? blocks.filter(Boolean) : [h('div', { class: 'note' }, 'No extractable meta-analysis data (study effects, p-values, PRISMA counts or GRADE ratings) was found in the text.')]));
+  })();
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1610,6 +1726,9 @@ function render(doc) {
 
     // Numerical audit (statcheck / GRIM / CI<->p / fragility)
     numericalAuditCard(doc),
+
+    // Systematic-review & meta-analysis visuals (§33.7): funnel+Egger, p-curve, leave-one-out, heterogeneity, PRISMA, GRADE
+    systematicReviewCard(doc, rep),
 
     // References & written literature
     referencesCard(doc),
