@@ -266,6 +266,10 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   }
   push('sp');
   push('h2', 'Reporting checklist'); for (const i of rep.items) { if (!i.applicable) continue; push('li', `${i.present ? 'PRESENT' : 'NOT FOUND'} — ${i.label}${i.evidence ? ` — “${i.evidence}”` : ''}`); } push('sp');
+  const G = GUIDELINE_ITEMS[rep.guidelines.type];
+  if (G) { push('h2', `${G.name} item-level compliance`); for (const [num, label, re] of G.items) push('li', `${re.test(doc.fullText) ? 'Reported' : 'Not found'} — ${num}. ${label}`); push('sp'); }
+  const robT = ROB_TOOLS[rep.guidelines.type];
+  if (robT) { push('h2', `Risk of bias (${robT.name}, heuristic)`); push('p', 'A first-pass domain rating inferred from the methods; not a substitute for a trained assessor.'); push('sp'); }
   const missing = rep.items.filter(i => i.applicable && !i.present);
   if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
   // Where to improve · pending tasks (prioritised)
@@ -693,6 +697,142 @@ function visualsCard(doc, rep, RV) {
   return card;
 }
 
+// ---------- Full guideline item-level checklists (§6) ----------
+const GUIDELINE_ITEMS = {
+  'Randomised controlled trial': { name: 'CONSORT 2010', url: 'https://www.equator-network.org/reporting-guidelines/consort/', items: [
+    ['1', 'Title/abstract identify a randomised trial', /randomi[sz]ed.{0,25}trial|\bRCT\b/i],
+    ['2', 'Scientific background & objectives', /(background|rationale|objective|aim|hypothesis)/i],
+    ['3', 'Trial design (parallel/factorial, allocation ratio)', /parallel|factorial|crossover|cluster|allocation ratio|superiority|non-inferiority|1\s*:\s*1/i],
+    ['4', 'Eligibility criteria & settings', /(inclusion|exclusion|eligib|setting|centre|center|recruit)/i],
+    ['5', 'Interventions, replicable (TIDieR)', /intervention|dose|frequency|protocol|administered|session|usual care/i],
+    ['6', 'Pre-specified primary & secondary outcomes', /primary (outcome|endpoint|end point)/i],
+    ['7', 'Sample size determination', /sample[- ]size|power (analysis|calculation)|powered to detect/i],
+    ['8', 'Randomisation — sequence generation', /sequence (generation|was generated)|computer-generated|random (number|sequence)|block|stratified|minimisation/i],
+    ['9', 'Allocation concealment mechanism', /allocation concealment|sealed|opaque|central(ised)? (allocation|randomisation)|pharmacy-controlled/i],
+    ['10', 'Implementation (who enrolled/assigned)', /enrolled participants|assigned participants|generated the (allocation|sequence)|who (enrolled|assigned)/i],
+    ['11', 'Blinding (who was blinded)', /double-?blind|single-?blind|blinded|mask(ed|ing)|placebo-controlled|open-?label/i],
+    ['12', 'Statistical methods', /statistic|analys|regression|t-test|ANOVA|mixed[- ]model|intention-to-treat/i],
+    ['13', 'Participant flow (CONSORT diagram)', /flow (diagram|chart)|CONSORT (diagram|flow)|assessed for eligibility|lost to follow/i],
+    ['14', 'Baseline data (table)', /baseline (characteristics|table|data)|table 1/i],
+    ['15', 'Numbers analysed (ITT/per-protocol)', /intention-to-treat|\bITT\b|per-protocol|were analysed/i],
+    ['16', 'Outcomes & estimation (effect + CI)', /confidence interval|\b95\s*%?\s*CI\b|effect size|hazard ratio|odds ratio|mean difference/i],
+    ['17', 'Harms / adverse events', /adverse event|\bharm|side effect|safety|tolerab/i],
+    ['18', 'Limitations', /limitation/i],
+    ['19', 'Registration & protocol', /NCT\d|ISRCTN|registr|protocol (is )?available/i],
+    ['20', 'Funding & role of funders', /fund|grant|sponsor|financial support/i],
+  ] },
+  'Observational study': { name: 'STROBE', url: 'https://www.equator-network.org/reporting-guidelines/strobe/', items: [
+    ['1', 'Design in title/abstract', /cohort|case-control|cross-sectional|observational/i],
+    ['2', 'Background / rationale', /background|rationale/i],
+    ['3', 'Objectives / hypotheses', /objective|aim|hypothesis/i],
+    ['4', 'Study design stated', /cohort|case-control|cross-sectional|prospective|retrospective|longitudinal/i],
+    ['5', 'Setting, locations, dates', /setting|period|between \d{4}|recruit|dates|enrol/i],
+    ['6', 'Eligibility / participants', /inclusion|exclusion|eligib|participants were|cases were|controls were/i],
+    ['7', 'Variables (outcome, exposure, confounders)', /exposure|outcome|confounder|covariate|predictor|variable/i],
+    ['8', 'Data sources / measurement', /measured|assessed|data (were|source)|questionnaire|medical record|register/i],
+    ['9', 'Bias — efforts to address', /\bbias|confound|selection/i],
+    ['10', 'Study size justification', /sample[- ]size|power|study size/i],
+    ['11', 'Quantitative variables handling', /categori[sz]ed|continuous|quartile|tertile|cut-?off|per unit/i],
+    ['12', 'Statistical methods', /regression|logistic|\bcox\b|adjusted|model|statistic/i],
+    ['13', 'Confounding adjustment', /adjust(ed|ment)|multivariable|covariate|propensity|\bDAG\b|E-value/i],
+    ['14', 'Missing data handling', /missing data|imputation|complete[- ]case/i],
+    ['15', 'Participants (numbers, flow)', /flow|participants were|lost to follow|excluded|eligible/i],
+    ['16', 'Descriptive / outcome data', /table 1|baseline|characteristics|\bmean\b|median|prevalence|incidence/i],
+    ['17', 'Main results (estimates + CI)', /confidence interval|\b95\s*%?\s*CI\b|odds ratio|hazard ratio|risk ratio/i],
+    ['18', 'Limitations (bias direction/size)', /limitation/i],
+    ['19', 'Generalisability', /generali[sz]|external validity|applicab/i],
+    ['20', 'Funding', /fund|grant|support/i],
+  ] },
+  'Systematic review / meta-analysis': { name: 'PRISMA 2020', url: 'https://www.equator-network.org/reporting-guidelines/prisma-2020/', items: [
+    ['1', 'Title identifies SR/MA', /systematic review|meta-?analysis/i],
+    ['2', 'Structured abstract', /abstract/i],
+    ['3', 'Rationale', /rationale|background/i],
+    ['4', 'Objectives (PICO)', /objective|\bPICO\b|population.{0,40}intervention/i],
+    ['5', 'Eligibility criteria', /inclusion|exclusion|eligib/i],
+    ['6', 'Information sources (databases)', /PubMed|MEDLINE|Embase|Cochrane|CINAHL|Scopus|Web of Science|databases?/i],
+    ['7', 'Full search strategy', /search (strategy|string|terms)|search was (conducted|performed)|search equation/i],
+    ['8', 'Selection process', /screened|two reviewers|independently|title and abstract|full-?text/i],
+    ['9', 'Data collection process', /data (were )?extract|extraction (form|sheet)/i],
+    ['10', 'Risk-of-bias assessment', /risk of bias|\bRoB\b|ROBINS|quality assessment|Newcastle|Cochrane tool|AMSTAR/i],
+    ['11', 'Effect measures', /odds ratio|risk ratio|mean difference|standardi[sz]ed mean|hazard ratio|effect measure/i],
+    ['12', 'Synthesis methods', /random-?effects|fixed-?effect|meta-?analys|pooled|heterogeneity|I2|I-squared|τ²/i],
+    ['13', 'Study selection flow (PRISMA)', /PRISMA (flow|diagram)|flow diagram|records identified|studies included/i],
+    ['14', 'Study characteristics', /characteristics of (the )?(included )?studies|table/i],
+    ['15', 'Risk of bias across studies', /risk of bias (of|in|across)|funnel|publication bias|Egger/i],
+    ['16', 'Results of syntheses (forest, CI)', /forest plot|confidence interval|pooled (estimate|effect)|\b95\s*%?\s*CI\b/i],
+    ['17', 'Certainty (GRADE)', /GRADE|certainty of (the )?evidence|quality of evidence/i],
+    ['18', 'Limitations', /limitation/i],
+    ['19', 'Registration (PROSPERO)', /PROSPERO|CRD\d|registr|protocol/i],
+    ['20', 'Funding', /fund|grant|support/i],
+  ] },
+};
+// ---------- Risk-of-bias tool, per design (§7) with traffic-light domains ----------
+const ROB_TOOLS = {
+  'Randomised controlled trial': { name: 'Cochrane RoB 2', url: 'https://www.riskofbias.info/welcome/rob-2-0-tool', domains: [
+    ['Randomisation process', b => (b.random && b.conceal) ? 'low' : b.random ? 'some' : 'high'],
+    ['Deviations from intended intervention', b => (b.blind || b.itt) ? 'low' : 'some'],
+    ['Missing outcome data', b => (b.flow || b.itt) ? 'low' : 'some'],
+    ['Measurement of the outcome', b => (b.blind || b.objective) ? 'low' : 'some'],
+    ['Selection of the reported result', b => b.reg ? 'low' : 'some'],
+  ] },
+  'Observational study': { name: 'ROBINS-I', url: 'https://www.riskofbias.info/welcome/home/current-version-of-robins-i', domains: [
+    ['Confounding', b => b.confound ? 'low' : 'some'],
+    ['Selection of participants', b => b.flow ? 'low' : 'some'],
+    ['Classification of exposures', b => b.measure ? 'low' : 'some'],
+    ['Deviations from intended exposure', b => 'some'],
+    ['Missing data', b => b.missing ? 'low' : 'some'],
+    ['Measurement of outcomes', b => (b.blind || b.objective || b.measure) ? 'low' : 'some'],
+    ['Selection of the reported result', b => b.reg ? 'low' : 'some'],
+  ] },
+  'Diagnostic accuracy study': { name: 'QUADAS-2', url: 'https://www.bristol.ac.uk/population-health-sciences/projects/quadas/quadas-2/', domains: [
+    ['Patient selection', b => b.flow ? 'low' : 'some'],
+    ['Index test', b => b.blind ? 'low' : 'some'],
+    ['Reference standard', b => b.measure ? 'low' : 'some'],
+    ['Flow and timing', b => b.flow ? 'low' : 'some'],
+  ] },
+};
+function robCard(doc, rep) {
+  const T = ROB_TOOLS[rep.guidelines.type]; if (!T) return null;
+  const t = doc.fullText;
+  const b = {
+    random: /\brandomi[sz]ed|randomly (assigned|allocated)|random (sequence|allocation)\b/i.test(t),
+    conceal: /allocation concealment|sealed|opaque|central(ised)? (allocation|randomisation)|pharmacy-controlled/i.test(t),
+    blind: /double-?blind|single-?blind|blinded|mask(ed|ing)|placebo-controlled/i.test(t),
+    itt: /intention-to-treat|\bITT\b|per-protocol/i.test(t),
+    flow: /flow (diagram|chart)|lost to follow|attrition|assessed for eligibility|excluded \d|participants were/i.test(t),
+    objective: /\b(mortality|death|laboratory|imaging|objective (outcome|measure)|device-measured|accelerometer)\b/i.test(t),
+    reg: /NCT\d|ISRCTN|PROSPERO|CRD\d|registr/i.test(t),
+    confound: /adjust(ed|ment)|multivariable|covariate|propensity|\bDAG\b|confounder/i.test(t),
+    measure: /validated|reliability|\bICC\b|kappa|measured using|calibrat/i.test(t),
+    missing: /missing data|imputation|complete[- ]case/i.test(t),
+  };
+  const col = { low: vcol('--ok', '#2ea043'), some: '#d9a400', high: vcol('--bad', '#e5484d') };
+  const lab = { low: 'Low concern', some: 'Some concerns', high: 'High risk' };
+  const ratings = T.domains.map(([name, fn]) => ({ name, r: fn(b) }));
+  const overall = ratings.some(x => x.r === 'high') ? 'high' : ratings.some(x => x.r === 'some') ? 'some' : 'low';
+  const H = ratings.length * 30 + 44;
+  const svg = `<svg viewBox="0 0 360 ${H}" width="100%" style="max-width:380px" role="img" aria-label="Risk of bias">` +
+    ratings.map((x, i) => { const y = 14 + i * 30; return `<circle cx="16" cy="${y}" r="9" fill="${col[x.r]}"/><text x="34" y="${y + 4}" font-size="12" fill="var(--text)">${x.name}</text><text x="250" y="${y + 4}" font-size="11" fill="${col[x.r]}">${lab[x.r]}</text>`; }).join('') +
+    `<circle cx="16" cy="${14 + ratings.length * 30}" r="10" fill="${col[overall]}"/><text x="34" y="${18 + ratings.length * 30}" font-size="13" font-weight="700" fill="var(--text)">Overall: ${lab[overall]}</text></svg>`;
+  return h('div', { class: 'card' }, h('h3', {}, `Risk of bias — ${T.name}`),
+    h('p', { class: 'meta' }, 'A heuristic domain rating inferred from the reported methods — a first pass, not a substitute for a trained assessor using the full tool. ', h('a', { class: 'linkbtn', href: T.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the tool ↗')),
+    svgEl(svg));
+}
+
+function guidelineItemsCard(doc, rep) {
+  const G = GUIDELINE_ITEMS[rep.guidelines.type];
+  if (!G) return null;
+  const sents = splitSentences(doc.fullText);
+  const evFor = re => { const s = sents.find(t => re.test(t)); return s ? s.trim().slice(0, 150) : ''; };
+  const rows = G.items.map(([num, label, re]) => { const present = re.test(doc.fullText); return { num, label, present, evidence: present ? evFor(re) : '' }; });
+  const found = rows.filter(r => r.present).length;
+  const pct = Math.round(found / rows.length * 100);
+  return h('details', { class: 'card gitem' }, h('summary', {}, h('b', {}, `${G.name} item-level compliance`), h('span', { class: 'meta' }, ` — ${found}/${rows.length} items (${pct}%) · click to expand`)),
+    h('p', { class: 'meta' }, `Each ${G.name} item checked against the study's own text. `, h('a', { class: 'linkbtn', href: G.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the guideline ↗')),
+    h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, ''), h('th', {}, 'Evidence'))),
+      h('tbody', {}, ...rows.map(r => h('tr', {}, h('td', {}, h('b', {}, r.num + '. '), r.label), h('td', {}, h('span', { class: 'chip ' + (r.present ? 'ok' : 'warn') }, r.present ? 'Reported' : 'Not found')), h('td', {}, r.evidence ? h('span', { class: 'ev' }, '“' + r.evidence + '…”') : h('span', { class: 'meta' }, '—')))))));
+}
+
 function keyNumbersCard(doc) {
   const k = keyNumbers(doc);
   const total = k.effects.length + k.cis.length + k.pvals.length + k.ns.length + k.reliab.length;
@@ -774,6 +914,12 @@ function render(doc) {
           h('td', {}, h('b', {}, i.label), WHY[i.id] ? h('div', { class: 'meta valwhy' }, WHY[i.id]) : null, REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null),
           h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
           h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
+
+    // Full guideline item-level compliance (CONSORT/STROBE/PRISMA) — a dropdown
+    guidelineItemsCard(doc, rep),
+
+    // Risk-of-bias tool for the design (RoB 2 / ROBINS-I / QUADAS-2)
+    robCard(doc, rep),
 
     // Rigour dimensions (P3) — each a dropdown with what it means and what's done vs missing
     h('div', { class: 'card' }, h('h3', {}, 'Rigour dimensions'),
