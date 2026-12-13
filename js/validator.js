@@ -188,9 +188,15 @@ function crossVerify(doc) {
 function reportBlocks(doc, rep, dims, cv, judgement) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
+  const RV = rvvi(doc, rep, dims, cv, rvLevel());
+  push('p', `Validity Index (RV-1.0, ${RV.L.name} level): ${RV.retracted ? 'withheld (retracted)' : 'Q = ' + RV.Qadj + '/100 — ' + RV.band[0]}${RV.badge ? ` · ${RV.badge} standard` : ''}${RV.provisional ? ' · provisional (abstract only)' : ''}.`);
+  for (const d of RV.domains) push('li', `${d.label} (${d.wt}% weight): ${d.score}%`);
+  if (RV.gates.length) { push('p', 'Gates & caps applied:'); for (const g of RV.gates) push('li', g.text + (typeof g.cap === 'number' && g.cap > 0 ? ` (caps at ${g.cap})` : '')); }
+  if (RV.mislabel.length) { push('p', 'Possible mislabelled design:'); for (const m of RV.mislabel) push('li', m); }
+  push('p', `Verification: ${RV.confidence.verified} of ${RV.confidence.total} applicable items verified (quoted); ${RV.confidence.notFound} not found.`);
+  push('sp');
   const overall = overallScore(rep, dims, cv);
-  push('p', `Overall submission-readiness: ${overall.score}% — ${overall.band[0]}.`);
-  push('p', `(Reporting completeness ${overall.parts[0][1]}% × 50%, rigour dimensions ${overall.parts[1][1]}% × 30%, internal consistency ${overall.parts[2][1]}% × 20%.)`);
+  push('p', `(Legacy submission-readiness blend: ${overall.score}%.)`);
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
   push('h2', 'Classification'); for (const [k, v] of classify(doc)) push('li', `${k}: ${v}`); push('sp');
   push('h2', 'Statistical appraisal'); for (const [label, tone, detail] of statChecks(doc)) push('li', `${label} [${tone === 'ok' ? 'OK' : tone === 'warn' ? 'CHECK' : 'NOTE'}]: ${detail}`); push('sp');
@@ -523,6 +529,70 @@ function keyNumbers(doc) {
   const reliab = uniq((t.match(/\b(?:cronbach'?s?\s*(?:alpha|α)|\bKMO\b|\bICC\b|kappa|κ|\br\b)\s*(?:was|were|of|is|=|:|≈)?\s*(?:=|:)?\s*0?\.?\d+/gi) || []).map(x => x.replace(/\s+/g, ' ').trim())).slice(0, 16);
   return { effects, cis, pvals, ns, reliab };
 }
+// ---------- RVVI scoring backbone (aligned to the Gold-Standard Framework, RV-1.0) ----------
+// Three strictness levels change the gates, the Gold/Silver thresholds and a small benefit-of-the-doubt factor.
+const RV_LEVELS = {
+  easy: { name: 'Easy', factor: 1.06, gold: 75, silver: 65, strictGates: false, desc: 'Lenient self-check — a small benefit of the doubt; only the hardest gates (retraction, missing ethics) apply.' },
+  moderate: { name: 'Moderate', factor: 1.0, gold: 85, silver: 75, strictGates: true, desc: 'Balanced appraisal — the full set of gates and the standard thresholds.' },
+  hard: { name: 'Hard', factor: 0.92, gold: 90, silver: 82, strictGates: true, desc: 'Journal-grade strictness — no benefit of the doubt; every gate applies; Gold needs an exemplary paper.' },
+};
+const rvLevel = () => { try { const v = localStorage.getItem('evd:rvLevel'); return RV_LEVELS[v] ? v : 'moderate'; } catch { return 'moderate'; } };
+// Q domains and weights (Framework §23.2, sum 100).
+const Q_DOMAINS = [
+  ['Design & internal validity', 28, 'iv'], ['Statistical validity', 18, 'stat'], ['Reporting completeness', 16, 'report'],
+  ['Transparency & reproducibility', 11, 'transp'], ['Outcome & measurement quality', 9, 'outcome'],
+  ['Interpretation & limitations honesty', 8, 'interp'], ['Novelty & contribution', 5, 'novelty'], ['Cross-section consistency', 5, 'consist'],
+];
+// Does the study claim a design the methods don't support? (Framework §4 mislabelled-design detection.)
+function mislabelledDesign(doc) {
+  const t = doc.fullText; const out = [];
+  if (/\brandomi[sz]ed[ -]controlled trial\b|\bRCT\b/i.test(t) && !/\b(randomi[sz]ed|randomly (assigned|allocated)|random (allocation|sequence)|allocation concealment)\b/i.test(t)) out.push('Claims a randomised controlled trial, but no randomisation method is described.');
+  if (/\bprospective\b/i.test(t) && /\b(retrospective|chart review|records? (were )?reviewed|existing (data|records|database)|secondary analysis)\b/i.test(t)) out.push('Uses both “prospective” and retrospective-data wording — verify the temporality.');
+  if (/\bsystematic review\b/i.test(t) && !/\b(search strateg|databases?|inclusion criteria|PRISMA|screened|eligibility)\b/i.test(t)) out.push('Claims a systematic review, but no search strategy or databases are described.');
+  if (/\bcontrolled trial\b/i.test(t) && !/\b(control (group|arm)|comparator|placebo|versus|compared (with|to))\b/i.test(t)) out.push('Claims a controlled trial, but no comparator/control group is described.');
+  return out;
+}
+function rvvi(doc, rep, dims, cv, levelKey) {
+  const L = RV_LEVELS[levelKey] || RV_LEVELS.moderate;
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  const dimScore = name => { const d = dims.find(x => x.name === name); return d && d.score != null ? d.score : rep.pct; };
+  const presAvg = ids => { const app = ids.map(id => byId[id]).filter(i => i && i.applicable); return app.length ? Math.round(app.filter(i => i.present).length / app.length * 100) : null; };
+  const sc = statChecks(doc); const ok = sc.filter(s => s[1] === 'ok').length, warn = sc.filter(s => s[1] === 'warn').length;
+  const statScore = sc.length ? Math.round((ok + (sc.length - ok - warn) * 0.5) / sc.length * 100) : 60;
+  const consistWarn = cv.consistency.filter(c => c.tone === 'warn').length;
+  const consistScore = Math.max(0, 100 - consistWarn * 20 - (cv.claims.length ? 15 : 0));
+  const nb = noveltyBrief(doc);
+  const vals = { iv: dimScore('Internal validity'), stat: statScore, report: rep.pct, transp: dimScore('Reproducibility & transparency'),
+    outcome: presAvg(['primary', 'ci', 'effect']) ?? 50, interp: Math.max(0, (byId.limits?.present ? 100 : 40) - cv.claims.length * 15),
+    novelty: nb.aim ? (nb.novelty.length ? 75 : 60) : 40, consist: consistScore };
+  const domains = Q_DOMAINS.map(([label, wt, key]) => ({ label, wt, score: Math.min(100, Math.max(0, Math.round(vals[key] ?? rep.pct))) }));
+  let Q = Math.round(domains.reduce((a, d) => a + d.score * d.wt, 0) / 100);
+  Q = Math.min(100, Math.max(0, Math.round(Q * L.factor)));
+  // Gates & caps (Framework §14), by strictness level.
+  const t = doc.fullText;
+  const human = /\b(patients|participants|subjects|human|adults|children|volunteers|women|men)\b/i.test(t) && !/\b(in vitro|animal|murine|\bmice\b|\brat(s)?\b)\b/i.test(t);
+  const gates = [];
+  if (doc.retracted) gates.push({ text: 'This work is marked as RETRACTED — score withheld.', cap: 0 });
+  if (human && !byId.ethics?.present) gates.push({ text: 'Human research with no ethics-approval statement found.', cap: 49 });
+  if (L.strictGates) {
+    if (!byId.primary?.present) gates.push({ text: 'No clearly pre-specified primary outcome found.', cap: 59 });
+    if (doc.sections.length === 1 && /abstract|summary/i.test(doc.sections[0].title)) gates.push({ text: 'Only the abstract was available — the result is provisional.', provisional: true });
+    if (cv.claims.length) gates.push({ text: 'Strong conclusion wording detected — check it against the primary result (possible over-claim).', note: true });
+  }
+  const retracted = gates.some(g => g.cap === 0);
+  let Qadj = Q; for (const g of gates) if (typeof g.cap === 'number' && g.cap > 0) Qadj = Math.min(Qadj, g.cap);
+  const provisional = gates.some(g => g.provisional);
+  const band = Qadj >= 90 ? ['Exemplary', 'ok'] : Qadj >= 80 ? ['High confidence', 'ok'] : Qadj >= 70 ? ['Acceptable', ''] : Qadj >= 60 ? ['Borderline', 'warn'] : Qadj >= 40 ? ['Weak', 'warn'] : ['Unreliable', 'warn'];
+  const iv = domains[0].score;
+  const noCapGate = !gates.some(g => typeof g.cap === 'number' && g.cap >= 0);
+  let badge = null;
+  if (!retracted && noCapGate && Qadj >= L.gold && iv >= (levelKey === 'hard' ? 80 : 70) && rep.pct >= (levelKey === 'hard' ? 90 : 80)) badge = 'Gold';
+  else if (!retracted && noCapGate && Qadj >= L.silver) badge = 'Silver';
+  const applic = rep.items.filter(i => i.applicable);
+  const confidence = { verified: applic.filter(i => i.present && i.evidence).length, notFound: applic.filter(i => !i.present).length, total: applic.length };
+  return { L, levelKey, Q, Qadj: retracted ? null : Qadj, domains, gates, band, badge, provisional, confidence, retracted, mislabel: mislabelledDesign(doc) };
+}
+
 function keyNumbersCard(doc) {
   const k = keyNumbers(doc);
   const total = k.effects.length + k.cis.length + k.pvals.length + k.ns.length + k.reliab.length;
@@ -538,6 +608,7 @@ function render(doc) {
   const dims = dimensionScores(rep);
   const cv = crossVerify(doc);
   const overall = overallScore(rep, dims, cv);
+  const RV = rvvi(doc, rep, dims, cv, rvLevel());
   const state = { judgement: null };
   const [bandLabel, bandCls] = scoreBand(rep.pct);
   const numStats = (() => {
@@ -553,12 +624,27 @@ function render(doc) {
     doc.retracted ? h('div', { class: 'note bad' }, '⚠ This work is marked as RETRACTED in the record.') : null,
     h('p', { class: 'sub' }, 'A reporting-completeness and rigour appraisal, read from the study’s own text. It is a signal and a gap list — not a verdict on whether the findings are true, and not a guarantee of journal acceptance.'),
 
-    // Overall submission-readiness (weighted blend)
+    // RVVI headline (Gold-Standard Framework RV-1.0) with the three strictness levels
     h('div', { class: 'card valbanner' },
-      h('div', { class: 'readyscore' }, h('div', { class: 'readybig ' + overall.band[1] }, `${overall.score}%`), h('div', {}, h('div', { class: 'kicker' }, 'SUBMISSION-READINESS'), h('b', {}, overall.band[0]))),
-      h('div', { class: 'readybars' }, ...overall.parts.map(([name, val, wt]) => h('div', { class: 'readybar' },
-        h('div', { class: 'valdim-top' }, h('span', {}, `${name} `, h('span', { class: 'meta' }, `(${wt}% weight)`)), h('b', {}, `${val}%`)),
-        h('div', { class: 'valbar' }, h('i', { style: `width:${val}%` })))))),
+      h('div', { class: 'rhead' }, h('div', { class: 'kicker' }, 'VALIDITY INDEX · RV-1.0'),
+        h('div', { class: 'seg small rvseg', role: 'tablist', title: 'Strictness of the appraisal' },
+          ...Object.entries(RV_LEVELS).map(([k, l]) => h('button', { type: 'button', class: k === RV.levelKey ? 'on' : '', onclick: () => { try { localStorage.setItem('evd:rvLevel', k); } catch {} render(doc); } }, l.name)))),
+      h('p', { class: 'meta' }, RV.L.desc),
+      h('div', { class: 'readyscore' },
+        h('div', { class: 'readybig ' + RV.band[1] }, RV.retracted ? '—' : `${RV.Qadj}`),
+        h('div', {}, h('b', {}, RV.retracted ? 'Score withheld (retracted)' : RV.band[0]),
+          h('div', { class: 'meta' }, RV.provisional ? 'Provisional — abstract only. ' : '', `Quality (Q) out of 100, ${RV.L.name} level.`),
+          RV.badge ? h('span', { class: 'rvbadge ' + RV.badge.toLowerCase() }, (RV.badge === 'Gold' ? '🏅 ' : '🥈 ') + RV.badge + ' standard') : null)),
+      RV.gates.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Gates & caps applied:'),
+        ...RV.gates.map(g => h('div', { class: 'note ' + (g.cap === 0 ? 'bad' : g.note || g.provisional ? '' : 'bad') }, (g.cap === 0 ? '⛔ ' : g.note || g.provisional ? 'ℹ ' : '⚠ ') + g.text + (typeof g.cap === 'number' && g.cap > 0 ? ` (caps the score at ${g.cap}).` : '')))) : null,
+      RV.mislabel.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Possible mislabelled design:'), ...RV.mislabel.map(m => h('div', { class: 'note bad' }, '⚠ ' + m))) : null,
+      h('div', { class: 'readybars' }, ...RV.domains.map(d => h('div', { class: 'readybar' },
+        h('div', { class: 'valdim-top' }, h('span', {}, `${d.label} `, h('span', { class: 'meta' }, `(${d.wt}%)`)), h('b', {}, `${d.score}%`)),
+        h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` }))))),
+      h('div', { class: 'confstrip' }, h('span', { class: 'meta' }, 'Verification: '),
+        h('span', { class: 'chip ok' }, `${RV.confidence.verified} verified (quoted)`), h('span', { class: 'chip warn' }, `${RV.confidence.notFound} not found`),
+        h('span', { class: 'meta' }, `of ${RV.confidence.total} applicable items`)),
+      h('p', { class: 'meta' }, 'Aligned to the Research Validator Gold-Standard Framework (RV-1.0): design-specific, evidence-anchored, reporting kept separate from rigour, with gates that cap the score. A signal and a gap list — never a verdict on truth or journal acceptance.')),
 
     // Detailed classification
     classificationCard(doc),
