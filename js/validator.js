@@ -242,6 +242,22 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
   if (RV.mislabel.length) { push('p', 'Possible mislabelled design:'); for (const m of RV.mislabel) push('li', m); }
   push('p', `Verification: ${RV.confidence.verified} of ${RV.confidence.total} applicable items verified (quoted); ${RV.confidence.notFound} not found.`);
   push('sp');
+  // Validation proof — how the number was reached (derivation in words)
+  {
+    const raw = Math.round(RV.domains.reduce((a, d) => a + d.score * d.wt, 0) / 100);
+    const caps = RV.gates.filter(g => typeof g.cap === 'number' && g.cap > 0);
+    push('h2', 'Validation proof — how this number was reached');
+    push('p', 'The Validity Index is a fixed formula (RV-1.0 §23) applied to signals read from the paper; the AI commentary never touches it. Each domain earns its weight in full only at 100%; its contribution is score × weight.');
+    for (const d of RV.domains) push('li', `${d.label}: ${d.score}% × ${d.wt}% weight = ${(d.score * d.wt / 100).toFixed(1)} points`);
+    push('li', `Weighted mean (sum of points) = ${raw}/100`);
+    push('li', `${RV.L.name}-level factor ×${RV.L.factor} → ${RV.Q}`);
+    if (RV.retracted) push('li', 'Retracted — score withheld.');
+    else if (!caps.length) push('li', 'No score-capping gate applied → unchanged.');
+    else for (const g of caps) push('li', `Cap at ${g.cap}: ${g.text}`);
+    push('li', `Final Validity Index (Q) = ${RV.retracted ? '—' : RV.Qadj} → band “${RV.band[0]}” (fixed boundaries 40/60/70/80/90).`);
+    push('p', `Standard badge: ${RV.badge ? RV.badge + ' awarded' : 'none — not every Gold/Silver condition is met'}.`);
+    push('sp');
+  }
   const overall = overallScore(rep, dims, cv);
   push('p', `(Legacy submission-readiness blend: ${overall.score}%.)`);
   push('p', `Detected type: ${rep.guidelines.type}`); push('p', `Guidelines applied: ${rep.guidelines.lists.join(', ')}`); push('p', `Reporting completeness: ${rep.pct}% (${rep.present} of ${rep.total} items found)`); push('sp');
@@ -937,6 +953,105 @@ function reproCard(doc, RV) {
   return card;
 }
 
+// ---------- Validation proof (§23 derivation, made visible): why the number is placed where it is ----------
+function proofFlowSVG(steps) {
+  const n = steps.length, W = 1000, bw = 150, gap = (W - n * bw) / (n - 1);
+  const accent = vcol('--accent', '#e0563f'), mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
+  let x = 0; const parts = [];
+  steps.forEach((s, i) => {
+    const cx = x + bw / 2;
+    parts.push(`<rect x="${x.toFixed(1)}" y="20" width="${bw}" height="66" rx="10" fill="${accent}14" stroke="${accent}66"/>`);
+    parts.push(`<text x="${cx.toFixed(1)}" y="42" font-size="11" font-weight="600" text-anchor="middle" fill="${text}">${s[0]}</text>`);
+    if (s[1]) parts.push(`<text x="${cx.toFixed(1)}" y="63" font-size="15" font-weight="700" text-anchor="middle" fill="${accent}">${s[1]}</text>`);
+    if (s[2]) parts.push(`<text x="${cx.toFixed(1)}" y="79" font-size="8.5" text-anchor="middle" fill="${mut}">${s[2]}</text>`);
+    if (i < n - 1) { const ax = x + bw, axe = x + bw + gap; parts.push(`<line x1="${ax}" y1="53" x2="${(axe - 7).toFixed(1)}" y2="53" stroke="${mut}" stroke-width="1.5"/><polygon points="${(axe - 7).toFixed(1)},49 ${axe.toFixed(1)},53 ${(axe - 7).toFixed(1)},57" fill="${mut}"/>`); }
+    x += bw + gap;
+  });
+  return svgEl(`<svg viewBox="0 0 ${W} 96" width="100%" style="min-width:760px" role="img" aria-label="How the score is derived, step by step">${parts.join('')}</svg>`);
+}
+function contribBarSVG(domains, raw) {
+  const W = 1000, y = 16, bh = 30; let x = 0; const parts = [];
+  const mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
+  domains.forEach((d, i) => { const c = d.score * d.wt / 100; const w = c / 100 * W; const col = `hsl(${Math.round(8 + i * 42)},68%,52%)`;
+    if (w > 0.4) parts.push(`<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${bh}" fill="${col}" opacity="0.85"><title>${d.label}: ${d.score}% of ${d.wt}% weight = ${c.toFixed(1)} points</title></rect>`);
+    x += w; });
+  parts.push(`<rect x="${x.toFixed(1)}" y="${y}" width="${(W - x).toFixed(1)}" height="${bh}" fill="rgba(127,127,127,.13)"><title>Points not earned: ${(100 - raw)}</title></rect>`);
+  const mx = raw / 100 * W; parts.push(`<line x1="${mx.toFixed(1)}" y1="${y - 5}" x2="${mx.toFixed(1)}" y2="${y + bh + 5}" stroke="${text}" stroke-width="1.5"/>`);
+  parts.push(`<text x="${Math.min(mx, W - 4).toFixed(1)}" y="${y + bh + 19}" font-size="12" font-weight="700" text-anchor="${mx > W - 80 ? 'end' : 'start'}" fill="${text}">weighted Q = ${raw}/100</text>`);
+  [0, 25, 50, 75, 100].forEach(t => parts.push(`<text x="${(t / 100 * W).toFixed(1)}" y="${y - 3}" font-size="8" fill="${mut}" text-anchor="${t === 0 ? 'start' : t === 100 ? 'end' : 'middle'}">${t}</text>`));
+  return svgEl(`<svg viewBox="0 0 ${W} 72" width="100%" style="min-width:600px" role="img" aria-label="Each domain's weighted contribution, stacked to the Validity Index">${parts.join('')}</svg>`);
+}
+function bandScaleSVG(Qadj) {
+  const W = 1000, y = 20, bh = 26;
+  const bands = [[0, 40, 'Unreliable', '#e5484d'], [40, 60, 'Weak', '#e08a00'], [60, 70, 'Borderline', '#d9a400'], [70, 80, 'Acceptable', '#8b9440'], [80, 90, 'High confidence', '#3aa05a'], [90, 100, 'Exemplary', '#2ea043']];
+  const parts = bands.map(([a, b, lab, c]) => { const x = a / 100 * W, w = (b - a) / 100 * W; return `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${bh}" fill="${c}30" stroke="${c}77"/><text x="${(x + w / 2).toFixed(1)}" y="${y + bh / 2 + 3}" font-size="9" text-anchor="middle" fill="var(--text)">${lab}</text><text x="${x.toFixed(1)}" y="${y + bh + 12}" font-size="8" fill="var(--muted)">${a}</text>`; }).join('');
+  const text = vcol('--text', '#222'); let marker = '';
+  if (Number.isFinite(Qadj)) { const mx = Qadj / 100 * W; marker = `<polygon points="${(mx - 6).toFixed(1)},${y - 11} ${(mx + 6).toFixed(1)},${y - 11} ${mx.toFixed(1)},${y - 1}" fill="${text}"/><text x="${mx.toFixed(1)}" y="${y - 14}" font-size="13" font-weight="700" text-anchor="middle" fill="${text}">${Qadj}</text>`; }
+  return svgEl(`<svg viewBox="0 0 ${W} 74" width="100%" style="min-width:600px" role="img" aria-label="Where the final score lands on the band scale">${parts}<text x="${W}" y="${y + bh + 12}" font-size="8" fill="var(--muted)" text-anchor="end">100</text>${marker}</svg>`);
+}
+function proofCard(doc, rep, RV) {
+  const domains = RV.domains;
+  const raw = Math.round(domains.reduce((a, d) => a + d.score * d.wt, 0) / 100);
+  const afterFactor = RV.Q, factor = RV.L.factor;
+  const caps = RV.gates.filter(g => typeof g.cap === 'number' && g.cap > 0);
+  const sent = doc.sections.reduce((n, s) => n + s.sentences.length, 0);
+  const iv = domains[0].score, hard = RV.levelKey === 'hard';
+  const flow = proofFlowSVG([
+    ['Full text', `${sent.toLocaleString()}`, 'sentences read'],
+    ['8 domains', 'scored 0–100', 'design-specific'],
+    ['Weighted mean', `${raw}`, 'by §23.2 weights'],
+    ['Level factor', `×${factor}`, `${RV.L.name} → ${afterFactor}`],
+    ['Gates & caps', caps.length ? `${caps.length} cap${caps.length > 1 ? 's' : ''}` : 'none', caps.length ? `→ ${RV.retracted ? '—' : RV.Qadj}` : 'no change'],
+    ['Placement', RV.retracted ? '—' : `${RV.Qadj}`, RV.band[0]],
+  ]);
+  // Adjustment waterfall
+  const steps = [['Weighted mean of the 8 domains (§23.2)', `${raw}`]];
+  steps.push([`${RV.L.name}-level factor ×${factor}`, `${afterFactor}`]);
+  if (RV.retracted) steps.push(['Retracted — score withheld', '—']);
+  else if (!caps.length) steps.push(['No score-capping gate applied', 'unchanged']);
+  else { let run = afterFactor; for (const g of caps) { run = Math.min(run, g.cap); steps.push([`Cap at ${g.cap}: ${g.text}`, `${run}`]); } }
+  steps.push(['Final Validity Index (Q)', RV.retracted ? '—' : `${RV.Qadj}`]);
+  // Gold/Silver criteria
+  const crit = [
+    ['Not retracted', !RV.retracted],
+    ['No score-capping gate fired', !RV.gates.some(g => typeof g.cap === 'number' && g.cap >= 0)],
+    [`Q ≥ ${RV.L.gold} for Gold (≥ ${RV.L.silver} for Silver) — now ${RV.retracted ? '—' : RV.Qadj}`, RV.Qadj != null && RV.Qadj >= RV.L.silver],
+    [`Design & internal validity ≥ ${hard ? 80 : 70}% — now ${iv}%`, iv >= (hard ? 80 : 70)],
+    [`Reporting completeness ≥ ${hard ? 90 : 80}% — now ${rep.pct}%`, rep.pct >= (hard ? 90 : 80)],
+  ];
+  return h('div', { class: 'card proofcard' },
+    h('h3', {}, 'Validation proof — how this number was reached'),
+    h('p', { class: 'meta' }, 'The Validity Index is not a black box or an AI opinion. It is a fixed, published formula (Framework RV-1.0 §23) applied to signals read from this paper’s own text, so the same text always produces the same number — see the reproducibility certificate below. Here is the whole derivation, step by step, and exactly why the score lands in its band.'),
+
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '1 · The pipeline'),
+      h('div', { class: 'proofscroll' }, flow),
+      h('p', { class: 'meta' }, 'Deterministic throughout. The AI section briefs further down are commentary only — they never touch this score.')),
+
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '2 · Why that weighted mean — each domain’s contribution'),
+      h('div', { class: 'proofscroll' }, contribBarSVG(domains, raw)),
+      h('p', { class: 'meta' }, 'Each domain earns its weight in full only at 100%. Its contribution is score × weight. The segments add up to the weighted mean — the honest reason the number is what it is. Hover a segment for its points.'),
+      h('table', { class: 'stattable proofcontrib' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Domain'), h('th', {}, 'Weight'), h('th', {}, 'Score'), h('th', {}, 'Points (score × weight)'))),
+        h('tbody', {}, ...domains.map(d => h('tr', {},
+          h('td', {}, d.label), h('td', {}, d.wt + '%'), h('td', {}, d.score + '%'), h('td', {}, h('b', {}, (d.score * d.wt / 100).toFixed(1))))),
+          h('tr', { class: 'proofsum' }, h('td', { colspan: '3' }, h('b', {}, 'Weighted mean (sum of points)')), h('td', {}, h('b', {}, `${raw} / 100`)))))),
+
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '3 · The adjustments, in order'),
+      h('ul', { class: 'proofwf' }, ...steps.map((s, i) => h('li', { class: i === steps.length - 1 ? 'final' : '' },
+        h('span', {}, s[0]), h('b', {}, s[1]))))),
+
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '4 · Why it is placed there — the band scale'),
+      h('div', { class: 'proofscroll' }, bandScaleSVG(RV.retracted ? NaN : RV.Qadj)),
+      h('p', { class: 'meta' }, RV.retracted ? 'Score withheld — the work is marked retracted.' : `A final Q of ${RV.Qadj} falls in the “${RV.band[0]}” band. The band boundaries (40 / 60 / 70 / 80 / 90) are fixed by the framework, not by this paper.`)),
+
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '5 · Gold / Silver standard — the test'),
+      h('ul', { class: 'proofcrit' }, ...crit.map(([lab, ok]) => h('li', { class: ok ? 'met' : 'unmet' },
+        h('span', { class: 'proofmark' }, ok ? '✓' : '✗'), ' ', lab))),
+      h('p', { class: 'meta' }, RV.badge ? `All Gold conditions, or the Silver threshold, are met → ${RV.badge} standard awarded.` : 'Not every condition is met, so no standard badge is awarded. The crosses above show exactly which ones to close.')),
+
+    h('p', { class: 'meta' }, 'Every signal above is matched in the paper’s own words and shown in the checklists further down. This proof is a derivation of reporting and rigour — not a verdict on whether the findings are true.'));
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -980,6 +1095,9 @@ function render(doc) {
         h('span', { class: 'chip ok' }, `${RV.confidence.verified} verified (quoted)`), h('span', { class: 'chip warn' }, `${RV.confidence.notFound} not found`),
         h('span', { class: 'meta' }, `of ${RV.confidence.total} applicable items`)),
       h('p', { class: 'meta' }, 'Aligned to the Research Validator Gold-Standard Framework (RV-1.0): design-specific, evidence-anchored, reporting kept separate from rigour, with gates that cap the score. A signal and a gap list — never a verdict on truth or journal acceptance.')),
+
+    // Validation proof — how the headline number was reached (diagram + derivation)
+    proofCard(doc, rep, RV),
 
     // Detailed classification
     classificationCard(doc),

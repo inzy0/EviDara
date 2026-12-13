@@ -2167,3 +2167,24 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 /* Validator visuals */
 .visgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; margin-top: 6px; }
 .visgrid svg, .card > div > svg { background: var(--surface); border-radius: 10px; padding: 6px; }
+/* Validation proof */
+.proofcard .proofblock { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border, rgba(127,127,127,.28)); }
+.proofcard .proofblock:first-of-type { border-top: 0; }
+.prooflabel { font-weight: 800; font-size: 13px; letter-spacing: .02em; margin-bottom: 8px; color: var(--accent); }
+.proofscroll { overflow-x: auto; background: var(--surface); border-radius: 10px; padding: 8px; }
+.proofscroll svg { display: block; background: none; padding: 0; }
+.proofcontrib { margin-top: 10px; }
+.proofcontrib td:nth-child(n+2), .proofcontrib th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.proofcontrib .proofsum td { border-top: 2px solid var(--border, rgba(127,127,127,.4)); }
+.proofwf { list-style: none; margin: 4px 0 0; padding: 0; }
+.proofwf li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 12px; border-left: 3px solid rgba(127,127,127,.3); margin-bottom: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+.proofwf li b { font-variant-numeric: tabular-nums; font-size: 15px; }
+.proofwf li.final { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.proofwf li.final b { color: var(--accent); }
+.proofcrit { list-style: none; margin: 4px 0 0; padding: 0; }
+.proofcrit li { padding: 5px 0; display: flex; align-items: baseline; gap: 8px; }
+.proofmark { font-weight: 800; width: 16px; display: inline-block; text-align: center; }
+.proofcrit li.met .proofmark { color: var(--ok, #2ea043); }
+.proofcrit li.unmet { color: var(--muted); }
+.proofcrit li.unmet .proofmark { color: var(--bad, #e5484d); }
+@media print { .proofscroll { overflow: visible; } }
