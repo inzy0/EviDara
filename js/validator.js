@@ -647,6 +647,52 @@ function rvvi(doc, rep, dims, cv, levelKey) {
   return { L, levelKey, Q, Qadj: retracted ? null : Qadj, domains, gates, band, badge, provisional, confidence, retracted, mislabel: mislabelledDesign(doc) };
 }
 
+// ---------- Validation visuals (§33): domain radar, reporting heat map, risk-of-bias traffic lights, forest ----------
+const svgEl = html => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
+const vcol = (n, f) => { const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || f; };
+function radarSVG(domains) {
+  const n = domains.length, cx = 170, cy = 165, R = 120;
+  const accent = vcol('--accent', '#e0563f'), mut = vcol('--muted', '#888');
+  const pt = (i, r) => { const a = -Math.PI / 2 + i / n * 2 * Math.PI; return [(cx + Math.cos(a) * r).toFixed(1), (cy + Math.sin(a) * r).toFixed(1)]; };
+  const rings = [25, 50, 75, 100].map(v => `<polygon points="${domains.map((_, i) => pt(i, R * v / 100).join(',')).join(' ')}" fill="none" stroke="rgba(127,127,127,.22)"/>`).join('');
+  const spokes = domains.map((_, i) => { const [x, y] = pt(i, R); return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="rgba(127,127,127,.18)"/>`; }).join('');
+  const poly = `<polygon points="${domains.map((d, i) => pt(i, R * d.score / 100).join(',')).join(' ')}" fill="${accent}33" stroke="${accent}" stroke-width="2"/>`;
+  const dots = domains.map((d, i) => { const [x, y] = pt(i, R * d.score / 100); return `<circle cx="${x}" cy="${y}" r="3" fill="${accent}"/>`; }).join('');
+  const labels = domains.map((d, i) => { const [x, y] = pt(i, R + 18); const w = d.label.split(/[ &]/)[0]; return `<text x="${x}" y="${y}" font-size="10" text-anchor="middle" dominant-baseline="middle" fill="${mut}">${w} ${d.score}</text>`; }).join('');
+  return svgEl(`<svg viewBox="0 0 340 330" width="100%" style="max-width:360px;display:block;margin:auto" role="img" aria-label="Domain radar">${rings}${spokes}${poly}${dots}${labels}</svg>`);
+}
+function heatmapSVG(rep) {
+  const items = rep.items.filter(i => i.applicable); const cols = 4, cell = 80, gap = 6, rows = Math.ceil(items.length / cols);
+  const ok = vcol('--ok', '#2ea043'), bad = vcol('--bad', '#e5484d'), amber = '#d9a400';
+  const W = cols * (cell + gap), H = rows * 46;
+  const cells = items.map((it, k) => { const x = (k % cols) * (cell + gap), y = Math.floor(k / cols) * 46; const c = it.present ? (it.evidence ? ok : amber) : bad;
+    return `<g><rect x="${x}" y="${y}" width="${cell}" height="40" rx="6" fill="${c}22" stroke="${c}"/><text x="${x + cell / 2}" y="${y + 17}" font-size="9" text-anchor="middle" fill="var(--text)">${it.label.split(' ').slice(0, 2).join(' ')}</text><text x="${x + cell / 2}" y="${y + 30}" font-size="8" text-anchor="middle" fill="${c}">${it.present ? (it.evidence ? 'found' : 'partial') : 'missing'}</text></g>`; }).join('');
+  return svgEl(`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Reporting heat map">${cells}</svg>`);
+}
+function trafficSVG(rep) {
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  const DOM = [['Randomisation', 'random'], ['Blinding', 'blind'], ['Participant flow', 'flow'], ['Primary outcome', 'primary'], ['Sample size', 'ssize'], ['Selective reporting', 'reg']];
+  const ok = vcol('--ok', '#2ea043'), bad = vcol('--bad', '#e5484d'); const rows = DOM.filter(([, id]) => byId[id] && byId[id].applicable);
+  if (!rows.length) return null;
+  const H = rows.length * 30 + 10;
+  const g = rows.map(([label, id], i) => { const it = byId[id]; const c = it.present ? ok : bad; const y = 10 + i * 30; return `<circle cx="16" cy="${y}" r="9" fill="${c}"/><text x="34" y="${y + 4}" font-size="12" fill="var(--text)">${label}</text><text x="250" y="${y + 4}" font-size="11" fill="${c}">${it.present ? 'low concern' : 'not reported'}</text>`; }).join('');
+  return svgEl(`<svg viewBox="0 0 340 ${H}" width="100%" style="max-width:360px" role="img" aria-label="Risk-of-bias traffic lights">${g}</svg>`);
+}
+function visualsCard(doc, rep, RV) {
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Validation visuals'),
+    h('p', { class: 'meta' }, 'A visual summary — the quality domains as a radar, the reporting items as a heat map, and the bias-relevant items as traffic lights. Rendered from the same scored data.'),
+    h('div', { class: 'visgrid' },
+      h('div', {}, h('div', { class: 'meta' }, 'Quality domain radar'), radarSVG(RV.domains)),
+      h('div', {}, h('div', { class: 'meta' }, 'Reporting heat map'), heatmapSVG(rep))),
+    (() => { const tr = trafficSVG(rep); return tr ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Risk-of-bias relevant items'), tr) : null; })());
+  // Recomputed forest plot, if effect+CI pairs are present (appended async to keep render fast).
+  const rows = [];
+  for (const m of doc.fullText.matchAll(/\b(?:OR|HR|RR|odds ratio|hazard ratio|risk ratio|relative risk|mean difference|\bMD\b)\b[^.\d-]{0,8}(-?\d+(?:\.\d+)?)\s*\(?\s*95\s*%?\s*(?:CI|confidence interval)[^\d-]{0,6}(-?\d+(?:\.\d+)?)\s*(?:to|–|-)\s*(-?\d+(?:\.\d+)?)/gi)) { const est = +m[1], lo = +m[2], hi = +m[3]; if ([est, lo, hi].every(Number.isFinite) && lo <= hi) rows.push({ label: 'Effect ' + (rows.length + 1), est, lo, hi }); }
+  if (rows.length) { const log = rows.some(r => r.est > 0 && r.lo > 0 && /ratio|OR|HR|RR/i.test(doc.fullText));
+    import('./statviz.js').then(V => { try { const c = V.forestPlot(rows.slice(0, 12), { log, measure: 'Reported effect', nullValue: log ? 1 : 0, title: 'Reported effects (as published)' }); card.append(h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Reported effects'), c, h('p', { class: 'meta' }, 'Each effect exactly as the paper reports it; measures may differ, compare like with like.'))); } catch {} }).catch(() => {}); }
+  return card;
+}
+
 function keyNumbersCard(doc) {
   const k = keyNumbers(doc);
   const total = k.effects.length + k.cis.length + k.pvals.length + k.ns.length + k.reliab.length;
@@ -702,6 +748,9 @@ function render(doc) {
 
     // Detailed classification
     classificationCard(doc),
+
+    // Validation visuals (radar, heat map, traffic lights, forest)
+    visualsCard(doc, rep, RV),
 
     // Summary row
     h('div', { class: 'valtop' },
