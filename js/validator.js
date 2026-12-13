@@ -230,9 +230,11 @@ function crossVerify(doc) {
   return { effs: [...new Set(effs)].slice(0, 12), ns, consistency, claims, refs };
 }
 
-function reportBlocks(doc, rep, dims, cv, judgement) {
+function reportBlocks(doc, rep, dims, cv, judgement, cert) {
   const B = []; const push = (t, text) => B.push({ t, text });
-  push('h1', 'Evidara validation report'); push('p', doc.title); push('sp');
+  push('h1', 'Evidara validation report'); push('p', doc.title);
+  if (cert) push('p', `Reproducibility certificate — fingerprint ${cert.fp}… · rubric ${cert.rubric} · evidence snapshot ${cert.snapshot} · score by deterministic code (AI excluded). The same text always yields this score.`);
+  push('sp');
   const RV = rvvi(doc, rep, dims, cv, rvLevel());
   push('p', `Validity Index (RV-1.0, ${RV.L.name} level): ${RV.retracted ? 'withheld (retracted)' : 'Q = ' + RV.Qadj + '/100 — ' + RV.band[0]}${RV.badge ? ` · ${RV.badge} standard` : ''}${RV.provisional ? ' · provisional (abstract only)' : ''}.`);
   for (const d of RV.domains) push('li', `${d.label} (${d.wt}% weight): ${d.score}%`);
@@ -900,6 +902,41 @@ function keyNumbersCard(doc) {
     group('Effect estimates', k.effects), group('Confidence intervals', k.cis), group('p-values', k.pvals), group('Sample sizes', k.ns), group('Reliability / validity (alpha, KMO, ICC, kappa, r)', k.reliab));
 }
 
+// ---------- Determinism & fingerprint (§21) ----------
+const RUBRIC_VERSION = 'RV-1.0';
+const SNAPSHOT_ID = '2026-12-13'; // date the guideline item lists, RoB mappings, gates and checks were last fixed
+async function sha256Hex(str) { try { const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)); return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch { return ''; } }
+const paperIdentity = doc => ((doc.title || '').toLowerCase().replace(/\W+/g, ' ').trim().slice(0, 80)) || 'untitled';
+function reproCard(doc, RV) {
+  const card = h('div', { class: 'card' });
+  const certBox = h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Computing the paper fingerprint…');
+  const histBox = h('div', {});
+  const row = (k, v) => h('tr', {}, h('td', {}, h('b', {}, k)), h('td', {}, String(v)));
+  card.replaceChildren(h('h3', {}, 'Reproducibility certificate'),
+    h('p', { class: 'meta' }, 'The Validity Index is computed by deterministic code from the study’s own text — the same text always gives the same score, for anyone. The AI commentary (section briefs, two-engine judgement, Talk) is separate, labelled, and never changes the score.'),
+    certBox, histBox);
+  (async () => {
+    const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim());
+    if (!fp) { certBox.replaceChildren(h('span', { class: 'meta warn' }, 'Fingerprint unavailable in this browser (needs a secure context).')); return; }
+    const short = fp.slice(0, 16);
+    doc._cert = { fp: short, rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID, q: RV.retracted ? null : RV.Qadj, level: RV.L.name };
+    certBox.replaceChildren(h('table', { class: 'stattable' }, h('tbody', {},
+      row('Paper fingerprint (SHA-256)', short + '…'), row('Rubric version', RUBRIC_VERSION), row('Evidence snapshot', SNAPSHOT_ID),
+      row('Scoring method', 'Deterministic code (AI excluded from the score)'), row('Strictness level', RV.L.name),
+      row('Validity Index (Q)', RV.retracted ? 'withheld (retracted)' : RV.Qadj))));
+    // Change log — compare with the last check of the same paper on this device.
+    const identity = paperIdentity(doc); let H = {}; try { H = JSON.parse(localStorage.getItem('evd:rvhist') || '{}'); } catch {}
+    const arr = Array.isArray(H[identity]) ? H[identity] : []; const last = arr[arr.length - 1]; const today = new Date().toISOString().slice(0, 10);
+    if (last && last.fp !== fp) histBox.replaceChildren(h('div', { class: 'note' }, `⚠ The text changed since the last check (${last.at}). Score moved ${last.q == null ? 'withheld' : last.q} → ${RV.retracted ? 'withheld' : RV.Qadj}.`));
+    else if (last && last.fp === fp) histBox.replaceChildren(h('div', { class: 'meta' }, `Unchanged since ${last.at} — identical fingerprint, identical score.`));
+    if (!last || last.fp !== fp || last.at !== today) { arr.push({ fp, q: RV.retracted ? null : RV.Qadj, level: RV.levelKey, at: today }); H[identity] = arr.slice(-12); try { localStorage.setItem('evd:rvhist', JSON.stringify(H)); } catch {} }
+    if (arr.length > 1) histBox.append(h('details', { class: 'gitem', style: 'margin-top:8px' }, h('summary', {}, h('b', {}, `Score history (${arr.length})`)),
+      h('ul', { class: 'gaplist' }, ...arr.slice().reverse().map(e => h('li', {}, `${e.at}: Q ${e.q == null ? 'withheld' : e.q} · ${(RV_LEVELS[e.level] || {}).name || e.level} level · ${e.fp.slice(0, 10)}…`)))));
+    histBox.append(h('p', { class: 'meta' }, 'History is kept on this device. A true cross-user cache (same report for everyone, stored under the fingerprint) needs the shared backend — a later step.'));
+  })();
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1048,9 +1085,12 @@ function render(doc) {
     // Talk to the validator
     talkCard(doc, rep),
 
+    // Reproducibility certificate & change log (determinism §21)
+    reproCard(doc, RV),
+
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim()); const cert = { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID }; downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement, cert)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
       h('button', { class: 'btn ghost small', type: 'button', title: 'Open your browser’s print dialog and choose “Save as PDF”', onclick: () => {
         const opened = [...document.querySelectorAll('#view details:not([open])')]; opened.forEach(d => d.open = true);
         const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
