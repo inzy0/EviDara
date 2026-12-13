@@ -289,6 +289,21 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
   const robT = ROB_TOOLS[rep.guidelines.type];
   if (robT) { push('h2', `Risk of bias (${robT.name}, heuristic)`); push('p', 'A first-pass domain rating inferred from the methods; not a substitute for a trained assessor.'); push('sp'); }
   if (isSports(doc)) { const scv = sportsContext(doc); push('h2', `Sports context vector (${scv.score}% of dimensions reported)`); for (const r of scv.rows) push('li', `${r.reported ? 'Reported' : 'Not reported'} — ${r.name}`); push('sp'); }
+  // Expert-review panel simulation (§25.2)
+  {
+    const P = expertPanel(doc, rep, dims, cv, RV);
+    push('h2', 'Expert-review panel (simulated)');
+    push('p', `Modal recommendation “${P.modal[0]}” · ${P.agreement}% agreement across ${P.reviewers.length} role reviewers · ${P.spread}/4 recommendation levels used. A heuristic simulation, not real experts or an editorial decision.`);
+    for (const r of P.reviewers) {
+      push('p', `${r.role} — ${r.rec[0]} (Q ${r.score}, confidence ${r.conf}). ${r.summary}`);
+      for (const m of r.major) push('li', `Major: ${m}`);
+      for (const m of r.minor) push('li', `Minor: ${m}`);
+      for (const q of r.questions) push('li', `Q to authors: ${q}`);
+    }
+    push('p', 'Red team:'); for (const x of P.redTeam) push('li', x);
+    push('li', `Single change most likely to flip the verdict: ${P.flip}.`);
+    push('sp');
+  }
   const missing = rep.items.filter(i => i.applicable && !i.present);
   if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
   // Where to improve · pending tasks (prioritised)
@@ -956,18 +971,18 @@ function reproCard(doc, RV) {
 // ---------- Validation proof (§23 derivation, made visible): why the number is placed where it is ----------
 function proofFlowSVG(steps) {
   const n = steps.length, W = 1000, bw = 150, gap = (W - n * bw) / (n - 1);
-  const accent = vcol('--accent', '#e0563f'), mut = vcol('--muted', '#888'), text = vcol('--text', '#222');
+  const accent = vcol('--accent', '#e0563f'), text = vcol('--text', '#222');
   let x = 0; const parts = [];
   steps.forEach((s, i) => {
     const cx = x + bw / 2;
-    parts.push(`<rect x="${x.toFixed(1)}" y="20" width="${bw}" height="66" rx="10" fill="${accent}14" stroke="${accent}66"/>`);
-    parts.push(`<text x="${cx.toFixed(1)}" y="42" font-size="11" font-weight="600" text-anchor="middle" fill="${text}">${s[0]}</text>`);
-    if (s[1]) parts.push(`<text x="${cx.toFixed(1)}" y="63" font-size="15" font-weight="700" text-anchor="middle" fill="${accent}">${s[1]}</text>`);
-    if (s[2]) parts.push(`<text x="${cx.toFixed(1)}" y="79" font-size="8.5" text-anchor="middle" fill="${mut}">${s[2]}</text>`);
-    if (i < n - 1) { const ax = x + bw, axe = x + bw + gap; parts.push(`<line x1="${ax}" y1="53" x2="${(axe - 7).toFixed(1)}" y2="53" stroke="${mut}" stroke-width="1.5"/><polygon points="${(axe - 7).toFixed(1)},49 ${axe.toFixed(1)},53 ${(axe - 7).toFixed(1)},57" fill="${mut}"/>`); }
+    parts.push(`<rect x="${x.toFixed(1)}" y="18" width="${bw}" height="70" rx="11" fill="${accent}26" stroke="${accent}" stroke-opacity="0.75"/>`);
+    parts.push(`<text x="${cx.toFixed(1)}" y="40" font-size="11.5" font-weight="700" text-anchor="middle" fill="${text}">${s[0]}</text>`);
+    if (s[1]) parts.push(`<text x="${cx.toFixed(1)}" y="62" font-size="16" font-weight="800" text-anchor="middle" fill="${accent}">${s[1]}</text>`);
+    if (s[2]) parts.push(`<text x="${cx.toFixed(1)}" y="79" font-size="9" text-anchor="middle" fill="${text}" fill-opacity="0.82">${s[2]}</text>`);
+    if (i < n - 1) { const ax = x + bw, axe = x + bw + gap; parts.push(`<line x1="${ax}" y1="53" x2="${(axe - 7).toFixed(1)}" y2="53" stroke="${accent}" stroke-opacity="0.65" stroke-width="2"/><polygon points="${(axe - 8).toFixed(1)},48 ${axe.toFixed(1)},53 ${(axe - 8).toFixed(1)},58" fill="${accent}" fill-opacity="0.8"/>`); }
     x += bw + gap;
   });
-  return svgEl(`<svg viewBox="0 0 ${W} 96" width="100%" style="min-width:760px" role="img" aria-label="How the score is derived, step by step">${parts.join('')}</svg>`);
+  return svgEl(`<svg viewBox="0 0 ${W} 96" width="100%" style="min-width:820px" role="img" aria-label="How the score is derived, step by step">${parts.join('')}</svg>`);
 }
 function contribBarSVG(domains, raw) {
   const W = 1000, y = 16, bh = 30; let x = 0; const parts = [];
@@ -1019,8 +1034,11 @@ function proofCard(doc, rep, RV) {
     [`Design & internal validity ≥ ${hard ? 80 : 70}% — now ${iv}%`, iv >= (hard ? 80 : 70)],
     [`Reporting completeness ≥ ${hard ? 90 : 80}% — now ${rep.pct}%`, rep.pct >= (hard ? 90 : 80)],
   ];
-  return h('div', { class: 'card proofcard' },
-    h('h3', {}, 'Validation proof — how this number was reached'),
+  return h('details', { class: 'card proofcard', open: true },
+    h('summary', { class: 'proofsummary' },
+      h('div', {}, h('h3', {}, 'Validation proof — how this number was reached'),
+        h('div', { class: 'meta' }, `Final Q ${RV.retracted ? '—' : RV.Qadj}/100 · ${RV.band[0]} · ${RV.L.name} level · click to show / hide the full derivation`)),
+      h('span', { class: 'proofchev' }, '⌄')),
     h('p', { class: 'meta' }, 'The Validity Index is not a black box or an AI opinion. It is a fixed, published formula (Framework RV-1.0 §23) applied to signals read from this paper’s own text, so the same text always produces the same number — see the reproducibility certificate below. Here is the whole derivation, step by step, and exactly why the score lands in its band.'),
 
     h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '1 · The pipeline'),
@@ -1050,6 +1068,138 @@ function proofCard(doc, rep, RV) {
       h('p', { class: 'meta' }, RV.badge ? `All Gold conditions, or the Silver threshold, are met → ${RV.badge} standard awarded.` : 'Not every condition is met, so no standard badge is awarded. The crosses above show exactly which ones to close.')),
 
     h('p', { class: 'meta' }, 'Every signal above is matched in the paper’s own words and shown in the checklists further down. This proof is a derivation of reporting and rigour — not a verdict on whether the findings are true.'));
+}
+
+// ---------- Expert-review simulation (§25.2): role-based heuristic reviewers, disagreement panel, red team ----------
+const REC = s => s >= 85 ? ['Accept', 'ok'] : s >= 70 ? ['Minor revision', 'ok'] : s >= 50 ? ['Major revision', 'warn'] : ['Reject-equivalent', 'bad'];
+const CONF = n => n >= 4 ? 'High' : n >= 2 ? 'Moderate' : 'Low';
+function expertPanel(doc, rep, dims, cv, RV) {
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  const applic = id => byId[id] && byId[id].applicable;
+  const has = id => applic(id) && byId[id].present;
+  const miss = id => applic(id) && !byId[id].present;
+  const dim = name => { const d = dims.find(x => x.name === name); return d && d.score != null ? d.score : rep.pct; };
+  const evN = ids => ids.filter(id => has(id) && byId[id].evidence).length;
+  const NA = numericalAudit(doc);
+  const numFail = NA.checks.filter(c => !c.ok).length + NA.cip.filter(c => !c.ok).length + NA.grim.length;
+  const overclaim = cv.claims.length, inconsist = cv.consistency.filter(c => c.tone === 'warn').length;
+  const nb = noveltyBrief(doc);
+  const t = doc.fullText;
+  const human = /\b(patients|participants|subjects|adults|children|volunteers|women|men)\b/i.test(t) && !/\b(in vitro|animal|murine|\bmice\b|\brat(s)?\b)\b/i.test(t);
+  const type = rep.guidelines.type;
+  const isRCT = /randomi/i.test(type) || /\bRCT\b/i.test(t);
+  const patientImportant = /\b(mortality|survival|death|quality of life|\bQoL\b|disability|pain|function(al)?|readmission|adverse event|patient-reported|symptom|return to (work|play|sport))\b/i.test(t);
+  const R = [];
+  const push = (role, icon, score, anchored, summary, major, minor, questions) =>
+    R.push({ role, icon, score: Math.round(Math.max(0, Math.min(100, score))), rec: REC(Math.round(Math.max(0, Math.min(100, score)))), conf: CONF(anchored), summary, major: major.filter(Boolean), minor: minor.filter(Boolean), questions: questions.filter(Boolean) });
+
+  // 1 · Handling editor
+  push('Handling editor', '🧑‍⚖️', RV.retracted ? 0 : RV.Qadj, RV.confidence.verified,
+    RV.retracted ? 'The record is retracted — it cannot proceed.' : `Reads as a “${RV.band[0].toLowerCase()}” submission for ${type}. ${RV.gates.some(g => g.cap > 0) ? 'Score-capping issues must be resolved before a decision.' : 'No blocking gate; see the panel below for where to focus.'}`,
+    [RV.retracted && 'Retracted record — reject-equivalent.', ...RV.gates.filter(g => typeof g.cap === 'number' && g.cap > 0).map(g => g.text), ...RV.mislabel],
+    [overclaim ? 'Title/abstract wording may overstate the primary result.' : null, inconsist ? 'Internal inconsistencies between sections need reconciling.' : null],
+    ['Confirm ethics approval, prospective registration and competing interests before resubmission.']);
+  // 2 · Clinical / domain expert
+  push('Clinical / domain expert', '🩺', ([byId.primary, byId.effect, byId.ci, byId.limits].filter(i => i && i.applicable && i.present).length / 4) * 100, evN(['primary', 'effect', 'ci', 'limits']),
+    `${has('primary') ? 'A primary outcome is stated' : 'No clear primary outcome is stated'}; ${patientImportant ? 'the outcomes are clinically meaningful' : 'the clinical importance of the outcomes is unclear'}.`,
+    [miss('primary') && 'No clearly defined primary clinical outcome.', !patientImportant && 'Outcomes may be surrogate rather than patient-important.'],
+    [miss('effect') && 'Effect size for the main comparison not clearly reported.', miss('limits') && 'Clinical limitations/generalisability not discussed.'],
+    ['How do these results change management for the target patient group?']);
+  // 3 · Methodologist
+  push('Methodologist', '🔬', dim('Internal validity'), evN(['random', 'blind', 'flow', 'primary', 'ssize']),
+    `Design read as ${type}. Internal-validity signals ${dim('Internal validity') >= 70 ? 'are largely present' : 'have gaps'}.`,
+    [isRCT && miss('random') && 'RCT claimed but randomisation/allocation concealment not described.', isRCT && miss('blind') && 'Blinding/masking not described for an interventional trial.', ...RV.mislabel],
+    [miss('flow') && 'Participant flow / attrition not reported (CONSORT/PRISMA diagram).', miss('ssize') && 'No a-priori sample-size justification.'],
+    ['Which biases are most likely given the design, and how were they mitigated?']);
+  // 4 · Statistician
+  push('Statistician', '📊', Math.max(0, (RV.domains.find(d => d.label.startsWith('Statistical')) || { score: 60 }).score - numFail * 12), evN(['ci', 'pval', 'effect', 'ssize']),
+    `${numFail ? `${numFail} reported statistic(s) did not reconcile on recomputation.` : 'Reported test statistics reconcile on recomputation.'} ${has('ci') ? 'Intervals are reported.' : 'Confidence intervals are missing.'}`,
+    [numFail ? 'Numerical inconsistencies in reported statistics (see numerical audit).' : null, miss('ci') && 'No confidence intervals for the main estimate.'],
+    [miss('ssize') && 'No power/sample-size calculation to interpret a null result.', miss('pval') && 'Exact p-values not reported.', NA.frag && NA.frag.startSig && NA.frag.index != null && NA.frag.index < 5 ? `Main binary result is fragile (index ≈ ${NA.frag.index}).` : null],
+    ['Were multiplicity, missing data and model assumptions handled, and can the analysis code be shared?']);
+  // 5 · Ethics & integrity officer
+  push('Ethics & integrity officer', '⚖️', RV.retracted ? 0 : ([has('ethics') || !human, has('consent') || !human, has('coi'), has('reg') || !applic('reg')].filter(Boolean).length / 4) * 100, evN(['ethics', 'consent', 'coi', 'reg']),
+    RV.retracted ? 'Retracted — an integrity concern is already on record.' : `${human && miss('ethics') ? 'No ethics-approval statement for human research.' : 'Ethics/consent signals present or not applicable.'}`,
+    [RV.retracted && 'This work is retracted.', human && miss('ethics') && 'Human research without an ethics-approval statement.', human && miss('consent') && 'Informed consent not stated.'],
+    [miss('coi') && 'Conflicts of interest not declared.', applic('reg') && miss('reg') && 'Trial/review not registered.'],
+    ['Please supply the approval reference, consent statement and full COI/funding disclosure.']);
+  // 6 · Reporting-guideline editor
+  push('Reporting-guideline editor', '📋', rep.pct, evN(['guideline', 'primary', 'flow', 'ci']),
+    `${rep.pct}% of the expected ${rep.guidelines.lists.join('/')} reporting items were located in the text (${rep.present}/${rep.total}).`,
+    [rep.pct < 60 && 'Reporting completeness is below what the applicable guideline expects.', miss('guideline') && 'No reporting guideline (CONSORT/STROBE/PRISMA…) is named.'],
+    rep.items.filter(i => i.applicable && !i.present).slice(0, 3).map(i => `${i.label} not located.`),
+    ['Please complete the guideline checklist with the page/line for each item.']);
+  // 7 · Patient & public reviewer
+  push('Patient & public reviewer', '👥', (patientImportant ? 70 : 40) + (has('limits') ? 15 : 0) + (/\b(plain language|lay summary|patient and public involvement|\bPPI\b|GRIPP)/i.test(t) ? 15 : 0), evN(['primary', 'limits']),
+    `${patientImportant ? 'Outcomes include things patients care about.' : 'It is hard to see the benefit that matters to patients.'} ${/\b(plain language|lay summary|patient and public involvement|\bPPI\b)/i.test(t) ? 'Public involvement is mentioned.' : 'No patient/public involvement is described.'}`,
+    [!patientImportant && 'Only surrogate/biomarker outcomes — the patient benefit is unclear.'],
+    [!/\b(plain language|lay summary|patient and public involvement|\bPPI\b|GRIPP)/i.test(t) && 'No patient/public involvement (GRIPP2) reported.', !/\b(harm|side effect|adverse)/i.test(t) && 'Harms/side-effects not clearly described for patients.'],
+    ['What does this mean for someone living with the condition, in plain terms?']);
+  // 8 · Evidence-synthesis & reference reviewer
+  const refN = cv.refs || 0;
+  push('Evidence-synthesis & reference reviewer', '🔗', Math.min(100, (refN >= 20 ? 70 : refN >= 10 ? 55 : refN ? 40 : 20) + (nb.aim ? 10 : 0) + (nb.novelty.length ? 20 : 0)), (refN ? 2 : 0) + (nb.novelty.length ? 2 : 0),
+    `${refN} reference(s) detected. ${nb.novelty.length ? 'A novelty/contribution claim is made.' : 'The contribution over prior work is not clearly stated.'}`,
+    [!refN && 'No reference list detected to situate the work.', !nb.aim && 'No explicit aim/research question stated.'],
+    [!nb.novelty.length && 'Contribution beyond existing literature not articulated.', 'Reference existence and support were not deep-verified (resolve DOIs in References).'],
+    ['How does this add to the most recent systematic review on the question?']);
+  // 9 · Sports & S&C expert (conditional)
+  if (isSports(doc)) { const scv = sportsContext(doc); push('Sports & S&C expert', '🏃', scv.score, Math.round(scv.rows.filter(r => r.reported).length / 2),
+    `Sports/rehab study: ${scv.rows.filter(r => r.reported).length}/${scv.rows.length} Sports Context Vector dimensions reported.`,
+    [scv.score < 50 && 'Key sport context (level, sport, load, season phase) is largely unreported.'],
+    scv.rows.filter(r => !r.reported).slice(0, 3).map(r => `${r.name} not reported.`),
+    ['For which athlete population (sport, level, sex, age) does this transfer?']); }
+
+  const counts = {}; R.forEach(r => counts[r.rec[0]] = (counts[r.rec[0]] || 0) + 1);
+  const order = ['Accept', 'Minor revision', 'Major revision', 'Reject-equivalent'];
+  const modal = Object.entries(counts).sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]))[0];
+  const agreement = Math.round(modal[1] / R.length * 100);
+  const spread = order.filter(o => counts[o]).length;
+  // Red team
+  const redTeam = [];
+  if (/observational|cohort|case.control|cross.sectional/i.test(type)) redTeam.push('Residual confounding is the leading rival explanation — association here is not causation.');
+  if (isRCT && miss('blind')) redTeam.push('Without blinding, performance and detection bias could generate the observed effect.');
+  if (miss('ssize')) redTeam.push('With no power calculation, a positive result may be chance and a null result may be underpowered.');
+  if (NA.frag && NA.frag.startSig && NA.frag.index != null && NA.frag.index < 5) redTeam.push(`The main binary result is fragile: changing about ${NA.frag.index} event(s) would erase significance.`);
+  if (overclaim) redTeam.push('The take-home claim is stronger than the primary estimate supports; a cautious reading changes the message.');
+  if (!redTeam.length) redTeam.push('No single dominant threat found, but absence of a flaw in the text is not proof of none.');
+  const flip = (human && miss('ethics')) ? 'provide the ethics-approval statement' : miss('primary') ? 'pre-specify and report one primary outcome' : (isRCT && miss('random')) ? 'describe randomisation and allocation concealment' : numFail ? 'correct the inconsistent reported statistics' : miss('ci') ? 'report confidence intervals for the main effect' : 'register the protocol and report against it';
+  const topMajors = [...new Set(R.flatMap(r => r.major))].slice(0, 3);
+  const decisionLetter = `Dear authors,\n\nAfter a role-based appraisal, the panel’s modal recommendation is “${modal[0]}” (${agreement}% agreement across ${R.length} reviewers; ${spread} of 4 recommendation levels used).\n\n${topMajors.length ? 'The main points to address before this could progress:\n' + topMajors.map((m, i) => `  ${i + 1}. ${m}`).join('\n') : 'No major blocking concerns were raised by the panel.'}\n\nThe single change most likely to move the verdict: ${flip}.\n\nThis is a simulated, heuristic appraisal of reporting and rigour read from your text — not a real editorial decision or a verdict on whether the findings are true.`;
+  return { reviewers: R, counts, order, modal, agreement, spread, redTeam, flip, decisionLetter };
+}
+function expertPanelCard(doc, rep, dims, cv, RV) {
+  const P = expertPanel(doc, rep, dims, cv, RV);
+  const recChip = rec => h('span', { class: 'chip ' + rec[1] }, rec[0]);
+  return h('div', { class: 'card expanel' },
+    h('h3', {}, 'Expert-review panel — simulated'),
+    h('p', { class: 'meta' }, `Eight role-based reviewers${P.reviewers.length > 8 ? ' (plus a sports & S&C expert)' : ''} read the same fixed signals from this paper, each in journal-report format with its own recommendation. This is a heuristic simulation — not real experts, not an editorial decision, and not a verdict on whether the findings are true. Disagreement is shown, never averaged away.`),
+    // Recommendation distribution + agreement
+    h('div', { class: 'panelsummary' },
+      h('div', { class: 'panelmodal' }, h('div', { class: 'meta' }, 'Panel-modal recommendation'), h('div', { class: 'panelbig' }, recChip(REC(P.modal[0] === 'Accept' ? 90 : P.modal[0] === 'Minor revision' ? 78 : P.modal[0] === 'Major revision' ? 60 : 40))),
+        h('div', { class: 'meta' }, `${P.agreement}% agreement · ${P.reviewers.length} reviewers · ${P.spread}/4 levels used`)),
+      h('div', { class: 'paneldist' }, ...P.order.map(o => h('div', { class: 'distrow' },
+        h('span', { class: 'distlab' }, o), h('span', { class: 'distbar' }, h('i', { class: REC(o === 'Accept' ? 90 : o === 'Minor revision' ? 78 : o === 'Major revision' ? 60 : 40)[1], style: `width:${(P.counts[o] || 0) / P.reviewers.length * 100}%` })), h('b', {}, `${P.counts[o] || 0}`))))),
+    // Per-reviewer dropdowns
+    h('div', { class: 'exrevs' }, ...P.reviewers.map(r => h('details', { class: 'exrev' },
+      h('summary', {},
+        h('span', { class: 'exrole' }, h('span', { class: 'exicon' }, r.icon), h('b', {}, r.role)),
+        h('span', { class: 'exmeta' }, recChip(r.rec), h('span', { class: 'chip' }, `Q ${r.score}`), h('span', { class: 'meta' }, `conf ${r.conf}`))),
+      h('div', { class: 'exbody' },
+        h('p', {}, r.summary),
+        r.major.length ? h('div', {}, h('div', { class: 'exh' }, 'Major concerns'), h('ul', { class: 'gaplist' }, ...r.major.map(m => h('li', {}, m)))) : h('p', { class: 'meta' }, 'No major concerns.'),
+        r.minor.length ? h('div', {}, h('div', { class: 'exh' }, 'Minor concerns'), h('ul', { class: 'gaplist' }, ...r.minor.map(m => h('li', {}, m)))) : null,
+        r.questions.length ? h('div', {}, h('div', { class: 'exh' }, 'Questions to authors'), h('ul', { class: 'gaplist' }, ...r.questions.map(q => h('li', {}, q)))) : null))),
+    ),
+    // Disagreement panel
+    h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Where the panel disagrees'),
+      h('p', { class: 'meta' }, P.spread <= 1 ? 'The panel is unanimous at this strictness level.' : `Reviewers split across ${P.spread} recommendation levels — ${P.agreement}% land on “${P.modal[0]}”. The split is driven by which signals each role weighs most; the methodologist, statistician and ethics officer are the usual sources of a harsher read.`)),
+    // Red team
+    h('details', { class: 'exrev redteam' }, h('summary', {}, h('span', { class: 'exrole' }, h('span', { class: 'exicon' }, '🛡️'), h('b', {}, 'Red team — can the main conclusion be broken?'))),
+      h('div', { class: 'exbody' }, h('ul', { class: 'gaplist' }, ...P.redTeam.map(x => h('li', {}, x))),
+        h('p', { class: 'note' }, `Single change most likely to flip the verdict: ${P.flip}.`))),
+    // Decision letter
+    h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('span', { class: 'exicon' }, '✉️'), h('b', {}, 'Draft decision letter (handling editor)'))),
+      h('div', { class: 'exbody' }, h('pre', { class: 'decisionletter' }, P.decisionLetter))));
 }
 
 function render(doc) {
@@ -1173,6 +1323,9 @@ function render(doc) {
       ...cv.consistency.map(c => h('div', { class: 'note ' + (c.tone === 'ok' ? '' : 'bad') }, (c.tone === 'ok' ? '✓ ' : '⚠ ') + c.text)),
       h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
       cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.')),
+
+    // Expert-review panel simulation (§25.2): role reports, disagreement, red team, decision letter
+    expertPanelCard(doc, rep, dims, cv, RV),
 
     // Where to improve · pending tasks (prioritised, with links)
     suggestionsCard(doc, rep, dims, cv, missing),
