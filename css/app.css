@@ -2143,3 +2143,15 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .valbrief .meta { white-space: normal; overflow-wrap: anywhere; }
 .knum-group { margin: 8px 0; }
 .knum-group .chips { margin-top: 2px; }
+/* Validator: clean print / Save-as-PDF */
+@media print {
+  .side, #player, .bgfx, .fx, .toolbar, .hltip, .notebubble, .notecomposer, .bgbar, .bgdone, .rd-bar, .rd-progress { display: none !important; }
+  .shell { display: block !important; }
+  #view { margin: 0 !important; max-width: none !important; padding: 0 !important; }
+  html, body { background: #fff !important; }
+  .validator .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
+  .validator details > *:not(summary) { display: block !important; }
+  .validator .valsec-body, .validator .valdim-detail { display: block !important; }
+  .validator a { color: #000 !important; text-decoration: underline; }
+  .validator .btn, .validator .linkbtn, .validator .row:has(button) { display: none !important; }
+}

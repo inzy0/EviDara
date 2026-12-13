@@ -652,6 +652,11 @@ function render(doc) {
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
       h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
+      h('button', { class: 'btn ghost small', type: 'button', title: 'Open your browser’s print dialog and choose “Save as PDF”', onclick: () => {
+        const opened = [...document.querySelectorAll('#view details:not([open])')]; opened.forEach(d => d.open = true);
+        const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
+        setTimeout(() => window.print(), 60);
+      } }, 'Save as PDF'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMd(doc, rep) }, 'Export as Markdown'),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-validation.json', JSON.stringify({ title: doc.title, type: rep.guidelines.type, guidelines: rep.guidelines.lists, score: rep.pct, items: rep.items }, null, 2), 'application/json') }, 'Export as JSON')),
     h('p', { class: 'meta' }, 'Next phases (being built): AI section briefs, full guideline item-level scoring (CONSORT/STROBE/PRISMA…) with justification and confidence, cross-verification, and a Word (.docx) report.')));
