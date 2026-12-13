@@ -270,6 +270,7 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   if (G) { push('h2', `${G.name} item-level compliance`); for (const [num, label, re] of G.items) push('li', `${re.test(doc.fullText) ? 'Reported' : 'Not found'} — ${num}. ${label}`); push('sp'); }
   const robT = ROB_TOOLS[rep.guidelines.type];
   if (robT) { push('h2', `Risk of bias (${robT.name}, heuristic)`); push('p', 'A first-pass domain rating inferred from the methods; not a substitute for a trained assessor.'); push('sp'); }
+  if (isSports(doc)) { const scv = sportsContext(doc); push('h2', `Sports context vector (${scv.score}% of dimensions reported)`); for (const r of scv.rows) push('li', `${r.reported ? 'Reported' : 'Not reported'} — ${r.name}`); push('sp'); }
   const missing = rep.items.filter(i => i.applicable && !i.present);
   if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
   // Where to improve · pending tasks (prioritised)
@@ -819,6 +820,63 @@ function robCard(doc, rep) {
     svgEl(svg));
 }
 
+// ---------- Sports & S&C pack: Sports Context Vector + Fit Finder (§24) ----------
+const SCV_DIMS = [
+  ['Sport & demands', /\b(football|soccer|basketball|rugby|tennis|running|sprint|cycling|swim|row(ing)?|athletic|handball|volleyball|hockey|cricket|baseball|boxing|wrestl|judo|weightlifting|powerlifting|crossfit|endurance|team sport)\b/i],
+  ['Competition level', /\b(elite|professional|sub-elite|collegiate|college|amateur|recreational|youth|junior|masters|\bpara\b|national|international|division)\b/i],
+  ['Age & sex reporting', /\b(aged?\s*\d|years? old|\bmale\b|\bfemale\b|\bmen\b|\bwomen\b|boys|girls|sex|maturation|SAGER)\b/i],
+  ['Body region / tissue', /\b(hamstring|quadriceps|\bACL\b|knee|ankle|shoulder|\bhip\b|groin|calf|achilles|tendon|ligament|muscle|bone|cartilage|lumbar|spine|rotator cuff)\b/i],
+  ['Injury / illness definition', /\b(time-?loss|medical attention|injury definition|IOC consensus|recurren|severity|incidence of injur)\b/i],
+  ['Exposure / load', /\b(per 1000 ?(athlete[- ])?hours|exposure|session[- ]?RPE|\bGPS\b|training load|workload|acute.?chronic|\bACWR\b|minutes played|match exposure)\b/i],
+  ['Environment', /\b(altitude|\bheat\b|humidity|\bcold\b|surface|artificial turf|indoor|outdoor|travel|climate)\b/i],
+  ['Equipment / technology', /\b(footwear|\bshoe|wearable|orthotic|insole|GPS unit|accelerometer|inertial)\b/i],
+  ['Intervention detail (FITT/CERT)', /\b(frequency.{0,20}intensity|\bFITT\b|sets?\s*(and|x|×)\s*rep|progression|supervised|\bCERT\b|return-to-sport criteria|periodi[sz])\b/i],
+  ['Outcomes & measurement noise', /\b(smallest worthwhile change|\bSWC\b|typical error|minimal (clinically )?important difference|\bMCID\b|reliability|\bICC\b|performance test|\bPROM\b)\b/i],
+  ['Design realities (clustering/N-of-1)', /\b(single-case|N-of-1|crossover|repeated measures|cluster(ed)? by team|magnitude-based)\b/i],
+  ['Ecological validity', /\b(field (test|setting|based)|\bmatch\b|competition|season-long|lab(oratory)? (test|setting)|transfer to (sport|competition|performance))\b/i],
+];
+function isSports(doc) { const t = doc.fullText; return /\b(athlet|sport|player|footballer|runner|cyclist|swimmer|rugby|soccer|basketball|strength and conditioning|S&C|injury (prevention|surveillance|incidence)|return to (sport|play)|exercise (training|intervention)|physiotherap|rehabilitation)\b/i.test(t) && /\b(hamstring|ACL|injury|training|exercise|performance|athlete|sport|player)\b/i.test(t); }
+function sportsContext(doc) { const rows = SCV_DIMS.map(([name, re]) => ({ name, reported: re.test(doc.fullText) })); return { rows, score: Math.round(rows.filter(r => r.reported).length / rows.length * 100) }; }
+function sportsCard(doc) {
+  if (!isSports(doc)) return null;
+  const scv = sportsContext(doc);
+  const chips = h('div', { class: 'chips' }, ...scv.rows.map(r => h('span', { class: 'chip ' + (r.reported ? 'ok' : 'warn') }, (r.reported ? '✓ ' : '✗ ') + r.name)));
+  // Fit Finder
+  const FIT = [['Injury / tissue', 25, 'injury'], ['Sport & demands', 20, 'sport'], ['Level', 15, 'level'], ['Age & sex', 15, 'agesex'], ['Environment', 10, 'env'], ['Intervention feasibility', 10, 'interv'], ['Outcome relevance', 5, 'outcome']];
+  const SPORTS = ['', 'Football/Soccer', 'Basketball', 'Rugby', 'Running/Athletics', 'Tennis', 'Cycling', 'Swimming', 'Cricket', 'Hockey', 'Volleyball', 'Weightlifting/Powerlifting', 'Combat sports', 'Other'];
+  const LEVELS = ['', 'Elite/Professional', 'Collegiate/Sub-elite', 'Amateur/Recreational', 'Youth/Junior', 'Masters', 'Para'];
+  const REGIONS = ['', 'Hamstring', 'ACL/Knee', 'Ankle', 'Shoulder', 'Hip/Groin', 'Calf/Achilles', 'Spine/Lumbar', 'Tendon (general)', 'General/other'];
+  const ENVS = ['', 'Indoor', 'Outdoor', 'Heat/Humidity', 'Altitude', 'Cold', 'Any'];
+  const sel = (opts) => h('select', { class: 'btn small ghost' }, ...opts.map(o => h('option', { value: o }, o || '—')));
+  const inSport = sel(SPORTS), inLevel = sel(LEVELS), inSex = sel(['', 'Male', 'Female', 'Mixed']), inAge = sel(['', 'Youth', 'Adult', 'Masters']), inRegion = sel(REGIONS), inEnv = sel(ENVS);
+  const out = h('div', {});
+  const compute = () => {
+    const t = doc.fullText.toLowerCase(); const has = w => w && t.includes(String(w).toLowerCase().split('/')[0].toLowerCase());
+    const score = { injury: inRegion.value ? (has(inRegion.value) ? 1 : /\b(injury|tendon|muscle|ligament)\b/i.test(t) ? 0.5 : 0) : 0.5,
+      sport: inSport.value ? (has(inSport.value) ? 1 : /\b(sport|athlet|player)\b/i.test(t) ? 0.4 : 0) : 0.5,
+      level: inLevel.value ? (has(inLevel.value) ? 1 : 0.4) : 0.5,
+      agesex: (inSex.value || inAge.value) ? ((has(inSex.value) || has(inAge.value)) ? 1 : 0.4) : 0.5,
+      env: inEnv.value && inEnv.value !== 'Any' ? (has(inEnv.value) ? 1 : 0.3) : 0.6,
+      interv: /\b(exercise|training|intervention|programme|program|rehab)\b/i.test(t) ? 0.8 : 0.4,
+      outcome: /\b(performance|injury|return to|strength|power|incidence)\b/i.test(t) ? 0.8 : 0.5 };
+    const fit = Math.round(FIT.reduce((a, [, w, k]) => a + w * (score[k] ?? 0.5), 0));
+    const label = fit >= 75 ? ['Direct', 'ok'] : fit >= 50 ? ['Transferable with caution', ''] : fit >= 25 ? ['Indirect', 'warn'] : ['Not applicable', 'warn'];
+    out.replaceChildren(h('div', { class: 'readyscore' }, h('div', { class: 'readybig ' + label[1] }, `${fit}%`), h('div', {}, h('b', {}, 'Fit: ' + label[0]), h('div', { class: 'meta' }, 'How well this study applies to the athlete/context you entered.'))),
+      h('div', { class: 'chips' }, ...FIT.map(([name, w, k]) => h('span', { class: 'chip' }, `${name} ${Math.round((score[k] ?? 0.5) * 100)}%`))),
+      h('p', { class: 'meta' }, 'Deterministic: the same context always gives the same fit. A low fit does not mean a bad study — only that it may not transfer to your setting.'));
+  };
+  return h('div', { class: 'card' }, h('h3', {}, 'Sports & S&C context'),
+    h('p', { class: 'meta' }, `Sports Context Vector — which of the dimensions that change how a sports study is interpreted are reported (${scv.score}% reported).`),
+    chips,
+    h('details', { class: 'gitem', style: 'margin-top:10px' }, h('summary', {}, h('b', {}, 'Fit Finder'), h('span', { class: 'meta' }, ' — does this study apply to your athlete? (click to open)')),
+      h('p', { class: 'meta' }, 'Enter the context in front of you; the fit is computed against what this paper studied.'),
+      h('div', { class: 'labvars' },
+        h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Sport'), inSport), h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Level'), inLevel),
+        h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Sex'), inSex), h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Age'), inAge),
+        h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Injury / region'), inRegion), h('label', { class: 'labvar' }, h('span', { class: 'meta' }, 'Environment'), inEnv)),
+      h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: compute }, 'Compute fit')), out));
+}
+
 function guidelineItemsCard(doc, rep) {
   const G = GUIDELINE_ITEMS[rep.guidelines.type];
   if (!G) return null;
@@ -941,6 +999,9 @@ function render(doc) {
 
     // Statistical appraisal
     statCard(doc),
+
+    // Sports & S&C context (only for sports/rehab studies)
+    sportsCard(doc),
 
     // Key reported numbers
     keyNumbersCard(doc),
