@@ -2229,3 +2229,10 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .refaudit svg { flex: 0 0 auto; }
 .refaudit > div:last-child { flex: 1 1 240px; min-width: 240px; }
 .gaplist li.warn b { color: var(--bad, #e5484d); }
+/* Image integrity */
+.imgdrop { border: 2px dashed var(--border, rgba(127,127,127,.4)); border-radius: 12px; padding: 20px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; margin-top: 4px; }
+.imgdrop:hover, .imgdrop:focus-visible, .imgdrop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); outline: none; }
+.imgout { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.imgrow { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; padding: 12px; background: var(--surface); }
+.imghead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.imgrow .exrev { margin-top: 8px; }
