@@ -289,6 +289,15 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
   const robT = ROB_TOOLS[rep.guidelines.type];
   if (robT) { push('h2', `Risk of bias (${robT.name}, heuristic)`); push('p', 'A first-pass domain rating inferred from the methods; not a substitute for a trained assessor.'); push('sp'); }
   if (isSports(doc)) { const scv = sportsContext(doc); push('h2', `Sports context vector (${scv.score}% of dimensions reported)`); for (const r of scv.rows) push('li', `${r.reported ? 'Reported' : 'Not reported'} — ${r.name}`); push('sp'); }
+  // Registry-vs-paper diff (§23.3) — only if the user fetched the registry record
+  if (doc._registry && doc._registry.R) {
+    const { R, D } = doc._registry;
+    push('h2', 'Registry vs paper (cross-reference)');
+    push('p', `Registry ${R.nct} · status ${R.status || '—'} · planned n ${R.enrollment ?? '—'} · ${R.primaries.length} primary / ${R.secondaries.length} secondary outcome(s)${D.consistency != null ? ` · ${D.consistency}% of registered primaries found in the paper` : ''}. Advisory triangulation — does not change the Validity Index.`);
+    if (D.findings.length) for (const f of D.findings) push('li', `${f.id} [${f.severity}, ${f.status}] ${f.text}${f.fix ? ' Fix: ' + f.fix : ''}`);
+    else push('li', 'No registration-timing, outcome-switching or sample-size discrepancy detected against the registry.');
+    push('sp');
+  }
   // Expert-review panel simulation (§25.2)
   {
     const P = expertPanel(doc, rep, dims, cv, RV);
@@ -1202,6 +1211,104 @@ function expertPanelCard(doc, rep, dims, cv, RV) {
       h('div', { class: 'exbody' }, h('pre', { class: 'decisionletter' }, P.decisionLetter))));
 }
 
+// ---------- Registry-vs-paper diff (§23.3 cross-reference engine · §33.2 timeline · §38.6 outcome switching) ----------
+// Advisory only — a live registry fetch must never change the deterministic Validity Index (that would break the fingerprint).
+const REG_STOP = new Set('with from that this were have been than other among only also into over will each more most both such been using used based group groups study trial patients participants subjects outcome outcomes measure measured change between after before during month months week weeks days year years time point points baseline follow followup end total number score scores rate ratio mean within'.split(' '));
+const regTokens = s => (s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !REG_STOP.has(w));
+const regDate = s => { if (!s) return null; const d = new Date(s.length === 4 ? s + '-01-01' : s.length === 7 ? s + '-01' : s); return isNaN(d) ? null : d; };
+function extractRegistration(doc) {
+  const t = doc.fullText; let m;
+  if ((m = t.match(/\bNCT0*(\d{8})\b/i))) { const id = 'NCT' + m[1].padStart(8, '0'); return { id, registry: 'ClinicalTrials.gov', fetchable: true, url: `https://clinicaltrials.gov/study/${id}` }; }
+  if ((m = t.match(/\bISRCTN\s*(\d{6,8})\b/i))) return { id: 'ISRCTN' + m[1], registry: 'ISRCTN', fetchable: false, url: `https://www.isrctn.com/ISRCTN${m[1]}` };
+  if ((m = t.match(/\bACTRN\s*(\d{14})\b/i))) return { id: 'ACTRN' + m[1], registry: 'ANZCTR', fetchable: false, url: `https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=ACTRN${m[1]}` };
+  if ((m = t.match(/\bCTRI\/(\d{4})\/(\d{2,3})\/(\d{6})\b/i))) return { id: `CTRI/${m[1]}/${m[2]}/${m[3]}`, registry: 'CTRI (India)', fetchable: false, url: 'https://ctri.nic.in/Clinicaltrials/login.php' };
+  if ((m = t.match(/\b(?:PROSPERO[^\w]{0,4})?CRD\s*(\d{8,})\b/i))) return { id: 'CRD' + m[1], registry: 'PROSPERO', fetchable: false, url: `https://www.crd.york.ac.uk/prospero/display_record.php?RecordID=${m[1].slice(-6)}` };
+  if ((m = t.match(/\bEudraCT\s*(\d{4}-\d{6}-\d{2})\b/i))) return { id: m[1], registry: 'EudraCT', fetchable: false, url: 'https://www.clinicaltrialsregister.eu/' };
+  if ((m = t.match(/\bDRKS\s*0*(\d{7,8})\b/i))) return { id: 'DRKS' + m[1], registry: 'DRKS', fetchable: false, url: `https://drks.de/search/en/trial/DRKS${m[1]}` };
+  if ((m = t.match(/\bChiCTR[-\w]*?(\d{6,})\b/i))) return { id: 'ChiCTR' + m[1], registry: 'ChiCTR', fetchable: false, url: 'https://www.chictr.org.cn/' };
+  return null;
+}
+async function fetchCTGov(nct) {
+  const r = await fetch(`https://clinicaltrials.gov/api/v2/studies/${nct}?fields=protocolSection`, { signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error('registry HTTP ' + r.status);
+  const ps = (await r.json()).protocolSection || {};
+  const st = ps.statusModule || {}, dm = ps.designModule || {}, om = ps.outcomesModule || {}, im = ps.identificationModule || {};
+  return {
+    nct, title: im.briefTitle || im.officialTitle || '', status: st.overallStatus || '',
+    submit: st.studyFirstSubmitDate || (st.studyFirstPostDateStruct || {}).date || '',
+    start: (st.startDateStruct || {}).date || '', primComplete: (st.primaryCompletionDateStruct || {}).date || '', lastUpdate: (st.lastUpdatePostDateStruct || {}).date || '',
+    enrollment: (dm.enrollmentInfo || {}).count ?? null, studyType: dm.studyType || '', phases: dm.phases || [],
+    primaries: (om.primaryOutcomes || []).map(o => ({ measure: o.measure || '', timeFrame: o.timeFrame || '' })),
+    secondaries: (om.secondaryOutcomes || []).map(o => ({ measure: o.measure || '', timeFrame: o.timeFrame || '' })),
+  };
+}
+const regFound = (txt, measure) => { const toks = regTokens(measure); return toks.length ? toks.filter(w => txt.includes(w)).length / toks.length >= 0.6 : false; };
+function diffRegistry(doc, rep, R) {
+  const txt = doc.fullText.toLowerCase();
+  const findings = []; let fi = 0; const F = (domain, severity, status, text, fix) => findings.push({ id: 'F-' + String(++fi).padStart(3, '0'), domain, severity, status, text, fix });
+  const subD = regDate(R.submit), startD = regDate(R.start);
+  if (subD && startD) { const days = Math.round((subD - startD) / 864e5);
+    if (days > 30) F('Registration timing', 'major', 'Verified', `Registered about ${Math.round(days / 30)} month(s) AFTER enrolment began (submitted ${R.submit}, start ${R.start}). Retrospective registration weakens pre-specification.`, 'Prospective registration is expected; disclose and justify the timing.');
+    else F('Registration timing', 'minor', 'Verified', `Registered close to when enrolment began (submitted ${R.submit}, start ${R.start}).`, ''); }
+  for (const o of R.primaries) if (!regFound(txt, o.measure)) F('Outcome switching', 'critical', 'Inferred', `Registered PRIMARY outcome not clearly found in the paper: “${o.measure}”${o.timeFrame ? ' (' + o.timeFrame + ')' : ''}. Possible dropped or demoted primary.`, 'Report every registered primary outcome, or explain the change.');
+  const paperPrimary = ((rep.items.find(i => i.id === 'primary') || {}).evidence || '').toLowerCase();
+  if (paperPrimary && R.primaries.length && !R.primaries.some(o => { const tk = regTokens(o.measure); return tk.length && tk.filter(w => paperPrimary.includes(w)).length >= Math.max(1, tk.length * 0.5); })) F('Outcome switching', 'major', 'Inferred', 'The paper’s stated primary outcome may not match any registered primary — check for promotion of a secondary outcome.', 'Align the reported primary with the registered primary, or explain the change.');
+  if (R.enrollment) { const ns = [...doc.fullText.matchAll(/\b[nN]\s*=\s*(\d{2,6})\b/g)].map(m => +m[1]); const maxN = ns.length ? Math.max(...ns) : null;
+    if (maxN) { const diff = Math.abs(maxN - R.enrollment) / R.enrollment; if (diff > 0.15) F('Sample size', 'major', 'Inferred', `Planned enrolment in the registry was ${R.enrollment}; the paper’s largest reported n is ${maxN} (${Math.round(diff * 100)}% difference). Check for under-recruitment or an analysed-vs-planned mismatch.`, 'Reconcile planned, enrolled and analysed numbers in a flow diagram.'); } }
+  if (/TERMINATED|WITHDRAWN|SUSPENDED/i.test(R.status) && !/terminat|withdraw|suspend|stopped early|halted|discontinu/i.test(txt)) F('Trial status', 'major', 'Verified', `The registry marks this trial as ${R.status}, but the paper does not mention early stopping.`, 'State that the trial was stopped and the reason.');
+  const matched = R.primaries.filter(o => regFound(txt, o.measure)).length;
+  return { findings, consistency: R.primaries.length ? Math.round(matched / R.primaries.length * 100) : null, matchedPrimaries: matched };
+}
+function registryTimelineSVG(R) {
+  const ev = [['Registered', R.submit, '#3aa05a'], ['Enrolment start', R.start, '#e0563f'], ['Primary completion', R.primComplete, '#8b9440'], ['Last update', R.lastUpdate, '#8894a0']]
+    .map(([lab, d, c]) => ({ lab, raw: d, d: regDate(d), c })).filter(e => e.d);
+  if (ev.length < 2) return null;
+  ev.sort((a, b) => a.d - b.d);
+  const W = 1000, y = 60, min = ev[0].d, max = ev[ev.length - 1].d, span = Math.max(1, max - min);
+  const X = d => 80 + (d - min) / span * (W - 160);
+  const parts = [`<line x1="80" y1="${y}" x2="${W - 80}" y2="${y}" stroke="rgba(127,127,127,.4)" stroke-width="2"/>`];
+  const subD = regDate(R.submit), startD = regDate(R.start);
+  if (subD && startD && subD > startD) parts.push(`<rect x="${X(startD).toFixed(1)}" y="${y - 9}" width="${Math.max(2, X(subD) - X(startD)).toFixed(1)}" height="18" fill="#e5484d22" stroke="#e5484d" stroke-dasharray="3 3"/><text x="${((X(startD) + X(subD)) / 2).toFixed(1)}" y="${y - 15}" font-size="9" text-anchor="middle" fill="#e5484d">retrospective gap</text>`);
+  ev.forEach((e, i) => { const x = X(e.d), up = i % 2 === 0, ty = up ? y - 22 : y + 28;
+    parts.push(`<line x1="${x.toFixed(1)}" y1="${y}" x2="${x.toFixed(1)}" y2="${ty}" stroke="${e.c}" stroke-width="1"/><circle cx="${x.toFixed(1)}" cy="${y}" r="5" fill="${e.c}"/><text x="${x.toFixed(1)}" y="${(ty + (up ? -3 : 11)).toFixed(1)}" font-size="10" font-weight="600" text-anchor="middle" fill="var(--text)">${e.lab}</text><text x="${x.toFixed(1)}" y="${(ty + (up ? -15 : 23)).toFixed(1)}" font-size="8.5" text-anchor="middle" fill="var(--muted)">${e.raw}</text>`); });
+  return svgEl(`<svg viewBox="0 0 ${W} 120" width="100%" style="min-width:680px" role="img" aria-label="Registry versus paper timeline">${parts.join('')}</svg>`);
+}
+function renderRegistryResult(out, doc, rep, R, D) {
+  const txt = doc.fullText.toLowerCase();
+  const sevChip = s => h('span', { class: 'chip ' + (s === 'critical' || s === 'major' ? 'warn' : '') }, s);
+  const tl = registryTimelineSVG(R);
+  const rows = [...R.primaries.map(o => [o, 'Primary']), ...R.secondaries.slice(0, 8).map(o => [o, 'Secondary'])];
+  out.replaceChildren(
+    h('div', { class: 'regmeta' }, h('span', { class: 'chip' }, 'status: ' + (R.status || '—')), R.enrollment != null ? h('span', { class: 'chip' }, 'planned n=' + R.enrollment) : null,
+      h('span', { class: 'chip' }, `${R.primaries.length} primary · ${R.secondaries.length} secondary`), D.consistency != null ? h('span', { class: 'chip ' + (D.consistency >= 80 ? 'ok' : 'warn') }, `${D.consistency}% of registered primaries found`) : null),
+    tl ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Registry timeline'), h('div', { class: 'proofscroll' }, tl)) : null,
+    rows.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Outcome diff — registered vs reported'),
+      h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Registered outcome'), h('th', {}, 'Type'), h('th', {}, 'In paper?'))),
+        h('tbody', {}, ...rows.map(([o, kind]) => { const found = regFound(txt, o.measure); return h('tr', {}, h('td', {}, o.measure + (o.timeFrame ? ` — ${o.timeFrame}` : '')), h('td', {}, kind), h('td', {}, h('span', { class: 'chip ' + (found ? 'ok' : 'warn') }, found ? 'reported' : 'not found'))); })))) : null,
+    D.findings.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, `Findings (${D.findings.length})`),
+      h('ul', { class: 'gaplist' }, ...D.findings.map(f => h('li', {}, h('b', {}, f.id + ' '), sevChip(f.severity), ' ', h('span', { class: 'chip' }, f.status), ' ', f.text, f.fix ? h('div', { class: 'meta' }, 'Fix: ' + f.fix) : null))))
+      : h('div', { class: 'note' }, '✓ No registration-timing, outcome-switching or sample-size discrepancy detected against the registry.'),
+    h('p', { class: 'meta' }, `Compared against the live ${R.nct} record. Advisory triangulation (§23.3) — it does not change the Validity Index.`));
+}
+function registryCard(doc, rep) {
+  const reg = extractRegistration(doc);
+  const card = h('div', { class: 'card regcard' }, h('h3', {}, 'Registry vs paper — cross-reference'),
+    h('p', { class: 'meta' }, 'Compares the paper with its public trial/review registry record: registration timing, registered vs reported outcomes (switching), planned vs reported sample size and trial status. Fetched live from the registry on request — it is advisory triangulation and never changes the Validity Index. Outcome matching is heuristic text-overlap; a “not found” is a prompt to check, not proof.'));
+  if (!reg) { card.append(h('div', { class: 'note' }, 'No trial/review registration ID (NCT, ISRCTN, ACTRN, CTRI, PROSPERO…) was found in the text. For a registered trial this is itself a reporting gap; for non-interventional work it may not apply.')); return card; }
+  const out = h('div', { class: 'regout' });
+  const btn = h('button', { class: 'btn small', type: 'button' }, reg.fetchable ? 'Fetch registry & compare' : 'What to compare');
+  if (reg.fetchable) btn.onclick = async () => {
+    btn.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Fetching the registry record…'));
+    try { const R = await fetchCTGov(reg.id); const D = diffRegistry(doc, rep, R); doc._registry = { id: reg.id, R, D }; renderRegistryResult(out, doc, rep, R, D); }
+    catch (e) { out.replaceChildren(h('div', { class: 'note bad' }, 'Could not fetch the registry record (' + e.message + '). Open the registry link above and compare by hand.')); }
+    finally { btn.disabled = false; }
+  }; else btn.onclick = () => out.replaceChildren(h('p', { class: 'meta' }, `${reg.registry} has no open cross-origin API. Open the link above and check: (1) registered before first enrolment, (2) each registered primary outcome is reported with the same definition and timing, (3) planned vs analysed sample size.`));
+  card.append(h('div', { class: 'reghead' }, h('span', { class: 'chip ok' }, reg.registry), h('b', {}, reg.id), h('a', { class: 'linkbtn', href: reg.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open registry ↗')),
+    h('div', { class: 'row', style: 'gap:8px;margin:8px 0' }, btn), out);
+  if (doc._registry && doc._registry.id === reg.id) renderRegistryResult(out, doc, rep, doc._registry.R, doc._registry.D);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1323,6 +1430,9 @@ function render(doc) {
       ...cv.consistency.map(c => h('div', { class: 'note ' + (c.tone === 'ok' ? '' : 'bad') }, (c.tone === 'ok' ? '✓ ' : '⚠ ') + c.text)),
       h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
       cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.')),
+
+    // Registry-vs-paper diff (§23.3): registration timing, outcome switching, planned-vs-reported N — live, advisory
+    registryCard(doc, rep),
 
     // Expert-review panel simulation (§25.2): role reports, disagreement, red team, decision letter
     expertPanelCard(doc, rep, dims, cv, RV),

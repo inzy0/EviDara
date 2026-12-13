@@ -2219,3 +2219,8 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .exrev.redteam { border-color: color-mix(in srgb, var(--bad, #e5484d) 40%, var(--border, #888)); }
 .decisionletter { white-space: pre-wrap; font-family: inherit; font-size: 13.5px; line-height: 1.55; margin: 8px 0 0; padding: 12px; background: rgba(127,127,127,.08); border-radius: 10px; border-left: 3px solid var(--accent); }
 @media (max-width: 640px) { .panelsummary { grid-template-columns: 1fr; } .distrow { grid-template-columns: 96px 1fr 22px; } }
+/* Registry vs paper */
+.reghead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reghead b { font-variant-numeric: tabular-nums; }
+.regmeta { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.regout:empty { display: none; }
