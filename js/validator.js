@@ -6,6 +6,51 @@
 // journal acceptance. Every item shows the sentence it was found in; nothing is invented.
 import { h, toast, store, download, splitSentences } from './util.js';
 import { icon } from './icons.js';
+import { pFromT, pFromChi2, ibeta } from './statkit.js';
+
+// ---------- Numerical audit (statcheck-style recompute, GRIM, CI<->p agreement, fragility) ----------
+const pFromF = (F, d1, d2) => (F <= 0 || d1 <= 0 || d2 <= 0) ? 1 : Math.max(0, Math.min(1, ibeta(d2 / (d2 + d1 * F), d2 / 2, d1 / 2)));
+const pFromR = (r, df) => { if (!(df > 0) || Math.abs(r) >= 1) return NaN; const t = Math.abs(r) * Math.sqrt(df / (1 - r * r)); return pFromT(t, df); };
+const sig = p => Number.isFinite(p) && p < 0.05;
+function statIncon(op, rp, cp) { if (!Number.isFinite(cp)) return false; if (op === '<') return cp >= rp + 1e-9; if (op === '>') return cp < rp; if (sig(rp) !== sig(cp)) return true; return Math.abs(cp - rp) > 0.02; }
+function grimOk(mean, N, d) { if (!(N > 0) || N > 500) return true; const k = Math.round(mean * N); const recon = Math.round((k / N) * 10 ** d) / 10 ** d; return Math.abs(recon - mean) < 0.5 * 10 ** (-d) + 1e-9; }
+function fragilityIndex(a, n1, c, n2) {
+  const pOf = (a, c) => { const b = n1 - a, d = n2 - c; const n = n1 + n2; const E = (r, col) => r * col / n; const chi = [[a, b], [c, d]].reduce((s, row, i) => s + row.reduce((ss, o, j) => { const r = i ? c + d : a + b, col = j ? b + d : a + c; const e = E(r, col); return ss + (e > 0 ? (o - e) ** 2 / e : 0); }, 0), 0); return pFromChi2(chi, 1); };
+  const start = pOf(a, c); let moves = 0; let aa = a, cc = c;
+  if (start < 0.05) { while (pOf(aa, cc) < 0.05 && moves < Math.min(n1, n2)) { if (aa / n1 < cc / n2) { aa++; } else { cc--; if (cc < 0) break; } moves++; } return { startSig: true, index: moves }; }
+  return { startSig: false, index: null };
+}
+function numericalAudit(doc) {
+  const t = doc.fullText; const checks = [], cip = [], grim = []; let frag = null;
+  const add = (type, text, reported, computed, ok, note) => checks.push({ type, text: text.replace(/\s+/g, ' ').trim().slice(0, 120), reported, computed: Number.isFinite(computed) ? computed.toFixed(computed < 0.001 ? 4 : 3) : '—', ok, note });
+  for (const m of t.matchAll(/\bt\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*=\s*(-?\d+(?:\.\d+)?)\s*,?\s*p\s*([<=>])\s*(0?\.\d+)/gi)) { const df = +m[1], v = Math.abs(+m[2]), op = m[3], rp = +m[4], cp = pFromT(v, df); add('t-test', m[0], `p${op}${rp}`, cp, !statIncon(op, rp, cp)); }
+  for (const m of t.matchAll(/(?:χ2|chi-?squared?|x2|χ²)\s*\(\s*(\d+)\s*(?:,\s*[nN]\s*=\s*\d+)?\)\s*=\s*(\d+(?:\.\d+)?)\s*,?\s*p\s*([<=>])\s*(0?\.\d+)/gi)) { const df = +m[1], v = +m[2], op = m[3], rp = +m[4], cp = pFromChi2(v, df); add('χ²', m[0], `p${op}${rp}`, cp, !statIncon(op, rp, cp)); }
+  for (const m of t.matchAll(/\bF\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*=\s*(\d+(?:\.\d+)?)\s*,?\s*p\s*([<=>])\s*(0?\.\d+)/gi)) { const d1 = +m[1], d2 = +m[2], v = +m[3], op = m[4], rp = +m[5], cp = pFromF(v, d1, d2); add('F-test', m[0], `p${op}${rp}`, cp, !statIncon(op, rp, cp)); }
+  for (const m of t.matchAll(/\br\s*\(\s*(\d+)\s*\)\s*=\s*(-?0?\.\d+)\s*,?\s*p\s*([<=>])\s*(0?\.\d+)/gi)) { const df = +m[1], v = +m[2], op = m[3], rp = +m[4], cp = pFromR(v, df); add('correlation', m[0], `p${op}${rp}`, cp, !statIncon(op, rp, cp)); }
+  // CI <-> p agreement for ratio effects (null = 1)
+  for (const m of t.matchAll(/\b(OR|HR|RR|odds ratio|hazard ratio|risk ratio|relative risk)\b[^.\d]{0,8}(\d+(?:\.\d+)?)\s*\(?\s*95\s*%?\s*(?:CI|confidence interval)[^\d]{0,6}(\d+(?:\.\d+)?)\s*(?:to|–|-)\s*(\d+(?:\.\d+)?)\s*\)?[^.]{0,34}?p\s*([<=>])\s*(0?\.\d+)/gi)) {
+    const lo = +m[3], hi = +m[4], op = m[5], rp = +m[6]; const excl = (lo > 1 && hi > 1) || (lo < 1 && hi < 1); const signif = op === '>' ? false : rp < 0.05 || (op === '<' && rp <= 0.05); cip.push({ text: m[0].replace(/\s+/g, ' ').trim().slice(0, 130), ok: excl === signif, excl, signif });
+  }
+  // GRIM (best-effort): a mean to d decimals with an n in the same clause
+  for (const m of t.matchAll(/\b(?:mean|M|average)\b[^.\d]{0,22}?(\d+\.\d+)\b[^.]{0,72}?\b[nN]\s*=\s*(\d{1,4})\b/gi)) { const mean = +m[1], N = +m[2], d = (m[1].split('.')[1] || '').length; if (d >= 1 && !grimOk(mean, N, d)) grim.push({ text: m[0].replace(/\s+/g, ' ').trim().slice(0, 120), mean, N }); }
+  // Fragility: a clear 2x2 (a/n1 ... vs ... c/n2)
+  const fm = t.match(/(\d{1,5})\s*\/\s*(\d{1,6})[^.]{0,50}?(?:versus|vs\.?|compared (?:with|to)|and|whereas)[^.]{0,30}?(\d{1,5})\s*\/\s*(\d{1,6})/i);
+  if (fm) { const a = +fm[1], n1 = +fm[2], c = +fm[3], n2 = +fm[4]; if (a <= n1 && c <= n2 && n1 > 1 && n2 > 1) { try { const f = fragilityIndex(a, n1, c, n2); frag = { a, n1, c, n2, ...f, text: fm[0].replace(/\s+/g, ' ').trim().slice(0, 120) }; } catch {} } }
+  return { checks, cip, grim, frag };
+}
+function numericalAuditCard(doc) {
+  const A = numericalAudit(doc);
+  const total = A.checks.length + A.cip.length + A.grim.length + (A.frag ? 1 : 0);
+  const row = (label, state, detail) => h('tr', {}, h('td', {}, h('b', {}, label)), h('td', {}, h('span', { class: 'chip ' + (state === 'ok' ? 'ok' : 'warn') }, state === 'ok' ? 'OK' : 'Check')), h('td', {}, detail));
+  const body = [];
+  for (const c of A.checks) body.push(row(c.type, c.ok ? 'ok' : 'warn', h('span', {}, c.ok ? 'Recomputed p ≈ reported.' : `Reported ${c.reported}, recomputed p = ${c.computed} — verify.`, h('div', { class: 'ev' }, '“' + c.text + '”'))));
+  for (const c of A.cip) body.push(row('CI ↔ p', c.ok ? 'ok' : 'warn', h('span', {}, c.ok ? 'Interval and p-value agree.' : `The 95% CI ${c.excl ? 'excludes' : 'includes'} no-effect but p is ${c.signif ? 'significant' : 'non-significant'} — inconsistent.`, h('div', { class: 'ev' }, '“' + c.text + '”'))));
+  for (const g of A.grim) body.push(row('GRIM', 'warn', h('span', {}, `Mean ${g.mean} is not achievable from n = ${g.N} integer responses — verify the mean/n pairing.`, h('div', { class: 'ev' }, '“' + g.text + '”'))));
+  if (A.frag) body.push(row('Fragility index', A.frag.startSig && A.frag.index != null && A.frag.index < 5 ? 'warn' : 'ok', A.frag.startSig ? (A.frag.index != null ? `Fragility index ≈ ${A.frag.index}: changing ${A.frag.index} outcome${A.frag.index === 1 ? '' : 's'} would flip significance${A.frag.index < 5 ? ' (fragile).' : '.'}` : 'Could not compute.') : 'The 2×2 result is not statistically significant, so fragility does not apply.'));
+  return h('div', { class: 'card' }, h('h3', {}, 'Numerical audit'),
+    h('p', { class: 'meta' }, 'Automated consistency checks on the reported numbers — recomputed p-values (statcheck-style), CI↔p agreement, GRIM for impossible means, and a fragility index. These detect inconsistency, not fraud; verify each against the paper.'),
+    total ? h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Check'), h('th', {}, ''), h('th', {}, 'Detail'))), h('tbody', {}, ...body)) : h('p', { class: 'meta' }, 'No recomputable test statistics (e.g. “t(48) = 2.1, p = .04”), ratio effects with CIs, means with n, or 2×2 counts were detected in the text.'));
+}
 
 const view = document.getElementById('view');
 
@@ -202,6 +247,15 @@ function reportBlocks(doc, rep, dims, cv, judgement) {
   push('h2', 'Statistical appraisal'); for (const [label, tone, detail] of statChecks(doc)) push('li', `${label} [${tone === 'ok' ? 'OK' : tone === 'warn' ? 'CHECK' : 'NOTE'}]: ${detail}`); push('sp');
   const kn = keyNumbers(doc); const knAll = [...kn.effects.map(x => 'Effect: ' + x), ...kn.cis.map(x => 'CI: ' + x), ...kn.pvals.map(x => x), ...kn.ns.map(x => x), ...kn.reliab.map(x => 'Reliability: ' + x)];
   if (knAll.length) { push('h2', 'Key reported numbers'); for (const x of knAll) push('li', x); push('sp'); }
+  const NA = numericalAudit(doc);
+  if (NA.checks.length || NA.cip.length || NA.grim.length || NA.frag) {
+    push('h2', 'Numerical audit');
+    for (const c of NA.checks) push('li', `${c.type} [${c.ok ? 'OK' : 'CHECK'}]: reported ${c.reported}, recomputed p = ${c.computed}. “${c.text}”`);
+    for (const c of NA.cip) push('li', `CI↔p [${c.ok ? 'OK' : 'CHECK'}]: “${c.text}”`);
+    for (const g of NA.grim) push('li', `GRIM [CHECK]: mean ${g.mean} not achievable from n = ${g.N}. “${g.text}”`);
+    if (NA.frag) push('li', NA.frag.startSig && NA.frag.index != null ? `Fragility index ≈ ${NA.frag.index}${NA.frag.index < 5 ? ' (fragile)' : ''}.` : 'Fragility: result not significant or not computable.');
+    push('p', 'Numerical audit detects inconsistency, not fraud. Verify each against the paper.'); push('sp');
+  }
   const nb = noveltyBrief(doc);
   if (nb.aim || nb.novelty.length) { push('h2', 'Aim & novelty'); if (nb.aim) push('p', `Aim: ${nb.aim}`); for (const s of nb.novelty) push('li', `“${s}”`); push('sp'); }
   const byIdW = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -695,6 +749,9 @@ function render(doc) {
 
     // Key reported numbers
     keyNumbersCard(doc),
+
+    // Numerical audit (statcheck / GRIM / CI<->p / fragility)
+    numericalAuditCard(doc),
 
     // References & written literature
     referencesCard(doc),
