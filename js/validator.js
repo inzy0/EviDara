@@ -233,7 +233,7 @@ function crossVerify(doc) {
 function reportBlocks(doc, rep, dims, cv, judgement, cert) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title);
-  if (cert) push('p', `Reproducibility certificate — fingerprint ${cert.fp}… · rubric ${cert.rubric} · evidence snapshot ${cert.snapshot} · score by deterministic code (AI excluded). The same text always yields this score.`);
+  if (cert) push('p', `Reproducibility certificate — fingerprint ${cert.fp}… · rubric ${cert.rubric} · evidence snapshot ${cert.snapshot}${cert.r != null ? ` · R ${cert.r}` : ''}${cert.rvvi != null ? ` · RVVI ${cert.rvvi}` : ''} · score by deterministic code (AI excluded). The same text always yields this score.`);
   push('sp');
   const RV = rvvi(doc, rep, dims, cv, rvLevel());
   push('p', `Validity Index (RV-1.0, ${RV.L.name} level): ${RV.retracted ? 'withheld (retracted)' : 'Q = ' + RV.Qadj + '/100 — ' + RV.band[0]}${RV.badge ? ` · ${RV.badge} standard` : ''}${RV.provisional ? ' · provisional (abstract only)' : ''}.`);
@@ -256,6 +256,17 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
     else for (const g of caps) push('li', `Cap at ${g.cap}: ${g.text}`);
     push('li', `Final Validity Index (Q) = ${RV.retracted ? '—' : RV.Qadj} → band “${RV.band[0]}” (fixed boundaries 40/60/70/80/90).`);
     push('p', `Standard badge: ${RV.badge ? RV.badge + ' awarded' : 'none — not every Gold/Silver condition is met'}.`);
+    push('sp');
+  }
+  // Relevance, burden & impact (§22)
+  {
+    const R = RV.rel;
+    push('h2', 'Relevance, burden & impact (R)');
+    push('p', `Relevance R = ${RV.R}/100 (impact: ${R.level}). Relevance-adjusted index RVVI = ${RV.rvvi == null ? '—' : RV.rvvi} = Q ${RV.Qadj} × (0.85 + 0.15 × R/100). Relevance is bounded: it can lower the headline by up to 15% but never raise it above Q, and never rescues a weak study (a paper under Q 50 cannot exceed 59). R is kept strictly separate from quality.`);
+    for (const c of R.components) push('li', `${c.label}: ${c.score}/100 — ${c.note}`);
+    push('p', `Who benefits: ${R.who}`);
+    push('p', 'Burden magnitude is read from the study’s own figures, not embedded: IHME Global Burden of Disease is licensed for non-commercial use only, so verify the real magnitude via GBD Compare (vizhub.healthdata.org/gbd-compare) and the WHO Global Health Observatory (who.int/data/gho).');
+    push('p', 'Caveats: population-level burden does not prove this study applies (ecological fallacy); modelled burden estimates carry uncertainty and lag a few years; a rare condition can matter greatly to those affected — low burden lowers R, never the quality score.');
     push('sp');
   }
   const overall = overallScore(rep, dims, cv);
@@ -687,6 +698,82 @@ function mislabelledDesign(doc) {
   if (/\bcontrolled trial\b/i.test(t) && !/\b(control (group|arm)|comparator|placebo|versus|compared (with|to))\b/i.test(t)) out.push('Claims a controlled trial, but no comparator/control group is described.');
   return out;
 }
+// ---------- Relevance, burden & practical sense (§22): the "does it matter" layer ----------
+// R is scored SEPARATELY from quality, is bounded, and can never lift a paper over a quality gate (§22 principle).
+// Burden MAGNITUDE is not embedded here: IHME GBD is non-commercial-licensed (framework §22.1 licence note), so the
+// validator reads the burden the study itself states and offers a GBD Compare / WHO GHO link-out to verify it. The
+// research-intensity ("neglect") enrichment is an advisory OpenAlex add-on shown in the card and NEVER folded into R —
+// so R is reproducible from the paper's own text alone and stays inside the reproducibility fingerprint.
+function relevance(doc, rep, dims) {
+  const t = doc.fullText; const L = t.toLowerCase();
+  const has = re => re.test(t); const count = re => (L.match(re) || []).length;
+  const kw = topicKeywords(doc); const condition = kw.slice(0, 3).join(', ') || null;
+  const geoM = t.match(/\b(?:in|across|throughout|from)\s+((?:India|China|the\s+(?:UK|US|USA|United\s+(?:States|Kingdom))|Africa|Europe|Asia|[A-Z][a-z]{3,}(?:\s[A-Z][a-z]{3,})?))\b/);
+  const geo = geoM ? geoM[1] : null;
+
+  // 1 · Burden weight — does the study quantify the problem (prevalence/incidence/mortality/DALYs/cost), ideally cited?
+  const burdenNum = has(/\b(?:prevalence|incidence|mortality|morbidity|burden|dalys?|disability[- ]adjusted|deaths?|cases?|affect(?:s|ed|ing)?|cost(?:s|ing)?|economic)\b[^.]{0,80}?\d/i);
+  const burdenLead = has(/\b(?:leading cause|major cause|most common|commonest|one of the (?:leading|commonest|most common)|among the (?:leading|commonest))\b/i);
+  const burdenCited = burdenNum && has(/\b(?:prevalence|incidence|mortality|burden|dalys?|deaths?|affect)\b[^.]{0,120}?[\[(]\s*\d/i);
+  const burden = burdenCited ? 90 : burdenNum && burdenLead ? 80 : burdenNum ? 65 : burdenLead ? 55
+    : has(/\b(?:common|widespread|significant (?:public )?health|important (?:public )?health|unmet (?:clinical )?need|public health (?:problem|concern|priority))\b/i) ? 45 : 25;
+  const burdenStated = burdenNum || burdenLead;
+
+  // 2 · Trend — is the problem described as rising or falling?
+  const rising = has(/\b(?:rising|increasing(?:ly)?|growing|escalat|surg(?:e|ing)|epidemic|pandemic|on the rise|more (?:common|prevalent)|climbing|doubl(?:ed|ing))\b/i);
+  const falling = has(/\b(?:declining|decreasing|falling|reduc(?:ed|ing) (?:incidence|prevalence|burden|mortality))\b/i);
+  const trend = rising ? 80 : falling ? 42 : 55;
+
+  // 3 · Research gap / neglect — does the study articulate an under-researched gap it addresses?
+  const gap = count(/\b(?:few (?:studies|trials)|no (?:studies|trials|rct|randomi)|little (?:is )?known|limited (?:evidence|data)|scarce|paucity|remains? (?:unclear|unknown|uncertain|poorly understood)|under[- ]?(?:studied|researched|explored|investigated|recognised|recognized)|first (?:study|trial|to (?:examine|report|investigate|assess))|knowledge gap|evidence gap|not (?:well )?(?:established|studied|understood))\b/gi);
+  const neglect = gap >= 3 ? 85 : gap === 2 ? 72 : gap === 1 ? 60 : 40;
+
+  // 4 · Representativeness — how well is the sample described and how broad is it?
+  const sex = has(/\b(?:both sexes|men and women|male and female|women|female)\b/i) && has(/\b(?:men|male)\b/i);
+  const ageRange = has(/\baged?\b[^.]{0,40}?\d+\s*(?:to|–|-|and|±)\s*\d+/i) || has(/\bmean age\b/i) || has(/\bage range\b/i);
+  const multi = has(/\b(?:multi[- ]?cent(?:re|er)|multicent|multinational|multiple (?:centres|centers|sites|countries)|\d+\s+(?:centres|centers|sites|countries|hospitals|clinics))\b/i);
+  const geoNamed = has(/\b(?:low[- ]and[- ]middle[- ]income|lmics?|high[- ]income|rural|urban|nationwide|national|community[- ]based|population[- ]based|primary care)\b/i) || !!geo;
+  const narrow = has(/\bsingle[- ](?:cent(?:re|er)|site|institution|hospital)\b/i) || has(/\bconvenience sampl/i);
+  let repScore = 30 + (sex ? 18 : 0) + (ageRange ? 16 : 0) + (multi ? 20 : 0) + (geoNamed ? 16 : 0);
+  if (narrow) repScore = Math.min(repScore, 55); repScore = Math.min(100, repScore);
+
+  // 5 · Effect meaningfulness — MCID / absolute effect / NNT / patient-important outcome, not just statistical?
+  const mcid = has(/\b(?:minimal(?:ly)? (?:clinically )?important (?:difference|change)|\bmcid\b|smallest worthwhile (?:effect|change|difference)|clinically (?:important|meaningful|relevant|worthwhile))\b/i);
+  const absolute = has(/\b(?:absolute risk reduction|\barr\b|number needed to treat|\bnnt\b|number needed to harm|\bnnh\b|absolute (?:difference|benefit|effect|reduction))\b/i);
+  const esize = has(/\b(?:cohen'?s d|effect size|standardi[sz]ed mean difference|\bsmd\b|hedges'? g|partial eta)\b/i);
+  const patientImp = has(/\b(?:patient[- ]important|patient[- ]reported|patient[- ]centred|quality of life|\bqol\b|survival|function(?:al)? (?:outcome|status|recovery)|disability|return to (?:work|sport|play))\b/i);
+  const surrogateOnly = has(/\bsurrogate (?:outcome|marker|end[- ]?point)\b/i) && !patientImp;
+  let effScore = 35 + (mcid ? 22 : 0) + (absolute ? 20 : 0) + (esize ? 10 : 0) + (patientImp ? 15 : 0);
+  if (surrogateOnly) effScore = Math.min(effScore, 50); effScore = Math.min(100, effScore);
+  let level = 'Not stated', levelCls = '';
+  if (has(/\b(?:large|substantial|marked|strong|clinically important) (?:effect|benefit|improvement|reduction|difference|increase)\b/i)) { level = 'Large'; levelCls = 'ok'; }
+  else if (has(/\bmoderate (?:effect|benefit|improvement|reduction|difference|increase)\b/i)) { level = 'Moderate'; levelCls = 'ok'; }
+  else if (has(/\b(?:small|modest|slight|minor) (?:effect|benefit|improvement|reduction|difference|increase)\b/i)) { level = 'Small'; levelCls = 'warn'; }
+  else if (has(/\b(?:no (?:significant |clinically )?(?:effect|benefit|difference)|trivial|negligible|not (?:clinically )?(?:significant|meaningful|important))\b/i)) { level = 'Trivial / none'; levelCls = 'warn'; }
+  else if (mcid || absolute) { level = 'Reported — see effect sizes'; }
+
+  // 6 · Practicality / implementation
+  const practBits = [[/\b(?:cost|cost[- ]effective|affordab|economic|budget[- ]impact)\b/i, 'cost'],
+    [/\b(?:workforce|staff(?:ing)?|trained|training|personnel|specialist required)\b/i, 'workforce'],
+    [/\b(?:feasib|implementation|implement(?:ed|ing)?|scalab|roll[- ]?out|real[- ]world|pragmatic|routine (?:care|practice|clinical))\b/i, 'implementation'],
+    [/\b(?:adherence|complian|uptake|acceptab|tolerab)\b/i, 'adherence'],
+    [/\b(?:safety|adverse events?|side effects?|harms?|contraindic)\b/i, 'safety'],
+    [/\b(?:equipment|infrastructure|resource[- ]limited|low[- ]resource|access(?:ibility)?)\b/i, 'resources']];
+  const practFound = practBits.filter(([re]) => has(re)).map(x => x[1]);
+  const pract = Math.min(100, 30 + practFound.length * 14);
+
+  const components = [
+    { key: 'burden', label: 'Burden weight', score: burden, note: burdenStated ? 'The study quantifies the problem’s burden' + (burdenCited ? ', with a citation.' : '.') : 'No explicit burden figure found — magnitude is not verified here.', tell: 'How big the problem is — as the study states it; verify the real magnitude via GBD / WHO.' },
+    { key: 'trend', label: 'Trend', score: trend, note: rising ? 'Framed as a rising / growing problem.' : falling ? 'Framed as a declining problem.' : 'No trend direction stated.', tell: 'Is the problem rising or falling.' },
+    { key: 'neglect', label: 'Research gap', score: neglect, note: gap ? `${gap} gap / under-researched statement(s) found.` : 'No explicit knowledge-gap statement.', tell: 'High burden with little research is more valuable to study (neglect).' },
+    { key: 'repr', label: 'Representativeness', score: repScore, note: ([sex && 'both sexes', ageRange && 'age range', multi && 'multi-centre', geoNamed && 'setting named', narrow && 'single-centre / convenience'].filter(Boolean).join(', ')) || 'population poorly described', tell: 'Does the sample match where the burden actually sits.' },
+    { key: 'effect', label: 'Effect meaningfulness', score: effScore, note: ([mcid && 'MCID', absolute && 'absolute / NNT', esize && 'effect size', patientImp && 'patient-important outcome', surrogateOnly && 'surrogate only'].filter(Boolean).join(', ')) || 'no clinical-meaning anchor stated', tell: 'Is the effect a real-world difference, not only statistical.' },
+    { key: 'pract', label: 'Practicality', score: pract, note: practFound.length ? 'Addresses: ' + practFound.join(', ') + '.' : 'Cost / feasibility / implementation not addressed.', tell: 'Could this be done in real settings.' },
+  ];
+  const R = Math.round(components.reduce((a, c) => a + c.score, 0) / components.length);
+  const who = condition ? `People affected by ${condition}${geo ? ' (study set in ' + geo + ')' : ''}.` : 'Population not clearly identified from the text.';
+  return { R, components, level, levelCls, who, condition, geo, burdenStated, burdenCited, kw };
+}
 function rvvi(doc, rep, dims, cv, levelKey) {
   const L = RV_LEVELS[levelKey] || RV_LEVELS.moderate;
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -725,7 +812,12 @@ function rvvi(doc, rep, dims, cv, levelKey) {
   else if (!retracted && noCapGate && Qadj >= L.silver) badge = 'Silver';
   const applic = rep.items.filter(i => i.applicable);
   const confidence = { verified: applic.filter(i => i.present && i.evidence).length, notFound: applic.filter(i => !i.present).length, total: applic.length };
-  return { L, levelKey, Q, Qadj: retracted ? null : Qadj, domains, gates, band, badge, provisional, confidence, retracted, mislabel: mislabelledDesign(doc) };
+  // Relevance & impact (§22): bounded, text-derived. RVVI = Qadj × (0.85 + 0.15·R/100) — relevance can lower the headline
+  // by up to 15% but never raise it above Qadj, and never rescues a weak study (a paper under Q 50 cannot exceed 59, §24).
+  const rel = relevance(doc, rep, dims); const R = rel.R;
+  let rvviNum = retracted ? null : Math.round(Qadj * (0.85 + 0.15 * R / 100));
+  if (rvviNum != null && Qadj < 50) rvviNum = Math.min(rvviNum, 59);
+  return { L, levelKey, Q, Qadj: retracted ? null : Qadj, domains, gates, band, badge, provisional, confidence, retracted, mislabel: mislabelledDesign(doc), rel, R, rvvi: rvviNum };
 }
 
 // ---------- Validation visuals (§33): domain radar, reporting heat map, risk-of-bias traffic lights, forest ----------
@@ -1005,17 +1097,19 @@ function reproCard(doc, RV) {
     const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim());
     if (!fp) { certBox.replaceChildren(h('span', { class: 'meta warn' }, 'Fingerprint unavailable in this browser (needs a secure context).')); return; }
     const short = fp.slice(0, 16);
-    doc._cert = { fp: short, rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID, q: RV.retracted ? null : RV.Qadj, level: RV.L.name };
+    doc._cert = { fp: short, rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID, q: RV.retracted ? null : RV.Qadj, level: RV.L.name, r: RV.R, rvvi: RV.rvvi };
     certBox.replaceChildren(h('table', { class: 'stattable' }, h('tbody', {},
       row('Paper fingerprint (SHA-256)', short + '…'), row('Rubric version', RUBRIC_VERSION), row('Evidence snapshot', SNAPSHOT_ID),
       row('Scoring method', 'Deterministic code (AI excluded from the score)'), row('Strictness level', RV.L.name),
-      row('Validity Index (Q)', RV.retracted ? 'withheld (retracted)' : RV.Qadj))));
+      row('Validity Index (Q)', RV.retracted ? 'withheld (retracted)' : RV.Qadj),
+      row('Relevance (R)', `${RV.R}/100 (${RV.rel.level})`),
+      row('Relevance-adjusted (RVVI)', RV.rvvi == null ? 'withheld (retracted)' : RV.rvvi))));
     // Change log — compare with the last check of the same paper on this device.
     const identity = paperIdentity(doc); let H = {}; try { H = JSON.parse(localStorage.getItem('evd:rvhist') || '{}'); } catch {}
     const arr = Array.isArray(H[identity]) ? H[identity] : []; const last = arr[arr.length - 1]; const today = new Date().toISOString().slice(0, 10);
     if (last && last.fp !== fp) histBox.replaceChildren(h('div', { class: 'note' }, `⚠ The text changed since the last check (${last.at}). Score moved ${last.q == null ? 'withheld' : last.q} → ${RV.retracted ? 'withheld' : RV.Qadj}.`));
     else if (last && last.fp === fp) histBox.replaceChildren(h('div', { class: 'meta' }, `Unchanged since ${last.at} — identical fingerprint, identical score.`));
-    if (!last || last.fp !== fp || last.at !== today) { arr.push({ fp, q: RV.retracted ? null : RV.Qadj, level: RV.levelKey, at: today }); H[identity] = arr.slice(-12); try { localStorage.setItem('evd:rvhist', JSON.stringify(H)); } catch {} }
+    if (!last || last.fp !== fp || last.at !== today) { arr.push({ fp, q: RV.retracted ? null : RV.Qadj, r: RV.R, rvvi: RV.rvvi, level: RV.levelKey, at: today }); H[identity] = arr.slice(-12); try { localStorage.setItem('evd:rvhist', JSON.stringify(H)); } catch {} }
     if (arr.length > 1) histBox.append(h('details', { class: 'gitem', style: 'margin-top:8px' }, h('summary', {}, h('b', {}, `Score history (${arr.length})`)),
       h('ul', { class: 'gaplist' }, ...arr.slice().reverse().map(e => h('li', {}, `${e.at}: Q ${e.q == null ? 'withheld' : e.q} · ${(RV_LEVELS[e.level] || {}).name || e.level} level · ${e.fp.slice(0, 10)}…`)))));
     histBox.append(h('p', { class: 'meta' }, 'History is kept on this device. A true cross-user cache (same report for everyone, stored under the fingerprint) needs the shared backend — a later step.'));
@@ -1123,6 +1217,61 @@ function proofCard(doc, rep, RV) {
       h('p', { class: 'meta' }, RV.badge ? `All Gold conditions, or the Silver threshold, are met → ${RV.badge} standard awarded.` : 'Not every condition is met, so no standard badge is awarded. The crosses above show exactly which ones to close.')),
 
     h('p', { class: 'meta' }, 'Every signal above is matched in the paper’s own words and shown in the checklists further down. This proof is a derivation of reporting and rigour — not a verdict on whether the findings are true.'));
+}
+
+// ---------- Relevance, burden & impact card (§22): the "does it matter" layer, kept separate from quality ----------
+function relevanceCard(doc, rep, RV) {
+  const rel = RV.rel;
+  const card = h('details', { class: 'card relcard', open: false },
+    h('summary', { class: 'proofsummary' },
+      h('div', {}, h('h3', {}, 'Relevance, burden & impact (R)'),
+        h('div', { class: 'meta' }, `Relevance R = ${rel.R}/100 · impact ${rel.level} · relevance-adjusted RVVI ${RV.rvvi == null ? '—' : RV.rvvi} · click to show / hide`)),
+      h('span', { class: 'proofchev' }, '⌄')));
+  card.append(
+    h('p', { class: 'meta' }, 'Quality is not importance. A flawless study of a trivial question is worth less than a sound study of a major problem — but burden must never rescue a weak study. So relevance (R) is scored separately, is bounded, and cannot lift a paper over a quality gate. It is read from the paper’s own text (deterministic — part of the reproducibility fingerprint).'),
+    // R headline + how it adjusts Q
+    h('div', { class: 'readyscore', style: 'margin:4px 0 10px' },
+      h('div', { class: 'readybig ' + (rel.R >= 70 ? 'ok' : rel.R >= 45 ? '' : 'warn') }, `${rel.R}`),
+      h('div', {}, h('b', {}, `Impact: ${rel.level}`),
+        h('div', { class: 'meta' }, RV.rvvi == null ? 'Score withheld (retracted).' : `RVVI ${RV.rvvi} = Q ${RV.Qadj} × (0.85 + 0.15 × ${rel.R}/100). Relevance only discounts the headline (down to 85% of Q) when a study addresses a low-relevance question — it never raises it above Q and never earns a Gold badge.`),
+        h('div', { class: 'meta' }, rel.who))),
+    // six components, each shown with a bar (§22.3)
+    h('div', { class: 'readybars' }, ...rel.components.map(c => h('div', { class: 'readybar', title: c.tell },
+      h('div', { class: 'valdim-top' }, h('span', {}, c.label), h('b', {}, `${c.score}`)),
+      h('div', { class: 'valbar' }, h('i', { style: `width:${c.score}%` })),
+      h('div', { class: 'meta' }, c.note)))));
+  // Burden link-out (IHME GBD non-commercial — not embedded; verify magnitude externally) + WHO GHO
+  const q = encodeURIComponent((rel.kw || []).slice(0, 3).join(' '));
+  card.append(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Verify the real burden (not embedded here)'),
+    h('p', { class: 'meta' }, 'The magnitude of a condition’s burden (DALYs, prevalence) comes from IHME’s Global Burden of Disease, which is licensed for non-commercial use only — so it is not built into this public tool. The scores above read the burden the study itself reports. To confirm the real magnitude for ' + (rel.condition ? '“' + rel.condition + '”' : 'this condition') + ', open:'),
+    h('div', { class: 'chips' },
+      h('a', { class: 'chip', href: 'https://vizhub.healthdata.org/gbd-compare/', target: '_blank', rel: 'noopener noreferrer' }, 'GBD Compare (IHME) ↗'),
+      h('a', { class: 'chip', href: 'https://www.who.int/data/gho', target: '_blank', rel: 'noopener noreferrer' }, 'WHO Global Health Observatory ↗'),
+      q ? h('a', { class: 'chip', href: `https://www.who.int/data/gho/search?query=${q}`, target: '_blank', rel: 'noopener noreferrer' }, 'Search WHO GHO ↗') : null)));
+  // Advisory neglect enrichment — OpenAlex research volume (NEVER folded into R)
+  if ((rel.kw || []).length) {
+    const out = h('div', { class: 'regout' });
+    const btn = h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px' }, 'Check research intensity (OpenAlex — advisory)');
+    btn.onclick = async () => { btn.disabled = true; out.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Querying OpenAlex…'));
+      try {
+        const { oaUrl } = await import('./api.js'); const s = encodeURIComponent(rel.kw.slice(0, 3).join(' '));
+        const grab = async u => { try { return await (await fetch(oaUrl(u), { signal: AbortSignal.timeout(10000) })).json(); } catch { return await (await fetch(u, { signal: AbortSignal.timeout(10000) })).json(); } };
+        const all = await grab(`https://api.openalex.org/works?search=${s}&per-page=1`);
+        const trials = await grab(`https://api.openalex.org/works?search=${s}&filter=type:article,from_publication_date:${new Date().getFullYear() - 5}-01-01&per-page=1`);
+        const total = all?.meta?.count ?? null, recent = trials?.meta?.count ?? null;
+        out.replaceChildren(h('div', { class: 'note' },
+          total == null ? 'OpenAlex did not respond — advisory only.' :
+          `≈ ${total.toLocaleString()} works match “${rel.kw.slice(0, 3).join(' ')}” on OpenAlex (${recent != null ? recent.toLocaleString() + ' in the last 5 years' : 'recent count unavailable'}). `
+          + (total < 500 ? 'A small literature — the topic looks under-researched, which raises relevance if the burden is real.' : total > 20000 ? 'A very large literature — the topic is well studied; added value depends on the specific gap.' : 'A moderate literature.')),
+          h('p', { class: 'meta' }, 'Advisory only: a live search, approximate, and deliberately NOT folded into R (so the R score stays reproducible from the paper’s text alone). A true burden-vs-research neglect ratio needs the licensed GBD burden denominator.'));
+      } catch (e) { out.replaceChildren(h('div', { class: 'note bad' }, 'Could not query OpenAlex: ' + e.message)); }
+    };
+    card.append(btn, out);
+  }
+  // Mandated caveats (§22.3)
+  card.append(h('div', { class: 'note', style: 'margin-top:10px' },
+    'Caveats: population-level burden does not prove this particular study applies to a given patient (ecological fallacy); modelled burden estimates carry uncertainty and lag a few years; and a rare condition can matter enormously to the people who have it — low burden lowers R, but never the quality score.'));
+  return card;
 }
 
 // ---------- Expert-review simulation (§25.2): role-based heuristic reviewers, disagreement panel, red team ----------
@@ -1697,6 +1846,9 @@ function render(doc) {
         h('div', {}, h('b', {}, RV.retracted ? 'Score withheld (retracted)' : RV.band[0]),
           h('div', { class: 'meta' }, RV.provisional ? 'Provisional — abstract only. ' : '', `Quality (Q) out of 100, ${RV.L.name} level.`),
           RV.badge ? h('span', { class: 'rvbadge ' + RV.badge.toLowerCase() }, (RV.badge === 'Gold' ? '🏅 ' : '🥈 ') + RV.badge + ' standard') : null)),
+      RV.rvvi != null ? h('div', { class: 'rvviline' },
+        h('span', { class: 'meta' }, 'Relevance-adjusted · '), h('b', {}, `RVVI ${RV.rvvi}`),
+        h('span', { class: 'meta' }, ` = Q ${RV.Qadj} × (0.85 + 0.15 × R/100), with relevance R = ${RV.R}/100 · impact ${RV.rel.level}. Relevance can lower the headline by up to 15%, never raise it, and never rescues a weak study (details below).`)) : null,
       RV.gates.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Gates & caps applied:'),
         ...RV.gates.map(g => h('div', { class: 'note ' + (g.cap === 0 ? 'bad' : g.note || g.provisional ? '' : 'bad') }, (g.cap === 0 ? '⛔ ' : g.note || g.provisional ? 'ℹ ' : '⚠ ') + g.text + (typeof g.cap === 'number' && g.cap > 0 ? ` (caps the score at ${g.cap}).` : '')))) : null,
       RV.mislabel.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Possible mislabelled design:'), ...RV.mislabel.map(m => h('div', { class: 'note bad' }, '⚠ ' + m))) : null,
@@ -1710,6 +1862,9 @@ function render(doc) {
 
     // Validation proof — how the headline number was reached (diagram + derivation)
     proofCard(doc, rep, RV),
+
+    // Relevance, burden & impact (§22): the does-it-matter layer — bounded, separate from quality
+    relevanceCard(doc, rep, RV),
 
     // Detailed classification
     classificationCard(doc),

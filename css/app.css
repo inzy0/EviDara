@@ -2163,6 +2163,9 @@ details.valdim[open] > summary { margin-bottom: 8px; border-bottom: 1px dashed v
 .rvbadge.silver { background: linear-gradient(90deg,#b8c0c8,#dfe6ec); color: #2a2f34; }
 .rvgates { display: grid; gap: 5px; margin: 8px 0; }
 .rvgates .note { margin: 0; }
+.rvviline { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border, rgba(127,127,127,.28)); line-height: 1.5; }
+.rvviline b { color: var(--accent); }
+.relcard .proofblock { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border, rgba(127,127,127,.28)); }
 .confstrip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
 /* Validator visuals */
 .visgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; margin-top: 6px; }
