@@ -230,7 +230,7 @@ function crossVerify(doc) {
   return { effs: [...new Set(effs)].slice(0, 12), ns, consistency, claims, refs };
 }
 
-function reportBlocks(doc, rep, dims, cv, judgement, cert) {
+function reportBlocks(doc, rep, dims, cv, judgement, cert, dual) {
   const B = []; const push = (t, text) => B.push({ t, text });
   push('h1', 'Evidara validation report'); push('p', doc.title);
   if (cert) push('p', `Reproducibility certificate — fingerprint ${cert.fp}… · rubric ${cert.rubric} · evidence snapshot ${cert.snapshot}${cert.r != null ? ` · R ${cert.r}` : ''}${cert.rvvi != null ? ` · RVVI ${cert.rvvi}` : ''} · score by deterministic code (AI excluded). The same text always yields this score.`);
@@ -407,6 +407,13 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
     push('p', 'These are AI appraisals from the text, cross-checked by two free engines; agreement raises confidence and disagreement is flagged. Verify them against the paper.');
   } else push('p', 'Not run. Open the Validator and click “Run two-engine judgement” before exporting to include it here.');
   push('sp');
+  push('h2', 'Dual-pipeline extraction (agreement)');
+  if (dual && dual.fields && dual.fields.length) {
+    push('p', `Two independent pipelines (${dual.crossFamily ? 'two model families' : 'one engine, two prompts'}). Extraction agreement ${dual.agreement == null ? 'n/a' : dual.agreement + '%'} (${dual.agree}/${dual.scored} fields). Agreement is a reliability signal and does not change the Validity Index.`);
+    for (const f of dual.fields) push('li', `${f.label} — ${f.state}${f.a ? `. A: ${f.a}` : ''}${f.b ? ` · B: ${f.b}` : ''}`);
+    push('p', 'Fields marked Contested disagreed between pipelines and need your eye.');
+  } else push('p', 'Not run. Open the Validator and click “Run dual-pipeline extraction” before exporting to include it here.');
+  push('sp');
   push('h2', 'Full text, section by section');
   for (const s of doc.sections) { push('h2', s.title); for (const p of s.paras) push('p', p); }
   push('sp');
@@ -541,6 +548,89 @@ function judgmentCard(doc, state) {
   card.replaceChildren(h('h3', {}, 'AI judgement · two-engine cross-check'),
     h('p', { class: 'meta' }, 'Ten judgment questions answered independently by the cloud model and an on-device model. Where they agree, confidence is higher; where they disagree, it is flagged for your review. Run this before exporting to include it in the Word report. Needs sign-in for the cloud engine and/or the on-device model.'),
     h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => run(e.currentTarget) }, 'Run two-engine judgement')), status, body);
+  return card;
+}
+
+// ---------- Dual-pipeline extraction (§39.3 / §21 / V-14.5) ----------
+// Two INDEPENDENT pipelines extract the same structured fields from the study. Where they agree, the field is
+// "Verified by agreement"; where they differ it is "Contested" (blueprint §21 Contested rule). The overall
+// extraction-agreement % is a reliability signal (§54 target ≥95%). ADVISORY: this is live AI and NEVER touches
+// the deterministic Validity Index (Q), the RVVI or the reproducibility fingerprint.
+const DUAL_FIELDS = [
+  ['Study design', 'What is the study design? Answer with just the design name (e.g. randomised controlled trial, cohort study, case-control, cross-sectional, diagnostic accuracy, systematic review, case report).', 'design'],
+  ['Primary outcome', 'What is the primary outcome or endpoint? Answer in a few words.', 'text'],
+  ['Participants analysed', 'What is the total number of participants (or studies, for a review) analysed? Answer with just the number.', 'num'],
+  ['Randomisation', 'Was randomisation used to allocate participants? Answer Yes or No.', 'yn'],
+  ['Blinding', 'Was any blinding or masking used? Answer Yes or No.', 'yn'],
+  ['Ethics approval', 'Is ethics-committee / IRB approval reported? Answer Yes or No.', 'yn'],
+  ['Direction of effect', 'Does the main result show benefit, harm, or no difference for the intervention or exposure studied? Answer with one word: benefit, harm, or none.', 'dir'],
+  ['Funding source', 'What is the funding source? Answer in a few words, or "none" / "not stated".', 'text'],
+];
+const dualNum = s => { const m = String(s).match(/\d[\d,]{0,8}\d|\d/); return m ? +m[0].replace(/,/g, '') : null; };
+const dualDir = s => { const x = String(s).toLowerCase(); if (/\b(harm|worse|harmful|increase[sd]? (?:the )?risk|adverse|detriment)\b/.test(x)) return 'harm'; if (/\b(no (?:difference|effect|benefit)|none|null|neutral|no significant|not significant|unchanged)\b/.test(x)) return 'none'; if (/\b(benefit|improv|reduc|lower|protect|effective|favou?rable|increase[sd]? (?:function|survival))\b/.test(x)) return 'benefit'; return 'unclear'; };
+const dualDesign = s => { const x = String(s).toLowerCase(); if (/meta|systematic/.test(x)) return 'systematic review'; if (/random|\brct\b/.test(x)) return 'randomised trial'; if (/diagnostic/.test(x)) return 'diagnostic accuracy'; if (/case[- ]?control/.test(x)) return 'case-control'; if (/cohort/.test(x)) return 'cohort'; if (/cross[- ]?section/.test(x)) return 'cross-sectional'; if (/case (report|series)/.test(x)) return 'case report'; if (/cohort|observational|registry/.test(x)) return 'observational'; if (/trial/.test(x)) return 'clinical trial'; if (/review/.test(x)) return 'review'; if (/qualitativ/.test(x)) return 'qualitative'; return x.replace(/[^a-z ]/g, '').trim().slice(0, 40) || 'unclear'; };
+const dualTokens = s => new Set(String(s).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3));
+const dualJacc = (a, b) => { const A = dualTokens(a), B = dualTokens(b); if (!A.size || !B.size) return 0; let i = 0; for (const x of A) if (B.has(x)) i++; return i / (A.size + B.size - i); };
+function dualNorm(kind, v) { if (kind === 'num') return dualNum(v); if (kind === 'yn') return yesno(v); if (kind === 'dir') return dualDir(v); if (kind === 'design') return dualDesign(v); return plainText(v).toLowerCase().trim().slice(0, 120); }
+function dualAgree(kind, a, b) {
+  if (a == null || b == null || a === '' || b === '') return false;
+  if (kind === 'num') return a === b;
+  if (kind === 'yn' || kind === 'dir') return a === b && a !== 'unclear';
+  if (kind === 'design') return a === b || dualJacc(a, b) >= 0.5;
+  return dualJacc(a, b) >= 0.4;
+}
+function dualPipelineCard(doc, state) {
+  const card = h('div', { class: 'card' });
+  const body = h('div', { class: 'valbriefs' });
+  const status = h('div', { class: 'meta' });
+  const summary = h('div', {});
+  const text = doc.sections.filter(s => /method|result|discuss|conclusion|abstract/i.test(s.title)).map(s => s.text).join('\n') || doc.fullText;
+  let done = false;
+  const run = async (btn) => {
+    if (done) return; done = true; btn.disabled = true; body.replaceChildren(); summary.replaceChildren();
+    // Pick two pipelines. Prefer two different model families (cloud + on-device); otherwise one engine run
+    // with two different prompt framings (still an independent re-read, labelled honestly).
+    let cloudOK = false; try { const { online, user } = await import('./backend.js'); cloudOK = online() && user(); } catch {}
+    const engines = [];
+    if (cloudOK) engines.push({ name: 'Pipeline A · cloud model', run: (q) => cloudAnswer(q, text, doc.title) });
+    engines.push({ name: cloudOK ? 'Pipeline B · on-device model' : 'Pipeline A · on-device model', run: (q) => deviceAnswer(q, text, doc.title) });
+    let A, B, crossFamily;
+    if (engines.length >= 2) { A = engines[0]; B = engines[1]; crossFamily = true; }
+    else { A = { name: 'Pipeline A · on-device model', run: engines[0].run }; B = { name: 'Pipeline B · on-device model (second prompt)', run: engines[0].run }; crossFamily = false; }
+    const pre = q => 'Using only the study text, answer precisely. ' + q;
+    const preB = q => 'As an independent second reviewer, re-read the study and answer strictly from its own text. ' + q;
+    const results = []; let agreeN = 0, scored = 0;
+    for (let i = 0; i < DUAL_FIELDS.length; i++) {
+      const [label, q, kind] = DUAL_FIELDS[i];
+      status.replaceChildren(h('span', { class: 'spinner' }), ` Two pipelines extracting: ${label} (${i + 1}/${DUAL_FIELDS.length})…`);
+      const row = h('div', { class: 'valbrief' }, h('b', {}, label), h('div', { class: 'meta' }, 'Extracting…')); body.append(row);
+      const [ra, rb] = await Promise.allSettled([A.run(pre(q)).catch(() => null), B.run(preB(q)).catch(() => null)]);
+      const av = ra.status === 'fulfilled' && ra.value ? ra.value : null, bv = rb.status === 'fulfilled' && rb.value ? rb.value : null;
+      if (!av && !bv) { row.replaceChildren(h('b', {}, label), h('div', { class: 'meta warn' }, 'No free engine available (sign in for the cloud model, or allow the on-device model).')); results.push({ label, state: 'unavailable', a: '', b: '' }); continue; }
+      const aRaw = av ? plainText(av.answer).slice(0, 160) : '', bRaw = bv ? plainText(bv.answer).slice(0, 160) : '';
+      const aN = av ? dualNorm(kind, aRaw) : null, bN = bv ? dualNorm(kind, bRaw) : null;
+      let st, cls;
+      if (av && bv) { scored++; if (dualAgree(kind, aN, bN)) { st = 'Verified by agreement'; cls = 'ok'; agreeN++; } else { st = 'Contested'; cls = 'warn'; } }
+      else { st = 'Single pipeline only'; cls = ''; }
+      results.push({ label, state: st, a: aRaw, b: bRaw, aModel: av?.model || '', bModel: bv?.model || '' });
+      row.replaceChildren(h('b', {}, label), ' ', h('span', { class: 'chip ' + cls }, st === 'Verified by agreement' ? '✓ agreement' : st === 'Contested' ? '⚠ contested' : 'single'),
+        av ? h('div', { class: 'meta' }, `${A.name}: ${aRaw || '—'}`) : null,
+        bv ? h('div', { class: 'meta' }, `${B.name}: ${bRaw || '—'}`) : null);
+      if (state) state.dual = { crossFamily, agreement: scored ? Math.round(agreeN / scored * 100) : null, scored, agree: agreeN, fields: results.slice() };
+    }
+    const pct = scored ? Math.round(agreeN / scored * 100) : null;
+    if (state) state.dual = { crossFamily, agreement: pct, scored, agree: agreeN, fields: results };
+    summary.replaceChildren(
+      h('div', { class: 'confstrip' },
+        h('b', {}, pct == null ? 'Extraction agreement — n/a' : `Extraction agreement ${pct}%`),
+        h('span', { class: 'chip ' + (pct != null && pct >= 95 ? 'ok' : pct != null && pct >= 70 ? '' : 'warn') }, `${agreeN}/${scored} fields agree`),
+        h('span', { class: 'chip' }, crossFamily ? 'two model families' : 'one engine · two prompts')),
+      h('p', { class: 'meta' }, crossFamily ? 'Two different model families read the study independently. Fields where they agree are more trustworthy; Contested fields need your eye.' : 'Only one engine was available, so the study was read twice with two different prompts — a weaker independence check than two model families (sign in for the cloud model to get a true cross-family comparison).'));
+    status.replaceChildren(h('b', {}, 'Done. '), h('span', { class: 'meta' }, 'Agreement is a reliability signal, not a score — it never changes the Validity Index. Run before exporting to include it in the report.'));
+  };
+  card.replaceChildren(h('h3', {}, 'Dual-pipeline extraction · agreement'),
+    h('p', { class: 'meta' }, 'Two independent AI pipelines extract the same eight study facts; where they agree the field is “Verified by agreement”, where they differ it is “Contested” (Gold-Standard Framework §39.3 / §21). The extraction-agreement % is a reliability signal and never changes the Validity Index. Needs sign-in for the cloud model and/or the on-device model.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => run(e.currentTarget) }, 'Run dual-pipeline extraction')), summary, status, body);
   return card;
 }
 
@@ -2068,7 +2158,7 @@ function render(doc) {
   const cv = crossVerify(doc);
   const overall = overallScore(rep, dims, cv);
   const RV = rvvi(doc, rep, dims, cv, rvLevel());
-  const state = { judgement: null };
+  const state = { judgement: null, dual: null };
   const [bandLabel, bandCls] = scoreBand(rep.pct);
   const numStats = (() => {
     const t = doc.fullText;
@@ -2245,6 +2335,9 @@ function render(doc) {
     // AI judgement, two-engine cross-check (P4b)
     judgmentCard(doc, state),
 
+    // Dual-pipeline extraction (§39.3): two independent pipelines → Verified-by-agreement / Contested + agreement %
+    dualPipelineCard(doc, state),
+
     // Talk to the validator
     talkCard(doc, rep),
 
@@ -2253,14 +2346,14 @@ function render(doc) {
 
     // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim()); const cert = { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID }; downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement, cert)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim()); const cert = { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID }; downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement, cert, state.dual)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
       h('button', { class: 'btn ghost small', type: 'button', title: 'Open your browser’s print dialog and choose “Save as PDF”', onclick: () => {
         const opened = [...document.querySelectorAll('#view details:not([open])')]; opened.forEach(d => d.open = true);
         const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
         setTimeout(() => window.print(), 60);
       } }, 'Save as PDF'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportMd(doc, rep, dims, cv, state.judgement); } catch (e) { toast('Could not build the Markdown file: ' + e.message); } } }, 'Export as Markdown'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportJson(doc, rep, dims, cv, state.judgement); } catch (e) { toast('Could not build the JSON file: ' + e.message); } } }, 'Export as JSON')),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportMd(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the Markdown file: ' + e.message); } } }, 'Export as Markdown'),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportJson(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the JSON file: ' + e.message); } } }, 'Export as JSON')),
     h('p', { class: 'meta' }, 'Every export (Word, PDF, Markdown, JSON) carries the full report: the Validity Index and its derivation, relevance, the complete checklist with evidence, rigour dimensions, numerical audit, expert-panel simulation and the full section-by-section text — identical to what is shown above, with the reproducibility fingerprint.')));
 }
 
@@ -2307,16 +2400,16 @@ function blocksToMarkdown(blocks, title) {
   return md.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 // Export the FULL validation report as Markdown (everything the on-screen report shows, same as the Word file).
-async function exportMd(doc, rep, dims, cv, judgement) {
+async function exportMd(doc, rep, dims, cv, judgement, dual) {
   const cert = await exportCert(doc, rep, dims, cv);
-  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert);
+  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert, dual);
   download('evidara-validation.md', blocksToMarkdown(blocks, doc.title), 'text/markdown');
 }
 // Export the FULL validation report as structured JSON: every computed layer, plus the human-readable report blocks.
-async function exportJson(doc, rep, dims, cv, judgement) {
+async function exportJson(doc, rep, dims, cv, judgement, dual) {
   const cert = await exportCert(doc, rep, dims, cv);
   const RV = rvvi(doc, rep, dims, cv, rvLevel());
-  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert);
+  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert, dual);
   const M = metaExtract(doc); const mstats = M.studies.length >= 3 ? metaStats(M.studies, M.isRatio) : null;
   const obj = {
     title: doc.title,
@@ -2351,6 +2444,7 @@ async function exportJson(doc, rep, dims, cv, judgement) {
     claimEvidenceGraph: (() => { const g = claimEvidenceGraph(doc); return { total: g.claims.length, unsupported: g.unsupported.map(c => c.text) }; })(),
     registry: doc._registry && doc._registry.R ? doc._registry : null,
     aiJudgement: judgement || null,
+    dualPipeline: dual || null,
     report: blocks,
     disclaimer: 'Evidara Research Validator — a reporting-completeness and rigour appraisal from the study’s own text. A signal and a gap list, not a verdict on whether the findings are true and not a guarantee of journal acceptance.',
   };
