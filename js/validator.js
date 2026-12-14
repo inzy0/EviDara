@@ -2110,7 +2110,7 @@ function imageIntegrityCard(doc) {
     renderDup();
     summary.replaceChildren(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Figure screen — summary'),
       h('p', { class: 'meta' }, `Screened ${results.length} of this paper’s ${paperFigs.length} figure${paperFigs.length === 1 ? '' : 's'}. ` +
-        (baseline ? `Comparing each figure with the others in this paper, ${results.length - stood} look typical and ${stood} stand out for a visual check. ` : 'Too few readable figures to compare them against each other — see each figure’s screens below. ') +
+        (baseline ? `Comparing each figure with the others in this paper, ${results.length - stood} ${results.length - stood === 1 ? 'looks' : 'look'} typical and ${stood} ${stood === 1 ? 'stands' : 'stand'} out for a visual check. ` : 'Too few readable figures to compare them against each other — see each figure’s screens below. ') +
         (missing ? `${missing} figure${missing === 1 ? ' was' : 's were'} not available in the open archive. ` : '') +
         'Error-level and copy-move numbers run naturally high on compressed, structured published figures, so only clear outliers and near-duplicate pairs are worth a closer look — none of this is proof of misconduct.')));
   };
