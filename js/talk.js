@@ -19,7 +19,7 @@ export function talkPanel(opts) {
   const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
   const sendB = h('button', { class: 'btn', type: 'button', onclick: () => ask(input.value) }, mode === 'study' ? 'Ask the study' : 'Send');
   const startersEl = h('div', { class: 'chips talkstarters' });
-  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · free AI'], ['device', 'On my device · unlimited']].map(([k, l]) =>
+  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · free AI'], ['gemma', 'Cloud · Gemma 4'], ['device', 'On my device · unlimited']].map(([k, l]) =>
     h('button', { type: 'button', class: k === engineSel ? 'on' : '', onclick: e => { engineSel = k; localStorage.setItem('evd:talkEngine', k); e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); engNote(); } }, l)));
   const engHint = h('div', { class: 'meta talkeng' });
   const engNote = async () => {
@@ -27,6 +27,7 @@ export function talkPanel(opts) {
     const sel = h('select', { 'aria-label': 'On-device model' }, ...L.MODELS.map(m => h('option', { value: m.id, selected: m.id === L.modelId() }, m.name)));
     sel.addEventListener('change', () => L.setModel(sel.value));
     engHint.replaceChildren(engineSel === 'cloud' ? 'Free open-source AI in the Evidara cloud (daily allowance; needs sign-in).'
+      : engineSel === 'gemma' ? 'Google Gemma 4 (26B, open-weight Apache-2.0) in the Evidara cloud: free and unlimited, needs sign-in.'
       : engineSel === 'device' ? h('span', {}, 'Open-source model running in your browser: free, unlimited and private. First use downloads it once. Model: ', sel)
       : h('span', {}, 'Auto: the free Evidara cloud AI first; if it is busy, used up or you are signed out, the open-source model on your device answers instead. On-device model: ', sel));
   };
@@ -57,7 +58,7 @@ export function talkPanel(opts) {
     const { online, user } = await import('./backend.js');
     if (!sources.some(s => s.text)) { toast('These articles have no text the AI can read'); return; }
     const cloudOk = online() && !!user();
-    if (engineSel === 'cloud' && !cloudOk) { const { openSignIn } = await import('./backend.js'); if (online()) openSignIn(); else toast('The cloud engine needs Evidara accounts; choose On my device'); return; }
+    if ((engineSel === 'cloud' || engineSel === 'gemma') && !cloudOk) { const { openSignIn } = await import('./backend.js'); if (online()) openSignIn(); else toast('The cloud engine needs Evidara accounts; choose On my device'); return; }
     busy = true; sendB.disabled = true; input.value = '';
     import('./stats.js').then(S => S.track('ai', `${mode} · ${depth}`)).catch(() => {});
     const prior = history.map(m => ({ role: m.role, content: m.content }));
@@ -76,8 +77,8 @@ export function talkPanel(opts) {
     try {
       let r = null;
       if (engineSel !== 'device' && cloudOk) {
-        try { const A = await import('./api.js'); r = await A.askAI(q, src, depth, level, { mode, history: prior, engine: 'free' }); }
-        catch (e) { if (engineSel === 'cloud') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
+        try { const A = await import('./api.js'); r = await A.askAI(q, src, depth, level, { mode, history: prior, engine: engineSel === 'gemma' ? 'gemma' : 'free' }); }
+        catch (e) { if (engineSel === 'cloud' || engineSel === 'gemma') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
       } else r = await onDevice(engineSel === 'auto' && !cloudOk ? 'Not signed in, so' : '');
       history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
         meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper` });

@@ -1548,7 +1548,9 @@ async function route(req, env, url, u, ctx) {
 
   // Evidara AI: answers a question from the articles the member selected, with [n] citations.
   // Engines, in order: Claude (owner's Anthropic key; Sonnet 5.5 standard, Opus 5.5 deep) while the account can
-  // answer, then the free engine: open-weight gpt-oss on Cloudflare Workers AI (daily free allowance, no key).
+  // answer; then, if the reader picked it, Gemma 4 (Google, open-weight Apache-2.0 on Cloudflare Workers AI) —
+  // free with no per-user cap, guarded only by a daily global ceiling so the owner's account can never be billed;
+  // then the default free engine: open-weight gpt-oss on Cloudflare Workers AI (daily free allowance, no key).
   // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
@@ -1576,9 +1578,20 @@ async function route(req, env, url, u, ctx) {
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
     if (hit) { const sp = splitFollowups(hit.answer); return { answer: sp.answer, followups: sp.followups, model: AI_PUBLIC, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level, mode }; }
     const day = now().slice(0, 10);
-    if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
-    if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
-    if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    // Gemma 4 engine: free and unlimited per reader (no per-user cap). The only guard is a generous daily global
+    // ceiling, so the owner's Cloudflare account can never be billed beyond the free neuron allowance. When that
+    // ceiling is reached the request quietly falls through to the standard free gpt-oss engine (with its own caps).
+    const gemmaReq = b.engine === 'gemma' && !!env.AI;
+    let useGemma = false, gemmaCeiling = false;
+    if (gemmaReq) {
+      if (u.admin || await bump(env.DB, day, 'gemma:global', Number(env.AI_GEMMA_GLOBAL || 2000)) !== null) useGemma = true;
+      else gemmaCeiling = true;
+    }
+    if (!gemmaReq || gemmaCeiling) {
+      if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
+      if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
+      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    }
     const words = mode === 'study' ? (deep ? 500 : 300) : mode === 'review' ? (deep ? 800 : 500) : (deep ? 800 : 450);
     const levelText = { easy: 'Write for a student or a coach: plain words, explain any technical term in brackets.',
       intermediate: 'Write for a practising clinician: clear and practical.',
@@ -1626,6 +1639,21 @@ async function route(req, env, url, u, ctx) {
         if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
+    }
+    // 1b) Gemma 4 (Google, open-weight Apache-2.0) on Cloudflare Workers AI — free, when the reader picked it and the
+    //     daily safety ceiling has room. On empty output or any error it falls through to the gpt-oss free engine below.
+    if (!answer && useGemma) {
+      try {
+        // Gemma 4 is a reasoning model: it spends completion tokens on private reasoning_content before the answer,
+        // so give a larger budget than gpt-oss or the answer can truncate to empty (which then falls through below).
+        const out = await env.AI.run('@cf/google/gemma-4-26b-a4b-it', {
+          messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 2600 : 1800, temperature: 0.2 });
+        const text = cfText(out).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+        if (text) {
+          answer = text; model = 'Google Gemma 4 26B (open-weight Apache-2.0, via Cloudflare Workers AI, free)'; engine = 'gemma-workers-ai';
+          usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
+        }
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
     // 2) Free engine: open-weight gpt-oss on Cloudflare Workers AI
     if (!answer && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
