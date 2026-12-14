@@ -1833,8 +1833,8 @@ async function route(req, env, url, u, ctx) {
     return { plan, model: AI_PUBLIC, cached: false };
   }
 
-  // Reference look: a vision model (Llama 4 Scout on Workers AI) describes the style of the creator's own reference
-  // picture (medium, palette, lighting, composition; never who or what is in it), so every scene prompt can match it.
+  // Reference look: a vision model (Mistral Small 3.1 24B on Workers AI, Apache-2.0) describes the style of the creator's
+  // own picture (medium, palette, lighting, composition; never who or what is in it), so every scene prompt can match it.
   if (p === '/ai/refstyle' && M === 'POST') {
     if (!env.AI) fail(503, 'Reference reading is not switched on yet.');
     const b = await body(1600000);
@@ -1844,7 +1844,7 @@ async function route(req, env, url, u, ctx) {
     const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
     if (!u?.admin && await bump(env.DB, day, 'ref:' + who, Number(u ? 30 : 6)) === null) fail(429, 'Daily limit for reading reference images reached.');
     try {
-      const out = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', { messages: [{ role: 'user', content: [
+      const out = await env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content: [
         { type: 'text', text: 'Describe only the VISUAL STYLE of this image for an image-generation prompt: medium or rendering technique, colour palette, lighting, texture, mood, camera or composition. Do not describe people, faces, identities, text or brands. One sentence, under 45 words, comma-separated phrases.' },
         { type: 'image_url', image_url: { url: img } }] }], max_tokens: 120 });
       const style = String(out?.response || out?.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().slice(0, 400);
