@@ -3,15 +3,30 @@
 // Study design) plus Topography (body), Methods & assessment, Context & settings, Linked conditions. Ring 2 = the
 // subjects inside each branch, sized by number of studies and coloured by a computed status.
 // HOW IT IS BUILT (no AI writes anything):
-//  - the most relevant PubMed records for the condition (up to 500), with the MeSH headings NLM indexers assigned;
+//  - studies across platforms: PubMed/MEDLINE (richest — MeSH UIs + structured abstracts) plus Europe PMC for
+//    everything not in MEDLINE (PMC-only articles, preprints, patents, Agricola), deduplicated by a stable id;
+//  - the MeSH headings NLM indexers assigned (Europe PMC records resolve MeSH by name through the MeSH-name index);
 //  - each heading is placed in a branch by its MeSH tree (MeSH 2026, U.S. National Library of Medicine);
 //  - counts, years, designs and the intervention x outcome gap matrix are counted from those records;
 //  - exact whole-PubMed counts are fetched for any node you open;
 //  - findings, limitations and future-research items are sentences quoted verbatim from the abstracts, with PMIDs.
 // Status labels are computed signals from the shown rules, never claims about effectiveness.
 import { h, toast, store, download } from './util.js';
+import { CONFIG } from './config.js';
 
 const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+// Europe PMC federates many platforms beyond PubMed/MEDLINE — PMC, preprint servers (bioRxiv/medRxiv), patents,
+// Agricola and more — and still carries MeSH for the indexed records. We reach it through the hardened Evidara relay
+// (retries transient upstream blips, caches at the edge); if no relay is configured we call Europe PMC directly.
+const EPMC_REST = 'https://www.ebi.ac.uk/europepmc/webservices/rest';
+const epmcBase = () => (CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/$/, '') + '/epmc' : EPMC_REST);
+async function epmcGet(path, ms = 45000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(epmcBase() + path, { signal: ctl.signal }); if (!r.ok) throw new Error('Europe PMC HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function epmcCount(query) { try { const j = await epmcGet(`/search?query=${encodeURIComponent(query)}&format=json&pageSize=1&resultType=idlist`); return +(j.hitCount || 0); } catch { return 0; } }
+const SRC_LABEL = { PPR: 'preprint', PMC: 'PMC full text', PAT: 'patent', AGR: 'Agricola', CBA: 'Chinese biomed', ETH: 'thesis', HIR: 'grey literature', NBK: 'book' };
 const NOW = new Date().getFullYear();
 const SECTORS = [
   { id: 'P', name: 'Population', color: '#7aa2f7', core: true },
@@ -41,12 +56,12 @@ const GENERIC = new Set(['Time Factors', 'Follow-Up Studies', 'Reproducibility o
 const SKIP = new Set(['Humans', 'Animals', 'Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool']);
 const POP_CHECK = new Set(['Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool', 'Animals']);
 // Full MeSH 2026 hierarchy (data/mesh_tree.json): names, tree numbers, and the 2-level categories used for branches.
-let CATS = null, TREE = null, TN2UI = null;
+let CATS = null, TREE = null, TN2UI = null, NAME2UI = null;
 async function cats() {
   if (TREE) return CATS;
   const j = await (await fetch('data/mesh_tree.json')).json();
-  TREE = j.d; TN2UI = {}; CATS = {};
-  for (const [ui, [, tns]] of Object.entries(TREE)) { const list = tns ? tns.split('|') : []; for (const t of list) TN2UI[t] = ui; CATS[ui] = [...new Set(list.map(t => t.split('.').slice(0, 2).join('.')))].join('|'); }
+  TREE = j.d; TN2UI = {}; CATS = {}; NAME2UI = new Map();
+  for (const [ui, [name, tns]] of Object.entries(TREE)) { const list = tns ? tns.split('|') : []; for (const t of list) TN2UI[t] = ui; CATS[ui] = [...new Set(list.map(t => t.split('.').slice(0, 2).join('.')))].join('|'); if (name) NAME2UI.set(name.toLowerCase(), ui); }
   return CATS;
 }
 const nameOf = ui => TREE?.[ui]?.[0] || ui;
@@ -89,9 +104,35 @@ function understand(pa) {
       for (const k of Object.keys(q)) if (q[k].length < 2 && CUE_SCAN[k].test(x) && (k !== 'findings' || !label || /conclu|result|finding|interpret/.test(label))) q[k].push(x);
     }
   }
-  return { pmid: t('MedlineCitation > PMID'), title: t('ArticleTitle').slice(0, 300), journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
+  const pmid = t('MedlineCitation > PMID');
+  return { uid: 'MED:' + pmid, pmid, src: 'MED', href: 'MED:' + pmid, title: t('ArticleTitle').slice(0, 300), journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
     pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()).filter(x => DESIGN_PT[x]),
     m: [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => [d.getAttribute('UI'), d.getAttribute('MajorTopicYN') === 'Y' ? 1 : 0]), q };
+}
+// Scan a flat abstract string (Europe PMC gives one unstructured string, not labelled sections) for the same cues.
+function scanAbstractText(text) {
+  const q = { findings: [], limits: [], future: [] };
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return q;
+  for (const x of clean.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+    if (x.length < 40 || x.length > 420) continue;
+    for (const k of Object.keys(q)) if (q[k].length < 2 && CUE_SCAN[k].test(x)) q[k].push(x);
+  }
+  return q;
+}
+// One Europe PMC record (preprint, PMC-only article, patent, Agricola, …), reduced to the same shape as a PubMed
+// record. MeSH comes by descriptor name (Europe PMC gives no UI), resolved to a UI through the MeSH-name index.
+function understandEpmc(r) {
+  const year = +r.pubYear || +((r.firstPublicationDate || '').slice(0, 4)) || 0;
+  const m = (r.meshHeadingList?.meshHeading || []).map(mh => { const ui = NAME2UI.get((mh.descriptorName || '').toLowerCase()); return ui ? [ui, mh.majorTopic_YN === 'Y' ? 1 : 0] : null; }).filter(Boolean);
+  const pt = (r.pubTypeList?.pubType || []).map(x => String(x).trim()).filter(x => DESIGN_PT[x]);
+  const pmid = r.pmid || '';
+  const uid = pmid ? 'MED:' + pmid : (r.source || 'EPMC') + ':' + (r.id || r.pmcid || r.doi || Math.random().toString(36).slice(2));
+  const href = r.pmcid || (pmid ? 'MED:' + pmid : '');
+  const ext = r.source && r.id ? `https://europepmc.org/article/${r.source}/${r.id}` : null;
+  return { uid, pmid, pmcid: r.pmcid || '', src: r.source || 'EPMC', id: r.id || '', doi: r.doi || '', href, ext,
+    title: (r.title || '').replace(/\s+/g, ' ').slice(0, 300), journal: r.journalTitle || r.journalInfo?.journal?.title || r.bookOrReportDetails?.publisher || '', year,
+    pt, m, q: scanAbstractText(r.abstractText || '') };
 }
 async function esCount(euFetch, term) { return +((await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term=${encodeURIComponent(term)}`)).json()).esearchresult?.count || 0); }
 // PubMed lists at most 10,000 records per search, so big topics are split into publication-year ranges.
@@ -102,26 +143,56 @@ async function slices(euFetch, query, lo, hi) {
   const mid = Math.floor((lo + hi) / 2);
   return [...await slices(euFetch, query, lo, mid), ...await slices(euFetch, query, mid + 1, hi)];
 }
-async function scanAll(query, { cap = 20000, since = '', onStep = () => {}, stop = () => false, onBatch = () => {} } = {}) {
+// Scan every study across platforms: PubMed/MEDLINE first (richest — MeSH UIs + structured abstracts), then Europe
+// PMC for everything NOT already in MEDLINE (preprints, PMC-only articles, patents, Agricola…), deduplicated by a
+// stable uid. cap = Infinity means no ceiling (scan everything); the Stop button and incremental saving are the
+// guardrails. If Europe PMC is unreachable, the PubMed results still stand and epmcErr is reported.
+async function scanAll(query, { cap = Infinity, since = '', onStep = () => {}, stop = () => false, onBatch = () => {} } = {}) {
   const { euFetch } = await import('./moresrc.js');
   const q = since ? `(${query}) AND ("${since}"[EDAT] : "3000"[EDAT])` : query;
-  onStep('Counting every PubMed study on this topic…');
+  const recs = [], seen = new Set();
+  const push = r => { if (r && !seen.has(r.uid)) { seen.add(r.uid); recs.push(r); } };
+  const denom = todo => (cap === Infinity ? todo : Math.min(todo, cap));
+  onStep('Counting studies across PubMed and Europe PMC…');
   const exact = { total: await esCount(euFetch, query), rct: await esCount(euFetch, `(${query}) AND randomized controlled trial[pt]`), sr: await esCount(euFetch, `(${query}) AND (systematic review[pt] OR meta-analysis[pt])`), recent: await esCount(euFetch, `(${query}) AND ${NOW - 2}:${NOW}[dp]`) };
+  // Everything in Europe PMC that is NOT a MEDLINE record (those are covered, more richly, by the PubMed pass).
+  const epmcExtraQ = `(${query}) AND NOT (SRC:MED)` + (since ? ` AND (FIRST_PDATE:[${since.replace(/\//g, '-')} TO 3000-01-01])` : '');
+  exact.epmcExtra = await epmcCount(epmcExtraQ);
+  exact.platforms = exact.total + exact.epmcExtra;
   const parts = await slices(euFetch, q, 1800, NOW + 1);
-  const todo = parts.reduce((a, x) => a + x[2], 0), recs = [];
+  const todo = parts.reduce((a, x) => a + x[2], 0) + exact.epmcExtra;
+  // ---- PubMed / MEDLINE ----
   for (const [lo, hi] of parts.sort((a, b) => b[0] - a[0])) {
     const es = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&usehistory=y&term=${encodeURIComponent(`(${q}) AND ${lo}:${hi}[dp]`)}`)).json();
     const { webenv, querykey, count } = es.esearchresult || {};
     for (let start = 0; start < +count; start += 200) {
       if (stop() || recs.length >= cap) return { exact, recs, todo, capped: recs.length >= cap, stopped: stop() };
-      onStep(`Scanning and understanding studies: ${recs.length.toLocaleString()} of ${Math.min(todo, cap).toLocaleString()} read (${lo}-${hi})…`, recs.length / Math.min(todo, cap));
+      onStep(`Scanning PubMed / MEDLINE: ${recs.length.toLocaleString()} of ${denom(todo).toLocaleString()} read (${lo}-${hi})…`, recs.length / denom(todo));
       const xml = await (await euFetch(`${EU}/efetch.fcgi?db=pubmed&retmode=xml&query_key=${querykey}&WebEnv=${encodeURIComponent(webenv)}&retstart=${start}&retmax=200`, 60000)).text();
       const doc = new DOMParser().parseFromString(xml, 'text/xml');
-      for (const pa of doc.querySelectorAll('PubmedArticle')) recs.push(understand(pa));
+      for (const pa of doc.querySelectorAll('PubmedArticle')) push(understand(pa));
       onBatch(recs);
     }
   }
-  return { exact, recs, todo, capped: false, stopped: false };
+  // ---- Europe PMC breadth (preprints, PMC-only, patents, Agricola…), paged by cursorMark, deduped against MEDLINE ----
+  let epmcErr = null;
+  if (exact.epmcExtra > 0) {
+    try {
+      let cursor = '*';
+      for (let guard = 0; guard < 100000; guard++) {
+        if (stop() || recs.length >= cap) return { exact, recs, todo, capped: recs.length >= cap, stopped: stop() };
+        const page = await epmcGet(`/search?query=${encodeURIComponent(epmcExtraQ)}&format=json&resultType=core&pageSize=100&cursorMark=${encodeURIComponent(cursor)}`);
+        const list = page.resultList?.result || [];
+        for (const r of list) push(understandEpmc(r));
+        onStep(`Scanning Europe PMC (preprints, PMC, patents…): ${recs.length.toLocaleString()} of ${denom(todo).toLocaleString()} read…`, recs.length / denom(todo));
+        onBatch(recs);
+        const nc = page.nextCursorMark;
+        if (!list.length || !nc || nc === cursor) break;
+        cursor = nc;
+      }
+    } catch (e) { epmcErr = e.message || String(e); }
+  }
+  return { exact, recs, todo, capped: false, stopped: stop(), epmcErr };
 }
 // Saved topics (this browser): the understood records, so the map reopens instantly and updates only add new studies.
 const topicKey = qy => 'pm:' + qy.trim().toLowerCase();
@@ -130,7 +201,7 @@ async function loadTopic(qy) { const { idb } = await import('./idb.js'); return 
 async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
 // runtime shape used by the views
-const hydrate = recs => recs.map(r => ({ ...r, mesh: (r.m || []).map(([ui, mj]) => ({ ui, name: nameOf(ui), major: !!mj })) }));
+const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj]) => ({ ui, name: nameOf(ui), major: !!mj })) }));
 
 function build(query, recs, yearCap = 9999) {
   const R = recs.filter(r => !r.year || r.year <= yearCap);
@@ -218,7 +289,8 @@ export async function picosMap(stage, hint, initial = '') {
       status),
     body));
   let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
-  const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000 (slow)']].map(([v, l]) => h('option', { value: v, selected: v === +store.get('picosCap', 20000) }, l)));
+  const capVal = +store.get('picosCap', 0); // 0 = no limit (scan everything)
+  const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[0, 'No limit — scan every study (slow)'], [2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000'], [100000, 'up to 100,000']].map(([v, l]) => h('option', { value: v, selected: v === capVal }, l)));
   capSel.addEventListener('change', () => store.set('picosCap', +capSel.value));
   const prog = h('progress', { max: 1, value: 0, hidden: true, class: 'pm-prog' });
   const stopB = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => { stopping = true; } }, 'Stop and keep what is read');
@@ -237,8 +309,11 @@ export async function picosMap(stage, hint, initial = '') {
     yearCap = NOW; focus = null; uFocus = null;
     const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1950, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
     S = build(query, data.recs, yearCap); U = null;
-    const cover = data.recs.length >= t.exact.total ? 'every study' : `${data.recs.length.toLocaleString()} of them${t.partial ? ' (scan stopped early)' : t.capped ? ' (the newest ones: the scan limit was reached; raise it to read older studies too)' : ''}`;
-    status.replaceChildren(`${t.exact.total.toLocaleString()} PubMed studies on "${query}" · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}; saved ${new Date(t.at).toLocaleString()}. `,
+    const plat = t.exact.platforms || t.exact.total;
+    const cover = data.recs.length >= plat ? 'every study found' : `${data.recs.length.toLocaleString()} of them${t.partial ? ' (scan stopped early)' : t.capped ? ' (the scan limit was reached; raise it to read more)' : ''}`;
+    const extra = t.exact.epmcExtra ? ` + ${t.exact.epmcExtra.toLocaleString()} more in Europe PMC (preprints, PMC, patents, Agricola)` : '';
+    status.replaceChildren(`${plat.toLocaleString()} studies across platforms on "${query}" — ${t.exact.total.toLocaleString()} in PubMed / MEDLINE${extra} · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}; saved ${new Date(t.at).toLocaleString()}. `,
+      t.epmcErr ? h('span', { class: 'meta' }, '(Europe PMC breadth was unavailable this run — PubMed/MEDLINE shown.) ') : null,
       h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
       h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'));
     draw();
@@ -255,12 +330,12 @@ export async function picosMap(stage, hint, initial = '') {
       stopping = false; prog.hidden = false; stopB.hidden = false; prog.value = 0;
       const since = update && saved ? saved.at.slice(0, 10).replace(/-/g, '/') : '';
       let lastSave = 0;
-      const res = await scanAll(query, { cap: +capSel.value, since, stop: () => stopping,
+      const res = await scanAll(query, { cap: (+capSel.value || Infinity), since, stop: () => stopping,
         onStep: (t, f) => { status.textContent = t; if (f != null) prog.value = f; },
         onBatch: async recs => { if (!update && recs.length - lastSave >= 1000) { lastSave = recs.length; await saveTopic({ query, at: new Date().toISOString(), exact: { total: 0, rct: 0, sr: 0, recent: 0 }, recs, partial: true }); } } });
       let recs = res.recs;
-      if (update && saved) { const have = new Set(saved.recs.map(r => r.pmid)); const add = recs.filter(r => !have.has(r.pmid)); recs = [...add, ...saved.recs]; toast(`${add.length} new studies added`); }
-      const t = { query, at: new Date().toISOString(), exact: res.exact, recs, capped: res.capped, partial: res.stopped };
+      if (update && saved) { const have = new Set(saved.recs.map(r => r.uid || (r.pmid ? 'MED:' + r.pmid : ''))); const add = recs.filter(r => !have.has(r.uid)); recs = [...add, ...saved.recs]; toast(`${add.length} new studies added`); }
+      const t = { query, at: new Date().toISOString(), exact: res.exact, recs, capped: res.capped, partial: res.stopped, epmcErr: res.epmcErr };
       await saveTopic(t); drawSaved(); finish(query, t);
     } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, `Could not build the map: ${e.message}`)); }
     prog.hidden = true; stopB.hidden = true; go.disabled = false;
@@ -274,7 +349,7 @@ export async function picosMap(stage, hint, initial = '') {
     body.replaceChildren(h('div', { class: 'pm-bar' }, tabs, legend), pane);
     if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap); U = null; }
     if (view === 'umbrella') umbrellaView(pane); else if (view === 'map') mapView(pane); else if (view === 'gaps') gapView(pane); else if (view === 'insights') insightView(pane); else if (view === 'quotes') quoteView(pane); else timeView(pane);
-    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning PubMed records and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
+    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning studies across platforms — PubMed / MEDLINE plus Europe PMC (PMC, preprint servers, patents, Agricola) — and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Records without MeSH (many preprints) count in the totals and timeline but cannot be placed on a PICOS branch. Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
   }
 
   // ---- circle map with time, rotation, zoom and tilt ----
@@ -344,7 +419,13 @@ export async function picosMap(stage, hint, initial = '') {
     paint(); showOverview(side);
   }
 
-  const studyLink = r => h('li', {}, h('a', { href: `#paper/MED:${r.pmid}` }, r.title || 'Untitled'), h('span', { class: 'meta' }, ` · ${r.journal} ${r.year || ''}${r.pt.includes('Randomized Controlled Trial') ? ' · RCT' : ''}${r.pt.includes('Systematic Review') || r.pt.includes('Meta-Analysis') ? ' · review' : ''}`));
+  const srcTag = r => r.src && r.src !== 'MED' ? ` · ${SRC_LABEL[r.src] || r.src}` : '';
+  const studyLink = r => {
+    const a = r.href ? h('a', { href: `#paper/${r.href}` }, r.title || 'Untitled')
+      : r.ext ? h('a', { href: r.ext, target: '_blank', rel: 'noopener noreferrer' }, r.title || 'Untitled')
+        : h('span', {}, r.title || 'Untitled');
+    return h('li', {}, a, h('span', { class: 'meta' }, ` · ${r.journal} ${r.year || ''}${r.pt?.includes('Randomized Controlled Trial') ? ' · RCT' : ''}${r.pt?.includes('Systematic Review') || r.pt?.includes('Meta-Analysis') ? ' · review' : ''}${srcTag(r)}`));
+  };
   function spark(years) {
     const ys = Object.keys(years).map(Number); if (!ys.length) return '';
     const a = Math.min(...ys), b = Math.max(...ys), mx = Math.max(...Object.values(years)); const w = 260, hh = 46;
@@ -419,7 +500,7 @@ export async function picosMap(stage, hint, initial = '') {
   function quoteView(pane) {
     const pri = [...S.R].sort((a, b) => (S.isSr(b) - S.isSr(a)) || (S.isRct(b) - S.isRct(a)) || (b.year - a.year));
     const sec = (title, kind, note) => h('div', { class: 'card pm-qs' }, h('h4', {}, title), h('p', { class: 'meta' }, note),
-      h('ul', {}, ...quotes(pri, kind).map(x => h('li', {}, h('blockquote', {}, `“${x.s}”`), h('a', { class: 'meta', href: `#paper/MED:${x.r.pmid}` }, `${x.r.title.slice(0, 90)} · ${x.r.journal} ${x.r.year}${S.isSr(x.r) ? ' · review' : S.isRct(x.r) ? ' · RCT' : ''}`)))));
+      h('ul', {}, ...quotes(pri, kind).map(x => h('li', {}, h('blockquote', {}, `“${x.s}”`), h('a', { class: 'meta', ...(x.r.href ? { href: `#paper/${x.r.href}` } : { href: x.r.ext || '#', target: '_blank', rel: 'noopener noreferrer' }) }, `${x.r.title.slice(0, 90)} · ${x.r.journal} ${x.r.year}${S.isSr(x.r) ? ' · review' : S.isRct(x.r) ? ' · RCT' : ''}${x.r.src && x.r.src !== 'MED' ? ' · ' + (SRC_LABEL[x.r.src] || x.r.src) : ''}`)))));
     pane.replaceChildren(h('div', { class: 'pm-insgrid' }, sec('What has been found', 'findings', 'Conclusion and result sentences, systematic reviews and trials first.'), sec('Limitations the authors state', 'limits', 'What weakens the current evidence.'), sec('What still needs to be found', 'future', 'Future research the authors call for.')));
   }
   function timeView(pane) {
