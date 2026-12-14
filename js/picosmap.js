@@ -3,8 +3,9 @@
 // Study design) plus Topography (body), Methods & assessment, Context & settings, Linked conditions. Ring 2 = the
 // subjects inside each branch, sized by number of studies and coloured by a computed status.
 // HOW IT IS BUILT (no AI writes anything):
-//  - studies across platforms: PubMed/MEDLINE (richest — MeSH UIs + structured abstracts) plus Europe PMC for
-//    everything not in MEDLINE (PMC-only articles, preprints, patents, Agricola), deduplicated by a stable id;
+//  - studies across databases: PubMed/MEDLINE (richest — MeSH UIs + structured abstracts), Europe PMC for everything
+//    not in MEDLINE (PMC-only, preprints, patents, Agricola), and OpenAlex (Crossref, repositories, proceedings,
+//    books — ~250M works), all deduplicated by PMID / PMCID / DOI;
 //  - the MeSH headings NLM indexers assigned (Europe PMC records resolve MeSH by name through the MeSH-name index);
 //  - each heading is placed in a branch by its MeSH tree (MeSH 2026, U.S. National Library of Medicine);
 //  - counts, years, designs and the intervention x outcome gap matrix are counted from those records;
@@ -26,7 +27,34 @@ async function epmcGet(path, ms = 45000) {
   finally { clearTimeout(t); }
 }
 async function epmcCount(query) { try { const j = await epmcGet(`/search?query=${encodeURIComponent(query)}&format=json&pageSize=1&resultType=idlist`); return +(j.hitCount || 0); } catch { return 0; } }
-const SRC_LABEL = { PPR: 'preprint', PMC: 'PMC full text', PAT: 'patent', AGR: 'Agricola', CBA: 'Chinese biomed', ETH: 'thesis', HIR: 'grey literature', NBK: 'book' };
+// OpenAlex (~250M works) aggregates Crossref, institutional repositories, DOAJ, conference proceedings, books and
+// journals not in PubMed/Europe PMC — reached through the Evidara /oa relay (owner's polite-pool key, IP-capped).
+const OA_REST = 'https://api.openalex.org';
+const oaBase = () => (CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/$/, '') + '/oa' : OA_REST);
+async function oaGet(path, ms = 45000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(oaBase() + path, { signal: ctl.signal }); if (!r.ok) throw new Error('OpenAlex HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function oaCount(query) { try { const j = await oaGet(`/works?filter=title_and_abstract.search:${encodeURIComponent(query)},is_paratext:false&per-page=1`); return +(j.meta?.count || 0); } catch { return 0; } }
+// Rebuild a plain abstract from OpenAlex's inverted index {word: [positions]} so auto-MeSH can read it.
+function invToText(inv) { if (!inv) return ''; const w = []; for (const [word, pos] of Object.entries(inv)) for (const p of pos) w[p] = word; return w.join(' ').replace(/\s+/g, ' ').trim(); }
+const OA_DESIGN = { review: 'Review' }; // OpenAlex has no RCT/SR granularity; only 'review' maps to a design type.
+function understandOa(w) {
+  const ids = w.ids || {};
+  const pmid = (String(ids.pmid || '').match(/(\d+)\s*$/) || [])[1] || '';
+  const pmcid = (String(ids.pmcid || '').match(/(PMC\d+)/i) || [])[1] || '';
+  const doi = String(w.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').toLowerCase();
+  const title = (w.display_name || '').replace(/\s+/g, ' ').slice(0, 300);
+  const abstract = invToText(w.abstract_inverted_index);
+  const m = autoMeshFor(title, [], abstract);
+  const uid = pmid ? 'MED:' + pmid : pmcid ? 'PMC:' + pmcid : doi ? 'DOI:' + doi : 'OA:' + String(w.id || '').split('/').pop();
+  const href = pmcid || (pmid ? 'MED:' + pmid : '');
+  const ext = w.id || (doi ? 'https://doi.org/' + doi : null);
+  const pt = OA_DESIGN[w.type] ? [OA_DESIGN[w.type]] : [];
+  return { uid, pmid, pmcid, doi, src: 'OA', href, ext, automesh: m.length > 0, title, journal: w.primary_location?.source?.display_name || '', year: +w.publication_year || 0, pt, m, q: scanAbstractText(abstract) };
+}
+const SRC_LABEL = { PPR: 'preprint', PMC: 'PMC full text', PAT: 'patent', AGR: 'Agricola', CBA: 'Chinese biomed', ETH: 'thesis', HIR: 'grey literature', NBK: 'book', OA: 'OpenAlex' };
 const NOW = new Date().getFullYear();
 const SECTORS = [
   { id: 'P', name: 'Population', color: '#7aa2f7', core: true },
@@ -136,6 +164,7 @@ function understand(pa) {
     }
   }
   const pmid = t('MedlineCitation > PMID');
+  const ids = Object.fromEntries([...pa.querySelectorAll('PubmedData ArticleIdList ArticleId')].map(x => [x.getAttribute('IdType'), x.textContent.trim()]));
   const title = t('ArticleTitle').slice(0, 300);
   let m = [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => [d.getAttribute('UI'), d.getAttribute('MajorTopicYN') === 'Y' ? 1 : 0]);
   let automesh = false;
@@ -144,7 +173,7 @@ function understand(pa) {
     const absText = [...pa.querySelectorAll('Abstract AbstractText')].map(a => a.textContent).join(' ');
     m = autoMeshFor(title, kws, absText); automesh = m.length > 0;
   }
-  return { uid: 'MED:' + pmid, pmid, src: 'MED', href: 'MED:' + pmid, automesh, title, journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
+  return { uid: 'MED:' + pmid, pmid, pmcid: ids.pmc || '', doi: (ids.doi || '').toLowerCase(), src: 'MED', href: 'MED:' + pmid, automesh, title, journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
     pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()).filter(x => DESIGN_PT[x]), m, q };
 }
 // Scan a flat abstract string (Europe PMC gives one unstructured string, not labelled sections) for the same cues.
@@ -192,17 +221,26 @@ async function slices(euFetch, query, lo, hi) {
 async function scanAll(query, { cap = Infinity, since = '', onStep = () => {}, stop = () => false, onBatch = () => {} } = {}) {
   const { euFetch } = await import('./moresrc.js');
   const q = since ? `(${query}) AND ("${since}"[EDAT] : "3000"[EDAT])` : query;
-  const recs = [], seen = new Set();
-  const push = r => { if (r && !seen.has(r.uid)) { seen.add(r.uid); recs.push(r); } };
+  const recs = [], seen = new Set(), seenPmid = new Set(), seenPmc = new Set(), seenDoi = new Set();
+  // Deduplicate across databases: a record is new only if its uid and every strong id (pmid, pmcid, doi) are unseen.
+  const push = r => {
+    if (!r || seen.has(r.uid)) return;
+    if (r.pmid && seenPmid.has(r.pmid)) return;
+    if (r.pmcid && seenPmc.has(r.pmcid)) return;
+    if (r.doi && seenDoi.has(r.doi)) return;
+    seen.add(r.uid); if (r.pmid) seenPmid.add(r.pmid); if (r.pmcid) seenPmc.add(r.pmcid); if (r.doi) seenDoi.add(r.doi);
+    recs.push(r);
+  };
   const denom = todo => (cap === Infinity ? todo : Math.min(todo, cap));
-  onStep('Counting studies across PubMed and Europe PMC…');
+  onStep('Counting studies across the databases…');
   const exact = { total: await esCount(euFetch, query), rct: await esCount(euFetch, `(${query}) AND randomized controlled trial[pt]`), sr: await esCount(euFetch, `(${query}) AND (systematic review[pt] OR meta-analysis[pt])`), recent: await esCount(euFetch, `(${query}) AND ${NOW - 2}:${NOW}[dp]`) };
   // Everything in Europe PMC that is NOT a MEDLINE record (those are covered, more richly, by the PubMed pass).
   const epmcExtraQ = `(${query}) AND NOT (SRC:MED)` + (since ? ` AND (FIRST_PDATE:[${since.replace(/\//g, '-')} TO 3000-01-01])` : '');
   exact.epmcExtra = await epmcCount(epmcExtraQ);
+  exact.oa = await oaCount(query); // OpenAlex total reach (includes overlaps with the above; deduped during the scan)
   exact.platforms = exact.total + exact.epmcExtra;
   const parts = await slices(euFetch, q, 1800, NOW + 1);
-  const todo = parts.reduce((a, x) => a + x[2], 0) + exact.epmcExtra;
+  const todo = parts.reduce((a, x) => a + x[2], 0) + exact.epmcExtra + Math.round(exact.oa * 0.5);
   // ---- PubMed / MEDLINE ----
   for (const [lo, hi] of parts.sort((a, b) => b[0] - a[0])) {
     const es = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&usehistory=y&term=${encodeURIComponent(`(${q}) AND ${lo}:${hi}[dp]`)}`)).json();
@@ -234,7 +272,26 @@ async function scanAll(query, { cap = Infinity, since = '', onStep = () => {}, s
       }
     } catch (e) { epmcErr = e.message || String(e); }
   }
-  return { exact, recs, todo, capped: false, stopped: stop(), epmcErr };
+  // ---- OpenAlex (Crossref, repositories, DOAJ, proceedings, books…), deduped against everything above, auto-MeSH'd ----
+  let oaErr = null;
+  if (exact.oa > 0 && !stop() && recs.length < cap) {
+    try {
+      const sel = 'id,display_name,publication_year,type,doi,ids,primary_location,abstract_inverted_index';
+      const oaFilter = `title_and_abstract.search:${encodeURIComponent(query)},is_paratext:false` + (since ? `,from_publication_date:${since.replace(/\//g, '-')}` : '');
+      let cursor = '*';
+      for (let guard = 0; guard < 100000; guard++) {
+        if (stop() || recs.length >= cap) return { exact, recs, todo, capped: recs.length >= cap, stopped: stop(), epmcErr, oaErr };
+        const page = await oaGet(`/works?filter=${oaFilter}&per-page=200&cursor=${encodeURIComponent(cursor)}&select=${sel}`);
+        const list = page.results || [];
+        for (const w of list) push(understandOa(w));
+        onStep(`Scanning OpenAlex — Crossref, repositories, proceedings, books: ${recs.length.toLocaleString()} of ${denom(todo).toLocaleString()} read…`, Math.min(1, recs.length / denom(todo)));
+        onBatch(recs);
+        cursor = page.meta?.next_cursor;
+        if (!list.length || !cursor) break;
+      }
+    } catch (e) { oaErr = e.message || String(e); }
+  }
+  return { exact, recs, todo, capped: false, stopped: stop(), epmcErr, oaErr };
 }
 // Saved topics (this browser): the understood records, so the map reopens instantly and updates only add new studies.
 const topicKey = qy => 'pm:' + qy.trim().toLowerCase();
@@ -359,13 +416,15 @@ export async function picosMap(stage, hint, initial = '') {
     yearCap = NOW; focus = null; uFocus = null;
     const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1950, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
     S = build(query, data.recs, yearCap, includeAuto); U = null;
-    const plat = t.exact.platforms || t.exact.total;
-    const cover = data.recs.length >= plat ? 'every study found' : `${data.recs.length.toLocaleString()} of them${t.partial ? ' (scan stopped early)' : t.capped ? ' (the scan limit was reached; raise it to read more)' : ''}`;
-    const extra = t.exact.epmcExtra ? ` + ${t.exact.epmcExtra.toLocaleString()} more in Europe PMC (preprints, PMC, patents, Agricola)` : '';
+    const reachBits = [`PubMed / MEDLINE ${t.exact.total.toLocaleString()}`];
+    if (t.exact.epmcExtra) reachBits.push(`Europe PMC +${t.exact.epmcExtra.toLocaleString()} (preprints, PMC, patents, Agricola)`);
+    if (t.exact.oa) reachBits.push(`OpenAlex ${t.exact.oa.toLocaleString()} (Crossref, repositories, proceedings, books; overlaps removed)`);
+    const coverNote = t.partial ? ' Scan stopped early. ' : t.capped ? ' Scan limit reached — raise it to read more. ' : '';
     const autoN = data.recs.filter(r => r.automesh).length;
     const autoNote = autoN ? `${autoN.toLocaleString()} had no NLM MeSH and were auto-indexed from their title / keywords / abstract (toggle “Auto-MeSH” to include or hide). ` : '';
-    status.replaceChildren(`${plat.toLocaleString()} studies across platforms on "${query}" — ${t.exact.total.toLocaleString()} in PubMed / MEDLINE${extra} · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}. ${autoNote}Saved ${new Date(t.at).toLocaleString()}. `,
-      t.epmcErr ? h('span', { class: 'meta' }, '(Europe PMC breadth was unavailable this run — PubMed/MEDLINE shown.) ') : null,
+    status.replaceChildren(`${data.recs.length.toLocaleString()} unique studies assembled across databases on "${query}" — ${reachBits.join(' · ')} · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}.${coverNote} ${autoNote}Saved ${new Date(t.at).toLocaleString()}. `,
+      t.epmcErr ? h('span', { class: 'meta' }, '(Europe PMC breadth unavailable this run.) ') : null,
+      t.oaErr ? h('span', { class: 'meta' }, '(OpenAlex unavailable this run.) ') : null,
       h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
       h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'));
     draw();
@@ -387,7 +446,7 @@ export async function picosMap(stage, hint, initial = '') {
         onBatch: async recs => { if (!update && recs.length - lastSave >= 1000) { lastSave = recs.length; await saveTopic({ query, at: new Date().toISOString(), exact: { total: 0, rct: 0, sr: 0, recent: 0 }, recs, partial: true }); } } });
       let recs = res.recs;
       if (update && saved) { const have = new Set(saved.recs.map(r => r.uid || (r.pmid ? 'MED:' + r.pmid : ''))); const add = recs.filter(r => !have.has(r.uid)); recs = [...add, ...saved.recs]; toast(`${add.length} new studies added`); }
-      const t = { query, at: new Date().toISOString(), exact: res.exact, recs, capped: res.capped, partial: res.stopped, epmcErr: res.epmcErr };
+      const t = { query, at: new Date().toISOString(), exact: res.exact, recs, capped: res.capped, partial: res.stopped, epmcErr: res.epmcErr, oaErr: res.oaErr };
       await saveTopic(t); drawSaved(); finish(query, t);
     } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, `Could not build the map: ${e.message}`)); }
     prog.hidden = true; stopB.hidden = true; go.disabled = false;
@@ -401,7 +460,7 @@ export async function picosMap(stage, hint, initial = '') {
     body.replaceChildren(h('div', { class: 'pm-bar' }, tabs, legend), pane);
     if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap, includeAuto); U = null; }
     if (view === 'umbrella') umbrellaView(pane); else if (view === 'map') mapView(pane); else if (view === 'gaps') gapView(pane); else if (view === 'insights') insightView(pane); else if (view === 'quotes') quoteView(pane); else timeView(pane);
-    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning studies across platforms — PubMed / MEDLINE plus Europe PMC (PMC, preprint servers, patents, Agricola) — and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Records with no NLM MeSH (many preprints) are auto-indexed by matching their title, author keywords and abstract to MeSH descriptor names and entry terms — a deterministic dictionary match, not a model and not NLM human indexing; these are flagged “auto-MeSH” and can be hidden with the Auto-MeSH toggle. Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
+    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning studies across databases — PubMed / MEDLINE, Europe PMC (PMC, preprint servers, patents, Agricola) and OpenAlex (Crossref, institutional repositories, DOAJ, conference proceedings, books) — deduplicated by PMID / PMCID / DOI, and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Records with no NLM MeSH (many preprints) are auto-indexed by matching their title, author keywords and abstract to MeSH descriptor names and entry terms — a deterministic dictionary match, not a model and not NLM human indexing; these are flagged “auto-MeSH” and can be hidden with the Auto-MeSH toggle. Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
   }
 
   // ---- circle map with time, rotation, zoom and tilt ----
