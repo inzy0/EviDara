@@ -1924,6 +1924,32 @@ async function route(req, env, url, u, ctx) {
     if (buf.byteLength > 25 * 1048576) fail(413, 'The page is larger than 25 MB');
     return new Response(buf, { headers: { 'Content-Type': r.headers.get('content-type') || 'text/html', 'X-Final-URL': r.url || target.href, 'Access-Control-Expose-Headers': 'X-Final-URL', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
+  // Figure image proxy for the validator's image-integrity screen. The PMC Open Access S3 archive serves figures for
+  // display but sends no CORS headers, so the browser cannot read their pixels (forensics need pixel access). This
+  // fetches the bytes server-side and returns them same-origin. Strict allow-list to the PMC OA bucket + image paths
+  // only (no SSRF), no sign-in needed (public figures), IP rate-limited, edge-cached a day. Public figures only.
+  if (p === '/figproxy' && M === 'GET') {
+    let target; try { target = new URL(url.searchParams.get('src') || ''); } catch { fail(400, 'Bad figure address'); }
+    if (target.protocol !== 'https:' || target.hostname.toLowerCase() !== 'pmc-oa-opendata.s3.amazonaws.com' ||
+      !/^\/PMC\d+\.\d+\/[A-Za-z0-9._-]+\.(jpe?g|png|gif|webp)$/i.test(target.pathname)) fail(400, 'Only public PMC Open Access figure images can be loaded');
+    const cache = caches.default, ckey = new Request(target.href);
+    const cached = await cache.match(ckey);
+    if (cached) { const r = new Response(cached.body, cached); r.headers.set('X-Evidara-Cache', 'hit'); return r; }
+    if (await bump(env.DB, now().slice(0, 10), 'figproxy:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.FIGPROXY_PER_IP || 800)) === null) fail(429, 'Daily figure limit reached for this network. It refreshes at 05:30 IST.');
+    let r; try { r = await fetch(target.href, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EvidaraValidator/1.0; +https://inzy0.github.io/EviDara/)', 'Accept': 'image/*,*/*;q=0.8' }, signal: AbortSignal.timeout(20000) }); }
+    catch (e) { fail(502, u?.admin ? 'Could not load the figure image: ' + String(e?.message || e).slice(0, 140) : 'Could not load the figure image'); }
+    // SSRF belt-and-braces: if the fetch was redirected, it must have stayed on the same allow-listed host.
+    try { if (new URL(r.url).hostname.toLowerCase() !== 'pmc-oa-opendata.s3.amazonaws.com') fail(502, 'Figure request was redirected off the archive'); } catch { }
+    if (!r.ok) fail(502, `The figure archive answered HTTP ${r.status}`);
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength > 12 * 1048576) fail(413, 'Figure image larger than 12 MB');
+    // The S3 archive serves figures as binary/octet-stream, so set the image MIME from the (already-validated) extension.
+    const ext = (target.pathname.toLowerCase().match(/\.(jpe?g|png|gif|webp)$/) || [, 'jpg'])[1];
+    const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    const resp = new Response(buf, { headers: { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
+    try { ctx?.waitUntil?.(cache.put(ckey, resp.clone())); } catch { /* cache optional */ }
+    return resp;
+  }
   if (p === '/ai/usage' && M === 'GET') {
     needPerm(u, 'admins', 'members');
     const rows = (await env.DB.prepare(`SELECT substr(at,1,10) AS day, COUNT(*) AS answers, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache GROUP BY day ORDER BY day DESC LIMIT 30`).all()).results;

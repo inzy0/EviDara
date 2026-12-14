@@ -2369,3 +2369,15 @@ details.valsec[open] > summary::after { transform: rotate(180deg); }
   opacity: 0; transition: opacity .1s ease; z-index: 3; }
 .trendtip.on { opacity: 1; }
 .trendsrc { margin: 8px 2px 2px; font-size: 12px; }
+
+/* Image integrity — paper-figure screening + per-figure interpretation */
+.imgpaper { margin: 6px 0 10px; }
+.imgsummary { margin: 8px 0; }
+.imgcardhead { display: flex; gap: 12px; align-items: flex-start; }
+.imgthumb { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); flex: none; }
+.imgcardmeta { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.imgcardmeta b { word-break: break-word; }
+.imginterp { margin: 8px 2px; line-height: 1.55; color: var(--text); font-size: 14px; }
+.imgrow { padding: 12px 0; border-top: 1px solid var(--line); }
+.imgrow:first-child { border-top: 0; }
+@media (max-width: 560px) { .imgthumb { width: 72px; height: 72px; } }

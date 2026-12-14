@@ -7,6 +7,7 @@
 import { h, toast, store, download, splitSentences } from './util.js';
 import { icon } from './icons.js';
 import { pFromT, pFromChi2, ibeta } from './statkit.js';
+import { figCandidates } from './figures.js';
 
 // ---------- Numerical audit (statcheck-style recompute, GRIM, CI<->p agreement, fragility) ----------
 const pFromF = (F, d1, d2) => (F <= 0 || d1 <= 0 || d2 <= 0) ? 1 : Math.max(0, Math.min(1, ibeta(d2 / (d2 + d1 * F), d2 / 2, d1 / 2)));
@@ -159,14 +160,14 @@ function noveltyBrief(doc) {
   return { aim: aim ? aim.trim().slice(0, 300) : '', novelty: novelty.map(s => s.trim().slice(0, 300)) };
 }
 
-function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta }) {
+function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta, figures, tables, pmcid }) {
   const secs = (sections || []).map(s => {
     const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
     const text = paras.join(' ');
     return { title: s.title || 'Section', paras, text, sentences: splitSentences(text).filter(t => t && t.length > 2) };
   }).filter(s => s.paras.length);
   const fullText = secs.map(s => s.text).join('\n');
-  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null };
+  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null, pmcid: pmcid || null, figures: figures || [], tables: tables || [] };
 }
 
 function reportingReport(doc) {
@@ -1989,13 +1990,35 @@ function systematicReviewCard(doc, rep) {
   return card;
 }
 
-// ---------- Image integrity & figure similarity (§25.1 / §33 image-forensics): local, in-browser, no upload ----------
+// ---------- Image integrity & figure similarity (§25.1 / §33 image-forensics): local, in-browser ----------
 function wrapCanvas(cv) { const d = h('div', { class: 'proofscroll' }); cv.style.maxWidth = '100%'; cv.style.height = 'auto'; cv.style.borderRadius = '8px'; d.append(cv); return d; }
+// Fetch a figure's bytes through the Evidara worker (the PMC OA archive sends no CORS headers, so the browser cannot
+// read figure pixels directly). Tries each candidate URL; returns the first that comes back as a real image blob.
+async function fetchFigureBlob(cands) {
+  const { CONFIG } = await import('./config.js');
+  if (!CONFIG.apiUrl || !cands || !cands.length) return null;
+  for (const u of cands) {
+    try { const r = await fetch(CONFIG.apiUrl.replace(/\/$/, '') + '/figproxy?src=' + encodeURIComponent(u), { signal: AbortSignal.timeout(20000) });
+      if (r.ok) { const b = await r.blob(); if (b && b.size > 200 && /^image\//.test(b.type)) return b; } } catch { /* try next */ }
+  }
+  return null;
+}
+// Plain-language reading of the automated signals for one figure — what they mean and what to do.
+function figInterpretation(kind, elar, cm, meta, flagged) {
+  if (!flagged) return `Automated screening found no manipulation signal in this ${kind}: compression is even across the image` +
+    (elar ? ` (error-level score ${elar.score}, low)` : '') + `, no region was found duplicated elsewhere within it, and the file carries no image-editor trace. That is reassuring, but it is a screen, not proof — subtle or expert edits can pass it.`;
+  const bits = [];
+  if (elar && elar.score > 12) bits.push(`part of the image compresses differently from the rest (error-level score ${elar.score}), which can happen where content was pasted or locally edited — but also around text boxes, insets or a sharp crop`);
+  if (cm.count >= 4) bits.push(`${cm.count} small blocks closely match another block elsewhere in the same image (a copy-move / clone pattern), the kind of thing seen with a duplicated western-blot band — though repeated gridlines or a legend can trip it too`);
+  if (meta.editors.length) bits.push(`the file was saved with image-editing software (${meta.editors.join(', ')}), which is completely normal for figures but is one piece of the picture`);
+  return `Worth a closer look: ${bits.join('; ')}. These are indicators, not findings — open the overlays below to see exactly where, and if it matters have an image-forensics tool or the journal check the original figure file.`;
+}
 function imageIntegrityCard(doc) {
   const card = h('div', { class: 'card' }, h('h3', {}, 'Image integrity & figure similarity'),
-    h('p', { class: 'meta' }, 'Screens figures for manipulation and duplication: error-level analysis (edited regions), copy-move / clone detection (duplicated regions such as a repeated blot band), perceptual-hash matching across figures (a reused image), and editing-software metadata. Everything runs in your browser — no image is uploaded. These are indicators, not proof: a flagged region needs an expert. Full text/image similarity against the published literature needs a licensed service (iThenticate / Proofig-type).'));
+    h('p', { class: 'meta' }, 'Screens figures for manipulation and duplication: error-level analysis (edited regions), copy-move / clone detection (duplicated regions such as a repeated blot band), perceptual-hash matching across figures (a reused image), and editing-software metadata. It reads this paper’s own open-access figures where available, and you can add any image from your device. Everything runs in your browser — nothing is sent anywhere. These are indicators, not proof: a flagged region needs an expert. Full text/image similarity against the published literature needs a licensed service (iThenticate / Proofig-type).'));
   const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
-  const drop = h('div', { class: 'imgdrop', tabindex: 0, role: 'button' }, h('b', {}, 'Add figure images'), h('div', { class: 'meta' }, 'Click or drop PNG/JPG figures here. Save the figures from the PDF and add them — nothing leaves your browser.'));
+  const drop = h('div', { class: 'imgdrop', tabindex: 0, role: 'button' }, h('b', {}, 'Add your own figure images'), h('div', { class: 'meta' }, 'Click or drop PNG/JPG figures here (e.g. saved from the PDF) — nothing leaves your browser.'));
+  const summary = h('div', { class: 'imgsummary' });
   const out = h('div', { class: 'imgout' }); const dupBox = h('div', {});
   const store = []; const hamL = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++; return d; };
   function renderDup() {
@@ -2003,30 +2026,39 @@ function imageIntegrityCard(doc) {
     for (let i = 0; i < store.length; i++) for (let j = i + 1; j < store.length; j++) { const d = hamL(store[i].dhash, store[j].dhash); if (d <= 10) pairs.push([store[i].name, store[j].name, d]); }
     dupBox.replaceChildren(pairs.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '⚠ Near-duplicate figures'),
       h('ul', { class: 'gaplist' }, ...pairs.map(([a, b, d]) => h('li', {}, `“${a}” and “${b}” are near-identical (hamming ${d}/64) — check for an accidentally reused or duplicated figure.`))))
-      : (store.length > 1 ? h('p', { class: 'note' }, '✓ No near-duplicate figures among those added.') : null));
+      : (store.length > 1 ? h('p', { class: 'note' }, '✓ No near-duplicate figures among those screened.') : null));
+  }
+  // Analyse one image blob/File and append its result card. Returns true if it raised a flag.
+  async function analyse(F, blob, name, kind) {
+    const row = h('div', { class: 'imgrow' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Analysing ' + name + '…')); out.append(row);
+    try {
+      const img = await F.loadImageFile(blob); const dh = F.dHash(img); const meta = await F.readMeta(blob);
+      const elar = await F.ela(img); const cm = F.copyMove(img);
+      store.push({ name, dhash: dh, kind });
+      const flags = [];
+      if (elar && elar.score > 12) flags.push(['warn', `High error-level signal (mean ${elar.score}) — compression is uneven across the figure, which can accompany editing.`]);
+      if (cm.count >= 4) flags.push(['warn', `${cm.count} block(s) match another region of the same image (copy-move / clone) — possible duplicated content.`]);
+      if (meta.editors.length) flags.push(['', `Saved with image-editing software: ${meta.editors.join(', ')}. Common and not itself a problem, but relevant to figure integrity.`]);
+      const warned = flags.some(f => f[0] === 'warn');
+      let thumbUrl = ''; try { thumbUrl = URL.createObjectURL(blob); } catch { }
+      row.replaceChildren(
+        h('div', { class: 'imgcardhead' },
+          thumbUrl ? h('img', { class: 'imgthumb', src: thumbUrl, alt: name, loading: 'lazy' }) : null,
+          h('div', { class: 'imgcardmeta' }, h('b', {}, name),
+            h('div', { class: 'meta' }, `${kind} · ${meta.type}${meta.hasExif ? ' · EXIF' : ''} · phash ${dh.slice(0, 12)}…`),
+            h('span', { class: 'chip ' + (warned ? 'warn' : 'ok') }, warned ? 'needs a look' : 'looks clean'))),
+        h('p', { class: 'imginterp' }, figInterpretation(kind, elar, cm, meta, warned)),
+        flags.length ? h('ul', { class: 'gaplist' }, ...flags.map(([t, m]) => h('li', {}, h('span', { class: 'chip ' + t }, t === 'warn' ? 'flag' : 'note'), ' ', m))) : null,
+        elar ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Error-level analysis — score ${elar.score}`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Brighter regions compressed differently from the rest — look for a pasted area that stands out from a uniform background.'), wrapCanvas(elar.canvas))) : null,
+        cm.count ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Copy-move overlay — ${cm.count} flagged block(s)`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Red boxes mark textured blocks that closely match another block elsewhere in the same image.'), wrapCanvas(cm.canvas))) : null,
+      );
+      renderDup();
+      return warned;
+    } catch (e) { row.replaceChildren(h('div', { class: 'note bad' }, 'Could not analyse ' + name + ': ' + e.message)); renderDup(); return false; }
   }
   async function handle(files) {
     let F; try { F = await import('./imgforensics.js'); } catch (e) { out.append(h('div', { class: 'note bad' }, 'Image tools failed to load: ' + e.message)); return; }
-    for (const f of [...files].slice(0, 12)) {
-      if (!/^image\//.test(f.type)) continue;
-      const row = h('div', { class: 'imgrow' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Analysing ' + f.name + '…')); out.append(row);
-      try {
-        const img = await F.loadImageFile(f); const dh = F.dHash(img); const meta = await F.readMeta(f);
-        const elar = await F.ela(img); const cm = F.copyMove(img);
-        store.push({ name: f.name, dhash: dh });
-        const flags = [];
-        if (elar && elar.score > 12) flags.push(['warn', `High error-level signal (mean ${elar.score}) — compression is uneven across the figure, which can accompany editing.`]);
-        if (cm.count >= 4) flags.push(['warn', `${cm.count} block(s) match another region of the same image (copy-move / clone) — possible duplicated content.`]);
-        if (meta.editors.length) flags.push(['', `Saved with image-editing software: ${meta.editors.join(', ')}. Common and not itself a problem, but relevant to figure integrity.`]);
-        row.replaceChildren(
-          h('div', { class: 'imghead' }, h('b', {}, f.name), h('span', { class: 'meta' }, ` · ${meta.type}${meta.hasExif ? ' · EXIF' : ''} · phash ${dh.slice(0, 16)}…`)),
-          flags.length ? h('ul', { class: 'gaplist' }, ...flags.map(([t, m]) => h('li', {}, h('span', { class: 'chip ' + t }, t === 'warn' ? 'flag' : 'note'), ' ', m))) : h('div', { class: 'note' }, '✓ No strong manipulation signal in this figure.'),
-          elar ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Error-level analysis — score ${elar.score}`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Brighter regions compressed differently from the rest — look for a pasted area that stands out from a uniform background.'), wrapCanvas(elar.canvas))) : null,
-          cm.count ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Copy-move overlay — ${cm.count} flagged block(s)`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Red boxes mark textured blocks that closely match another block elsewhere in the same image.'), wrapCanvas(cm.canvas))) : null,
-        );
-      } catch (e) { row.replaceChildren(h('div', { class: 'note bad' }, 'Could not analyse ' + f.name + ': ' + e.message)); }
-    }
-    renderDup();
+    for (const f of [...files].slice(0, 12)) { if (!/^image\//.test(f.type)) continue; await analyse(F, f, f.name, 'your upload'); }
   }
   input.onchange = () => input.files.length && handle(input.files);
   drop.onclick = () => input.click();
@@ -2034,7 +2066,35 @@ function imageIntegrityCard(doc) {
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files.length && handle(e.dataTransfer.files); };
-  card.append(drop, input, out, dupBox);
+
+  // This paper's own open-access figures (and image-form tables), ready to screen with one click.
+  const paperFigs = [
+    ...(doc.figures || []).filter(f => f.href).map(f => ({ label: f.label || 'Figure', caption: f.caption || '', kind: 'paper figure', cands: figCandidates(doc.pmcid, f.href) })),
+    ...(doc.tables || []).filter(t => t.href).map(t => ({ label: t.label || 'Table', caption: t.caption || '', kind: 'table image', cands: figCandidates(doc.pmcid, t.href) })),
+  ].filter(f => f.cands.length);
+  let screened = false;
+  const paperBtn = h('button', { class: 'btn', type: 'button' }, `Screen the ${paperFigs.length} figure${paperFigs.length === 1 ? '' : 's'} from this paper`);
+  paperBtn.onclick = async () => {
+    if (screened) return; screened = true; paperBtn.disabled = true;
+    const F = await import('./imgforensics.js').catch(() => null);
+    if (!F) { summary.replaceChildren(h('div', { class: 'note bad' }, 'Image tools failed to load.')); paperBtn.disabled = false; screened = false; return; }
+    let done = 0, flagged = 0, missing = 0; const total = Math.min(paperFigs.length, 16);
+    const prog = h('div', { class: 'meta' }); summary.replaceChildren(prog);
+    for (const pf of paperFigs.slice(0, 16)) {
+      prog.replaceChildren(h('span', { class: 'spinner' }), ` Screening figure ${done + missing + 1} of ${total}…`);
+      const blob = await fetchFigureBlob(pf.cands);
+      const name = pf.label + (pf.caption ? ' — ' + pf.caption.slice(0, 70) : '');
+      if (!blob) { missing++; out.append(h('div', { class: 'imgrow' }, h('div', { class: 'note' }, `Could not fetch “${pf.label}” from the open-access archive (it may not be mirrored there yet). Save it from the PDF and add it below to screen it.`))); continue; }
+      const warned = await analyse(F, blob, name, pf.kind); done++; if (warned) flagged++;
+    }
+    summary.replaceChildren(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Figure screen — summary'),
+      h('p', { class: 'meta' }, `Screened ${done} of this paper’s ${paperFigs.length} figure${paperFigs.length === 1 ? '' : 's'}: ${done - flagged} looked clean, ${flagged} raised a flag to check${missing ? `, ${missing} not available in the open archive` : ''}. Flags are screening signals, not proof of misconduct — confirm anything that matters against the original figure file.`)));
+  };
+  if (paperFigs.length) card.append(h('div', { class: 'imgpaper' },
+    h('p', { class: 'meta' }, `This paper has ${paperFigs.length} open-access figure${paperFigs.length === 1 ? '' : 's'} Evidara can read directly. Screen them for manipulation, duplication and reuse — then add any others from your device.`),
+    h('div', { class: 'row' }, paperBtn)));
+  else card.append(h('p', { class: 'note' }, 'No open-access figure files were found for this study (it may be abstract-only, a preprint, or not mirrored). Add the figures from the PDF below to screen them.'));
+  card.append(summary, drop, input, out, dupBox);
   return card;
 }
 
@@ -2570,7 +2630,7 @@ async function fromEvidara(rawKey) {
     ...((full?.sections) || []).map(s => ({ title: s.title, paras: s.paras && s.paras.length ? s.paras : (s.text ? [s.text] : []) })),
   ];
   if (!sections.length) { const oa = await openAlexDoc(key); if (oa && oa.sections.length) return oa; throw new Error('This record has no readable abstract or full text to validate. Upload the manuscript PDF/Word, or paste its text.'); }
-  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')) });
+  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')), pmcid: a.pmcid || null, figures: (full?.figures) || [], tables: (full?.tables) || [] });
 }
 
 async function fromFile(file) {
