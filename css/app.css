@@ -2244,3 +2244,104 @@ svg.cig:hover .cig-c:not(:hover) .cig-edge { stroke-opacity: .16; }
 .imgrow { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; padding: 12px; background: var(--surface); }
 .imghead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .imgrow .exrev { margin-top: 8px; }
+
+/* ===== v6.0 Research Validator — refined, minimal, absolute presentation ===== */
+.section.validator { max-width: 1140px; margin: 0 auto; }
+.section.validator .rhead > div > h2 { letter-spacing: -0.02em; }
+.section.validator > .sub { max-width: 70ch; font-size: 15px; line-height: 1.6; margin-bottom: 26px; }
+.section.validator > .card + .card,
+.section.validator > details.card + .card,
+.section.validator > .card + details.card { margin-top: 22px; }
+
+/* Calmer, more minimal cards with a little more air and a soft edge */
+.section.validator > .card,
+.section.validator > details.card { border-radius: 18px; padding: 24px 26px;
+  border-color: color-mix(in srgb, var(--line) 72%, transparent);
+  transition: border-color .2s ease, box-shadow .2s ease; }
+.section.validator > .card:hover,
+.section.validator > details.card:hover { border-color: color-mix(in srgb, var(--accent) 24%, var(--line)); }
+
+/* One unified section-header language: a clean accent tick before every card title */
+.section.validator > .card > h3:first-child { display: flex; align-items: center; gap: 11px;
+  font-family: var(--font-display); font-weight: 800; font-size: 19px; letter-spacing: -0.015em; margin: 0 0 14px; }
+.section.validator > .card > h3:first-child::before { content: ''; flex: none; width: 4px; height: 1.05em;
+  border-radius: 3px; background: linear-gradient(180deg, var(--accent), var(--accent-2, var(--accent))); }
+.section.validator > .card > h3:first-child + .meta,
+.section.validator > .card > h3:first-child + p.meta { margin-top: -8px; margin-bottom: 14px; }
+
+/* Hero: the Validity Index banner */
+.section.validator > .valbanner { padding: 28px 28px 26px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 72%);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--line)); }
+.valbanner .readyscore { gap: 24px; align-items: center; }
+.readybig { font-family: var(--font-display); font-size: clamp(60px, 9vw, 92px); font-weight: 800;
+  letter-spacing: -0.04em; line-height: .9; font-variant-numeric: tabular-nums; }
+.readyscore > div:last-child b { font-size: 19px; letter-spacing: -0.01em; }
+.rvbadge { box-shadow: 0 2px 10px -4px rgba(0,0,0,.4); margin-top: 8px; }
+
+/* Bars: thin, rounded, with an animated fill */
+.valbar { height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.valbar i { border-radius: 999px; transition: width .7s cubic-bezier(.2,.75,.2,1); }
+.readybars { gap: 13px; }
+.readybar .valdim-top { font-size: 13.5px; }
+.readybar .valdim-top b { font-variant-numeric: tabular-nums; }
+
+/* Verification + RVVI strips */
+.confstrip { gap: 8px; padding: 12px 0 2px; margin-top: 4px; border-top: 1px dashed color-mix(in srgb, var(--text) 14%, transparent); }
+.rvviline { border-top-color: color-mix(in srgb, var(--text) 14%, transparent); }
+.rvgates .note { border-radius: 0 9px 9px 0; }
+
+/* Chips: a touch more presence */
+.section.validator .chip { padding: 4px 11px; font-weight: 600; }
+
+/* Notes: tinted, soft */
+.section.validator .note { border-radius: 0 9px 9px 0; padding: 8px 13px;
+  background: color-mix(in srgb, var(--accent-2) 6%, transparent); }
+.section.validator .note.bad { border-left-color: var(--bad); color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 7%, transparent); }
+
+/* Summary stat tiles */
+.validator .valtop { gap: 16px; margin: 0; }
+.valtop .card { border-radius: 16px; }
+.valscore .valbig { font-family: var(--font-display); font-size: 46px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.classrow { border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+
+/* Checklist & tables: airier, line-separated, no heavy grid */
+.valcheck { border-collapse: separate; border-spacing: 0; width: 100%; }
+.valcheck thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700;
+  color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.valcheck td { padding: 12px 12px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.valcheck tbody tr:last-child td { border-bottom: 0; }
+.valcheck tr.na { opacity: .48; }
+.valcheck .ev { font-style: italic; }
+
+/* Dimension dropdowns: rounded, with a chevron */
+details.valdim { border-radius: 14px; padding: 14px 16px;
+  border-color: color-mix(in srgb, var(--line) 70%, transparent); }
+details.valdim > summary { position: relative; padding-right: 24px; }
+details.valdim > summary::after { content: '⌄'; position: absolute; right: 2px; top: 0; font-size: 18px;
+  color: var(--muted); transition: transform .2s ease; }
+details.valdim[open] > summary::after { transform: rotate(180deg); }
+.valdim-detail .dimitems li { border-left-width: 3px; padding: 5px 0 5px 12px; }
+
+/* Full-text sections: quiet containers, comfortable reading measure */
+.valsecs { gap: 8px; }
+details.valsec { border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 12px;
+  padding: 10px 15px; background: color-mix(in srgb, var(--surface-2) 38%, transparent); }
+details.valsec > summary { position: relative; padding: 3px 24px 3px 0; }
+details.valsec > summary::after { content: '⌄'; position: absolute; right: 2px; top: 3px; color: var(--muted); transition: transform .2s ease; }
+details.valsec[open] > summary::after { transform: rotate(180deg); }
+.valsec-body { max-width: min(74ch, 100%); font-size: 15.5px; line-height: 1.72; padding: 10px 0 4px; }
+
+/* A quiet entrance for the report (only when motion is welcome) */
+@media (prefers-reduced-motion: no-preference) {
+  .section.validator > .card,
+  .section.validator > details.card { animation: valCardIn .45s ease both; }
+  @keyframes valCardIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+}
+
+@media (max-width: 720px) {
+  .section.validator > .card,
+  .section.validator > details.card { padding: 18px 16px; }
+  .readybig { font-size: 56px; }
+}

@@ -159,14 +159,14 @@ function noveltyBrief(doc) {
   return { aim: aim ? aim.trim().slice(0, 300) : '', novelty: novelty.map(s => s.trim().slice(0, 300)) };
 }
 
-function normalizeDoc({ title, sections, design, journal, year, source, retracted }) {
+function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta }) {
   const secs = (sections || []).map(s => {
     const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
     const text = paras.join(' ');
     return { title: s.title || 'Section', paras, text, sentences: splitSentences(text).filter(t => t && t.length > 2) };
   }).filter(s => s.paras.length);
   const fullText = secs.map(s => s.text).join('\n');
-  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText };
+  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null };
 }
 
 function reportingReport(doc) {
@@ -1932,7 +1932,9 @@ function render(doc) {
         h('div', { class: 'meta', style: 'margin-top:6px' }, 'Guidelines a high-impact journal would apply:'),
         h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => GUIDE_LINK[l] ? h('a', { class: 'chip', href: GUIDE_LINK[l], target: '_blank', rel: 'noopener noreferrer' }, l + ' ↗') : h('span', { class: 'chip' }, l)))),
       h('div', { class: 'card' }, h('h3', {}, 'What was read'),
-        h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences`),
+        h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences · ${(doc.fullText.match(/\S+/g) || []).length.toLocaleString()} words`),
+        doc.meta && doc.meta.pages ? h('div', { class: 'meta', style: 'margin-top:2px' },
+          doc.meta.read >= doc.meta.pages ? `Full document read — all ${doc.meta.pages} ${doc.meta.pages === 1 ? 'page' : 'pages'} of the ${doc.meta.kind || 'file'}.` : `Read ${doc.meta.read} of ${doc.meta.pages} pages (${doc.meta.kind || 'file'}; capped at 400).`) : null,
         h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'chip' }, `${numStats.nn} × n=`), h('span', { class: 'chip' }, `${numStats.p} p-values`), h('span', { class: 'chip' }, `${numStats.ci} CIs`), h('span', { class: 'chip' }, `${numStats.eff} effect terms`)))),
 
     // Aim & novelty
@@ -2159,7 +2161,8 @@ async function fromFile(file) {
   const r = await nb.readFile(file);
   const sections = r.sections || [];
   const text = sections.map(s => (s.paras || []).join(' ')).join(' ');
-  return normalizeDoc({ title: r.title || file.name.replace(/\.[^.]+$/, ''), sections, design: designOf(text) });
+  const meta = { kind: r.kind || null, pages: r.pages || 0, read: r.read || 0, source: 'upload', name: file.name };
+  return normalizeDoc({ title: r.title || file.name.replace(/\.[^.]+$/, ''), sections, design: designOf(text), meta });
 }
 
 async function fromText(text) {
