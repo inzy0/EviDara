@@ -425,11 +425,24 @@ async function route(req, env, url, u, ctx) {
     if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
     await rate(env, 'epmc:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.EPMC_PER_IP || 4000));
     // Keep fetching and caching even if the visitor's browser gives up and goes direct, so the next reader gets it instantly.
+    // Europe PMC occasionally hiccups with a transient 5xx/429 and then answers the identical query ~1 s later, so retry
+    // a few times with a short backoff before giving up. This heals the blip at the edge (and warms the cache for the next
+    // reader) instead of letting a one-off 503 cascade into the client's slow direct-fallback path. A 4xx is final (a real
+    // 'not found' won't change on retry); a true timeout is not retried — it has already waited the full window.
     const job = (async () => {
-      const r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(ft ? 90000 : 45000) });
-      const text = await r.text();
-      if (r.ok) await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } }));
-      return { status: r.status, text };
+      let r, text, lastErr;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise(res => setTimeout(res, 300 * attempt)); // 0, 300 ms, 600 ms
+        try {
+          r = await fetch(upstream, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(ft ? 90000 : 45000) });
+          text = await r.text();
+          if (r.ok) { await cache.put(ckey, new Response(text, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': `public, max-age=${ft ? 604800 : 900}` } })); return { status: 200, text }; }
+          if (r.status < 500 && r.status !== 429) return { status: r.status, text }; // final (e.g. 404) — do not retry
+          lastErr = new Error('HTTP ' + r.status);
+        } catch (e) { if (e?.name === 'TimeoutError') throw e; lastErr = e; } // network blip: retry; timeout: give up now
+      }
+      if (r) return { status: r.status, text: text || '' };
+      throw lastErr || new Error('Europe PMC could not be reached');
     })();
     ctx?.waitUntil?.(job.catch(() => {}));
     let res;
