@@ -2289,6 +2289,9 @@ svg.cig:hover .cig-c:not(:hover) .cig-edge { stroke-opacity: .16; }
 /* Verification + RVVI strips */
 .confstrip { gap: 8px; padding: 12px 0 2px; margin-top: 4px; border-top: 1px dashed color-mix(in srgb, var(--text) 14%, transparent); }
 .rvviline { border-top-color: color-mix(in srgb, var(--text) 14%, transparent); }
+.valverdict { margin: 12px 0 2px; padding: 11px 14px; line-height: 1.55; font-size: 15px;
+  border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--text); }
 .rvgates .note { border-radius: 0 9px 9px 0; }
 
 /* Chips: a touch more presence */

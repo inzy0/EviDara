@@ -285,6 +285,29 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert) {
     if (NA.frag) push('li', NA.frag.startSig && NA.frag.index != null ? `Fragility index ≈ ${NA.frag.index}${NA.frag.index < 5 ? ' (fragile)' : ''}.` : 'Fragility: result not significant or not computable.');
     push('p', 'Numerical audit detects inconsistency, not fraud. Verify each against the paper.'); push('sp');
   }
+  // Extended appraisal (advisory — never changes the Validity Index): harms, spin, E-value, estimand, equity
+  {
+    const H = harmsBalance(doc), S = spinSignals(doc), E = eValueFrom(doc), EST = estimandCheck(doc), EQ = equityCheck(doc);
+    push('h2', 'Extended appraisal (advisory)');
+    push('p', 'Harms & benefit balance:');
+    for (const f of H.flags) push('li', `[${f.sev}] ${f.text}`);
+    if (H.balance) push('li', H.balance);
+    if (S.flags.length) { push('p', 'Spin & over-interpretation:'); for (const f of S.flags) push('li', `[${f.sev}] ${f.text}`); }
+    if (E) {
+      push('p', `E-value (unmeasured confounding) — observed ${E.effect} ${E.rr} (95% CI ${E.lo}–${E.hi}):`);
+      push('li', `E-value (point estimate) = ${E.point.toFixed(2)}.`);
+      push('li', E.crossesNull ? 'E-value for the CI limit: 1.00 (interval includes the null).' : `E-value for the CI limit closest to the null = ${E.evBound.toFixed(2)}.`);
+    }
+    if (EST) { push('p', `Estimand (ICH E9(R1)) — ${EST.n}/${EST.total} attributes addressed${EST.explicit ? ' (paper uses the word “estimand”)' : ''}:`); for (const [name, ok] of EST.rows) push('li', `${ok ? 'Addressed' : 'Not found'} — ${name}`); }
+    push('p', 'Equity, sex/gender & patient involvement:');
+    push('li', `${EQ.sexReported ? 'Yes' : 'Not found'} — participants reported by sex`);
+    push('li', `${EQ.sager ? 'Yes' : 'Not found'} — sex/gender analysis (SAGER)`);
+    push('li', `${EQ.ethnicity ? 'Yes' : '—'} — race / ethnicity reported`);
+    push('li', `${EQ.ppi ? 'Yes' : 'Not found'} — patient & public involvement (GRIPP2)`);
+    push('li', `${EQ.equityFrame ? 'Yes' : '—'} — equity / under-served framing`);
+    push('p', 'These extended checks are advisory and do not change the Validity Index (Q), the RVVI or the fingerprint.');
+    push('sp');
+  }
   // Systematic-review & meta-analysis (§33.7) — only when there is extractable data
   {
     const M = metaExtract(doc); const stats = M.studies.length >= 3 ? metaStats(M.studies, M.isRatio) : null;
@@ -1865,6 +1888,179 @@ function imageIntegrityCard(doc) {
   return card;
 }
 
+// ================= Extended appraisal (advisory) — Gold-Standard Framework additions =================
+// These panels are read deterministically from the text and are shown for completeness. Like the registry,
+// claim-evidence and sibling panels, they are ADVISORY: none of them touches the Validity Index (Q), the
+// RVVI or the reproducibility fingerprint (RV-1.0 is frozen). They add detail, not score.
+
+// Harms & benefit balance (§38.7, Module E). Missing harms reporting in an interventional study is a MAJOR issue.
+function harmsBalance(doc) {
+  const t = doc.fullText; const has = re => re.test(t);
+  const type = guidelinesFor(doc.design).type;
+  const interventional = /Randomised controlled trial|Clinical trial/i.test(type) || /\b(intervention|treatment arm|treated with|randomi[sz]ed to|allocated to)\b/i.test(t);
+  const harmsReported = has(/\b(adverse events?|adverse (?:drug )?reactions?|side[- ]effects?|\bharms?\b|serious adverse|\bSAEs?\b|treatment[- ]emergent|tolerab(?:le|ility)|safety (?:outcomes?|profile|data|monitoring|endpoints?|analysis)|complications?|withdraw(?:al|n) (?:due to|because of))\b/i);
+  const harmsNone = has(/\b(no (?:serious )?adverse events?|no side[- ]effects?|well[- ]tolerated|no (?:safety )?concerns?|no harms?)\b/i);
+  const nnt = (t.match(/\bnumber needed to treat\b|\bNNT\b[^.]{0,20}?\d+|\bNNT\s*(?:=|:|was|of)?\s*\d+/gi) || []);
+  const nnh = (t.match(/\bnumber needed to harm\b|\bNNH\b[^.]{0,20}?\d+|\bNNH\s*(?:=|:|was|of)?\s*\d+/gi) || []);
+  const absBenefit = has(/\b(absolute risk reduction|\bARR\b|absolute (?:difference|benefit|reduction))\b/i);
+  const flags = [];
+  if (interventional && !harmsReported) flags.push({ sev: 'major', text: 'This looks like an interventional study but no adverse-event / harms reporting was found. Harms reporting is expected (CONSORT-Harms); its absence is a major gap, not a minor one.' });
+  else if (harmsReported && harmsNone) flags.push({ sev: 'note', text: 'Harms are mentioned and reported as none/well-tolerated — check this is backed by active, systematic ascertainment, not silence.' });
+  else if (harmsReported) flags.push({ sev: 'ok', text: 'Adverse-event / safety reporting is present. Check it reports severity, frequency per arm and withdrawals due to harms.' });
+  if (!absBenefit && interventional) flags.push({ sev: 'note', text: 'Benefit appears reported in relative terms only — add the absolute benefit (ARR) and NNT so readers can weigh it against harms.' });
+  const balance = (nnt.length && nnh.length) ? `NNT and NNH are both reported — a benefit-to-harm comparison is possible (NNT: ${nnt.length}, NNH: ${nnh.length}).` : nnt.length ? 'NNT reported but no NNH — the harm side of the balance is missing.' : nnh.length ? 'NNH reported but no NNT — the benefit side of the balance is missing.' : null;
+  return { interventional, harmsReported, harmsNone, nnt: nnt.length, nnh: nnh.length, absBenefit, flags, balance };
+}
+
+// Spin detection (§16, §23.3): a favourable conclusion drawn from a non-significant / null primary result,
+// or emphasis shifted onto secondary / subgroup outcomes. Heuristic and advisory.
+function spinSignals(doc) {
+  const t = doc.fullText; const flags = [];
+  const dsc = doc.sections.filter(s => /discuss|conclusion|interpret|implication/i.test(s.title)).map(s => s.text).join(' ');
+  const absc = (doc.sections.find(s => /abstract|summary/i.test(s.title)) || {}).text || '';
+  const concl = (dsc + ' ' + absc).trim() || t;
+  const nullPrimary = /\b((?:primary (?:outcome|endpoint|end point|analysis)|main (?:outcome|endpoint))[^.]{0,80}?(?:no (?:significant|statistical)|not (?:statistically )?significant|did not (?:significantly )?(?:differ|reach|improve|change)|non-?significant|failed to (?:reach|show|demonstrate)))|(?:no (?:significant|statistical)[^.]{0,40}?(?:in|for|on)[^.]{0,30}?primary)/i.test(t) || /\bprimary (?:outcome|endpoint)[^.]{0,60}?p\s*[=>]\s*0?\.(?:0[6-9]|[1-9])/i.test(t);
+  const favourable = /\b(effective|efficac|beneficial|benefit|superior|promising|favou?rable|improv(?:ed|ement)|supports? the use|recommend|should be (?:considered|used)|clinically (?:useful|meaningful)|well[- ]tolerated and effective)\b/i.test(concl);
+  const secondaryEmphasis = /\b(secondary (?:outcome|endpoint|analysis)|subgroup|post[- ]?hoc|exploratory (?:outcome|analysis))[^.]{0,80}?(?:significant|improv|benefit|effective|favou?rable)\b/i.test(concl);
+  if (nullPrimary && favourable) flags.push({ sev: 'major', text: 'Possible spin: the primary result appears non-significant / null, but the conclusion uses favourable wording. Check the conclusion matches the primary outcome.' });
+  if (secondaryEmphasis && nullPrimary) flags.push({ sev: 'warn', text: 'Possible outcome-emphasis spin: a positive secondary / subgroup / post-hoc result is highlighted alongside a non-significant primary. Secondary findings are hypothesis-generating.' });
+  const causalObs = /\b(causes?|caused|causal|leads? to|results? in)\b/i.test(concl) && /Observational study/i.test(guidelinesFor(doc.design).type);
+  if (causalObs) flags.push({ sev: 'warn', text: 'Causal language in an observational design — association does not establish causation; soften unless a causal method (e.g. Mendelian randomisation, strong confounding control) is used.' });
+  return { nullPrimary, favourable, flags };
+}
+
+// E-value (§38.5 / V-6.7): how strong an unmeasured confounder would have to be to explain away an observational
+// association, computed deterministically from the first ratio effect and its CI (VanderWeele & Ding 2017).
+function eValueFrom(doc) {
+  const t = doc.fullText; const type = guidelinesFor(doc.design).type;
+  if (!/Observational study/i.test(type) && !/\b(cohort|case-control|case–control|cross-section|observational|registry)\b/i.test(t)) return null;
+  const m = t.match(/\b(OR|HR|RR|odds ratio|hazard ratio|risk ratio|relative risk)\b[^.\d]{0,8}(\d+(?:\.\d+)?)[\s,(]{0,6}95\s*%?\s*(?:CI|confidence interval)[^\d]{0,6}(\d+(?:\.\d+)?)\s*(?:to|–|-)\s*(\d+(?:\.\d+)?)\s*\)?/i);
+  if (!m) return null;
+  const rr = +m[2], lo = +m[3], hi = +m[4]; if (!(rr > 0) || !(lo > 0) || !(hi > 0)) return null;
+  const ev = r => { if (r <= 1) r = 1 / r; return +(r + Math.sqrt(r * (r - 1))).toFixed(2); };
+  const point = ev(rr);
+  // E-value for the CI limit closest to the null (1).
+  let bound = 1, evBound = 1;
+  if (lo > 1) { bound = lo; evBound = ev(lo); } else if (hi < 1) { bound = hi; evBound = ev(hi); } else { bound = 1; evBound = 1; }
+  return { effect: m[1].toUpperCase(), rr, lo, hi, point, evBound, crossesNull: !(lo > 1 || hi < 1), text: m[0].replace(/\s+/g, ' ').trim().slice(0, 130) };
+}
+
+// Estimand framework (ICH E9(R1), §16) — the five attributes a trial should define. Presence-only, for trials.
+function estimandCheck(doc) {
+  const t = doc.fullText; const type = guidelinesFor(doc.design).type;
+  if (!/Randomised controlled trial|Clinical trial/i.test(type)) return null;
+  const has = re => re.test(t);
+  const rows = [
+    ['Treatment conditions', has(/\b(intervention|treatment (?:arm|group)|allocated to|randomi[sz]ed to|comparator|control (?:arm|group)|placebo)\b/i)],
+    ['Population', has(/\b(eligib|inclusion criteria|exclusion criteria|participants were|patients with|enrolled|recruited)\b/i)],
+    ['Variable (endpoint)', has(/\b((?:co-)?primary (?:outcome|endpoint|end point)|main outcome|primary (?:measure|analysis))\b/i)],
+    ['Intercurrent events', has(/\b(intercurrent events?|treatment (?:discontinuation|switching|cessation)|rescue (?:medication|therapy|treatment)|non-?adherence|protocol deviation|competing (?:risk|event)|crossover)\b/i)],
+    ['Population-level summary', has(/\b(estimand|treatment[- ]policy|hypothetical strategy|composite strategy|while[- ]on[- ]treatment|principal stratum|intention[- ]to[- ]treat|per[- ]protocol)\b/i)],
+  ];
+  const n = rows.filter(r => r[1]).length;
+  return { rows, n, total: rows.length, explicit: has(/\bestimand\b/i) };
+}
+
+// Equity & patient involvement (§25 SAGER, GRIPP2, §40). Presence-only, advisory.
+function equityCheck(doc) {
+  const t = doc.fullText; const has = re => re.test(t);
+  return {
+    sexReported: has(/\b((?:\d+\s*%?\s*)?(?:female|male|women|men)\b[^.]{0,30}(?:participants|patients|%|were)|sex (?:distribution|ratio)|by sex|both sexes)\b/i),
+    sager: has(/\b(sex[- ]?(?:and|\/)?[- ]?gender|SAGER|disaggregated by sex|sex[- ]specific|stratified by (?:sex|gender)|gender (?:analysis|differences))\b/i),
+    ethnicity: has(/\b(race|racial|ethnic(?:ity)?|ancestry)\b/i),
+    ppi: has(/\b(patient and public involvement|\bPPI\b|public involvement|patient involvement|co-?design(?:ed)?|co-?produc|patient partners?|lived experience|community (?:advisory|engagement|involvement)|GRIPP2|public (?:contributors?|advisory))\b/i),
+    equityFrame: has(/\b(health (?:equity|inequalit|disparit)|underserved|marginali[sz]ed|low[- ]and[- ]middle[- ]income|\bLMICs?\b|socioeconomic|PROGRESS[- ]?Plus)\b/i),
+  };
+}
+
+// Deterministic plain-language verdict for the cover (§16, §40, §50).
+function plainVerdict(doc, rep, RV) {
+  const type = rep.guidelines.type;
+  if (RV.retracted) return `This ${type.toLowerCase()} is marked retracted, so no validity score is given — treat its findings with great caution.`;
+  const band = RV.band[0].toLowerCase();
+  const miss = rep.items.filter(i => i.applicable && !i.present).length;
+  const q = RV.Qadj;
+  const lead = q >= 80 ? 'reports its methods well' : q >= 70 ? 'reports its methods adequately' : q >= 60 ? 'has material reporting gaps' : 'is missing much of what a reader needs to judge it';
+  const tail = miss ? ` ${miss} expected reporting item${miss === 1 ? ' is' : 's are'} not found — see the gap list below.` : ' Nearly all expected reporting items were found.';
+  return `In plain words: this ${type.toLowerCase()} ${lead} (Validity Index ${q}/100, “${band}”).${tail} This is a reporting-and-rigour signal, not a verdict on whether the findings are true.`;
+}
+
+function extendedCard(doc, rep) {
+  const H = harmsBalance(doc); const S = spinSignals(doc); const E = eValueFrom(doc);
+  const EST = estimandCheck(doc); const EQ = equityCheck(doc);
+  const sevChip = sev => h('span', { class: 'chip ' + (sev === 'major' || sev === 'warn' ? 'warn' : sev === 'ok' ? 'ok' : '') }, sev === 'major' ? 'major' : sev === 'warn' ? 'check' : sev === 'ok' ? 'ok' : 'note');
+  const blocks = [];
+  // Harms & benefit balance
+  blocks.push(h('details', { class: 'valdim', open: H.flags.some(f => f.sev === 'major') }, h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, 'Harms & benefit balance'), h('b', {}, H.harmsReported ? 'reported' : H.interventional ? 'missing' : 'n/a'))),
+    h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, 'Harms must be reported as fully as benefits (CONSORT-Harms). A benefit-to-harm view needs both NNT and NNH.'),
+      h('ul', { class: 'gaplist' }, ...H.flags.map(f => h('li', {}, sevChip(f.sev), ' ', f.text)), H.balance ? h('li', {}, sevChip('note'), ' ', H.balance) : null))));
+  // Spin
+  if (S.flags.length) blocks.push(h('details', { class: 'valdim', open: S.flags.some(f => f.sev === 'major') }, h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, 'Spin & over-interpretation'), h('b', {}, S.flags.length + ''))),
+    h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, 'A favourable conclusion drawn from a non-significant primary result, or emphasis shifted to secondary/subgroup findings.'),
+      h('ul', { class: 'gaplist' }, ...S.flags.map(f => h('li', {}, sevChip(f.sev), ' ', f.text))))));
+  // E-value
+  if (E) blocks.push(h('details', { class: 'valdim' }, h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, 'E-value (unmeasured confounding)'), h('b', {}, E.crossesNull ? '—' : E.point.toFixed(2)))),
+    h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, 'How strong an unmeasured confounder would have to be (on the risk-ratio scale), associated with both exposure and outcome, to explain away the observed association (VanderWeele & Ding, 2017).'),
+      h('ul', { class: 'gaplist' },
+        h('li', {}, `Observed ${E.effect} ${E.rr} (95% CI ${E.lo}–${E.hi}).`),
+        E.crossesNull ? h('li', {}, sevChip('note'), ' The interval crosses the null, so an E-value for the point estimate is informative but the association is not significant.') : null,
+        h('li', {}, `E-value (point estimate) = ${E.point.toFixed(2)} — a confounder weaker than this could not fully explain the result.`),
+        h('li', {}, E.crossesNull ? 'E-value for the CI limit: 1.00 (the interval includes the null).' : `E-value for the CI limit closest to the null = ${E.evBound.toFixed(2)} — a confounder weaker than this could move the interval to include no effect.`),
+        h('li', { class: 'ev' }, '“' + E.text + '”')))));
+  // Estimand
+  if (EST) blocks.push(h('details', { class: 'valdim' }, h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, 'Estimand (ICH E9(R1))'), h('b', {}, `${EST.n}/${EST.total}`))),
+    h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, 'A well-defined trial states five estimand attributes. ' + (EST.explicit ? 'The paper uses the word “estimand”.' : 'The paper does not use the word “estimand”; attributes are inferred from the text.')),
+      h('ul', { class: 'dimitems' }, ...EST.rows.map(([name, ok]) => h('li', { class: ok ? 'done' : 'todo' }, h('span', { class: 'chip ' + (ok ? 'ok' : 'warn') }, ok ? 'Addressed' : 'Not found'), ' ', name))))));
+  // Equity & patient involvement
+  blocks.push(h('details', { class: 'valdim' }, h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, 'Equity, sex/gender & patient involvement'), h('b', {}, [EQ.sexReported, EQ.sager, EQ.ppi, EQ.equityFrame].filter(Boolean).length + '/4'))),
+    h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, 'SAGER (sex & gender reporting), GRIPP2 (patient & public involvement) and an equity lens.'),
+      h('ul', { class: 'dimitems' },
+        h('li', { class: EQ.sexReported ? 'done' : 'todo' }, h('span', { class: 'chip ' + (EQ.sexReported ? 'ok' : 'warn') }, EQ.sexReported ? 'Yes' : 'Not found'), ' Participants reported by sex'),
+        h('li', { class: EQ.sager ? 'done' : 'todo' }, h('span', { class: 'chip ' + (EQ.sager ? 'ok' : 'warn') }, EQ.sager ? 'Yes' : 'Not found'), ' Sex/gender analysis (SAGER)'),
+        h('li', { class: EQ.ethnicity ? 'done' : 'todo' }, h('span', { class: 'chip ' + (EQ.ethnicity ? 'ok' : '') }, EQ.ethnicity ? 'Yes' : '—'), ' Race / ethnicity reported'),
+        h('li', { class: EQ.ppi ? 'done' : 'todo' }, h('span', { class: 'chip ' + (EQ.ppi ? 'ok' : 'warn') }, EQ.ppi ? 'Yes' : 'Not found'), ' Patient & public involvement (GRIPP2)'),
+        h('li', { class: EQ.equityFrame ? 'done' : 'todo' }, h('span', { class: 'chip ' + (EQ.equityFrame ? 'ok' : '') }, EQ.equityFrame ? 'Yes' : '—'), ' Equity / under-served framing')))));
+  return h('div', { class: 'card' }, h('h3', {}, 'Extended appraisal'),
+    h('p', { class: 'meta' }, 'Further checks from the Gold-Standard Framework — harms balance, spin, unmeasured-confounding sensitivity, estimand, and equity. Advisory: these add detail and do not change the Validity Index.'),
+    h('div', { class: 'valdims' }, ...blocks));
+}
+
+// Decision-threshold calculator (§38.4 / V-9.4): user sets the smallest effect worth acting on; the tool checks
+// whether the detected effect and its CI clear that bar. User-specific and deterministic — never changes Q (like Fit Finder).
+function decisionThresholdCard(doc) {
+  const t = doc.fullText;
+  // Detect a representative ratio or mean-difference effect with a CI.
+  const rm = t.match(/\b(OR|HR|RR|odds ratio|hazard ratio|risk ratio|relative risk)\b[^.\d]{0,8}(\d+(?:\.\d+)?)[\s,(]{0,6}95\s*%?\s*(?:CI|confidence interval)[^\d]{0,6}(\d+(?:\.\d+)?)\s*(?:to|–|-)\s*(\d+(?:\.\d+)?)/i);
+  const dm = t.match(/\b(mean difference|MD|difference (?:of|was|in))\b[^.\d]{0,14}(-?\d+(?:\.\d+)?)[\s,(]{0,6}95\s*%?\s*(?:CI|confidence interval)[^\d-]{0,6}(-?\d+(?:\.\d+)?)\s*(?:to|–|-)\s*(-?\d+(?:\.\d+)?)/i);
+  const det = rm ? { kind: 'ratio', label: rm[1].toUpperCase(), est: +rm[2], lo: +rm[3], hi: +rm[4] } : dm ? { kind: 'mean', label: 'mean difference', est: +dm[2], lo: +dm[3], hi: +dm[4] } : null;
+  const card = h('div', { class: 'card' });
+  const out = h('div', { style: 'margin-top:10px' });
+  const barIn = h('input', { type: 'number', step: 'any', class: 'bigsearch', style: 'max-width:180px', placeholder: det ? (det.kind === 'ratio' ? 'e.g. 0.80' : 'e.g. 5') : 'your threshold' });
+  const dirSel = h('select', { class: 'btn small ghost' }, h('option', { value: 'benefit-lt' }, 'Benefit if below (protective ratio / lower)'), h('option', { value: 'benefit-gt' }, 'Benefit if above (higher is better)'));
+  const compute = () => {
+    const bar = parseFloat(barIn.value); if (!Number.isFinite(bar) || !det) { out.replaceChildren(h('p', { class: 'meta' }, det ? 'Enter a threshold.' : 'No effect estimate with a CI was detected to test.')); return; }
+    const gt = dirSel.value === 'benefit-gt';
+    // Clears if the whole CI is on the beneficial side of the bar; probably clears if the point estimate is, but the CI straddles.
+    const estClears = gt ? det.est >= bar : det.est <= bar;
+    const ciClears = gt ? det.lo >= bar : det.hi <= bar;
+    const ciStraddle = det.lo <= bar && det.hi >= bar;
+    let verdict, cls;
+    if (ciClears) { verdict = 'Clears the bar'; cls = 'ok'; }
+    else if (estClears && ciStraddle) { verdict = 'Probably clears (point estimate clears, CI straddles your bar)'; cls = 'warn'; }
+    else if (ciStraddle) { verdict = 'Uncertain (CI straddles your bar)'; cls = 'warn'; }
+    else { verdict = 'Does not clear the bar'; cls = 'bad'; }
+    out.replaceChildren(h('div', { class: 'note ' + (cls === 'ok' ? '' : cls) }, (cls === 'ok' ? '✓ ' : cls === 'bad' ? '⛔ ' : '⚠ ') + verdict),
+      h('p', { class: 'meta' }, `Detected ${det.label} = ${det.est} (95% CI ${det.lo}–${det.hi}); your action threshold = ${bar} (${gt ? 'higher is better' : 'lower is better'}). This is your own decision bar applied to the paper's estimate — it depends on your inputs and does not change the study's score.`));
+  };
+  card.replaceChildren(h('h3', {}, 'Decision-threshold calculator'),
+    h('span', { class: 'chip' }, 'Depends on your inputs'),
+    h('p', { class: 'meta' }, 'Set the smallest effect worth acting on in your setting; the tool checks whether the study’s estimate and its confidence interval clear that bar (§38.4).'),
+    det ? h('p', { class: 'meta' }, `Testing the detected ${det.label} = ${det.est} (95% CI ${det.lo}–${det.hi}).`) : h('p', { class: 'meta' }, 'No ratio or mean-difference effect with a 95% CI was detected in the text to test against.'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, h('span', { class: 'meta' }, 'My threshold:'), barIn, dirSel, h('button', { class: 'btn small', type: 'button', onclick: compute }, 'Check')),
+    out);
+  return card;
+}
+
 function render(doc) {
   const rep = reportingReport(doc);
   const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
@@ -1910,6 +2106,7 @@ function render(doc) {
       h('div', { class: 'confstrip' }, h('span', { class: 'meta' }, 'Verification: '),
         h('span', { class: 'chip ok' }, `${RV.confidence.verified} verified (quoted)`), h('span', { class: 'chip warn' }, `${RV.confidence.notFound} not found`),
         h('span', { class: 'meta' }, `of ${RV.confidence.total} applicable items`)),
+      h('p', { class: 'valverdict' }, plainVerdict(doc, rep, RV)),
       h('p', { class: 'meta' }, 'Aligned to the Research Validator Gold-Standard Framework (RV-1.0): design-specific, evidence-anchored, reporting kept separate from rigour, with gates that cap the score. A signal and a gap list — never a verdict on truth or journal acceptance.')),
 
     // Validation proof — how the headline number was reached (diagram + derivation)
@@ -1984,6 +2181,12 @@ function render(doc) {
 
     // Numerical audit (statcheck / GRIM / CI<->p / fragility)
     numericalAuditCard(doc),
+
+    // Extended appraisal (advisory): harms balance, spin, E-value, estimand, equity — never changes Q
+    extendedCard(doc, rep),
+
+    // Decision-threshold calculator (§38.4): your own action bar applied to the paper's estimate (user-specific)
+    decisionThresholdCard(doc),
 
     // Systematic-review & meta-analysis visuals (§33.7): funnel+Egger, p-curve, leave-one-out, heterogeneity, PRISMA, GRADE
     systematicReviewCard(doc, rep),
@@ -2138,6 +2341,13 @@ async function exportJson(doc, rep, dims, cv, judgement) {
     metaAnalysis: mstats ? { k: mstats.k, pooled: mstats.pooled, i2: mstats.I2, prediction: mstats.pred, egger: mstats.egger || null, isRatio: M.isRatio } : null,
     rigourDimensions: dims.map(d => ({ name: d.name, score: d.score, present: d.present, total: d.total })),
     crossVerification: { consistency: cv.consistency, effects: cv.effs, sampleSizes: cv.ns, references: cv.refs, overclaims: cv.claims },
+    extendedAppraisal: {
+      harms: (() => { const H = harmsBalance(doc); return { interventional: H.interventional, harmsReported: H.harmsReported, nnt: H.nnt, nnh: H.nnh, absoluteBenefit: H.absBenefit, flags: H.flags, balance: H.balance }; })(),
+      spin: spinSignals(doc).flags,
+      eValue: eValueFrom(doc),
+      estimand: estimandCheck(doc),
+      equity: equityCheck(doc),
+    },
     claimEvidenceGraph: (() => { const g = claimEvidenceGraph(doc); return { total: g.claims.length, unsupported: g.unsupported.map(c => c.text) }; })(),
     registry: doc._registry && doc._registry.R ? doc._registry : null,
     aiJudgement: judgement || null,
