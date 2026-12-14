@@ -56,13 +56,44 @@ const GENERIC = new Set(['Time Factors', 'Follow-Up Studies', 'Reproducibility o
 const SKIP = new Set(['Humans', 'Animals', 'Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool']);
 const POP_CHECK = new Set(['Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Young Adult', 'Adolescent', 'Child', 'Aged, 80 and over', 'Infant', 'Child, Preschool', 'Animals']);
 // Full MeSH 2026 hierarchy (data/mesh_tree.json): names, tree numbers, and the 2-level categories used for branches.
-let CATS = null, TREE = null, TN2UI = null, NAME2UI = null;
+// LEX (data/mesh_lex.json): a lexical index of MeSH descriptor names + real NLM entry terms (synonyms) -> UI, used to
+// AUTO-MATCH MeSH onto records NLM never indexed (preprints, PMC-only, patents) by plain dictionary lookup over their
+// title / author keywords / abstract. This is deterministic string matching against the controlled vocabulary, not a
+// model and not NLM human indexing — every auto-matched heading is flagged so the map stays honest.
+let CATS = null, TREE = null, TN2UI = null, NAME2UI = null, LEX = null;
 async function cats() {
   if (TREE) return CATS;
   const j = await (await fetch('data/mesh_tree.json')).json();
   TREE = j.d; TN2UI = {}; CATS = {}; NAME2UI = new Map();
   for (const [ui, [name, tns]] of Object.entries(TREE)) { const list = tns ? tns.split('|') : []; for (const t of list) TN2UI[t] = ui; CATS[ui] = [...new Set(list.map(t => t.split('.').slice(0, 2).join('.')))].join('|'); if (name) NAME2UI.set(name.toLowerCase(), ui); }
+  try { LEX = (await (await fetch('data/mesh_lex.json')).json()).lex || {}; } catch { LEX = {}; }
   return CATS;
+}
+// Generic headings we never auto-assign from free text (they appear everywhere and would flood the map).
+const AUTO_STOP = new Set([...SKIP, ...GENERIC, 'Humans', 'Research', 'Disease', 'Therapeutics', 'Diagnosis', 'Patients', 'Methods']);
+// Deterministic MeSH auto-match: longest-phrase, non-overlapping lookups of title/keywords (any length) and abstract
+// (multi-word only, for precision) against the MeSH lexical index. Returns [ui, major(0), auto(1)] triples, ranked.
+function autoMeshFor(title, keywords, abstract) {
+  if (!LEX) return [];
+  const found = new Map();
+  const scan = (text, weight, minWords) => {
+    const words = String(text || '').toLowerCase().replace(/[^a-z0-9\s'/-]/g, ' ').split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      for (let n = 4; n >= minWords; n--) {
+        if (i + n > words.length) continue;
+        const phrase = words.slice(i, i + n).join(' ');
+        if (phrase.length < 5) continue;
+        const ui = LEX[phrase];
+        if (ui) { found.set(ui, (found.get(ui) || 0) + weight * n); i += n - 1; break; }
+      }
+    }
+  };
+  scan(title, 3, 1);
+  for (const k of (keywords || [])) scan(k, 3, 1);
+  scan(abstract, 1, 2);
+  const out = [];
+  for (const [ui, sc] of [...found.entries()].sort((a, b) => b[1] - a[1])) { if (AUTO_STOP.has(nameOf(ui))) continue; out.push([ui, 0, 1]); if (out.length >= 12) break; }
+  return out;
 }
 const nameOf = ui => TREE?.[ui]?.[0] || ui;
 const treesOf = ui => (TREE?.[ui]?.[1] || '').split('|').filter(Boolean);
@@ -105,9 +136,16 @@ function understand(pa) {
     }
   }
   const pmid = t('MedlineCitation > PMID');
-  return { uid: 'MED:' + pmid, pmid, src: 'MED', href: 'MED:' + pmid, title: t('ArticleTitle').slice(0, 300), journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
-    pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()).filter(x => DESIGN_PT[x]),
-    m: [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => [d.getAttribute('UI'), d.getAttribute('MajorTopicYN') === 'Y' ? 1 : 0]), q };
+  const title = t('ArticleTitle').slice(0, 300);
+  let m = [...pa.querySelectorAll('MeshHeading > DescriptorName')].map(d => [d.getAttribute('UI'), d.getAttribute('MajorTopicYN') === 'Y' ? 1 : 0]);
+  let automesh = false;
+  if (!m.length) { // PubMed record not yet MeSH-indexed (in process): auto-match from its own title/keywords/abstract
+    const kws = [...pa.querySelectorAll('KeywordList Keyword')].map(k => k.textContent.trim());
+    const absText = [...pa.querySelectorAll('Abstract AbstractText')].map(a => a.textContent).join(' ');
+    m = autoMeshFor(title, kws, absText); automesh = m.length > 0;
+  }
+  return { uid: 'MED:' + pmid, pmid, src: 'MED', href: 'MED:' + pmid, automesh, title, journal: t('Journal ISOAbbreviation') || t('Journal Title'), year,
+    pt: [...pa.querySelectorAll('PublicationType')].map(x => x.textContent.trim()).filter(x => DESIGN_PT[x]), m, q };
 }
 // Scan a flat abstract string (Europe PMC gives one unstructured string, not labelled sections) for the same cues.
 function scanAbstractText(text) {
@@ -124,14 +162,18 @@ function scanAbstractText(text) {
 // record. MeSH comes by descriptor name (Europe PMC gives no UI), resolved to a UI through the MeSH-name index.
 function understandEpmc(r) {
   const year = +r.pubYear || +((r.firstPublicationDate || '').slice(0, 4)) || 0;
-  const m = (r.meshHeadingList?.meshHeading || []).map(mh => { const ui = NAME2UI.get((mh.descriptorName || '').toLowerCase()); return ui ? [ui, mh.majorTopic_YN === 'Y' ? 1 : 0] : null; }).filter(Boolean);
+  let m = (r.meshHeadingList?.meshHeading || []).map(mh => { const ui = NAME2UI.get((mh.descriptorName || '').toLowerCase()); return ui ? [ui, mh.majorTopic_YN === 'Y' ? 1 : 0] : null; }).filter(Boolean);
   const pt = (r.pubTypeList?.pubType || []).map(x => String(x).trim()).filter(x => DESIGN_PT[x]);
+  const title = (r.title || '').replace(/\s+/g, ' ').slice(0, 300);
+  const kw = (r.keywordList?.keyword || []).map(String);
+  let automesh = false;
+  if (!m.length) { m = autoMeshFor(title, kw, r.abstractText || ''); automesh = m.length > 0; }
   const pmid = r.pmid || '';
   const uid = pmid ? 'MED:' + pmid : (r.source || 'EPMC') + ':' + (r.id || r.pmcid || r.doi || Math.random().toString(36).slice(2));
   const href = r.pmcid || (pmid ? 'MED:' + pmid : '');
   const ext = r.source && r.id ? `https://europepmc.org/article/${r.source}/${r.id}` : null;
-  return { uid, pmid, pmcid: r.pmcid || '', src: r.source || 'EPMC', id: r.id || '', doi: r.doi || '', href, ext,
-    title: (r.title || '').replace(/\s+/g, ' ').slice(0, 300), journal: r.journalTitle || r.journalInfo?.journal?.title || r.bookOrReportDetails?.publisher || '', year,
+  return { uid, pmid, pmcid: r.pmcid || '', src: r.source || 'EPMC', id: r.id || '', doi: r.doi || '', href, ext, automesh,
+    title, journal: r.journalTitle || r.journalInfo?.journal?.title || r.bookOrReportDetails?.publisher || '', year,
     pt, m, q: scanAbstractText(r.abstractText || '') };
 }
 async function esCount(euFetch, term) { return +((await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term=${encodeURIComponent(term)}`)).json()).esearchresult?.count || 0); }
@@ -201,9 +243,9 @@ async function loadTopic(qy) { const { idb } = await import('./idb.js'); return 
 async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
 // runtime shape used by the views
-const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj]) => ({ ui, name: nameOf(ui), major: !!mj })) }));
+const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj, auto]) => ({ ui, name: nameOf(ui), major: !!mj, auto: !!auto })) }));
 
-function build(query, recs, yearCap = 9999) {
+function build(query, recs, yearCap = 9999, includeAuto = true) {
   const R = recs.filter(r => !r.year || r.year <= yearCap);
   const isRct = r => r.pt.includes('Randomized Controlled Trial');
   const isSr = r => r.pt.includes('Systematic Review') || r.pt.includes('Meta-Analysis');
@@ -220,6 +262,7 @@ function build(query, recs, yearCap = 9999) {
   for (const r of R) {
     for (const p of r.pt) if (DESIGN_PT[p]) add('S', 'pt:' + p, DESIGN_PT[p], r);
     for (const m of r.mesh) {
+      if (!includeAuto && m.auto) continue;
       if (core.has(m.name) || qWords.some(w => m.name.toLowerCase() === w)) continue;
       const sec = sectorOf(m.ui, m.name); if (!sec) continue;
       if (sec !== 'P' && SKIP.has(m.name)) continue;
@@ -255,7 +298,7 @@ function quotes(recs, kind, max = 12) {
 // Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise
 // Therapy -> Physical Therapy Modalities -> Therapeutics), each node counting distinct studies.
 const ROOTS = { P: ['M01'], I: ['E02', 'E04', 'E03', 'E07', 'D27', 'D26'], C: [], O: ['G', 'C23', 'F01', 'F02', 'E01.789', 'N06'], S: ['E05.318', 'N05.715', 'V'], T: ['A'], M: ['E01', 'E05', 'L01'], X: ['I0', 'N02', 'N03', 'N04', 'Z01'], L: ['C'] };
-function umbrella(R, core, qWords, isRct, isSr) {
+function umbrella(R, core, qWords, isRct, isSr, includeAuto = true) {
   const root = { id: 'root', name: '', n: R.length, kids: new Map(), rct: R.filter(isRct).length, sr: R.filter(isSr).length, recent: R.filter(r => r.year >= NOW - 2).length, sample: [] };
   for (const sc of SECTORS) root.kids.set(sc.id, { id: sc.id, sec: sc.id, name: sc.name, n: 0, rct: 0, sr: 0, recent: 0, kids: new Map(), sample: [] });
   const bump = (node, r) => { node.n++; if (isRct(r)) node.rct++; if (isSr(r)) node.sr++; if (r.year >= NOW - 2) node.recent++; if (node.sample.length < 30) node.sample.push(r); };
@@ -265,6 +308,7 @@ function umbrella(R, core, qWords, isRct, isSr) {
       for (const [id, name, tn] of path) { let k = node.kids.get(id); if (!k) { k = { id, sec, tn, name, n: 0, rct: 0, sr: 0, recent: 0, kids: new Map(), sample: [] }; node.kids.set(id, k); } if (!touched.has(sec + id)) { touched.add(sec + id); bump(k, r); } node = k; } };
     for (const p of r.pt) touch([['pt:' + p, DESIGN_PT[p]]], 'S');
     for (const m of r.mesh) {
+      if (!includeAuto && m.auto) continue;
       if (core.includes(m.name) || qWords.some(w => m.name.toLowerCase() === w)) continue;
       const sec = sectorOf(m.ui, m.name); if (!sec || (sec !== 'P' && SKIP.has(m.name))) continue;
       const tns = treesOf(m.ui).filter(t => ROOTS[sec].some(rt => t.startsWith(rt)) && !(sec === 'L' && t.startsWith('C23')));
@@ -289,13 +333,19 @@ export async function picosMap(stage, hint, initial = '') {
       status),
     body));
   let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
+  let includeAuto = store.get('picosAuto', true); // include MeSH auto-matched onto un-indexed records (preprints etc.)
   const capVal = +store.get('picosCap', 0); // 0 = no limit (scan everything)
   const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[0, 'No limit — scan every study (slow)'], [2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000'], [100000, 'up to 100,000']].map(([v, l]) => h('option', { value: v, selected: v === capVal }, l)));
   capSel.addEventListener('change', () => store.set('picosCap', +capSel.value));
   const prog = h('progress', { max: 1, value: 0, hidden: true, class: 'pm-prog' });
   const stopB = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => { stopping = true; } }, 'Stop and keep what is read');
   const savedBox = h('div', { class: 'pm-saved' });
-  stage.querySelector('.pm-top').append(h('div', { class: 'row pm-scanrow' }, h('span', { class: 'meta' }, 'Scan'), capSel, prog, stopB), savedBox);
+  // Auto-index records NLM never indexed (preprints, PMC-only, patents) by matching their title/keywords/abstract to
+  // MeSH terms — deterministic dictionary lookup, flagged as auto, toggleable so the map can be read either way.
+  const autoChk = h('input', { type: 'checkbox', id: 'pm-auto', checked: includeAuto });
+  const autoBox = h('label', { class: 'pm-auto meta', for: 'pm-auto', title: 'Place studies that have no NLM MeSH on the map by matching their title, author keywords and abstract to MeSH terms (lexical match, not NLM indexing).' }, autoChk, ' Auto-MeSH un-indexed studies');
+  autoChk.addEventListener('change', () => { includeAuto = autoChk.checked; store.set('picosAuto', includeAuto); if (data) { S = build(data.query, data.recs, yearCap, includeAuto); U = null; draw(); } });
+  stage.querySelector('.pm-top').append(h('div', { class: 'row pm-scanrow' }, h('span', { class: 'meta' }, 'Scan'), capSel, autoBox, prog, stopB), savedBox);
   let stopping = false;
   const drawSaved = async () => {
     const list = await listTopics();
@@ -308,11 +358,13 @@ export async function picosMap(stage, hint, initial = '') {
     data = { query, exact: t.exact, recs: hydrate(t.recs), at: t.at, capped: t.capped, partial: t.partial };
     yearCap = NOW; focus = null; uFocus = null;
     const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1950, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
-    S = build(query, data.recs, yearCap); U = null;
+    S = build(query, data.recs, yearCap, includeAuto); U = null;
     const plat = t.exact.platforms || t.exact.total;
     const cover = data.recs.length >= plat ? 'every study found' : `${data.recs.length.toLocaleString()} of them${t.partial ? ' (scan stopped early)' : t.capped ? ' (the scan limit was reached; raise it to read more)' : ''}`;
     const extra = t.exact.epmcExtra ? ` + ${t.exact.epmcExtra.toLocaleString()} more in Europe PMC (preprints, PMC, patents, Agricola)` : '';
-    status.replaceChildren(`${plat.toLocaleString()} studies across platforms on "${query}" — ${t.exact.total.toLocaleString()} in PubMed / MEDLINE${extra} · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}; saved ${new Date(t.at).toLocaleString()}. `,
+    const autoN = data.recs.filter(r => r.automesh).length;
+    const autoNote = autoN ? `${autoN.toLocaleString()} had no NLM MeSH and were auto-indexed from their title / keywords / abstract (toggle “Auto-MeSH” to include or hide). ` : '';
+    status.replaceChildren(`${plat.toLocaleString()} studies across platforms on "${query}" — ${t.exact.total.toLocaleString()} in PubMed / MEDLINE${extra} · ${t.exact.rct.toLocaleString()} randomised trials · ${t.exact.sr.toLocaleString()} systematic reviews / meta-analyses · ${t.exact.recent.toLocaleString()} since ${NOW - 2}. Scanned and understood ${cover}. ${autoNote}Saved ${new Date(t.at).toLocaleString()}. `,
       t.epmcErr ? h('span', { class: 'meta' }, '(Europe PMC breadth was unavailable this run — PubMed/MEDLINE shown.) ') : null,
       h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
       h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'));
@@ -347,9 +399,9 @@ export async function picosMap(stage, hint, initial = '') {
     const legend = h('div', { class: 'pm-legend' }, ...Object.entries(STATUS).map(([k, s]) => h('span', { class: 'pm-lg', title: s.rule }, h('i', { style: `background:${s.color}` }), s.name)), h('span', { class: 'meta' }, '· hover a colour for its rule'));
     const pane = h('div', { class: 'pm-pane' });
     body.replaceChildren(h('div', { class: 'pm-bar' }, tabs, legend), pane);
-    if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap); U = null; }
+    if (view !== 'map' && yearCap !== data.maxYear) { yearCap = data.maxYear; S = build(data.query, data.recs, yearCap, includeAuto); U = null; }
     if (view === 'umbrella') umbrellaView(pane); else if (view === 'map') mapView(pane); else if (view === 'gaps') gapView(pane); else if (view === 'insights') insightView(pane); else if (view === 'quotes') quoteView(pane); else timeView(pane);
-    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning studies across platforms — PubMed / MEDLINE plus Europe PMC (PMC, preprint servers, patents, Agricola) — and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Records without MeSH (many preprints) count in the totals and timeline but cannot be placed on a PICOS branch. Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
+    body.append(h('p', { class: 'meta pm-credit' }, 'Built by scanning studies across platforms — PubMed / MEDLINE plus Europe PMC (PMC, preprint servers, patents, Agricola) — and their MeSH headings (MeSH 2026, U.S. National Library of Medicine; no endorsement implied). Records with no NLM MeSH (many preprints) are auto-indexed by matching their title, author keywords and abstract to MeSH descriptor names and entry terms — a deterministic dictionary match, not a model and not NLM human indexing; these are flagged “auto-MeSH” and can be hidden with the Auto-MeSH toggle. Counts are from the records shown; open a node for exact whole-PubMed counts. Status colours are computed from the rules in the legend, not judgements of effectiveness. Quotes are verbatim from abstracts.'));
   }
 
   // ---- circle map with time, rotation, zoom and tilt ----
@@ -408,7 +460,7 @@ export async function picosMap(stage, hint, initial = '') {
     svg.addEventListener('pointermove', e => { if (!drag) return; const a = Math.atan2(e.clientY - drag.cy, e.clientX - drag.cx); rot = drag.rot + ((a - drag.a) * 180) / Math.PI; paint(); });
     svg.addEventListener('pointerup', () => { drag = null; });
     svg.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.6, Math.min(2.6, zoom * (e.deltaY < 0 ? 1.1 : 0.9))); paint(); }, { passive: false });
-    const setYear = y => { yearCap = +y; yl.textContent = String(yearCap); slider.value = yearCap; S = build(data.query, data.recs, yearCap); if (focus) focus = S.nodes.get(focus.sec + '|' + focus.key) || null; paint(); };
+    const setYear = y => { yearCap = +y; yl.textContent = String(yearCap); slider.value = yearCap; S = build(data.query, data.recs, yearCap, includeAuto); if (focus) focus = S.nodes.get(focus.sec + '|' + focus.key) || null; paint(); };
     slider.addEventListener('input', () => setYear(slider.value));
     let timer = null;
     play.onclick = () => {
@@ -424,7 +476,7 @@ export async function picosMap(stage, hint, initial = '') {
     const a = r.href ? h('a', { href: `#paper/${r.href}` }, r.title || 'Untitled')
       : r.ext ? h('a', { href: r.ext, target: '_blank', rel: 'noopener noreferrer' }, r.title || 'Untitled')
         : h('span', {}, r.title || 'Untitled');
-    return h('li', {}, a, h('span', { class: 'meta' }, ` · ${r.journal} ${r.year || ''}${r.pt?.includes('Randomized Controlled Trial') ? ' · RCT' : ''}${r.pt?.includes('Systematic Review') || r.pt?.includes('Meta-Analysis') ? ' · review' : ''}${srcTag(r)}`));
+    return h('li', {}, a, h('span', { class: 'meta' }, ` · ${r.journal} ${r.year || ''}${r.pt?.includes('Randomized Controlled Trial') ? ' · RCT' : ''}${r.pt?.includes('Systematic Review') || r.pt?.includes('Meta-Analysis') ? ' · review' : ''}${srcTag(r)}`), r.automesh ? h('span', { class: 'pm-automesh', title: 'MeSH auto-matched from this record’s title/keywords/abstract (lexical match, not NLM indexing)' }, ' · auto-MeSH') : null);
   };
   function spark(years) {
     const ys = Object.keys(years).map(Number); if (!ys.length) return '';
@@ -516,7 +568,7 @@ export async function picosMap(stage, hint, initial = '') {
   }
   // ---- umbrella sunburst: condition -> branch -> umbrella term -> term -> sub-term; arc = share of studies ----
   function umbrellaView(pane) {
-    if (!U) U = umbrella(S.R, S.core, data.query.toLowerCase().split(/\W+/).filter(w => w.length > 3), S.isRct, S.isSr);
+    if (!U) U = umbrella(S.R, S.core, data.query.toLowerCase().split(/\W+/).filter(w => w.length > 3), S.isRct, S.isSr, includeAuto);
     const stack = [U];
     const W = 1000, C = 500, R0 = 120, RW = 105, DEPTH = 3;
     const svg = h('div', { class: 'pm-svgwrap pm-sun' }), side = h('div', { class: 'pm-side' });

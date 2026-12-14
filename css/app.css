@@ -1723,6 +1723,8 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 @media (max-width: 1000px) { .pm-grid { grid-template-columns: 1fr; } .pm-side { position: static; max-height: none; } }
 /* v3.3 evidence map: scan-all, saved maps, umbrella sunburst */
 .pm-scanrow { gap: 8px; align-items: center; flex-wrap: wrap; } .pm-prog { flex: 1; min-width: 160px; height: 10px; }
+.pm-auto { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; } .pm-auto input { accent-color: var(--accent, #ff7a59); }
+.pm-automesh { color: var(--accent, #ff7a59); opacity: .85; font-style: italic; }
 .pm-saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .pm-savedchip { display: inline-flex; align-items: center; gap: 2px; }
 .pm-crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
 .pm-arc { cursor: pointer; stroke: rgba(11,18,32,.65); stroke-width: 1.2; transition: opacity .15s; } .pm-arc:hover { opacity: .8; }
