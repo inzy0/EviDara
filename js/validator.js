@@ -2056,9 +2056,9 @@ function render(doc) {
         const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
         setTimeout(() => window.print(), 60);
       } }, 'Save as PDF'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMd(doc, rep) }, 'Export as Markdown'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-validation.json', JSON.stringify({ title: doc.title, type: rep.guidelines.type, guidelines: rep.guidelines.lists, score: rep.pct, items: rep.items }, null, 2), 'application/json') }, 'Export as JSON')),
-    h('p', { class: 'meta' }, 'Next phases (being built): AI section briefs, full guideline item-level scoring (CONSORT/STROBE/PRISMA…) with justification and confidence, cross-verification, and a Word (.docx) report.')));
+      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportMd(doc, rep, dims, cv, state.judgement); } catch (e) { toast('Could not build the Markdown file: ' + e.message); } } }, 'Export as Markdown'),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportJson(doc, rep, dims, cv, state.judgement); } catch (e) { toast('Could not build the JSON file: ' + e.message); } } }, 'Export as JSON')),
+    h('p', { class: 'meta' }, 'Every export (Word, PDF, Markdown, JSON) carries the full report: the Validity Index and its derivation, relevance, the complete checklist with evidence, rigour dimensions, numerical audit, expert-panel simulation and the full section-by-section text — identical to what is shown above, with the reproducibility fingerprint.')));
 }
 
 function gapAdvice(id, type) {
@@ -2084,13 +2084,67 @@ function gapAdvice(id, type) {
   return A[id] || 'Report this item explicitly.';
 }
 
-function exportMd(doc, rep) {
-  const out = [`# Validation report: ${doc.title}`, '', `Detected type: ${rep.guidelines.type}`, `Guidelines: ${rep.guidelines.lists.join(', ')}`, `Reporting completeness: ${rep.pct}% (${rep.present}/${rep.total})`, '', '## Reporting checklist', ''];
-  for (const i of rep.items) out.push(`- ${i.applicable ? (i.present ? '[x]' : '[ ]') : '[-]'} ${i.label}${i.evidence ? ` — “${i.evidence}…”` : ''}`);
-  out.push('', '## Sections', '');
-  for (const s of doc.sections) out.push(`### ${s.title} (${s.sentences.length} sentences)`, s.sentences.slice(0, 2).join(' '), '');
-  out.push('', '_Evidara Research Validator — a reporting-completeness appraisal, not a verdict on the findings._');
-  download('evidara-validation.md', out.join('\n'), 'text/markdown');
+// Build the reproducibility certificate stamp used on every export (same as the Word report).
+async function exportCert(doc, rep, dims, cv) {
+  const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim());
+  const RV = rvvi(doc, rep, dims, cv, rvLevel());
+  return { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID, r: RV.R, rvvi: RV.rvvi };
+}
+// Render the full report-block list (the same content as the Word report) to Markdown.
+function blocksToMarkdown(blocks, title) {
+  const md = [];
+  for (const b of blocks) {
+    const t = (b.text == null ? '' : String(b.text));
+    if (b.t === 'h1') md.push('# ' + t, '');
+    else if (b.t === 'h2') md.push('', '## ' + t, '');
+    else if (b.t === 'li') md.push('- ' + t);
+    else if (b.t === 'sp') md.push('');
+    else md.push(t, '');
+  }
+  return md.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+// Export the FULL validation report as Markdown (everything the on-screen report shows, same as the Word file).
+async function exportMd(doc, rep, dims, cv, judgement) {
+  const cert = await exportCert(doc, rep, dims, cv);
+  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert);
+  download('evidara-validation.md', blocksToMarkdown(blocks, doc.title), 'text/markdown');
+}
+// Export the FULL validation report as structured JSON: every computed layer, plus the human-readable report blocks.
+async function exportJson(doc, rep, dims, cv, judgement) {
+  const cert = await exportCert(doc, rep, dims, cv);
+  const RV = rvvi(doc, rep, dims, cv, rvLevel());
+  const blocks = reportBlocks(doc, rep, dims, cv, judgement, cert);
+  const M = metaExtract(doc); const mstats = M.studies.length >= 3 ? metaStats(M.studies, M.isRatio) : null;
+  const obj = {
+    title: doc.title,
+    generated: new Date().toISOString(),
+    certificate: { fingerprint: cert.fp, rubric: cert.rubric, evidenceSnapshot: cert.snapshot, scoredBy: 'deterministic code (AI excluded)' },
+    validityIndex: {
+      level: RV.L.name, q: RV.retracted ? null : RV.Qadj, band: RV.band[0], badge: RV.badge || null,
+      provisional: !!RV.provisional, retracted: !!RV.retracted,
+      domains: RV.domains.map(d => ({ label: d.label, weight: d.wt, score: d.score })),
+      gates: RV.gates.map(g => ({ text: g.text, cap: typeof g.cap === 'number' ? g.cap : null })),
+      mislabel: RV.mislabel || [],
+      confidence: RV.confidence,
+    },
+    relevance: { r: RV.R, rvvi: RV.rvvi, impact: RV.rel.level, who: RV.rel.who, components: RV.rel.components.map(c => ({ label: c.label, score: c.score, note: c.note })) },
+    detected: { type: rep.guidelines.type, guidelines: rep.guidelines.lists },
+    reportingCompleteness: { pct: rep.pct, present: rep.present, total: rep.total,
+      items: rep.items.map(i => ({ id: i.id, label: i.label, applicable: i.applicable, present: i.present, evidence: i.evidence || '' })) },
+    classification: Object.fromEntries(classify(doc)),
+    statisticalAppraisal: statChecks(doc).map(([label, tone, detail]) => ({ label, tone, detail })),
+    keyNumbers: keyNumbers(doc),
+    numericalAudit: numericalAudit(doc),
+    metaAnalysis: mstats ? { k: mstats.k, pooled: mstats.pooled, i2: mstats.I2, prediction: mstats.pred, egger: mstats.egger || null, isRatio: M.isRatio } : null,
+    rigourDimensions: dims.map(d => ({ name: d.name, score: d.score, present: d.present, total: d.total })),
+    crossVerification: { consistency: cv.consistency, effects: cv.effs, sampleSizes: cv.ns, references: cv.refs, overclaims: cv.claims },
+    claimEvidenceGraph: (() => { const g = claimEvidenceGraph(doc); return { total: g.claims.length, unsupported: g.unsupported.map(c => c.text) }; })(),
+    registry: doc._registry && doc._registry.R ? doc._registry : null,
+    aiJudgement: judgement || null,
+    report: blocks,
+    disclaimer: 'Evidara Research Validator — a reporting-completeness and rigour appraisal from the study’s own text. A signal and a gap list, not a verdict on whether the findings are true and not a guarantee of journal acceptance.',
+  };
+  download('evidara-validation.json', JSON.stringify(obj, null, 2), 'application/json');
 }
 
 // ---------- entry ----------
