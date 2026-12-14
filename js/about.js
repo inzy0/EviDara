@@ -29,7 +29,7 @@ const SOURCES = [
     ['ClinicalTrials.gov', 'registered trials, including those still recruiting (US National Library of Medicine, public domain)', 'https://clinicaltrials.gov'],
   ]],
   ['AI', [
-    ['Claude (Anthropic)', 'powers "Ask Evidara AI" in the Research hub: answers only from the articles you select, with numbered citations; analysis and reports themselves use no AI', 'https://www.anthropic.com'],
+    ['Evidara AI', 'powers "Ask Evidara AI" in the Research hub: free, open-weight language models answer only from the articles you select, with numbered citations; analysis and reports themselves use no AI', '#hub'],
   ]],
   ['Maps & tools', [
     ['OpenStreetMap', 'map tiles, © OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'],

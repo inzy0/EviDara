@@ -27,15 +27,47 @@ const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toS
 // model calls fail with code 4006; Studio routes report that plainly instead of "busy".
 const ALLOWANCE = e => /4006|daily free allocation/i.test(String(e?.message || e));
 const allowanceFail = () => fail(429, "Today's free AI allowance for Evidara is used up. It resets at 05:30 IST. Your script, prompt pack and the in-browser video still work.");
-// Open-source text models, tried in order until one answers: Llama 3.3 70B on Cloudflare Workers AI (free daily
-// allowance), then the same open model on Groq (GROQ_API_KEY, free tier) and on OpenRouter's free models
-// (OPENROUTER_API_KEY). Keys are the owner's own Cloudflare secrets and optional; without them only Workers AI is used.
-// Returns { response, usage, _label }. Throws the last error when every engine fails.
-async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 }) {
+// One unbranded label readers see for every cloud answer, free or otherwise; the real engine stays in ai_cache for the owner.
+const AI_PUBLIC = 'Evidara AI';
+// Pull the answer text out of whatever shape a Workers AI text model returns: a plain `.response` string (most chat
+// models), or the harmony / Responses-API array the gpt-oss models use, where the spoken answer is a `message` item and
+// the model's private reasoning is a separate `reasoning` item we drop. Falls back to the OpenAI chat `.choices` shape.
+function cfText(out) {
+  if (!out) return '';
+  if (typeof out.response === 'string') return out.response;
+  const items = Array.isArray(out.output) ? out.output : (Array.isArray(out.response?.output) ? out.response.output : null);
+  if (items) {
+    const parts = [];
+    for (const it of items) {
+      if (it?.type === 'reasoning') continue;                       // never surface the model's private reasoning
+      const c = it?.content;
+      if (typeof c === 'string') parts.push(c);
+      else if (Array.isArray(c)) for (const p of c) if (typeof p?.text === 'string') parts.push(p.text);
+    }
+    if (parts.length) return parts.join('');
+  }
+  if (Array.isArray(out.choices) && out.choices[0]?.message?.content) return out.choices[0].message.content;
+  return '';
+}
+// Open-weight text models, tried in order until one answers, all keyless and free on the Cloudflare Workers AI binding:
+// OpenAI gpt-oss-120B, then the lighter gpt-oss-20B (both Apache-2.0 — license checked at the huggingface.co model cards
+// 2026-12-14, no attribution-in-UI obligation). Then, only if the owner has set their own optional keys, the same class
+// of open-weight model on Groq (GROQ_API_KEY) and OpenRouter (OPENROUTER_API_KEY). Without any key only Workers AI runs.
+// `light: true` prefers the smaller 20B model, to spare the shared daily neuron allowance on trivial calls. Readers only
+// ever see one unbranded label (AI_PUBLIC); the real engine name below is kept for the owner's own analytics.
+// Returns { response (string), usage, _label }. Throws the last error when every engine fails.
+async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, light = false }) {
   let last = null;
   if (env.AI) {
-    try { const out = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages, max_tokens, temperature }); if (out?.response) return { ...out, _label: 'Llama 3.3 70B (Meta, open-source, via Cloudflare Workers AI, free)' }; }
-    catch (e) { last = e; }
+    const big = ['@cf/openai/gpt-oss-120b', 'OpenAI gpt-oss-120B (open-weight Apache-2.0, via Cloudflare Workers AI, free)'];
+    const small = ['@cf/openai/gpt-oss-20b', 'OpenAI gpt-oss-20B (open-weight Apache-2.0, via Cloudflare Workers AI, free)'];
+    for (const [model, label] of (light ? [small] : [big, small])) {
+      try {
+        const out = await env.AI.run(model, { messages, max_tokens, temperature });
+        const text = cfText(out).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+        if (text) return { response: text, usage: out?.usage, _label: label };
+      } catch (e) { last = e; if (ALLOWANCE(e)) break; }           // one shared daily allowance: next CF model won't help
+    }
   }
   const openai = async (url, key, model, label, extra = {}) => {
     const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens, temperature }) });
@@ -46,13 +78,14 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3 })
     return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
   };
   if (env.GROQ_API_KEY) {
-    // Groq retired Llama 3.3; its open-weight models: Qwen3.8 27B (follows the [P#] citation format exactly), then gpt-oss-120b.
-    for (const [model, label] of [[env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3.8 27B (Alibaba, open-weight, via Groq, free tier)'], ['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)']]) {
+    // Groq open-weight models (all Apache-2.0): gpt-oss-120b first, then Qwen3 27B as a backup.
+    for (const [model, label] of [['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)'], [env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3 27B (Alibaba, open-weight Apache-2.0, via Groq, free tier)']]) {
       try { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`).replace(/<think>[\s\S]*?<\/think>\s*/g, ''); return r; } catch (e) { last = e; }
     }
   }
   if (env.OPENROUTER_API_KEY) {
-    try { return await openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free', 'Llama 3.3 70B (Meta, open-source, via OpenRouter, free)', { 'X-Title': 'Evidara' }); } catch (e) { last = e; }
+    // Default to an Apache-2.0 open-weight model so the unbranded UI carries no model-attribution obligation; overridable.
+    try { return await openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via OpenRouter, free)', { 'X-Title': 'Evidara' }); } catch (e) { last = e; }
   }
   throw last || new Error('No open-source AI engine is configured');
 }
@@ -62,7 +95,7 @@ async function rateContribution(env, text, topic) {
   if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return 1;   // AI off: give the minimum for a genuine try
   try {
     const sys = 'You award learning credits on a research platform for healthcare and sports-science professionals. Judge ONLY whether the contribution below is a genuine, on-topic, substantive engagement with research — a real question, insight, synthesis, critique, explanation or discussion — not empty, generic, off-topic, test text or spam. Reply with ONLY compact JSON like {"score":2}. Scale: 0 = rubbish/empty/off-topic/spam; 1 = minimal but genuine; 2 = solid, specific and on-topic; 3 = rich, insightful and well-reasoned. Be strict and default low unless it clearly shows understanding.';
-    const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: (topic ? `Topic: ${topic}\n\n` : '') + 'Contribution:\n' + String(text).slice(0, 4000) }], max_tokens: 24, temperature: 0 });
+    const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: (topic ? `Topic: ${topic}\n\n` : '') + 'Contribution:\n' + String(text).slice(0, 4000) }], max_tokens: 24, temperature: 0, light: true });
     const m = String(out?.response || '').match(/[0-3]/);
     return m ? Math.min(3, Math.max(0, +m[0])) : 1;
   } catch { return 1; }
@@ -482,7 +515,7 @@ async function route(req, env, url, u, ctx) {
     return { ok: true };
   }
 
-  // Translation into English on Cloudflare Workers AI (free allowance, no key): Llama 3.3 70B as a strict translator. Cached, so a
+  // Translation into English on Cloudflare Workers AI (free allowance, no key): the free open-weight model as a strict translator. Cached, so a
   // paper translated once is free for everyone after. Per-network and global daily caps protect the allowance.
   const TR_NAMES = { es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', ru: 'Russian', uk: 'Ukrainian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', ar: 'Arabic', fa: 'Persian', he: 'Hebrew', hi: 'Hindi', cs: 'Czech', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', hu: 'Hungarian', ro: 'Romanian', el: 'Greek', id: 'Indonesian', th: 'Thai', vi: 'Vietnamese', hr: 'Croatian', sr: 'Serbian', sk: 'Slovak', sl: 'Slovenian', bg: 'Bulgarian', lt: 'Lithuanian', ca: 'Catalan', ms: 'Malay' };
   if (p === '/translate' && M === 'POST') {
@@ -505,7 +538,7 @@ async function route(req, env, url, u, ctx) {
       if (await bump(env.DB, day, 'tr:all', Number(env.TR_GLOBAL || 20000)) === null) fail(429, 'Evidara has used today\'s free translation allowance. It refreshes at 05:30 IST.');
       const parts = [];
       for (const pc of pieces(t)) {
-        // Llama 3.3 70B keeps medical terms right (M2M100 turned "esclerose múltipla" into "M. lithium sclerosis");
+        // The large open-weight model keeps medical terms right (M2M100 turned "esclerose múltipla" into "M. lithium sclerosis");
         // it is told to translate only. M2M100 is the fallback if the large model is unavailable.
         let en = '';
         try {
@@ -521,7 +554,7 @@ async function route(req, env, url, u, ctx) {
       if (en) await env.DB.prepare('INSERT OR REPLACE INTO tr_cache (key, src, out, at) VALUES (?1, ?2, ?3, ?4)').bind(key, from, en, now()).run();
       out.push(en);
     }
-    return { texts: out, from, model: 'Meta Llama 3.3 70B translator (Workers AI)' };
+    return { texts: out, from, model: AI_PUBLIC + ' translator' };
   }
 
   if (seg[0] === 'ext' && ['sportrxiv', 'medrxiv'].includes(seg[1]) && !seg[2] && M === 'GET') {
@@ -1515,7 +1548,7 @@ async function route(req, env, url, u, ctx) {
 
   // Evidara AI: answers a question from the articles the member selected, with [n] citations.
   // Engines, in order: Claude (owner's Anthropic key; Sonnet 5.5 standard, Opus 5.5 deep) while the account can
-  // answer, then the free engine: Meta Llama 3.3 70B on Cloudflare Workers AI (daily free allowance, no key).
+  // answer, then the free engine: open-weight gpt-oss on Cloudflare Workers AI (daily free allowance, no key).
   // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
@@ -1541,7 +1574,7 @@ async function route(req, env, url, u, ctx) {
     const claudeModel = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_MODEL || 'claude-sonnet-5-5');
     const key = await sha256([deep ? 'deep' : 'std', level, mode, question.toLowerCase(), JSON.stringify(history), ...srcs.map(x => x.doi || x.title)].join('|'));
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
-    if (hit) { const sp = splitFollowups(hit.answer); return { answer: sp.answer, followups: sp.followups, model: hit.model, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level, mode }; }
+    if (hit) { const sp = splitFollowups(hit.answer); return { answer: sp.answer, followups: sp.followups, model: AI_PUBLIC, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level, mode }; }
     const day = now().slice(0, 10);
     if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
     if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
@@ -1573,7 +1606,7 @@ async function route(req, env, url, u, ctx) {
     const convo = [...history, { role: 'user', content: question }];
     let answer = '', model = '', engine = '', usage = {};
     // 1) Claude, unless it failed in the last 10 minutes (no credit, bad key, outage)
-    // Engine: the free open-source model (Llama 3.3 70B on Workers AI) unless a caller explicitly asks for Claude.
+    // Engine: the free open-weight model (gpt-oss on Workers AI) unless a caller explicitly asks for Claude.
     if (b.engine === 'claude' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
       try {
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
@@ -1594,12 +1627,12 @@ async function route(req, env, url, u, ctx) {
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
     }
-    // 2) Free engine: Llama 3.3 70B on Cloudflare Workers AI
+    // 2) Free engine: open-weight gpt-oss on Cloudflare Workers AI
     if (!answer && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
         const out = await runLlama(env, {
           messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
-        answer = String(out?.response || '').trim(); model = out?._label || 'Llama 3.3 70B (open-source)'; engine = 'workers-ai';
+        answer = String(out?.response || '').trim(); model = out?._label || 'Workers AI (open-weight, free)'; engine = 'workers-ai';
         usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
@@ -1607,7 +1640,7 @@ async function route(req, env, url, u, ctx) {
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u.id, question, answer, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
     const sp = splitFollowups(answer);
-    return { answer: sp.answer, followups: sp.followups, mode, model, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
+    return { answer: sp.answer, followups: sp.followups, mode, model: AI_PUBLIC, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
   // Notebook AI: one route, many tasks (source guide, paragraph explanations, chat, audio overview chapters, joining
@@ -1683,7 +1716,7 @@ async function route(req, env, url, u, ctx) {
     const deep = prm.depth === 'deep';
     const key = await sha256(['nb-v2', task, deep ? 'deep' : 'std', JSON.stringify(prm), question.toLowerCase(), JSON.stringify(history), sourcesBlock].join('|'));
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
-    if (hit) return { text: hit.answer, model: hit.model, cached: true, task };
+    if (hit) return { text: hit.answer, model: AI_PUBLIC, cached: true, task };
     const day = now().slice(0, 10);
     if (!u.admin && await bump(env.DB, day, 'nb:u:' + u.id, Number(env.NB_PER_USER || 150)) === null) fail(429, `You have used today's ${env.NB_PER_USER || 150} notebook AI steps. They refresh at 05:30 IST.`);
     if (await bump(env.DB, day, 'nb:global', Number(env.NB_GLOBAL || 4000)) === null) fail(429, "Notebook AI has used today's budget. It refreshes at 05:30 IST.");
@@ -1710,14 +1743,14 @@ async function route(req, env, url, u, ctx) {
     if (!text && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
         const out = await runLlama(env, { messages: [{ role: 'system', content: T.sys + '\n\n' + sourcesBlock }, ...convo], max_tokens: T.max, temperature: task === 'dialogue' || task === 'join' ? 0.55 : 0.2 });
-        text = String(out?.response || '').trim(); model = out?._label || 'Llama 3.3 70B (open-source)'; engine = 'workers-ai';
+        text = String(out?.response || '').trim(); model = out?._label || 'Workers AI (open-weight, free)'; engine = 'workers-ai';
         usage = { input_tokens: out?.usage?.prompt_tokens || 0, output_tokens: out?.usage?.completion_tokens || 0 };
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
     if (!text) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Notebook AI is unavailable right now (the free daily allowance may be used up). Please try again later.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u.id, clip(`[nb:${task}] ${question || seg.title || prm.kind || ''}`, 400), text, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
-    return { text, model, engine, cached: false, task };
+    return { text, model: AI_PUBLIC, engine, cached: false, task };
   }
 
   // Studio pipeline: one brief -> hooks, scenes (narration, on-screen text, image prompt, video/camera prompt, sound),
@@ -1776,7 +1809,7 @@ async function route(req, env, url, u, ctx) {
     ].filter(Boolean).join('\n');
     const key = 'st-v1:' + await sha256(sys + user);
     const hit = await env.DB.prepare('SELECT answer, model FROM ai_cache WHERE key = ?1').bind(key).first();
-    if (hit) return { plan: JSON.parse(hit.answer), model: hit.model, cached: true };
+    if (hit) return { plan: JSON.parse(hit.answer), model: AI_PUBLIC, cached: true };
     const parse = t => { const m = String(t || '').match(/\{[\s\S]*\}/); if (!m) return null; try { const j = JSON.parse(m[0]); return Array.isArray(j.scenes) && j.scenes.length ? j : null; } catch { return null; } };
     let plan = null, model = '';
     if (env.USE_CLAUDE === '1' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) { // off by default: open-source models answer
@@ -1790,14 +1823,14 @@ async function route(req, env, url, u, ctx) {
     for (let i = 0; !plan && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
       try {
         const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
-        plan = parse(out?.response); model = out?._label || 'Llama 3.3 70B (open-source)';
+        plan = parse(out?.response); model = out?._label || 'Workers AI (open-weight, free)';
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); if (ALLOWANCE(e)) break; }
     }
     if (!plan && ALLOWANCE(globalThis.__freeLastError)) allowanceFail();
     if (!plan) fail(503, 'Studio AI could not write the script right now. Try again in a moment.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u?.id || 0, clip('[studio] ' + topic, 400), JSON.stringify(plan), model, 0, 0, now()).run();
-    return { plan, model, cached: false };
+    return { plan, model: AI_PUBLIC, cached: false };
   }
 
   // Reference look: a vision model (Llama 4 Scout on Workers AI) describes the style of the creator's own reference
@@ -1816,7 +1849,7 @@ async function route(req, env, url, u, ctx) {
         { type: 'image_url', image_url: { url: img } }] }], max_tokens: 120 });
       const style = String(out?.response || out?.choices?.[0]?.message?.content || '').replace(/\s+/g, ' ').trim().slice(0, 400);
       if (!style) throw new Error('empty');
-      return { style, model: 'Llama 4 Scout vision (Workers AI)' };
+      return { style, model: AI_PUBLIC };
     } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'Could not read the reference right now. Try again.'); }
   }
 

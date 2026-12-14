@@ -19,16 +19,16 @@ export function talkPanel(opts) {
   const input = h('textarea', { rows: 2, maxlength: 800, placeholder: mode === 'study' ? 'Ask the study anything: methods, numbers, limitations, who it applies to…' : 'Discuss these studies: ask, challenge, compare…' });
   const sendB = h('button', { class: 'btn', type: 'button', onclick: () => ask(input.value) }, mode === 'study' ? 'Ask the study' : 'Send');
   const startersEl = h('div', { class: 'chips talkstarters' });
-  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · Llama 3.3 70B'], ['device', 'On my device · unlimited']].map(([k, l]) =>
+  const depthSeg = h('div', { class: 'seg small', title: 'Where the answer is written' }, ...[['auto', 'Auto'], ['cloud', 'Cloud · free AI'], ['device', 'On my device · unlimited']].map(([k, l]) =>
     h('button', { type: 'button', class: k === engineSel ? 'on' : '', onclick: e => { engineSel = k; localStorage.setItem('evd:talkEngine', k); e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); engNote(); } }, l)));
   const engHint = h('div', { class: 'meta talkeng' });
   const engNote = async () => {
     const L = await import('./localai.js');
     const sel = h('select', { 'aria-label': 'On-device model' }, ...L.MODELS.map(m => h('option', { value: m.id, selected: m.id === L.modelId() }, m.name)));
     sel.addEventListener('change', () => L.setModel(sel.value));
-    engHint.replaceChildren(engineSel === 'cloud' ? 'Free open-source Llama 3.3 70B in the Evidara cloud (daily allowance; needs sign-in).'
+    engHint.replaceChildren(engineSel === 'cloud' ? 'Free open-source AI in the Evidara cloud (daily allowance; needs sign-in).'
       : engineSel === 'device' ? h('span', {}, 'Open-source model running in your browser: free, unlimited and private. First use downloads it once. Model: ', sel)
-      : h('span', {}, 'Auto: the cloud Llama 3.3 70B first; if it is busy, used up or you are signed out, the open-source model on your device answers instead. On-device model: ', sel));
+      : h('span', {}, 'Auto: the free Evidara cloud AI first; if it is busy, used up or you are signed out, the open-source model on your device answers instead. On-device model: ', sel));
   };
   engNote();
   const postB = postable ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => postSheet() }, 'Post to Evidara') : null;

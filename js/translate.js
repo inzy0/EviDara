@@ -1,6 +1,6 @@
 // Automatic translation into English for studies published in other languages.
 // Detection: the record's own language field when present, otherwise script + common-word counts.
-// Translation: Evidara backend -> Llama 3.3 70B on Cloudflare Workers AI, with Meta M2M100 as fallback (cached server-side and on this device).
+// Translation: Evidara backend -> free open-weight model on Cloudflare Workers AI, with Meta M2M100 as fallback (cached server-side and on this device).
 import { h } from './util.js';
 
 const NAMES = { es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', ru: 'Russian', uk: 'Ukrainian',

@@ -705,7 +705,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   }));
   return ranked();
 }
-// Evidara AI (Claude, through the backend). sources: [{title, journal, year, doi, text}]
+// Evidara AI (free open-weight model, through the backend). sources: [{title, journal, year, doi, text}]
 export async function askAI(question, sources, depth = 'standard', level = 'intermediate', { mode = 'answer', history = [], engine = 'free' } = {}) {
   if (!CONFIG.apiUrl) throw new Error('Evidara AI needs the Evidara backend');
   const { api } = await import('./backend.js');

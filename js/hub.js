@@ -1,6 +1,6 @@
 // Research hub: pick a topic or several umbrella topics, gather open-access articles from every database at once,
 // select articles, analyse them together (charts, designs, concepts, verbatim key findings), download a report,
-// and ask Evidara AI (Claude, via the backend) a question answered only from the selected articles.
+// and ask Evidara AI (free open-weight model, via the backend) a question answered only from the selected articles.
 // Analysis is deterministic and quotes the sources; only the "Ask Evidara AI" box uses a language model.
 import { h, toast } from './util.js';
 import { online, user } from './backend.js';

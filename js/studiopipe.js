@@ -1,7 +1,7 @@
 // Studio pipeline: one brief -> script -> one combined prompt pack -> generated images, voice and a finished video.
 //   1 Brief     topic or a paper (its own sentences become the only allowed facts), format, audience, tone, style,
 //               hook formula, voice, music, reference images.
-//   2 Script    Evidara Studio AI (Claude when switched on, else Llama 3.3 on Workers AI, free) writes hooks and scenes;
+//   2 Script    Evidara Studio AI (free open-weight gpt-oss on Workers AI by default) writes hooks and scenes;
 //               without the backend a built-in template planner writes them. Every number is checked against the source.
 //   3 Prompts   hooks + per-scene narration, on-screen text, image prompt, video (camera) prompt and sound, plus voice
 //               direction, music prompt, caption and hashtags, in ONE pack (copy, .md, .json, or per tool).
@@ -472,7 +472,7 @@ export function mountPipeline(root) {
       h('h3', {}, 'Hook formula'), hookGrid,
       h('h3', {}, 'Reference images'), h('p', { class: 'meta' }, 'Upload your own pictures (no patients or identifiable people). A vision model reads their look (medium, palette, lighting, composition) and, with "match references" on, every image prompt asks for that look. You can also place a reference straight into any scene in step 4.'),
       h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => refIn.click() }, '+ Add references'), refIn, h('label', { class: 'row', style: 'gap:6px' }, useRef, 'match references')), refBox, refStyle,
-      h('div', { class: 'row sp-go' }, write, h('span', { class: 'meta' }, CONFIG.apiUrl ? 'Claude writes when switched on; otherwise the free Llama 3.3 model. Your source text is the only allowed facts.' : 'Backend not connected here: the built-in planner writes the draft.')),
+      h('div', { class: 'row sp-go' }, write, h('span', { class: 'meta' }, CONFIG.apiUrl ? 'The free Evidara AI writes the draft. Your source text is the only allowed facts.' : 'Backend not connected here: the built-in planner writes the draft.')),
     ];
   }
 
