@@ -2348,3 +2348,24 @@ details.valsec[open] > summary::after { transform: rotate(180deg); }
   .section.validator > details.card { padding: 18px 16px; }
   .readybig { font-size: 56px; }
 }
+
+/* Interactive topic-trend chart (Topic landscape & currency) */
+.trendtitle { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--text); }
+.trendchart { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 12px 8px; }
+.trendplot { position: relative; }
+.trendsvg { width: 100%; height: auto; display: block; overflow: visible; }
+.trendgrid { stroke: var(--line); stroke-width: 1; }
+.trendaxis { stroke: var(--muted); stroke-width: 1; opacity: .55; }
+.trendtick { fill: var(--muted); font-size: 11px; font-family: var(--font-body, system-ui, sans-serif); }
+.trendlabel { fill: var(--muted); font-size: 12px; font-weight: 600; font-family: var(--font-body, system-ui, sans-serif); }
+.trendarea { fill: var(--accent); opacity: .12; }
+.trendline { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.trenddot { fill: var(--accent); }
+.trendguide { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; }
+.trendfocus { fill: var(--accent); stroke: var(--card, #fff); stroke-width: 2; opacity: 0; }
+.trendtip { position: absolute; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 9px; font-size: 12px; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.28);
+  opacity: 0; transition: opacity .1s ease; z-index: 3; }
+.trendtip.on { opacity: 1; }
+.trendsrc { margin: 8px 2px 2px; font-size: 12px; }

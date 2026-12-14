@@ -1789,6 +1789,67 @@ function topicKeywords(doc) {
   (t.match(/[a-z][a-z-]{3,}/g) || []).forEach(w => { if (!stop.has(w) && w.length > 4) freq[w] = (freq[w] || 0) + 1; });
   return Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
 }
+// Interactive SVG line chart for the topic trend: labelled X (year) + Y (publications) axes with ticks and gridlines,
+// a hover tooltip giving each year's exact count, and a clickable source reference. Theme-aware (CSS tokens). No data
+// is invented — it plots exactly the year→count pairs OpenAlex returned.
+function trendChart(points, { xlabel = 'Year', ylabel = 'Publications', sourceUrl = '', worksUrl = '' } = {}) {
+  const pts = (points || []).map(p => ({ x: +p.x, y: +p.y })).filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).sort((a, b) => a.x - b.x);
+  const wrap = h('div', { class: 'trendchart' });
+  if (pts.length < 2) { wrap.append(h('p', { class: 'note' }, 'Not enough points to plot a line.')); return wrap; }
+  const W = 560, H = 300, L = 58, R = 16, T = 14, Bm = 44, pw = W - L - R, ph = H - T - Bm;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const xlo = Math.min(...xs), xhi = Math.max(...xs), yhi = Math.max(...ys) || 1, ylo = 0;
+  const sx = v => L + (v - xlo) / ((xhi - xlo) || 1) * pw, sy = v => T + ph - (v - ylo) / ((yhi - ylo) || 1) * ph;
+  const fmtN = v => v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : v >= 1e3 ? (v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(v));
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (n, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const txt = (s, a) => { const e = el('text', a); e.textContent = s; return e; };
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'trendsvg', preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': 'Publications per year on this topic' });
+  // Y gridlines + ticks
+  for (let i = 0; i <= 4; i++) { const v = ylo + (yhi - ylo) * i / 4, Y = sy(v);
+    svg.append(el('line', { x1: L, y1: Y, x2: L + pw, y2: Y, class: 'trendgrid' }));
+    svg.append(txt(fmtN(v), { x: L - 9, y: Y, class: 'trendtick', 'text-anchor': 'end', 'dominant-baseline': 'middle' })); }
+  // X ticks (years)
+  const step = Math.max(1, Math.ceil((xhi - xlo) / 8));
+  for (let v = xlo; v <= xhi; v += step) { const X = sx(v);
+    svg.append(el('line', { x1: X, y1: T + ph, x2: X, y2: T + ph + 4, class: 'trendaxis' }));
+    svg.append(txt(String(Math.round(v)), { x: X, y: T + ph + 18, class: 'trendtick', 'text-anchor': 'middle' })); }
+  // axes
+  svg.append(el('line', { x1: L, y1: T, x2: L, y2: T + ph, class: 'trendaxis' }));
+  svg.append(el('line', { x1: L, y1: T + ph, x2: L + pw, y2: T + ph, class: 'trendaxis' }));
+  svg.append(txt(xlabel, { x: L + pw / 2, y: H - 6, class: 'trendlabel', 'text-anchor': 'middle' }));
+  svg.append(txt(ylabel, { x: 15, y: T + ph / 2, class: 'trendlabel', 'text-anchor': 'middle', transform: `rotate(-90 15 ${T + ph / 2})` }));
+  // area + line + dots
+  const dline = pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`).join(' ');
+  svg.append(el('path', { d: `${dline} L ${sx(xhi).toFixed(1)} ${(T + ph).toFixed(1)} L ${sx(xlo).toFixed(1)} ${(T + ph).toFixed(1)} Z`, class: 'trendarea' }));
+  svg.append(el('path', { d: dline, class: 'trendline' }));
+  pts.forEach(p => svg.append(el('circle', { cx: sx(p.x), cy: sy(p.y), r: 2.5, class: 'trenddot' })));
+  // hover guide + focus + tooltip
+  const guide = el('line', { class: 'trendguide', y1: T, y2: T + ph, opacity: 0 });
+  const focus = el('circle', { r: 4.5, class: 'trendfocus', opacity: 0 });
+  const overlay = el('rect', { x: L, y: T, width: pw, height: ph, fill: 'transparent', style: 'cursor:crosshair' });
+  svg.append(guide, focus, overlay);
+  const tip = h('div', { class: 'trendtip' });
+  const move = (cx) => { const r = svg.getBoundingClientRect(); if (!r.width) return;
+    const vx = (cx - r.left) / r.width * W; let best = pts[0], bd = Infinity;
+    for (const p of pts) { const dd = Math.abs(sx(p.x) - vx); if (dd < bd) { bd = dd; best = p; } }
+    const X = sx(best.x), Y = sy(best.y);
+    guide.setAttribute('x1', X); guide.setAttribute('x2', X); guide.setAttribute('opacity', 1);
+    focus.setAttribute('cx', X); focus.setAttribute('cy', Y); focus.setAttribute('opacity', 1);
+    tip.textContent = `${best.x} · ${best.y.toLocaleString()} publications`;
+    tip.style.left = (X / W * r.width) + 'px'; tip.style.top = (Y / H * r.height - 12) + 'px'; tip.classList.add('on'); };
+  const leave = () => { guide.setAttribute('opacity', 0); focus.setAttribute('opacity', 0); tip.classList.remove('on'); };
+  overlay.addEventListener('mousemove', e => move(e.clientX));
+  overlay.addEventListener('mouseleave', leave);
+  overlay.addEventListener('touchstart', e => { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
+  overlay.addEventListener('touchmove', e => { if (e.touches[0]) { move(e.touches[0].clientX); e.preventDefault(); } });
+  wrap.append(h('div', { class: 'trendplot' }, svg, tip));
+  if (sourceUrl || worksUrl) wrap.append(h('p', { class: 'meta trendsrc' }, 'Data: ',
+    h('a', { href: worksUrl || sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, 'OpenAlex — works per year'),
+    sourceUrl ? h('span', {}, ' · ', h('a', { href: sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, 'live query (JSON)')) : null,
+    ' · hover a point for the exact count.'));
+  return wrap;
+}
 function topicCard(doc) {
   const kw = topicKeywords(doc);
   const card = h('div', { class: 'card' }, h('h3', {}, 'Topic landscape & currency'),
@@ -1810,12 +1871,11 @@ function topicCard(doc) {
       const slope = prev3 ? (last3 - prev3) / prev3 : 0;
       const status = !total ? 'Unknown' : slope > 0.25 ? 'Growing' : slope < -0.25 ? 'Declining' : last3 > 0 ? 'Mature' : 'Emerging';
       const paperYear = +doc.year || null; const newer = (rev.results || []).filter(r => !paperYear || (r.publication_year || 0) >= paperYear);
-      const { lineChart } = await import('./statviz.js').catch(() => ({}));
-      let chart = null; try { if (lineChart) chart = lineChart(groups.map(g => ({ x: g.y, y: g.n })), { title: 'Publications per year on this topic', xlabel: 'Year' }); } catch {}
+      let chart = null; try { chart = trendChart(groups.map(g => ({ x: g.y, y: g.n })), { xlabel: 'Year', ylabel: 'Publications', sourceUrl: `https://api.openalex.org/works?search=${q}&group_by=publication_year`, worksUrl: `https://openalex.org/works?page=1&filter=default.search%3A${q}` }); } catch {}
       out.replaceChildren(
         h('div', { class: 'chips' }, h('span', { class: 'chip ' + (status === 'Growing' ? 'ok' : status === 'Declining' ? 'warn' : '') }, 'Field: ' + status),
           h('span', { class: 'chip' }, `${total.toLocaleString()} works (2000–now)`), h('span', { class: 'chip' }, `${last3.toLocaleString()} in the last 3 years`)),
-        chart ? h('div', { class: 'proofscroll', style: 'margin-top:8px' }, chart) : null,
+        chart ? h('div', { style: 'margin-top:10px' }, h('h4', { class: 'trendtitle' }, 'Publications per year on this topic'), chart) : null,
         newer.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '⚠ Possible newer evidence (currency)'),
           h('p', { class: 'meta' }, 'Recent reviews on this topic that may supersede this paper — check whether they change the conclusion:'),
           h('ul', { class: 'gaplist' }, ...newer.slice(0, 5).map(r => h('li', {}, r.doi ? h('a', { href: r.doi, target: '_blank', rel: 'noopener noreferrer' }, r.display_name) : r.display_name, h('span', { class: 'meta' }, ` · ${r.publication_year || ''}`))))) : h('p', { class: 'note', style: 'margin-top:8px' }, 'No very recent review surfaced for these keywords. (Keyword match is approximate.)'),
