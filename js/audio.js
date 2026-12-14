@@ -12,7 +12,9 @@ export const FORMATS = {
 };
 const ALIAS = { brief: 'short', deep: 'long', critique: 'briefing', debate: 'long' };
 export const fmtId = f => FORMATS[f] ? f : (ALIAS[f] || 'short');
-export const CUSTOM_PARTS = [['background', 'Background'], ['methods', 'Methods'], ['results', 'Results'], ['discussion', 'Discussion'], ['conclusion', 'Conclusion'], ['limitations', 'Limitations'], ['checks', 'Verification card'], ['declarations', 'Funding & conflicts']];
+export const CUSTOM_PARTS = [['background', 'Background'], ['focus', 'Study focus'], ['methods', 'Methods'], ['results', 'Results'], ['discussion', 'Discussion'], ['conclusion', 'Conclusion'], ['limitations', 'Limitations'], ['novelty', "What's new"], ['comparison', 'Similar studies'], ['recommendations', 'Recommendations'], ['future', 'Taking it forward'], ['implications', 'Implications & reach'], ['checks', 'Verification card'], ['declarations', 'Funding & conflicts']];
+// The "Long" two-host walkthrough keeps its original, fixed running order; the lens chips above are for Customised.
+const LONG_PARTS = ['background', 'methods', 'results', 'discussion', 'conclusion', 'limitations', 'checks', 'declarations'];
 
 export const STYLES = {
   clinical: { name: 'Calm clinical', rate: 0.98, pitchA: 1.0, pitchB: 0.92 },
@@ -31,13 +33,31 @@ const PICK = [
   ['conclusion', /conclusion|implication|relevance|summary/i],
 ];
 
+// Cross-cutting "lenses": each scans EVERY sentence of the paper and keeps only the paper's own sentences that
+// carry that signal. Nothing is paraphrased or invented — the chip just gathers the verbatim sentences that
+// already speak to novelty, prior work, recommendations, future work, or wider reach, and each keeps its source
+// label so the listener sees which section it came from. Kept deliberately tight to avoid false matches.
+const LENS = [
+  ['focus', /\b(we (aimed|sought|set out|aim)\b|the (aim|objective|purpose|goal|focus) (of|was|were)|this (study|work|paper|analysis|review|trial) (aim|sought|examine|investigate|evaluate|assess|explore|describe|determine|compare|test)|we (examine|investigate|evaluate|assess|explore|describe|determine|compare|test|hypothesi|report on)|focus(ed|es)? on|designed to|objectives? (of|was|were))/i],
+  ['novelty', /\b(novel|for the first time|to our knowledge|first (study|report|time|to )|unlike (previous|prior|earlier)|has not (previously |yet )?been|not (previously|yet) been|unprecedented|newly (identified|described|proposed|reported|developed)|a new (approach|method|framework|model|insight|strategy)|first (demonstration|to (show|report|demonstrate|identify))|no (previous|prior) stud)/i],
+  ['comparison', /\b(previous(ly)? (studies|reports|work|research|findings)|prior (studies|work|research|reports|literature)|earlier (studies|reports|work|findings)|other studies|existing (studies|literature)|consistent with|in line with|in agreement with|in contrast (to|with)|compared (with|to) (previous|other|prior|earlier)|similar to (that|those|the)|corroborat|replicat|in keeping with|contrary to)/i],
+  ['recommendations', /\b(we recommend|recommend(ed|ation)|clinicians should|should be considered|we (suggest|advise|propose that)|it is advisable|guidelines? should|should (be )?(used|adopted|implemented|offered|routinely)|we advocate|ought to be|should therefore)/i],
+  ['future', /\b(future (studies|research|work|trials|directions|investigation)|further (studies|research|work|investigation|trials|validation)|next steps?|remains? to be (seen|determined|established|investigated)|should be (investigated|explored|studied|examined|evaluated|validated|confirmed)|warrants? further|additional (studies|research|trials|work) (are|is) (needed|required|warranted)|more research is needed|yet to be (established|determined)|needs? further)/i],
+  ['implications', /\b(implication|clinical practice|public health|health policy|real.?world|globally|worldwide|at scale|population(-| )(level|wide)|generaliz|translat(e|es|ed|ion|ional) (into|to|potential)|broader (impact|implication)|has the potential to|wider (impact|implication|population))/i],
+];
+const LENS_KEYS = LENS.map(l => l[0]);
+
 function bucket(sections) {
   const b = { background: [], methods: [], results: [], discussion: [], conclusion: [], limitations: [] };
+  for (const lk of LENS_KEYS) b[lk] = [];
   for (const s of sections) {
     const k = (PICK.find(([, re]) => re.test(s.title)) || [])[0];
     const sents = splitSentences(s.text);
     if (k) b[k].push(...sents.map(t => ({ t, src: s.title })));
-    for (const t of sents) if (/\blimitation/i.test(t)) b.limitations.push({ t, src: s.title });
+    for (const t of sents) {
+      if (/\blimitation/i.test(t)) b.limitations.push({ t, src: s.title });
+      for (const [lk, re] of LENS) if (re.test(t)) b[lk].push({ t, src: s.title });
+    }
   }
   if (!b.background.length && sections[0]) b.background.push(...splitSentences(sections[0].text).map(t => ({ t, src: sections[0].title })));
   return b;
@@ -73,8 +93,8 @@ export function buildScript(a, { format, length, abstract, full, parts }) {
     if (b.limitations.length) { say('A', 'One limitation the authors state.'); say('B', b.limitations[0].t, b.limitations[0].src); }
   } else {
     const n = format === 'long' ? 8 : (LENGTHS[length]?.n || 4);
-    const want = format === 'long' ? CUSTOM_PARTS.map(p => p[0]) : (parts && parts.length ? parts : ['background', 'results', 'conclusion']);
-    const cues = { background: 'Why was this study done?', methods: 'How did they do it?', results: 'What did they find?', discussion: 'How do the authors interpret it?', conclusion: 'Their conclusion.', limitations: 'What limitations do the authors state?' };
+    const want = format === 'long' ? LONG_PARTS : (parts && parts.length ? parts : ['background', 'results', 'conclusion']);
+    const cues = { background: 'Why was this study done?', focus: 'What exactly did they focus on?', methods: 'How did they do it?', results: 'What did they find?', discussion: 'How do the authors interpret it?', conclusion: 'Their conclusion.', limitations: 'What limitations do the authors state?', novelty: "What's new here, in the authors' words?", comparison: 'How does it sit with other studies?', recommendations: 'What do the authors recommend?', future: 'Where do the authors take it next?', implications: 'What could this mean more widely?' };
     for (const k of want) {
       if (k === 'checks') { say('A', 'The verification card.'); for (const c of checks(a, full)) say('B', `${c.label}. ${c.detail}.`, `Check: ${c.source}`); continue; }
       if (k === 'declarations') {
