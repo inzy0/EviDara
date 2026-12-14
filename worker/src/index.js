@@ -1549,8 +1549,8 @@ async function route(req, env, url, u, ctx) {
   // Evidara AI: answers a question from the articles the member selected, with [n] citations.
   // Engines, in order: Claude (owner's Anthropic key; Sonnet 5.5 standard, Opus 5.5 deep) while the account can
   // answer; then, if the reader picked it, Gemma 4 (Google, open-weight Apache-2.0 on Cloudflare Workers AI) —
-  // free with no per-user cap, guarded only by a daily global ceiling so the owner's account can never be billed;
-  // then the default free engine: open-weight gpt-oss on Cloudflare Workers AI (daily free allowance, no key).
+  // free with no per-user cap, but drawing from the SAME shared daily budget as gpt-oss so it adds no extra usage
+  // and can never cost more than before; then the default free engine: gpt-oss on Workers AI (free allowance, no key).
   // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
@@ -1578,16 +1578,14 @@ async function route(req, env, url, u, ctx) {
     const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
     if (hit) { const sp = splitFollowups(hit.answer); return { answer: sp.answer, followups: sp.followups, model: AI_PUBLIC, cached: true, at: hit.at, sources: srcs.length, depth: deep ? 'deep' : 'standard', level, mode }; }
     const day = now().slice(0, 10);
-    // Gemma 4 engine: free and unlimited per reader (no per-user cap). The only guard is a generous daily global
-    // ceiling, so the owner's Cloudflare account can never be billed beyond the free neuron allowance. When that
-    // ceiling is reached the request quietly falls through to the standard free gpt-oss engine (with its own caps).
+    // Gemma 4 engine: free with NO per-user cap, but it draws from the SAME shared daily budget (claude:global) as the
+    // other free engine — so turning Gemma on adds no extra daily Workers AI usage, and the owner's account cannot be
+    // billed any more than before. When that shared budget is spent for the day, every engine stops until it resets
+    // (on Cloudflare's free plan a used-up allowance just errors; it is never billed as overage).
     const gemmaReq = b.engine === 'gemma' && !!env.AI;
-    let useGemma = false, gemmaCeiling = false;
     if (gemmaReq) {
-      if (u.admin || await bump(env.DB, day, 'gemma:global', Number(env.AI_GEMMA_GLOBAL || 2000)) !== null) useGemma = true;
-      else gemmaCeiling = true;
-    }
-    if (!gemmaReq || gemmaCeiling) {
+      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    } else {
       if (!u.admin && deep && await bump(env.DB, day, 'claude:deep:' + u.id, Number(env.AI_DEEP_PER_USER || 3)) === null) fail(429, `You have used today's ${env.AI_DEEP_PER_USER || 3} deep analyses. Standard answers are still available; deep ones refresh at 05:30 IST.`);
       if (!u.admin && !deep && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
       if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
@@ -1640,9 +1638,9 @@ async function route(req, env, url, u, ctx) {
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
     }
-    // 1b) Gemma 4 (Google, open-weight Apache-2.0) on Cloudflare Workers AI — free, when the reader picked it and the
-    //     daily safety ceiling has room. On empty output or any error it falls through to the gpt-oss free engine below.
-    if (!answer && useGemma) {
+    // 1b) Gemma 4 (Google, open-weight Apache-2.0) on Cloudflare Workers AI — free, when the reader picked it (the
+    //     shared daily budget was already charged above). On empty output or any error it falls through to gpt-oss below.
+    if (!answer && gemmaReq) {
       try {
         // Gemma 4 is a reasoning model: it spends completion tokens on private reasoning_content before the answer,
         // so give a larger budget than gpt-oss or the answer can truncate to empty (which then falls through below).
