@@ -2003,23 +2003,28 @@ async function fetchFigureBlob(cands) {
   }
   return null;
 }
-// Plain-language reading of the automated signals for one figure — what they mean and what to do.
-function figInterpretation(kind, elar, cm, meta, flagged) {
-  if (!flagged) return `Automated screening found no manipulation signal in this ${kind}: compression is even across the image` +
-    (elar ? ` (error-level score ${elar.score}, low)` : '') + `, no region was found duplicated elsewhere within it, and the file carries no image-editor trace. That is reassuring, but it is a screen, not proof — subtle or expert edits can pass it.`;
-  const bits = [];
-  if (elar && elar.score > 12) bits.push(`part of the image compresses differently from the rest (error-level score ${elar.score}), which can happen where content was pasted or locally edited — but also around text boxes, insets or a sharp crop`);
-  if (cm.count >= 4) bits.push(`${cm.count} small blocks closely match another block elsewhere in the same image (a copy-move / clone pattern), the kind of thing seen with a duplicated western-blot band — though repeated gridlines or a legend can trip it too`);
-  if (meta.editors.length) bits.push(`the file was saved with image-editing software (${meta.editors.join(', ')}), which is completely normal for figures but is one piece of the picture`);
-  return `Worth a closer look: ${bits.join('; ')}. These are indicators, not findings — open the overlays below to see exactly where, and if it matters have an image-forensics tool or the journal check the original figure file.`;
+const median = a => { const s = [...a].sort((x, y) => x - y); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+// Plain-language reading for one figure. Published figures are JPEG-compressed and often structurally repetitive, so
+// absolute error-level / copy-move numbers run high on perfectly normal figures — the honest signal is a figure that
+// clearly STANDS OUT from the paper's own other figures, plus genuine cross-figure duplicates.
+function figInterpretation(kind, elar, cm, meta, standsOut, elaMed) {
+  const parts = [];
+  if (elar) parts.push(standsOut
+    ? `its error-level score (${elar.score}) is clearly higher than the other figures in this paper${elaMed ? ` (around ${elaMed})` : ''} — compression is uneven across it, which can mark a pasted or locally-edited area, though a sharp inset, legend box or heavy crop can do the same`
+    : `its error-level score (${elar.score}) sits in the normal range for this paper’s figures${elaMed ? ` (around ${elaMed})` : ''}; published figures are JPEG-compressed, which keeps these scores naturally high, so it is not a concern by itself`);
+  if (cm && cm.count) parts.push(`copy-move screening found ${cm.count} repeated textured block${cm.count === 1 ? '' : 's'} within it — structured figures (charts, spectra, molecular diagrams) repeat a lot of texture, so a high count is usually the figure’s own content rather than a duplicated region; use the overlay to see where`);
+  if (meta.editors.length) parts.push(`the file was saved with ${meta.editors.join(', ')}, which is normal for figures`);
+  const lead = standsOut ? 'Worth a visual check: ' : (elaMed ? 'Looks typical for this paper: ' : 'Screened: ');
+  return lead + parts.join('; ') + '. These are screening signals for inspection, not findings of misconduct — confirm anything that matters against the original figure file.';
 }
 function imageIntegrityCard(doc) {
   const card = h('div', { class: 'card' }, h('h3', {}, 'Image integrity & figure similarity'),
-    h('p', { class: 'meta' }, 'Screens figures for manipulation and duplication: error-level analysis (edited regions), copy-move / clone detection (duplicated regions such as a repeated blot band), perceptual-hash matching across figures (a reused image), and editing-software metadata. It reads this paper’s own open-access figures where available, and you can add any image from your device. Everything runs in your browser — nothing is sent anywhere. These are indicators, not proof: a flagged region needs an expert. Full text/image similarity against the published literature needs a licensed service (iThenticate / Proofig-type).'));
+    h('p', { class: 'meta' }, 'Screens figures for manipulation and duplication: error-level analysis (edited regions), copy-move / clone detection (duplicated regions such as a repeated blot band), perceptual-hash matching across figures (a reused image), and editing-software metadata. It reads this paper’s own open-access figures where available, and you can add any image from your device. Everything runs in your browser — nothing is sent anywhere. Published figures are compressed and repetitive, so Evidara compares each figure against the others in the same paper and highlights only ones that stand out, plus near-duplicate pairs. These are indicators for inspection, not proof: a flagged figure needs an expert. Full text/image similarity against the published literature needs a licensed service (iThenticate / Proofig-type).'));
   const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
   const drop = h('div', { class: 'imgdrop', tabindex: 0, role: 'button' }, h('b', {}, 'Add your own figure images'), h('div', { class: 'meta' }, 'Click or drop PNG/JPG figures here (e.g. saved from the PDF) — nothing leaves your browser.'));
   const summary = h('div', { class: 'imgsummary' });
   const out = h('div', { class: 'imgout' }); const dupBox = h('div', {});
+  let baseline = null; // {elaMed, elaThresh} computed from the paper's own figures, reused for later uploads
   const store = []; const hamL = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++; return d; };
   function renderDup() {
     const pairs = [];
@@ -2028,37 +2033,48 @@ function imageIntegrityCard(doc) {
       h('ul', { class: 'gaplist' }, ...pairs.map(([a, b, d]) => h('li', {}, `“${a}” and “${b}” are near-identical (hamming ${d}/64) — check for an accidentally reused or duplicated figure.`))))
       : (store.length > 1 ? h('p', { class: 'note' }, '✓ No near-duplicate figures among those screened.') : null));
   }
-  // Analyse one image blob/File and append its result card. Returns true if it raised a flag.
-  async function analyse(F, blob, name, kind) {
-    const row = h('div', { class: 'imgrow' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Analysing ' + name + '…')); out.append(row);
-    try {
-      const img = await F.loadImageFile(blob); const dh = F.dHash(img); const meta = await F.readMeta(blob);
-      const elar = await F.ela(img); const cm = F.copyMove(img);
-      store.push({ name, dhash: dh, kind });
-      const flags = [];
-      if (elar && elar.score > 12) flags.push(['warn', `High error-level signal (mean ${elar.score}) — compression is uneven across the figure, which can accompany editing.`]);
-      if (cm.count >= 4) flags.push(['warn', `${cm.count} block(s) match another region of the same image (copy-move / clone) — possible duplicated content.`]);
-      if (meta.editors.length) flags.push(['', `Saved with image-editing software: ${meta.editors.join(', ')}. Common and not itself a problem, but relevant to figure integrity.`]);
-      const warned = flags.some(f => f[0] === 'warn');
-      let thumbUrl = ''; try { thumbUrl = URL.createObjectURL(blob); } catch { }
-      row.replaceChildren(
-        h('div', { class: 'imgcardhead' },
-          thumbUrl ? h('img', { class: 'imgthumb', src: thumbUrl, alt: name, loading: 'lazy' }) : null,
-          h('div', { class: 'imgcardmeta' }, h('b', {}, name),
-            h('div', { class: 'meta' }, `${kind} · ${meta.type}${meta.hasExif ? ' · EXIF' : ''} · phash ${dh.slice(0, 12)}…`),
-            h('span', { class: 'chip ' + (warned ? 'warn' : 'ok') }, warned ? 'needs a look' : 'looks clean'))),
-        h('p', { class: 'imginterp' }, figInterpretation(kind, elar, cm, meta, warned)),
-        flags.length ? h('ul', { class: 'gaplist' }, ...flags.map(([t, m]) => h('li', {}, h('span', { class: 'chip ' + t }, t === 'warn' ? 'flag' : 'note'), ' ', m))) : null,
-        elar ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Error-level analysis — score ${elar.score}`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Brighter regions compressed differently from the rest — look for a pasted area that stands out from a uniform background.'), wrapCanvas(elar.canvas))) : null,
-        cm.count ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Copy-move overlay — ${cm.count} flagged block(s)`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Red boxes mark textured blocks that closely match another block elsewhere in the same image.'), wrapCanvas(cm.canvas))) : null,
-      );
-      renderDup();
-      return warned;
-    } catch (e) { row.replaceChildren(h('div', { class: 'note bad' }, 'Could not analyse ' + name + ': ' + e.message)); renderDup(); return false; }
+  // Run the forensics on one blob and return its raw data (no verdict yet — the verdict needs the paper baseline).
+  async function screenBlob(F, blob, name, kind) {
+    const img = await F.loadImageFile(blob); const dh = F.dHash(img); const meta = await F.readMeta(blob);
+    const elar = await F.ela(img); const cm = F.copyMove(img);
+    store.push({ name, dhash: dh, kind });
+    let thumbUrl = ''; try { thumbUrl = URL.createObjectURL(blob); } catch { }
+    return { name, kind, dh, meta, elar, cm, thumbUrl };
+  }
+  // Robust baseline across a set of figures: a figure "stands out" only if its error-level score is a clear outlier
+  // above its siblings (median + 4·MAD, or 45% over the median). Needs ≥4 figures to compare, else no verdict.
+  function computeBaseline(results) {
+    const vals = results.map(r => r.elar ? r.elar.score : null).filter(v => v != null);
+    if (vals.length < 4) return null;
+    const med = median(vals); const mad = median(vals.map(v => Math.abs(v - med)));
+    return { elaMed: +med.toFixed(1), elaThresh: Math.max(med * 1.45, med + 4 * 1.4826 * mad) };
+  }
+  // Render one figure's result card. Returns true if it stood out.
+  function renderResult(d) {
+    const standsOut = !!(baseline && d.elar && d.elar.score >= baseline.elaThresh);
+    const chipCls = standsOut ? 'warn' : (baseline ? 'ok' : '');
+    const chipTxt = standsOut ? 'stands out' : (baseline ? 'typical' : 'screened');
+    out.append(h('div', { class: 'imgrow' },
+      h('div', { class: 'imgcardhead' },
+        d.thumbUrl ? h('img', { class: 'imgthumb', src: d.thumbUrl, alt: d.name, loading: 'lazy' }) : null,
+        h('div', { class: 'imgcardmeta' }, h('b', {}, d.name),
+          h('div', { class: 'meta' }, `${d.kind} · ${d.meta.type}${d.meta.hasExif ? ' · EXIF' : ''} · phash ${d.dh.slice(0, 12)}…`),
+          h('span', { class: 'chip ' + chipCls }, chipTxt))),
+      h('p', { class: 'imginterp' }, figInterpretation(d.kind, d.elar, d.cm, d.meta, standsOut, baseline ? baseline.elaMed : null)),
+      d.elar ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Error-level analysis — score ${d.elar.score}`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Brighter regions compressed differently from the rest — look for a pasted area that stands out from a uniform background.'), wrapCanvas(d.elar.canvas))) : null,
+      d.cm.count ? h('details', { class: 'exrev' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `Copy-move overlay — ${d.cm.count} repeated block(s)`))), h('div', { class: 'exbody' }, h('p', { class: 'meta' }, 'Red boxes mark textured blocks that closely match another block elsewhere in the same image. Structured figures (charts, spectra, molecular diagrams) naturally repeat texture, so a high count is often the figure’s own content.'), wrapCanvas(d.cm.canvas))) : null,
+    ));
+    return standsOut;
   }
   async function handle(files) {
     let F; try { F = await import('./imgforensics.js'); } catch (e) { out.append(h('div', { class: 'note bad' }, 'Image tools failed to load: ' + e.message)); return; }
-    for (const f of [...files].slice(0, 12)) { if (!/^image\//.test(f.type)) continue; await analyse(F, f, f.name, 'your upload'); }
+    for (const f of [...files].slice(0, 12)) {
+      if (!/^image\//.test(f.type)) continue;
+      const row = h('div', { class: 'imgrow' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Analysing ' + f.name + '…')); out.append(row);
+      try { const d = await screenBlob(F, f, f.name, 'your upload'); row.remove(); renderResult(d); }
+      catch (e) { row.replaceChildren(h('div', { class: 'note bad' }, 'Could not analyse ' + f.name + ': ' + e.message)); }
+    }
+    renderDup();
   }
   input.onchange = () => input.files.length && handle(input.files);
   drop.onclick = () => input.click();
@@ -2078,17 +2094,25 @@ function imageIntegrityCard(doc) {
     if (screened) return; screened = true; paperBtn.disabled = true;
     const F = await import('./imgforensics.js').catch(() => null);
     if (!F) { summary.replaceChildren(h('div', { class: 'note bad' }, 'Image tools failed to load.')); paperBtn.disabled = false; screened = false; return; }
-    let done = 0, flagged = 0, missing = 0; const total = Math.min(paperFigs.length, 16);
+    const total = Math.min(paperFigs.length, 16);
     const prog = h('div', { class: 'meta' }); summary.replaceChildren(prog);
-    for (const pf of paperFigs.slice(0, 16)) {
-      prog.replaceChildren(h('span', { class: 'spinner' }), ` Screening figure ${done + missing + 1} of ${total}…`);
+    const results = []; let missing = 0;
+    for (let i = 0; i < total; i++) {
+      const pf = paperFigs[i];
+      prog.replaceChildren(h('span', { class: 'spinner' }), ` Fetching and screening figure ${i + 1} of ${total}…`);
       const blob = await fetchFigureBlob(pf.cands);
       const name = pf.label + (pf.caption ? ' — ' + pf.caption.slice(0, 70) : '');
       if (!blob) { missing++; out.append(h('div', { class: 'imgrow' }, h('div', { class: 'note' }, `Could not fetch “${pf.label}” from the open-access archive (it may not be mirrored there yet). Save it from the PDF and add it below to screen it.`))); continue; }
-      const warned = await analyse(F, blob, name, pf.kind); done++; if (warned) flagged++;
+      try { results.push(await screenBlob(F, blob, name, pf.kind)); } catch (e) { out.append(h('div', { class: 'imgrow' }, h('div', { class: 'note bad' }, `Could not analyse ${name}: ${e.message}`))); }
     }
+    baseline = computeBaseline(results);
+    let stood = 0; for (const d of results) if (renderResult(d)) stood++;
+    renderDup();
     summary.replaceChildren(h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, 'Figure screen — summary'),
-      h('p', { class: 'meta' }, `Screened ${done} of this paper’s ${paperFigs.length} figure${paperFigs.length === 1 ? '' : 's'}: ${done - flagged} looked clean, ${flagged} raised a flag to check${missing ? `, ${missing} not available in the open archive` : ''}. Flags are screening signals, not proof of misconduct — confirm anything that matters against the original figure file.`)));
+      h('p', { class: 'meta' }, `Screened ${results.length} of this paper’s ${paperFigs.length} figure${paperFigs.length === 1 ? '' : 's'}. ` +
+        (baseline ? `Comparing each figure with the others in this paper, ${results.length - stood} look typical and ${stood} stand out for a visual check. ` : 'Too few readable figures to compare them against each other — see each figure’s screens below. ') +
+        (missing ? `${missing} figure${missing === 1 ? ' was' : 's were'} not available in the open archive. ` : '') +
+        'Error-level and copy-move numbers run naturally high on compressed, structured published figures, so only clear outliers and near-duplicate pairs are worth a closer look — none of this is proof of misconduct.')));
   };
   if (paperFigs.length) card.append(h('div', { class: 'imgpaper' },
     h('p', { class: 'meta' }, `This paper has ${paperFigs.length} open-access figure${paperFigs.length === 1 ? '' : 's'} Evidara can read directly. Screen them for manipulation, duplication and reuse — then add any others from your device.`),
