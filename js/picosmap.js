@@ -296,8 +296,8 @@ async function scanAll(query, { cap = Infinity, since = '', onStep = () => {}, s
 // Saved topics (this browser): the understood records, so the map reopens instantly and updates only add new studies.
 const topicKey = qy => 'pm:' + qy.trim().toLowerCase();
 async function saveTopic(t) { const { idb } = await import('./idb.js'); return idb.set(topicKey(t.query), t); }
-async function loadTopic(qy) { const { idb } = await import('./idb.js'); return idb.get(topicKey(qy)); }
-async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
+export async function loadTopic(qy) { const { idb } = await import('./idb.js'); return idb.get(topicKey(qy)); }
+export async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
 // runtime shape used by the views
 const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj, auto]) => ({ ui, name: nameOf(ui), major: !!mj, auto: !!auto })) }));
@@ -350,6 +350,30 @@ function quotes(recs, kind, max = 12) {
   const out = []; const seen = new Set();
   for (const r of recs) for (const x of (r.q?.[kind] || [])) { const k = x.slice(0, 80).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push({ s: x, r }); if (out.length >= max) return out; }
   return out;
+}
+
+// A compact, structured digest of a saved PICOS topic for reuse elsewhere (e.g. the Mind-tree notebook).
+// Pulls only real, already-scanned records from this browser — no network, no AI. Returns null if not scanned here.
+export async function topicSummary(query) {
+  const t = await loadTopic(query); if (!t) return null;
+  const recs = hydrate(t.recs || []);
+  const b = build(query, recs, 9999, true);
+  const q2 = (kind) => quotes(recs, kind, 10).map(({ s, r }) => ({ s, title: r.title || '', year: r.year || 0, pmcid: r.pmcid || '', href: r.href || '', doi: r.doi || '', journal: r.journal || '' }));
+  const sec = id => (b.bySec[id] || []).map(n => ({ name: n.name, n: n.n, rct: n.rct, sr: n.sr, status: n.status, recs: n.recs }));
+  const interventions = sec('I').slice(0, 24), outcomes = sec('O').slice(0, 16);
+  // untested intervention x outcome pairs (a gap to test): no study has both, from the scanned records
+  const gaps = [];
+  for (const i of interventions.slice(0, 14)) { const iset = new Set(i.recs); for (const o of outcomes.slice(0, 12)) { const both = o.recs.filter(r => iset.has(r)).length; if (both === 0) gaps.push({ i: i.name, o: o.name }); } }
+  const strip = arr => arr.map(({ recs, ...rest }) => rest);
+  const years = recs.map(r => r.year).filter(Boolean);
+  return {
+    found: true, query: t.query, at: t.at,
+    counts: { total: t.exact?.total || recs.length, studies: recs.length, rct: recs.filter(b.isRct).length, reviews: recs.filter(b.isSr).length },
+    since: years.length ? Math.min(...years) : null,
+    findings: q2('findings'), limits: q2('limits'), future: q2('future'),
+    interventions: strip(interventions), outcomes: strip(outcomes), gaps: gaps.slice(0, 24),
+    topography: strip(sec('L').slice(0, 12)), population: strip(sec('P').slice(0, 12)),
+  };
 }
 
 // Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise
