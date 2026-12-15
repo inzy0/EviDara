@@ -110,7 +110,9 @@ async function figureToDataUrl(cands) {
       const blob = await r.blob();
       if (!blob || blob.size < 200 || !/^image\//.test(blob.type)) continue;
       const bmp = await createImageBitmap(blob);
-      const k = Math.min(1, 768 / Math.max(bmp.width, bmp.height));
+      // 512px is plenty for the vision model to tell a photo from a chart and read a de-identified subject, and it
+      // uses far fewer Neurons than a larger image — stretching the shared free daily AI allowance.
+      const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
       const c = document.createElement('canvas');
       c.width = Math.max(8, Math.round(bmp.width * k)); c.height = Math.max(8, Math.round(bmp.height * k));
       c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);

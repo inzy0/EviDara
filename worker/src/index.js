@@ -2018,7 +2018,7 @@ async function route(req, env, url, u, ctx) {
       const dims = { '9:16': [864, 1536], '16:9': [1536, 864], '4:5': [1024, 1280], '1:1': [1216, 1216] }[b.aspect] || [1216, 1216];
       if (!u?.admin && await bump(env.DB, day, 'aihd:' + who, Number(env.HD_PER_USER || 8)) === null) fail(429, `Daily limit of ${env.HD_PER_USER || 8} HD images reached. Standard images still work.`);
       try {
-        const out = await env.AI.run('@cf/leonardo/lucid-origin', { prompt, width: dims[0], height: dims[1], num_steps: 30, guidance: 4.5 });
+        const out = await env.AI.run('@cf/leonardo/lucid-origin', { prompt, width: dims[0], height: dims[1], num_steps: Math.max(10, Number(env.HD_STEPS || 22)), guidance: 4.5 });
         let image = out?.image;
         if (!image && out) { const buf = new Uint8Array(await new Response(out).arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); image = btoa(bin); }
         if (!image) throw new Error('none');

@@ -25,5 +25,9 @@ DAILY_PER_USER = "20"
 DAILY_PER_CLIENT = "5"
 DAILY_PER_IP = "40"
 DAILY_GLOBAL = "400"
-STEPS = "6"
+# FLUX.1 schnell is a step-distilled model (quality saturates by ~4 steps), so 4 gives the same look as 6 while
+# using ~1/3 fewer Neurons per image — it stretches the shared free daily AI allowance by that much.
+STEPS = "4"
+# HD (Leonardo Lucid Origin) steps: the single most expensive image call. 22 keeps HD sharp at a lower Neuron cost.
+HD_STEPS = "22"
 # Admin emails are private: set them with   wrangler secret put ADMIN_EMAILS   (comma-separated)
