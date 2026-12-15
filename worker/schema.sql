@@ -152,3 +152,29 @@ CREATE TABLE IF NOT EXISTS covers (
   by TEXT,
   at TEXT
 );
+
+-- Study reflections: a learner's public long-answer understanding of a study (typed or audio), plus private
+-- one-sentence/short answers and their MCQ score. One per member per study (updatable). Everyone can read; the
+-- public list is grouped into All / Verified professionals / Members. Credits (kind 'reflect') flow into the race.
+CREATE TABLE IF NOT EXISTS reflections (
+  id TEXT PRIMARY KEY,
+  study_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  member_id TEXT,
+  name TEXT,
+  verified INTEGER DEFAULT 0,
+  one_sentence TEXT,
+  short_text TEXT,
+  long_text TEXT,
+  audio_key TEXT,
+  audio_mime TEXT,
+  mcq_correct INTEGER DEFAULT 0,
+  mcq_total INTEGER DEFAULT 0,
+  points INTEGER DEFAULT 0,
+  title TEXT,
+  hidden INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT,
+  UNIQUE(user_id, study_key)
+);
+CREATE INDEX IF NOT EXISTS reflections_study ON reflections(study_key, hidden, created_at);

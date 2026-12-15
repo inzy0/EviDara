@@ -1467,6 +1467,72 @@ async function route(req, env, url, u, ctx) {
     return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })), total: rows.reduce((a, r) => a + r.points, 0) };
   }
 
+  // ---------- Study reflections (public long answer + private short/MCQ) ----------
+  // Post or update your reflection on a study. Any signed-in member can post; it is screened for patient details and
+  // tagged with your verified status so the public list can group it. Credits scale with MCQ score and effort.
+  if (p === '/reflections' && M === 'POST') {
+    need(u); allowed(u, 'comment'); await rate(env, 'reflect:' + u.id, 60);
+    const b = await body(env.FILES ? 6e6 : 3e6);
+    const key = clip(b.key, 200); if (!key) fail(400, 'Missing study');
+    const one = clip(b.oneSentence, 400).trim();
+    const short = clip(b.short, 1500).trim();
+    const long = clip(b.long, 8000).trim();
+    const hasAudio = typeof b.audio === 'string' && /^data:audio\/[\w.+-]+;base64,/.test(b.audio);
+    for (const t of [one, short, long]) if (t && screenText(t)) fail(400, 'Remove patient-identifying details first');
+    const longWords = (long.match(/\S+/g) || []).length;
+    const shortWords = (short.match(/\S+/g) || []).length;
+    if (!hasAudio && longWords < 15) fail(400, 'Write a reflection of at least 15 words, or record or upload audio.');
+    let audioKey = null, audioMime = null;
+    if (hasAudio) {
+      audioMime = (b.audio.match(/^data:(audio\/[\w.+-]+);base64,/) || [])[1] || 'audio/webm';
+      audioKey = await putDataUrl(env, `reflect/${u.id}/${uid().slice(0, 10)}`, b.audio, env.FILES ? 5e6 : 2.6e6);
+    }
+    const mcqCorrect = Math.max(0, Math.min(10, Math.round(Number(b.mcqCorrect) || 0)));
+    const mcqTotal = Math.max(0, Math.min(10, Math.round(Number(b.mcqTotal) || 0)));
+    // Credit: participation + MCQ score (self-reported, capped) + effort (short answer, length, audio).
+    let points = 1 + Math.min(5, mcqCorrect);
+    if (shortWords >= 20) points += 1;
+    if (hasAudio) points += 3; else if (longWords >= 120) points += 3; else if (longWords >= 60) points += 2;
+    points = Math.min(12, points);
+    const id = uid(); const name = clip(u.profile?.name || u.name || 'Member', 120); const memberId = u.profile?.member_id || '';
+    await env.DB.prepare(`INSERT INTO reflections (id, study_key, user_id, member_id, name, verified, one_sentence, short_text, long_text, audio_key, audio_mime, mcq_correct, mcq_total, points, title, hidden, created_at, updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,?16,?16)
+      ON CONFLICT(user_id, study_key) DO UPDATE SET one_sentence=?7, short_text=?8, long_text=?9, audio_key=COALESCE(?10,audio_key), audio_mime=COALESCE(?11,audio_mime), mcq_correct=?12, mcq_total=?13, points=MAX(points,?14), name=?5, verified=?6, title=?15, updated_at=?16, hidden=0`)
+      .bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, one, short, long, audioKey, audioMime, mcqCorrect, mcqTotal, points, clip(b.title, 300), now()).run();
+    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(uid(), u.id, 'reflect', key, clip(b.title, 300), points, JSON.stringify({ mcqCorrect, mcqTotal, audio: hasAudio, words: longWords }), now()).run();
+    return { ok: true, awarded: cr.meta?.changes ? points : 0, already: !cr.meta?.changes, points, total: await creditTotal(env, u.id) };
+  }
+  // Read a study's public reflections (anyone). Grouped on the client into All / Verified / Members.
+  if (p === '/reflections' && M === 'GET') {
+    const key = clip(url.searchParams.get('key'), 200); if (!key) fail(400, 'Missing study');
+    const rows = (await env.DB.prepare(`SELECT id, member_id AS memberId, name, verified, one_sentence AS oneSentence, long_text AS longText, audio_key AS audioKey, mcq_correct AS mcqCorrect, mcq_total AS mcqTotal, created_at AS at, user_id FROM reflections WHERE study_key = ?1 AND hidden = 0 ORDER BY verified DESC, created_at DESC LIMIT 200`).bind(key).all()).results;
+    return { reflections: rows.map(r => ({ id: r.id, memberId: r.memberId, name: r.name || 'Member', verified: !!r.verified, oneSentence: r.oneSentence, longText: r.longText, audio: r.audioKey ? `${pubBase}/files/${r.audioKey}` : null, mcqCorrect: r.mcqCorrect, mcqTotal: r.mcqTotal, at: r.at, mine: u ? r.user_id === u.id : false })) };
+  }
+  // Hide a reflection: its author, or a moderator.
+  if (p === '/reflections/delete' && M === 'POST') {
+    need(u); const b = await body(2000); const id = clip(b.id, 64); if (!id) fail(400, 'Missing id');
+    const row = await env.DB.prepare('SELECT user_id FROM reflections WHERE id = ?1').bind(id).first();
+    if (!row) fail(404, 'Not found');
+    if (row.user_id !== u.id && !can(u, 'moderate')) fail(403, 'You can only remove your own reflection');
+    await env.DB.prepare('UPDATE reflections SET hidden = 1, updated_at = ?2 WHERE id = ?1').bind(id, now()).run();
+    return { ok: true };
+  }
+  // Credit race: top members by total credits (only those with a public Evidara ID), plus the viewer's own rank.
+  if (p === '/leaderboard' && M === 'GET') {
+    const rows = (await env.DB.prepare(`SELECT c.user_id, SUM(c.points) pts, COUNT(*) items, COALESCE(p.name, u.name) name, p.member_id memberId, COALESCE(p.verified,0) verified
+      FROM credits c JOIN users u ON u.id = c.user_id LEFT JOIN profiles p ON p.user_id = c.user_id
+      GROUP BY c.user_id HAVING p.member_id IS NOT NULL ORDER BY pts DESC, items DESC LIMIT 50`).all()).results;
+    const board = rows.map((r, i) => ({ rank: i + 1, name: r.name || 'Member', memberId: r.memberId, verified: !!r.verified, points: r.pts, items: r.items }));
+    let me = null;
+    if (u) {
+      const mine = await env.DB.prepare('SELECT COALESCE(SUM(points),0) pts, COUNT(*) items FROM credits WHERE user_id = ?1').bind(u.id).first();
+      const ahead = (await env.DB.prepare(`SELECT COUNT(*) n FROM (SELECT user_id, SUM(points) pts FROM credits GROUP BY user_id HAVING pts > ?1)`).bind(mine?.pts || 0).first())?.n || 0;
+      me = { points: mine?.pts || 0, items: mine?.items || 0, rank: ahead + 1, memberId: u.profile?.member_id || '', name: u.profile?.name || u.name || 'You', verified: !!u.verified, listed: !!u.profile?.member_id };
+    }
+    return { board, me };
+  }
+
   if (p === '/me/ext' && M === 'GET') { need(u); return { ext: await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first() || {} }; }
   if (p === '/me/ext' && M === 'PUT') {
     need(u); allowed(u, 'profile'); const b = await body(2.5e6);

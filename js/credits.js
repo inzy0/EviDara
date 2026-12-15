@@ -6,6 +6,7 @@
 import { h, toast, store } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api, openSignIn } from './backend.js';
+import { leaderboardWidget } from './reflect.js';
 
 const view = document.getElementById('view');
 
@@ -18,9 +19,10 @@ const KINDS = {
   listen: ['Listen to a podcast', 'Finish an audio overview and answer its one-question check.', 'podcast', '+1'],
   watch: ['Watch a reel or video', 'Finish it and answer its one-question check.', 'reels', '+1'],
   study: ['Build a study path', 'Link two or more related papers and write your own review (40+ words).', 'check', '+3 and up'],
+  reflect: ['Reflect on a study', 'Pass the quick check and publish your own reflection (typed or audio). Credits scale with your score and effort.', 'chat', '+1–12'],
   liked: ['A post the community valued', 'When a post of yours reaches five likes from other members.', 'heart', '+2'],
 };
-const KORDER = ['read', 'discuss', 'contribute', 'research', 'listen', 'watch', 'study', 'liked'];
+const KORDER = ['read', 'reflect', 'discuss', 'contribute', 'research', 'listen', 'watch', 'study', 'liked'];
 const label = k => (KINDS[k] || [k])[0];
 const tier = n => n >= 500 ? ['Luminary', 5] : n >= 200 ? ['Scholar', 4] : n >= 80 ? ['Contributor', 3] : n >= 25 ? ['Reader', 2] : n >= 1 ? ['Starter', 1] : ['New', 0];
 
@@ -43,7 +45,7 @@ export async function creditsPage() {
   if (!online() || !user()) {
     view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Credits'),
       h('div', { class: 'card' }, h('p', {}, 'Sign in to earn and keep Evidara credits across your devices.'), h('button', { class: 'btn', type: 'button', onclick: openSignIn }, 'Sign in')),
-      waysCard()));
+      leaderboardWidget(), waysCard()));
     return;
   }
   let data = { credits: [], total: 0 };
@@ -66,7 +68,7 @@ export async function creditsPage() {
       h('span', { class: 'meta' }, new Date(c.at).toLocaleDateString()))))) : h('div', { class: 'card' }, h('p', { class: 'meta' }, 'No credits yet — start with any of the ways below.'));
   view.replaceChildren(h('section', { class: 'section' }, h('h2', {}, 'Credits'),
     h('p', { class: 'sub' }, 'Earn credits for genuine learning and valuable contribution. Quality is checked — on-topic engagement counts, filler does not.'),
-    summary, waysCard(), breakdown, ledger));
+    summary, leaderboardWidget(), waysCard(), breakdown, ledger));
 }
 
 function waysCard() {

@@ -48,8 +48,9 @@ export function makeQuestion({ key, title, design, sentences }) {
 }
 
 // Several distinct questions from the paper itself (number-cloze, word-cloze, then study design). No AI.
-export function makeQuiz({ key, title, design, sentences }, n = 5) {
-  const seed = hash(key + title);
+// `salt` rotates which sentences/answers are drawn so each attempt asks different questions (still verbatim-grounded).
+export function makeQuiz({ key, title, design, sentences }, n = 5, salt = 0) {
+  const seed = hash(key + title) + (salt | 0) * 100003;
   const sents = (sentences || []).filter(t => t && t.length > 50 && t.length < 320);
   const qs = []; const usedSent = new Set();
   const numRe = /\b\d+(?:\.\d+)?\s?%?/g;

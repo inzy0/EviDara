@@ -13,6 +13,7 @@ import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers, readFigureRef } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
+import { reflectionCard } from './reflect.js';
 import { conclusionReel } from './reels.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
@@ -23,7 +24,7 @@ import { authorChips, likes, share, saveToLibrary, toggleLike, refreshLikeCounts
 import { online, user, api, requireVerified } from './backend.js';
 
 const view = document.getElementById('view');
-const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss'], ['next', 'Read next']];
+const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['authors', 'Author statements'], ['reflect', 'Reflect & earn'], ['discuss', 'Discuss'], ['next', 'Read next']];
 
 // Open the same paper as an Evidara article page built from OpenAlex (used when Europe PMC has no record or is down).
 // Returns true if it redirected. Works for a PMC id, a PubMed id, or a bare DOI.
@@ -142,7 +143,7 @@ export async function paper([key, tabArg]) {
   };
   const draw = () => {
     body.replaceChildren();
-    ({ overview, read, talk, analysis, figures, authors, discuss, next: readnext })[tab](body, ctx);
+    ({ overview, read, talk, analysis, figures, authors, discuss, next: readnext, reflect })[tab](body, ctx);
   };
   drawRail();
   ctx.loadFull = async () => {
@@ -152,7 +153,7 @@ export async function paper([key, tabArg]) {
     if (ctx.full && !ctx.full._en) { const sample = (ctx.full.sections || []).slice(0, 3).map(x => x.text).join(' ').slice(0, 2000); ctx.fullLang = TR.languageOf(sample, a.language); }
     if (ctx.full && ctx.fullLang && ctx.fullLang !== 'en' && !ctx.full._en) translateFull(ctx).then(() => { if (document.body.contains(body) && tab === 'read') draw(); }).catch(() => {});
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
-    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && tab !== 'next' && !(tab === 'talk' && ctx.talkEl)) draw(); }
+    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && tab !== 'next' && tab !== 'reflect' && !(tab === 'talk' && ctx.talkEl)) draw(); }
   };
   if (a.pmcid && a.hasFullText) { draw(); await ctx.loadFull(); }
   else { ctx.fullErr = 'This record has no open full text in Europe PMC.'; draw(); }
@@ -449,6 +450,12 @@ async function talk(box, ctx) {
       starters: ['What did you find, in plain words?', 'Walk me through your methods and participants.', 'What do the main numbers and tables show?', 'What are your limitations and risks of bias?', 'How should a clinician or coach apply this?', 'What should researchers study next?'] });
   }
   box.append(ctx.talkEl);
+}
+
+// ---------- Reflect & earn: comprehension check + a published reflection, same on #paper and #article ----------
+function reflect(box, ctx) {
+  if (!ctx.reflectEl) ctx.reflectEl = reflectionCard(ctx.a, () => splitSentences([...(ctx.abs || []).map(x => x.text), ...((ctx.full?.sections) || []).map(s => s.text)].filter(Boolean).join(' ')));
+  box.append(ctx.reflectEl);
 }
 
 // ---------- Read next (Discuss this study + related studies), same as the #article page ----------

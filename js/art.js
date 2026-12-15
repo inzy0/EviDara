@@ -15,6 +15,7 @@ import { openSpotlight } from './spotlight.js';
 import { pdfUrl } from './figures.js';
 import * as V from './visuals.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
+import { reflectionCard } from './reflect.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const MEM = new Map();
@@ -359,8 +360,8 @@ export async function articlePage([id]) {
     extUrl ? h('a', { class: 'act', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), h('span', {}, it.trial ? 'Full trial record' : 'Full article')) : null);
 
   // ---- tabbed body (same shell as #paper) ----
-  const TABS = [['overview', 'Overview'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['next', 'Read next']];
-  let tab = 'overview', analysisEl = null;
+  const TABS = [['overview', 'Overview'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['reflect', 'Reflect & earn'], ['next', 'Read next']];
+  let tab = 'overview', analysisEl = null, reflectEl = null;
   const tabBody = h('div', { class: 'ptab' });
   const overviewHead = h('div', {},
     h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
@@ -377,6 +378,10 @@ export async function articlePage([id]) {
       tabBody.replaceChildren(analysisEl);
     }
     else if (t === 'figures') tabBody.replaceChildren(visuals(99, true, 'Tables, charts and figures'));
+    else if (t === 'reflect') {
+      if (!reflectEl) reflectEl = reflectionCard(concA, () => splitSentences([it.abstract, ...(((FT && FT.sections) || []).map(x => x.text))].filter(Boolean).join(' ')));
+      tabBody.replaceChildren(reflectEl);
+    }
     else if (t === 'next') tabBody.replaceChildren(discussCard, readNext);
   }
 
