@@ -151,6 +151,8 @@ function mapView(nb) {
   const nodeEls = new Map();
   const findNode = id => nb.nodes.find(n => n.id === id);
   const childrenOf = id => nb.edges.filter(e => e.from === id).map(e => e.to);
+  const neighborsOf = id => nb.edges.filter(e => e.from === id || e.to === id).map(e => e.from === id ? e.to : e.from);
+  const studyNeighbors = id => neighborsOf(id).map(findNode).filter(o => o && o.type === 'study');
 
   // ---- which nodes are hidden under a collapsed division ----
   function hiddenSet() {
@@ -206,6 +208,7 @@ function mapView(nb) {
     card.append(head, titleEl);
     if (n.body) card.append(h('div', { class: 'mt-node-body' }, n.body.length > 150 ? n.body.slice(0, 150) + '…' : n.body));
     if (n.type === 'study' && n.studyKey) card.append(h('div', { class: 'mt-node-study' }, '📄 ', (n.studyMeta?.title || n.studyKey).slice(0, 60)));
+    else { const sup = studyNeighbors(n.id).length; if (sup) card.append(h('div', { class: 'mt-node-support', title: 'Linked study nodes support this' }, `📄 ${sup} supporting stud${sup === 1 ? 'y' : 'ies'}`)); }
     const tools = h('div', { class: 'mt-node-tools' },
       h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); openEditor(n); } }, 'Edit'),
       h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); startLink(n.id); } }, '↔ Link'),
@@ -317,6 +320,11 @@ function mapView(nb) {
     const linksBox = h('div', { class: 'mt-links' });
     const drawLinks = () => { const es = nb.edges.filter(e => e.from === n.id || e.to === n.id); linksBox.replaceChildren(es.length ? h('ul', { class: 'mt-link-list' }, ...es.map(e => { const other = findNode(e.from === n.id ? e.to : e.from); return h('li', {}, h('span', {}, `↔ ${tEmoji(other?.type)} ${(other?.title || 'node').slice(0, 42)}`), e.label ? h('span', { class: 'meta' }, ' — ' + e.label) : null, h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { nb.edges = nb.edges.filter(x => x.id !== e.id); saveNb(nb); drawLinks(); paint(); } }, 'remove')); })) : h('p', { class: 'meta' }, 'No links yet. Use ↔ Link on a node to connect ideas.')); };
     drawLinks();
+    const supBox = h('div', { class: 'mt-support-box' });
+    const drawSup = () => { if (n.type === 'study') { supBox.replaceChildren(); return; } const studies = studyNeighbors(n.id); supBox.replaceChildren(
+      h('label', { class: 'meta' }, `📄 Supporting studies (${studies.length})`),
+      studies.length ? h('ul', { class: 'mt-link-list' }, ...studies.map(o => h('li', {}, h('span', {}, (o.studyMeta?.title || o.title || o.studyKey || 'study').slice(0, 46)), o.studyKey ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openStudyPreview(o) }, 'Read') : null))) : h('p', { class: 'meta' }, 'Link study nodes to this conclusion (↔ Link), or pull them from PICOS.')); };
+    drawSup();
     const save = () => { n.title = titleIn.value.trim(); n.body = bodyTa.value.trim(); saveNb(nb); paint(); };
     const drawer = h('div', { class: 'mt-drawer' },
       h('div', { class: 'mt-drawer-head' }, h('b', {}, `${tEmoji(n.type)} Edit node`), h('button', { class: 'iconbtn sm', type: 'button', onclick: () => drawer.remove() }, icon('close', 18))),
@@ -327,6 +335,7 @@ function mapView(nb) {
       h('label', { class: 'meta' }, 'Links / documents'),
       h('div', { class: 'row' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => { const url = prompt('Link URL (https://… or #paper/…):', ''); if (url) { const label = prompt('Label (optional):', '') || url; (n.docs = n.docs || []).push({ url: url.trim(), label: label.trim() }); saveNb(nb); drawDocs(); } } }, '＋ Add link / document')),
       docsBox,
+      supBox,
       h('label', { class: 'meta' }, 'Connections'), linksBox,
       h('div', { class: 'row', style: 'justify-content:space-between;margin-top:10px' },
         h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (confirm('Delete this node and its links?')) { nb.nodes = nb.nodes.filter(x => x.id !== n.id); nb.edges = nb.edges.filter(e => e.from !== n.id && e.to !== n.id); saveNb(nb); drawer.remove(); paint(); } } }, 'Delete node'),
@@ -379,12 +388,21 @@ function picosView(nb) {
   wrap.append(picker, body);
 
   const rootDivision = () => nb.nodes.find(n => n.type === 'division') || nb.nodes[0];
-  const placeNear = root => { const r = root || rootDivision(); return { x: Math.round((r?.x || 1800) + (Math.random() - 0.5) * 600), y: Math.round((r?.y || 1200) + 320 + Math.random() * 420) }; };
-  function addPicosNode(type, title, bodyText, studyKey, studyMeta) {
+  const placeNear = c => { const r = c || rootDivision(); return { x: Math.round((r?.x || 1800) + (Math.random() - 0.5) * 600), y: Math.round((r?.y || 1200) + 320 + Math.random() * 420) }; };
+  const findStudyNode = key => nb.nodes.find(n => n.type === 'study' && n.studyKey === key);
+  // Add a typed node from PICOS. If `source` has a usable study key, also drop a study node (deduped) and link
+  // the conclusion to it with "source", so the finding carries its supporting study onto the map.
+  function addPicosNode(type, title, bodyText, source) {
     const root = rootDivision(); const p = placeNear(root);
-    const n = node(type, String(title).slice(0, 160), bodyText || '', p.x, p.y); if (studyKey) { n.studyKey = studyKey; n.studyMeta = studyMeta || null; }
+    const n = node(type, String(title).slice(0, 160), bodyText || '', p.x, p.y);
     nb.nodes.push(n); if (root) nb.edges.push(edge(root.id, n.id, 'from PICOS'));
-    saveNb(nb); toast(`${tLabel(type)} added to the map`);
+    let addedStudy = false;
+    if (source && source.key) {
+      let sn = findStudyNode(source.key);
+      if (!sn) { const sp = placeNear(n); sn = node('study', (source.meta?.title || source.key).slice(0, 160), '', sp.x, sp.y); sn.studyKey = source.key; sn.studyMeta = source.meta || null; nb.nodes.push(sn); addedStudy = true; }
+      nb.edges.push(edge(n.id, sn.id, 'source'));
+    }
+    saveNb(nb); toast(addedStudy ? `${tLabel(type)} + its study added to the map` : `${tLabel(type)} added to the map`);
   }
 
   async function loadPicker() {
@@ -419,7 +437,7 @@ function picosView(nb) {
       const quoteCard = (item, type, addLabel) => h('div', { class: 'mt-pc', style: `--c:${tColor(type)}` },
         h('p', { class: 'mt-pc-q' }, '“' + item.s + '”'),
         h('div', { class: 'mt-pc-foot' }, h('span', { class: 'meta' }, [item.title, item.journal, item.year].filter(Boolean).join(' · ').slice(0, 90)),
-          h('button', { class: 'linkbtn', type: 'button', onclick: () => addPicosNode(type, item.title || item.s.slice(0, 80), '“' + item.s + '”', item.pmcid || (item.href && /^PMC/i.test(item.href) ? item.href : ''), item.title ? { title: item.title, year: item.year, journal: item.journal } : null) }, addLabel)));
+          h('button', { class: 'linkbtn', type: 'button', title: 'Add this conclusion and its source study to the map', onclick: () => { const key = item.pmcid || (item.href && /^PMC/i.test(item.href) ? item.href : ''); addPicosNode(type, item.title || item.s.slice(0, 80), '“' + item.s + '”', key ? { key, meta: { title: item.title, year: item.year, journal: item.journal } } : null); } }, addLabel)));
       const chipList = (items, type) => h('div', { class: 'mt-pchips' }, ...items.map(it => h('button', { class: 'chip', type: 'button', title: `Add as ${tLabel(type)}`, onclick: () => addPicosNode(type, it.name, `${it.n} studies · ${it.rct} RCT${it.sr ? ' · ' + it.sr + ' review' : ''} (from the PICOS scan)`) }, `${tEmoji(type)} ${it.name} · ${it.n}`)));
       body.replaceChildren(
         h('div', { class: 'mt-picos-stats' }, stat(s.counts.total, 'studies'), stat(s.counts.rct, 'RCTs'), stat(s.counts.reviews, 'reviews'), s.since ? stat(s.since, 'since') : null),
