@@ -147,7 +147,8 @@ function mapView(nb) {
   world.append(svg); viewport.append(world);
   const collapsed = new Set(JSON.parse(sessionStorage.getItem('mt:collapsed:' + nb.id) || '[]'));
   const saveCollapsed = () => sessionStorage.setItem('mt:collapsed:' + nb.id, JSON.stringify([...collapsed]));
-  let pan = { x: 80, y: 80 }, zoom = 0.8, selected = null, linkFrom = null, filter = '';
+  let pan = { x: 80, y: 80 }, zoom = 0.8, linkFrom = null, filter = '', selectMode = false;
+  const selectedSet = new Set(); let selectedId = null;
   let zoomLabel = null;
   const nodeEls = new Map();
   const findNode = id => nb.nodes.find(n => n.id === id);
@@ -199,7 +200,7 @@ function mapView(nb) {
   function nodeCard(n) {
     const kids = childrenOf(n.id).length;
     const isColl = collapsed.has(n.id);
-    const card = h('div', { class: 'mt-node t-' + n.type + (selected === n.id ? ' sel' : '') + (linkFrom === n.id ? ' linking' : '') + (filter && !(n.title + ' ' + n.body).toLowerCase().includes(filter) ? ' dim' : ''), style: `left:${n.x}px;top:${n.y}px;--c:${n.color || tColor(n.type)}` });
+    const card = h('div', { class: 'mt-node t-' + n.type + (selectedSet.has(n.id) ? ' sel' : '') + (linkFrom === n.id ? ' linking' : '') + (filter && !(n.title + ' ' + n.body).toLowerCase().includes(filter) ? ' dim' : ''), style: `left:${n.x}px;top:${n.y}px;--c:${n.color || tColor(n.type)}` });
     card.dataset.id = n.id;
     const head = h('div', { class: 'mt-node-head' },
       kids ? h('button', { class: 'mt-collapse', type: 'button', title: isColl ? 'Expand' : 'Collapse', onclick: ev => { ev.stopPropagation(); if (isColl) collapsed.delete(n.id); else collapsed.add(n.id); saveCollapsed(); paint(); } }, isColl ? '▸' : '▾') : null,
@@ -215,7 +216,13 @@ function mapView(nb) {
       h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); startLink(n.id); } }, '↔ Link'),
       n.type === 'study' && n.studyKey ? h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); openStudyPreview(n); } }, 'Read') : null);
     card.append(tools);
-    card.addEventListener('click', ev => { if (ev.target.closest('.linkbtn') || ev.target.closest('.mt-collapse')) return; if (linkFrom && linkFrom !== n.id) { completeLink(n.id); return; } selected = n.id; paint(); });
+    card.addEventListener('click', ev => {
+      if (ev.target.closest('.linkbtn') || ev.target.closest('.mt-collapse')) return;
+      if (linkFrom && linkFrom !== n.id) { completeLink(n.id); return; }
+      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { if (selectedSet.has(n.id)) selectedSet.delete(n.id); else selectedSet.add(n.id); }
+      else { selectedSet.clear(); selectedSet.add(n.id); }
+      selectedId = n.id; paint();
+    });
     head.addEventListener('pointerdown', ev => startDrag(ev, n, card));
     nodeEls.set(n.id, card);
     return card;
@@ -223,8 +230,11 @@ function mapView(nb) {
   function startDrag(ev, n, card) {
     if (ev.target.closest('.mt-collapse')) return;
     ev.preventDefault(); ev.stopPropagation();
-    const sx = ev.clientX, sy = ev.clientY, ox = n.x, oy = n.y;
-    const move = e => { n.x = Math.max(0, ox + (e.clientX - sx) / zoom); n.y = Math.max(0, oy + (e.clientY - sy) / zoom); card.style.left = n.x + 'px'; card.style.top = n.y + 'px'; drawEdges(); };
+    // if this node isn't in the selection, select it (keep the set when shift-dragging); then drag the whole selection
+    if (!selectedSet.has(n.id)) { if (!(ev.shiftKey || ev.ctrlKey || ev.metaKey)) selectedSet.clear(); selectedSet.add(n.id); selectedId = n.id; nodeEls.forEach((el, id) => el.classList.toggle('sel', selectedSet.has(id))); }
+    const movers = (selectedSet.size > 1 ? [...selectedSet].map(findNode).filter(Boolean) : [n]).map(m => ({ m, ox: m.x, oy: m.y }));
+    const sx = ev.clientX, sy = ev.clientY;
+    const move = e => { const dx = (e.clientX - sx) / zoom, dy = (e.clientY - sy) / zoom; movers.forEach(({ m, ox, oy }) => { m.x = Math.max(0, ox + dx); m.y = Math.max(0, oy + dy); const el = nodeEls.get(m.id); if (el) { el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; } }); drawEdges(); };
     const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); saveNb(nb); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   }
@@ -245,7 +255,27 @@ function mapView(nb) {
 
   // ---- zoom / pan ----
   viewport.addEventListener('wheel', e => { e.preventDefault(); const r = viewport.getBoundingClientRect(); const cx = e.clientX - r.left, cy = e.clientY - r.top; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); }, { passive: false });
-  viewport.addEventListener('pointerdown', e => { if (e.target.closest('.mt-node') || e.target.closest('.mt-edge-hit')) return; const sx = e.clientX, sy = e.clientY, ox = pan.x, oy = pan.y; viewport.classList.add('panning'); const mv = ev => { pan.x = ox + (ev.clientX - sx); pan.y = oy + (ev.clientY - sy); applyTransform(); }; const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); viewport.classList.remove('panning'); }; document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); });
+  viewport.addEventListener('pointerdown', e => {
+    if (e.target.closest('.mt-node') || e.target.closest('.mt-edge-hit')) return;
+    const r = viewport.getBoundingClientRect();
+    if (selectMode || e.shiftKey) { // marquee select
+      const sx = e.clientX, sy = e.clientY; const box = h('div', { class: 'mt-marquee' }); viewport.append(box);
+      const add = e.shiftKey && !selectMode ? true : e.shiftKey; if (!add) { selectedSet.clear(); nodeEls.forEach(el => el.classList.remove('sel')); }
+      const mv = ev => { const x1 = Math.min(sx, ev.clientX) - r.left, y1 = Math.min(sy, ev.clientY) - r.top, w = Math.abs(ev.clientX - sx), hh = Math.abs(ev.clientY - sy); box.style.cssText = `left:${x1}px;top:${y1}px;width:${w}px;height:${hh}px`; };
+      const up = ev => {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); box.remove();
+        const wxA = (Math.min(sx, ev.clientX) - r.left - pan.x) / zoom, wxB = (Math.max(sx, ev.clientX) - r.left - pan.x) / zoom;
+        const wyA = (Math.min(sy, ev.clientY) - r.top - pan.y) / zoom, wyB = (Math.max(sy, ev.clientY) - r.top - pan.y) / zoom;
+        for (const n of visibleNodes()) { const cx = n.x + 105, cy = n.y + 55; if (cx >= wxA && cx <= wxB && cy >= wyA && cy <= wyB) selectedSet.add(n.id); }
+        paint();
+      };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); return;
+    }
+    const sx = e.clientX, sy = e.clientY, ox = pan.x, oy = pan.y; viewport.classList.add('panning');
+    const mv = ev => { pan.x = ox + (ev.clientX - sx); pan.y = oy + (ev.clientY - sy); applyTransform(); };
+    const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); viewport.classList.remove('panning'); };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+  });
   const zoomBy = f => { const r = viewport.getBoundingClientRect(); const cx = r.width / 2, cy = r.height / 2; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * f)); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); };
   function fit() {
     const vis = visibleNodes(); if (!vis.length) return;
@@ -302,24 +332,44 @@ function mapView(nb) {
     const cols = NTYPES.map(([t]) => t).filter(t => nb.nodes.some(n => n.type === t));
     cols.forEach((t, ci) => { nb.nodes.filter(n => n.type === t).forEach((n, ri) => { n.x = 200 + ci * 250; n.y = 160 + ri * 150; }); });
   }
+  // Classified (layered): columns by role — topics ▸ questions ▸ findings/notes/gaps/theories ▸ studies — with rows
+  // ordered by connection (barycenter) so linked nodes line up and edges flow cleanly left→right.
+  function classified() {
+    const ROLE = { division: 0, question: 1, finding: 2, theory: 2, gap: 2, mystery: 2, view: 2, note: 2, study: 3 };
+    const roleOf = t => (t in ROLE ? ROLE[t] : 2);
+    const { roots, kids } = buildHierarchy();
+    const order = []; const seen = new Set();
+    const dfs = id => { if (seen.has(id)) return; seen.add(id); order.push(id); kids(id).forEach(dfs); };
+    roots.forEach(dfs); for (const n of nb.nodes) if (!seen.has(n.id)) { seen.add(n.id); order.push(n.id); }
+    const cols = {};
+    order.forEach(id => { const n = findNode(id); if (!n) return; const c = roleOf(n.type); (cols[c] || (cols[c] = [])).push(id); });
+    const colIdxs = Object.keys(cols).map(Number).sort((a, b) => a - b);
+    const rank = new Map(); colIdxs.forEach(c => cols[c].forEach((id, i) => rank.set(id, i)));
+    for (let pass = 0; pass < 8; pass++) { const dir = pass % 2 ? [...colIdxs].reverse() : colIdxs; for (const c of dir) { const bc = new Map(); cols[c].forEach(id => { const ns = neighborsOf(id).filter(x => rank.has(x)); bc.set(id, ns.length ? ns.reduce((s, x) => s + rank.get(x), 0) / ns.length : rank.get(id)); }); cols[c].sort((a, b) => bc.get(a) - bc.get(b)); cols[c].forEach((id, i) => rank.set(id, i)); } }
+    const colGap = 320, rowGap = 150; let maxRows = 1; colIdxs.forEach(c => { if (cols[c].length > maxRows) maxRows = cols[c].length; });
+    colIdxs.forEach((c, ci) => { const list = cols[c]; const off = (maxRows - list.length) / 2; list.forEach((id, i) => { const n = findNode(id); n.x = 300 + ci * colGap; n.y = Math.round(200 + (off + i) * rowGap); }); });
+  }
   function arrange(kind) {
-    if (kind === 'radial') radial(); else if (kind === 'type') byType(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
+    if (kind === 'radial') radial(); else if (kind === 'type') byType(); else if (kind === 'classified') classified(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
     saveNb(nb); paint(); setTimeout(fit, 30);
   }
 
   // ---- toolbar (floating, minimalistic) ----
-  const findIn = h('input', { type: 'search', class: 'mt-find', placeholder: 'Find…', oninput: () => { filter = findIn.value.trim().toLowerCase(); paint(); }, onkeydown: e => { if (e.key === 'Enter') { const m = visibleNodes().find(n => (n.title + ' ' + n.body).toLowerCase().includes(filter)); if (m) { selected = m.id; paint(); focusNode(m); } } } });
+  const findIn = h('input', { type: 'search', class: 'mt-find', placeholder: 'Find…', oninput: () => { filter = findIn.value.trim().toLowerCase(); paint(); }, onkeydown: e => { if (e.key === 'Enter') { const m = visibleNodes().find(n => (n.title + ' ' + n.body).toLowerCase().includes(filter)); if (m) { selectedSet.clear(); selectedSet.add(m.id); selectedId = m.id; paint(); focusNode(m); } } } });
   zoomLabel = h('span', { class: 'mt-zoom' }, '80%');
+  const selectBtn = h('button', { class: 'mt-tbtn', type: 'button', title: 'Select mode: drag a box to pick nodes, then drag them together (or Shift-drag anytime)', onclick: () => { selectMode = !selectMode; selectBtn.classList.toggle('on', selectMode); viewport.classList.toggle('selecting', selectMode); } }, '⬚');
   const toolbar = h('div', { class: 'mt-toolbar' },
     findIn,
     h('div', { class: 'mt-zoomctl' }, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom out', onclick: () => zoomBy(1 / 1.2) }, '−'), zoomLabel, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom in', onclick: () => zoomBy(1.2) }, '＋')),
     h('button', { class: 'mt-tbtn wide', type: 'button', title: 'Fit everything to the screen', onclick: fit }, '⤢ Fit'),
     h('select', { class: 'mt-arrange', title: 'Arrange the map', onchange: e => { const v = e.target.value; if (v) { arrange(v); e.target.value = ''; } } },
       h('option', { value: '' }, '✦ Arrange…'),
+      h('option', { value: 'classified' }, 'Classified (topics▸studies)'),
       h('option', { value: 'ttb' }, 'Tidy tree ↓'),
       h('option', { value: 'ltr' }, 'Tidy tree →'),
       h('option', { value: 'radial' }, 'Radial'),
       h('option', { value: 'type' }, 'By type')),
+    selectBtn,
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Collapse every branch', onclick: () => { nb.nodes.filter(n => childrenOf(n.id).length).forEach(n => collapsed.add(n.id)); saveCollapsed(); paint(); setTimeout(fit, 20); } }, '⊟'),
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Expand everything', onclick: () => { collapsed.clear(); saveCollapsed(); paint(); } }, '⊞'));
 
@@ -333,7 +383,7 @@ function mapView(nb) {
       linkFrom ? h('div', { class: 'note', style: 'margin:8px 0' }, 'Linking… click a node to connect, or ', h('button', { class: 'linkbtn', type: 'button', onclick: () => { linkFrom = null; paint(); } }, 'cancel')) : null,
       ...groups.map(([t, list]) => h('details', { class: 'mt-group', open: t === 'question' },
         h('summary', {}, `${tEmoji(t)} ${tLabel(t)} (${list.length})`),
-        h('div', { class: 'mt-group-list' }, ...list.map(n => h('button', { class: 'mt-side-item', type: 'button', onclick: () => { selected = n.id; paint(); focusNode(n); } },
+        h('div', { class: 'mt-group-list' }, ...list.map(n => h('button', { class: 'mt-side-item', type: 'button', onclick: () => { selectedSet.clear(); selectedSet.add(n.id); selectedId = n.id; paint(); focusNode(n); } },
           h('b', {}, (n.title || '(untitled)').slice(0, 70)), n.type === 'study' && n.studyMeta?.title ? h('span', { class: 'meta' }, n.studyMeta.title.slice(0, 50)) : null))))),
       h('div', { class: 'mt-side-foot' }, h('a', { class: 'btn ghost small', href: `#trees/${nb.id}/picos` }, '🗺 Pull PICOS data')));
   }
@@ -517,7 +567,7 @@ function picosView(nb) {
         }
       });
     });
-    saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'ttb'); toast(`Built a classified tree — ${built} nodes across ${secDefs.length} branches`);
+    saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'classified'); toast(`Built a classified tree — ${built} nodes across ${secDefs.length} branches`);
     location.hash = `#trees/${nb.id}/map`;
   }
 
