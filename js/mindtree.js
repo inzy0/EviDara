@@ -122,10 +122,11 @@ function workspace(nb, mode) {
   const body = h('div', { class: 'mt-body' });
   const seg = h('div', { class: 'seg small' },
     h('button', { type: 'button', 'data-m': 'map', class: mode === 'map' ? 'on' : '', onclick: () => go('map') }, '🕸 Map tree'),
+    h('button', { type: 'button', 'data-m': 'outline', class: mode === 'outline' ? 'on' : '', onclick: () => go('outline') }, '📋 Questions & studies'),
     h('button', { type: 'button', 'data-m': 'picos', class: mode === 'picos' ? 'on' : '', onclick: () => go('picos') }, '🗺 PICOS'),
     h('button', { type: 'button', 'data-m': 'chat', class: mode === 'chat' ? 'on' : '', onclick: () => go('chat') }, '💬 Chat'));
   const go = m => { seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); nb.view = m; saveNb(nb); location.replace(`#trees/${nb.id}/${m}`); render(m); };
-  const render = m => { body.replaceChildren(m === 'chat' ? chatView(nb) : m === 'picos' ? picosView(nb) : mapView(nb)); };
+  const render = m => { body.replaceChildren(m === 'chat' ? chatView(nb) : m === 'picos' ? picosView(nb) : m === 'outline' ? outlineView(nb) : mapView(nb)); };
   view.replaceChildren(h('section', { class: 'section mt-section', 'data-mode': mode },
     h('div', { class: 'mt-head' },
       h('a', { class: 'btn ghost small', href: '#trees' }, '← Trees'),
@@ -332,6 +333,7 @@ function mapView(nb) {
       h('label', { class: 'meta' }, 'Title'), titleIn,
       h('label', { class: 'meta' }, 'Your notes'), bodyTa,
       studyBox,
+      n.type === 'question' ? h('button', { class: 'btn ghost small', type: 'button', style: 'margin:6px 0', onclick: async ev => { const btn = ev.currentTarget; btn.disabled = true; const old = btn.textContent; btn.textContent = 'Searching…'; try { const added = await pullStudiesForQuestion(nb, n); if (added != null) { paint(); drawSup(); toast(`Added ${added} stud${added === 1 ? 'y' : 'ies'}`); } } catch (e) { toast('Search failed: ' + e.message); } btn.disabled = false; btn.textContent = old; } }, '⤓ Pull studies for this question') : null,
       h('label', { class: 'meta' }, 'Links / documents'),
       h('div', { class: 'row' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => { const url = prompt('Link URL (https://… or #paper/…):', ''); if (url) { const label = prompt('Label (optional):', '') || url; (n.docs = n.docs || []).push({ url: url.trim(), label: label.trim() }); saveNb(nb); drawDocs(); } } }, '＋ Add link / document')),
       docsBox,
@@ -351,6 +353,40 @@ function mapView(nb) {
 }
 
 // =========================================================================
+// SHARED: load a study's text into a .reader element and mount the highlighter
+// =========================================================================
+async function mountStudyReader(readerEl, studyKey) {
+  try {
+    const A = await import('./api.js'); const a = await A.getArticle(studyKey);
+    const abs = A.abstractSections(a.abstractHtml); let full = null;
+    if (a.pmcid && a.hasFullText) { try { full = await A.getFullText(a.pmcid); } catch { /* abstract only */ } }
+    readerEl.replaceChildren();
+    if (abs.length) readerEl.append(h('section', {}, h('h2', {}, 'Abstract'), ...abs.map(s => h('p', {}, (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text))));
+    (full?.sections || []).forEach(s => readerEl.append(h('section', {}, h('h2', {}, s.title), ...(s.paras && s.paras.length ? s.paras : [s.text]).map(p => h('p', {}, p)))));
+    if (!readerEl.childElementCount) readerEl.append(h('p', { class: 'meta' }, 'No readable text for this record. Open the full page.'));
+    import('./notes.js').then(N => readerEl.prepend(N.enableNotes(readerEl, { key: A.keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi, href: `#paper/${encodeURIComponent(studyKey)}/read` }))).catch(() => {});
+  } catch (e) { readerEl.replaceChildren(h('div', { class: 'warn' }, 'Could not load this study: ' + e.message)); }
+}
+
+// Pull real studies that answer a question: searches the literature and attaches the top results as study nodes
+// (deduped by study key) linked to the question with "answers". Real search records only — no AI invents anything.
+async function pullStudiesForQuestion(nb, q, place) {
+  const A = await import('./api.js');
+  const query = (q.title || '').replace(/\?+\s*$/, '').trim();
+  if (!query) { toast('Give the question a title first'); return null; }
+  const r = await A.searchArticles({ query, pageSize: 6, openOnly: false });
+  const items = r.items || []; let added = 0;
+  for (const a of items) {
+    let key; try { key = A.keyOf(a); } catch { key = a.pmcid || a.doi || ''; }
+    if (!key) continue;
+    let sn = nb.nodes.find(n => n.type === 'study' && n.studyKey === key);
+    if (!sn) { const p = place ? place() : { x: Math.round((q.x || 1800) + (Math.random() - 0.5) * 500), y: Math.round((q.y || 1200) + 320 + Math.random() * 320) }; sn = node('study', (a.title || key).slice(0, 160), '', p.x, p.y); sn.studyKey = key; sn.studyMeta = { title: a.title, year: a.year, journal: a.journal }; nb.nodes.push(sn); added++; }
+    if (!nb.edges.some(e => (e.from === q.id && e.to === sn.id) || (e.from === sn.id && e.to === q.id))) nb.edges.push(edge(q.id, sn.id, 'answers'));
+  }
+  saveNb(nb); return added;
+}
+
+// =========================================================================
 // FLOATING STUDY PREVIEW (reuses the reader + notes.js highlighter)
 // =========================================================================
 let currentNbId = null;
@@ -365,16 +401,7 @@ async function openStudyPreview(n) {
     readerEl);
   document.body.append(panel);
   function pullQuote() { const t = (window.getSelection()?.toString() || '').replace(/\s+/g, ' ').trim(); if (!t) { toast('Select some text in the study first'); return; } const nb = getNb(currentNbId); if (!nb) return; const nn = nb.nodes.find(x => x.id === n.id); if (!nn) return; nn.body = (nn.body ? nn.body + '\n\n' : '') + '“' + t + '”'; saveNb(nb); toast('Quote added to this node'); }
-  try {
-    const A = await import('./api.js'); const a = await A.getArticle(n.studyKey);
-    const abs = A.abstractSections(a.abstractHtml); let full = null;
-    if (a.pmcid && a.hasFullText) { try { full = await A.getFullText(a.pmcid); } catch { /* abstract only */ } }
-    readerEl.replaceChildren();
-    if (abs.length) readerEl.append(h('section', {}, h('h2', {}, 'Abstract'), ...abs.map(s => h('p', {}, (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text))));
-    (full?.sections || []).forEach(s => readerEl.append(h('section', {}, h('h2', {}, s.title), ...(s.paras && s.paras.length ? s.paras : [s.text]).map(p => h('p', {}, p)))));
-    if (!readerEl.childElementCount) readerEl.append(h('p', { class: 'meta' }, 'No readable text for this record. Open the full page.'));
-    import('./notes.js').then(N => readerEl.prepend(N.enableNotes(readerEl, { key: A.keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi, href: `#paper/${encodeURIComponent(n.studyKey)}/read` }))).catch(() => {});
-  } catch (e) { readerEl.replaceChildren(h('div', { class: 'warn' }, 'Could not load this study: ' + e.message)); }
+  mountStudyReader(readerEl, n.studyKey);
 }
 
 // =========================================================================
@@ -454,6 +481,96 @@ function picosView(nb) {
     return h('div', { class: 'mt-psec' }, h('h3', {}, title), h('p', { class: 'meta' }, sub), kids.length ? h('div', { class: 'mt-psec-body' }, ...kids) : h('p', { class: 'meta' }, 'Nothing here in the scanned records.'));
   }
   loadPicker();
+  return wrap;
+}
+
+// =========================================================================
+// OUTLINE VIEW — three columns: topics ▸ question cards (with pulled studies) ▸ study expansion
+// =========================================================================
+function outlineView(nb) {
+  currentNbId = nb.id;
+  const byId = id => nb.nodes.find(n => n.id === id);
+  const neighborsOf = id => nb.edges.filter(e => e.from === id || e.to === id).map(e => e.from === id ? e.to : e.from);
+  const ofType = (id, t) => neighborsOf(id).map(byId).filter(o => o && o.type === t);
+  const studyNeighbors = id => ofType(id, 'study');
+  const divisions = () => nb.nodes.filter(n => n.type === 'division');
+  const childQuestions = id => ofType(id, 'question');
+  const parentDivision = qid => nb.edges.filter(e => e.to === qid).map(e => byId(e.from)).find(o => o && o.type === 'division');
+  const placeFor = q => ({ x: Math.round((q.x || 1800) + (Math.random() - 0.5) * 500), y: Math.round((q.y || 1200) + 320 + Math.random() * 320) });
+
+  const left = h('div', { class: 'mt-ol-left' });
+  const mid = h('div', { class: 'mt-ol-mid' });
+  const right = h('div', { class: 'mt-ol-right' });
+  const wrap = h('div', { class: 'mt-outline' }, left, mid, right);
+  resetRight();
+
+  function resetRight() { right.replaceChildren(h('div', { class: 'mt-ol-rtitle' }, 'Preview of one study'), h('div', { class: 'empty mt-ol-rempty' }, 'Open a study from a question to read it here — highlight, add documents and see its connecting topics.')); }
+
+  function drawLeft() {
+    left.replaceChildren(h('div', { class: 'mt-ol-lhead' }, 'Topics & sub-topics'),
+      ...divisions().map(d => h('button', { class: 'mt-ol-litem', type: 'button', onclick: () => { const el = mid.querySelector(`[data-div="${d.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1000); } },
+        h('b', {}, (d.title || '(untitled)').slice(0, 40)), h('span', { class: 'meta' }, childQuestions(d.id).length + ' questions'))),
+      h('button', { class: 'linkbtn', type: 'button', style: 'margin-top:10px', onclick: () => { const t = prompt('New topic / division name:', ''); if (t) { const n = node('division', t.trim(), '', 1800, 1200 + Math.random() * 300); nb.nodes.push(n); const root = divisions()[0]; if (root && root.id !== n.id) nb.edges.push(edge(root.id, n.id, '')); saveNb(nb); drawAll(); } } }, '＋ Topic'));
+  }
+
+  async function pull(q, cardBody) {
+    const btn = cardBody.querySelector('.mt-ol-pull'); if (btn) { btn.disabled = true; btn.textContent = 'Searching the literature…'; }
+    try { const added = await pullStudiesForQuestion(nb, q, () => placeFor(q)); if (added == null) { if (btn) { btn.disabled = false; btn.textContent = '⤓ Pull studies'; } return; } toast(`Added ${added} stud${added === 1 ? 'y' : 'ies'} for this question`); drawMid(); }
+    catch (e) { toast('Search failed: ' + e.message); if (btn) { btn.disabled = false; btn.textContent = '⤓ Pull studies'; } }
+  }
+
+  function questionCard(q) {
+    const studies = studyNeighbors(q.id);
+    const subQs = ofType(q.id, 'question');
+    const divs = ofType(q.id, 'division');
+    const body = h('div', { class: 'mt-ol-q' },
+      h('div', { class: 'mt-ol-qhead' },
+        h('span', { class: 'mt-ol-qtitle' }, '❓ ' + (q.title || '(untitled question)')),
+        h('div', { class: 'mt-ol-qtools' },
+          h('button', { class: 'linkbtn mt-ol-pull', type: 'button', onclick: () => pull(q, body) }, '⤓ Pull studies'),
+          h('a', { class: 'linkbtn', href: `#trees/${nb.id}/map`, title: 'See on the map' }, 'Map'))),
+      q.body ? h('p', { class: 'mt-ol-qbody' }, q.body) : null,
+      h('div', { class: 'mt-ol-studies' },
+        h('div', { class: 'meta' }, `📄 Supporting studies (${studies.length})`),
+        ...studies.map(s => h('button', { class: 'mt-ol-study', type: 'button', onclick: () => openRight(s) },
+          h('b', {}, (s.studyMeta?.title || s.title || s.studyKey).slice(0, 96)),
+          h('span', { class: 'meta' }, [s.studyMeta?.journal, s.studyMeta?.year].filter(Boolean).join(' · ')))),
+        studies.length ? null : h('p', { class: 'meta' }, 'No studies yet — press “Pull studies” to search real literature for this question.')),
+      divs.length || subQs.length ? h('div', { class: 'mt-ol-conn' },
+        ...divs.map(d => h('span', { class: 'chip' }, '🗂 ' + (d.title || '').slice(0, 28))),
+        ...subQs.map(s => h('span', { class: 'chip' }, '❓ ' + (s.title || '').slice(0, 28)))) : null);
+    return body;
+  }
+
+  function drawMid() {
+    const groups = divisions().map(d => [d, childQuestions(d.id)]).filter(([, qs]) => qs.length);
+    const orphan = nb.nodes.filter(n => n.type === 'question' && !parentDivision(n.id));
+    mid.replaceChildren(
+      h('div', { class: 'mt-ol-mhead' }, h('b', {}, nb.title), h('span', { class: 'meta' }, `${nb.nodes.filter(n => n.type === 'question').length} questions · ${nb.nodes.filter(n => n.type === 'study').length} studies`)),
+      ...groups.map(([d, qs]) => h('div', { class: 'mt-ol-group', 'data-div': d.id }, h('h3', { class: 'mt-ol-gtitle' }, '🗂 ' + d.title), ...qs.map(questionCard))),
+      orphan.length ? h('div', { class: 'mt-ol-group' }, h('h3', { class: 'mt-ol-gtitle' }, 'Other questions'), ...orphan.map(questionCard)) : null,
+      h('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:14px', onclick: () => { const t = prompt('New question:', ''); if (t) { const n = node('question', t.trim(), '', 1800, 1200 + Math.random() * 300); nb.nodes.push(n); const d = divisions()[0]; if (d) nb.edges.push(edge(d.id, n.id, '')); saveNb(nb); drawAll(); } } }, '＋ Add a question'));
+  }
+
+  async function openRight(s) {
+    const conn = neighborsOf(s.id).map(byId).filter(Boolean);
+    const readerEl = h('article', { class: 'reader' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading…'));
+    const docsBox = h('div', { class: 'mt-ol-docs' });
+    const drawDocs = () => docsBox.replaceChildren(h('div', { class: 'meta' }, 'Documents, images & links'),
+      ...(s.docs || []).map((d, i) => h('div', { class: 'row' }, /\.(png|jpe?g|gif|webp|svg)$/i.test(d.url) ? h('img', { src: d.url, class: 'mt-ol-img', alt: d.label || '' }) : h('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer' }, d.label || d.url), h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { s.docs.splice(i, 1); saveNb(nb); drawDocs(); } }, '×'))),
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => { const url = prompt('Add a document / image / link URL:', ''); if (url) { const label = prompt('Label (optional):', '') || url; (s.docs = s.docs || []).push({ url: url.trim(), label: label.trim() }); saveNb(nb); drawDocs(); } } }, '＋ Add document / image / link'));
+    drawDocs();
+    right.replaceChildren(
+      h('div', { class: 'mt-ol-rhead' }, h('b', {}, '📄 ' + (s.studyMeta?.title || s.title || s.studyKey).slice(0, 80)),
+        s.studyKey ? h('a', { class: 'btn ghost small', href: `#paper/${encodeURIComponent(s.studyKey)}/read`, target: '_blank' }, 'Full page ↗') : null),
+      readerEl, docsBox,
+      h('div', { class: 'mt-ol-conn-box' }, h('div', { class: 'meta' }, 'Connecting topics & divisions'),
+        h('div', { class: 'mt-ol-conn' }, ...(conn.length ? conn.map(o => h('span', { class: 'chip' }, tEmoji(o.type) + ' ' + (o.title || '').slice(0, 34))) : [h('span', { class: 'meta' }, '—')]))));
+    if (s.studyKey) mountStudyReader(readerEl, s.studyKey); else readerEl.replaceChildren(h('p', { class: 'meta' }, 'This study node has no linked article. Add documents below, or attach one on the map.'));
+  }
+
+  const drawAll = () => { drawLeft(); drawMid(); };
+  drawAll();
   return wrap;
 }
 
