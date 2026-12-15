@@ -260,13 +260,50 @@ function mapView(nb) {
 
   // ---- add / arrange ----
   function addNode(type) { const r = viewport.getBoundingClientRect(); const cx = (r.width / 2 - pan.x) / zoom - 100, cy = (r.height / 2 - pan.y) / zoom - 60; const n = node(type, '', '', Math.round(cx), Math.round(cy)); nb.nodes.push(n); saveNb(nb); paint(); openEditor(n); }
-  function autoArrange() {
-    const root = nb.nodes.find(n => n.type === 'division') || nb.nodes[0]; if (!root) return;
-    root.x = 1800; root.y = 1200;
-    const kidsOf = id => childrenOf(id).map(findNode).filter(Boolean);
-    const branches = kidsOf(root.id); const n = branches.length || 1;
-    branches.forEach((b, i) => { const a = (i / n) * Math.PI * 2 - Math.PI / 2; b.x = Math.round(1800 + Math.cos(a) * 480); b.y = Math.round(1200 + Math.sin(a) * 380);
-      const kids = kidsOf(b.id); kids.forEach((k, j) => { k.x = Math.round(b.x + Math.cos(a) * (200 + j * 20) + (j - kids.length / 2) * 46); k.y = Math.round(b.y + Math.sin(a) * 160 + (j - kids.length / 2) * 92); }); });
+  // Build a spanning hierarchy (one parent per node, breadth-first from the divisions) so layouts never overlap.
+  function buildHierarchy() {
+    const kids = new Map(); const seen = new Set(); const roots = [];
+    const start = startId => { if (seen.has(startId)) return; seen.add(startId); roots.push(startId); const q = [startId];
+      while (q.length) { const id = q.shift(); for (const x of neighborsOf(id)) { if (!seen.has(x)) { seen.add(x); if (!kids.has(id)) kids.set(id, []); kids.get(id).push(x); q.push(x); } } } };
+    // divisions with no division parent are the natural roots; start with the first, then any leftovers
+    const primary = nb.nodes.find(n => n.type === 'division' && !nb.edges.some(e => e.to === n.id && findNode(e.from)?.type === 'division')) || nb.nodes.find(n => n.type === 'division') || nb.nodes[0];
+    if (primary) start(primary.id);
+    for (const n of nb.nodes) if (!seen.has(n.id)) start(n.id);
+    return { roots, kids: id => kids.get(id) || [] };
+  }
+  // Tidy tree: each leaf gets its own lane; parents centre over their children. No overlaps, clean rows/columns.
+  function tidy(orient) {
+    const { roots, kids } = buildHierarchy();
+    const depthGap = orient === 'ltr' ? 360 : 230, laneGap = orient === 'ltr' ? 160 : 250;
+    const pos = new Map(); const seen = new Set(); let lane = 0;
+    const place = (id, depth) => {
+      if (seen.has(id)) return; seen.add(id);
+      const ch = kids(id).filter(c => !seen.has(c));
+      let a; if (!ch.length) { a = lane++; } else { ch.forEach(c => place(c, depth + 1)); a = (pos.get(ch[0]).a + pos.get(ch[ch.length - 1]).a) / 2; }
+      pos.set(id, { d: depth, a });
+    };
+    roots.forEach(r => place(r, 0));
+    for (const [id, p] of pos) { const n = findNode(id); if (!n) continue;
+      if (orient === 'ltr') { n.x = Math.round(300 + p.d * depthGap); n.y = Math.round(200 + p.a * laneGap); }
+      else { n.x = Math.round(200 + p.a * laneGap); n.y = Math.round(200 + p.d * depthGap); } }
+  }
+  // Radial tree: root in the centre, each depth a ring; angle by leaf order so outer rings don't collide.
+  function radial() {
+    const { roots, kids } = buildHierarchy();
+    const ring = 340, cx = 1900, cy = 1500; const pos = new Map(); const seen = new Set(); let leaf = 0;
+    const walk = (id, depth) => { if (seen.has(id)) return; seen.add(id); const ch = kids(id).filter(c => !seen.has(c));
+      let a; if (!ch.length) { a = leaf++; } else { ch.forEach(c => walk(c, depth + 1)); a = (pos.get(ch[0]).a + pos.get(ch[ch.length - 1]).a) / 2; } pos.set(id, { depth, a }); };
+    roots.forEach(r => walk(r, 0));
+    const total = Math.max(1, leaf);
+    for (const [id, p] of pos) { const n = findNode(id); if (!n) continue; const ang = (p.a / total) * Math.PI * 2 - Math.PI / 2; const r = p.depth * ring; n.x = Math.round(cx + Math.cos(ang) * r); n.y = Math.round(cy + Math.sin(ang) * r); }
+  }
+  // By type: one column per node type, tidy vertical stacks (a classified, legible grid).
+  function byType() {
+    const cols = NTYPES.map(([t]) => t).filter(t => nb.nodes.some(n => n.type === t));
+    cols.forEach((t, ci) => { nb.nodes.filter(n => n.type === t).forEach((n, ri) => { n.x = 200 + ci * 250; n.y = 160 + ri * 150; }); });
+  }
+  function arrange(kind) {
+    if (kind === 'radial') radial(); else if (kind === 'type') byType(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
     saveNb(nb); paint(); setTimeout(fit, 30);
   }
 
@@ -277,7 +314,12 @@ function mapView(nb) {
     findIn,
     h('div', { class: 'mt-zoomctl' }, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom out', onclick: () => zoomBy(1 / 1.2) }, '−'), zoomLabel, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom in', onclick: () => zoomBy(1.2) }, '＋')),
     h('button', { class: 'mt-tbtn wide', type: 'button', title: 'Fit everything to the screen', onclick: fit }, '⤢ Fit'),
-    h('button', { class: 'mt-tbtn wide', type: 'button', title: 'Tidy into a radial tree', onclick: autoArrange }, '✦ Arrange'),
+    h('select', { class: 'mt-arrange', title: 'Arrange the map', onchange: e => { const v = e.target.value; if (v) { arrange(v); e.target.value = ''; } } },
+      h('option', { value: '' }, '✦ Arrange…'),
+      h('option', { value: 'ttb' }, 'Tidy tree ↓'),
+      h('option', { value: 'ltr' }, 'Tidy tree →'),
+      h('option', { value: 'radial' }, 'Radial'),
+      h('option', { value: 'type' }, 'By type')),
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Collapse every branch', onclick: () => { nb.nodes.filter(n => childrenOf(n.id).length).forEach(n => collapsed.add(n.id)); saveCollapsed(); paint(); setTimeout(fit, 20); } }, '⊟'),
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Expand everything', onclick: () => { collapsed.clear(); saveCollapsed(); paint(); } }, '⊞'));
 
@@ -348,7 +390,7 @@ function mapView(nb) {
 
   wrap.append(side, viewport, toolbar);
   paint();
-  requestAnimationFrame(() => setTimeout(fit, 40));
+  requestAnimationFrame(() => setTimeout(() => { const want = sessionStorage.getItem('mt:arrange:' + nb.id); if (want) { sessionStorage.removeItem('mt:arrange:' + nb.id); arrange(want); } else fit(); }, 40));
   return wrap;
 }
 
@@ -475,7 +517,7 @@ function picosView(nb) {
         }
       });
     });
-    saveNb(nb); toast(`Built a classified tree — ${built} nodes across ${secDefs.length} branches`);
+    saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'ttb'); toast(`Built a classified tree — ${built} nodes across ${secDefs.length} branches`);
     location.hash = `#trees/${nb.id}/map`;
   }
 
