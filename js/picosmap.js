@@ -301,6 +301,9 @@ export async function listTopics() { const { idb } = await import('./idb.js'); c
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
 // runtime shape used by the views
 const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj, auto]) => ({ ui, name: nameOf(ui), major: !!mj, auto: !!auto })) }));
+// Loop-based min/max — Math.min(...bigArray) overflows the call stack past ~120k args (a big map has 1M+ records).
+const arrMin = (a, init = Infinity) => { let m = init; for (let i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return m; };
+const arrMax = (a, init = -Infinity) => { let m = init; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; };
 
 function build(query, recs, yearCap = 9999, includeAuto = true) {
   const R = recs.filter(r => !r.year || r.year <= yearCap);
@@ -369,7 +372,7 @@ export async function topicSummary(query) {
   return {
     found: true, query: t.query, at: t.at,
     counts: { total: t.exact?.total || recs.length, studies: recs.length, rct: recs.filter(b.isRct).length, reviews: recs.filter(b.isSr).length },
-    since: years.length ? Math.min(...years) : null,
+    since: years.length ? arrMin(years) : null,
     findings: q2('findings'), limits: q2('limits'), future: q2('future'),
     interventions: strip(interventions), outcomes: strip(outcomes), gaps: gaps.slice(0, 24),
     topography: strip(sec('L').slice(0, 12)), population: strip(sec('P').slice(0, 12)),
@@ -416,7 +419,7 @@ export async function picosMap(stage, hint, initial = '') {
   let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
   let includeAuto = store.get('picosAuto', true); // include MeSH auto-matched onto un-indexed records (preprints etc.)
   const capVal = +store.get('picosCap', 0); // 0 = no limit (scan everything)
-  const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[0, 'No limit — scan every study (slow)'], [2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000'], [100000, 'up to 100,000']].map(([v, l]) => h('option', { value: v, selected: v === capVal }, l)));
+  const capSel = h('select', { 'aria-label': 'How many studies to scan' }, ...[[0, 'No limit — scan every study (slow)'], [2000, 'up to 2,000 studies'], [5000, 'up to 5,000'], [20000, 'up to 20,000'], [50000, 'up to 50,000'], [100000, 'up to 100,000'], [200000, 'up to 200,000'], [500000, 'up to 500,000'], [1000000, 'up to 1,000,000 (very slow)']].map(([v, l]) => h('option', { value: v, selected: v === capVal }, l)));
   capSel.addEventListener('change', () => store.set('picosCap', +capSel.value));
   const prog = h('progress', { max: 1, value: 0, hidden: true, class: 'pm-prog' });
   const stopB = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => { stopping = true; } }, 'Stop and keep what is read');
@@ -438,7 +441,7 @@ export async function picosMap(stage, hint, initial = '') {
   const finish = (query, t) => {
     data = { query, exact: t.exact, recs: hydrate(t.recs), at: t.at, capped: t.capped, partial: t.partial };
     yearCap = NOW; focus = null; uFocus = null;
-    const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = Math.max(1950, Math.min(...years)); data.maxYear = Math.max(...years, NOW);
+    const years = data.recs.map(r => r.year).filter(Boolean); data.minYear = years.length ? Math.max(1950, arrMin(years)) : 1950; data.maxYear = Math.max(arrMax(years), NOW);
     S = build(query, data.recs, yearCap, includeAuto); U = null;
     const reachBits = [`PubMed / MEDLINE ${t.exact.total.toLocaleString()}`];
     if (t.exact.epmcExtra) reachBits.push(`Europe PMC +${t.exact.epmcExtra.toLocaleString()} (preprints, PMC, patents, Agricola)`);
@@ -515,7 +518,7 @@ export async function picosMap(stage, hint, initial = '') {
         const total = S.bySec[sc.id].reduce((a, n) => a + n.n, 0);
         g += `<text x="${tx}" y="${ty - 4}" class="pm-sl" text-anchor="middle" transform="rotate(${-rot} ${tx} ${ty})">${esc(sc.name)}</text><text x="${tx}" y="${ty + 12}" class="pm-sn" text-anchor="middle" transform="rotate(${-rot} ${tx} ${ty})">${S.bySec[sc.id].length} subjects</text>`;
         const list = S.bySec[sc.id].slice(0, PER[sc.id]);
-        const mx = Math.max(1, ...S.bySec[sc.id].map(n => n.n));
+        const mx = Math.max(1, arrMax(S.bySec[sc.id].map(n => n.n)));
         list.forEach((n, k) => {
           const a = a0 + span * ((k + 0.5) / list.length);
           const rr = R2 + (k % 2 ? 26 : -16);
