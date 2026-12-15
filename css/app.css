@@ -2462,3 +2462,6 @@ mark.uann.k-commitment::after { content: '!'; font-size: .7em; font-weight: 800;
 .uann-video { width: 100%; max-width: 560px; border-radius: 10px; background: #000; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; display: inline-block; animation: recpulse 1.2s infinite; }
 @keyframes recpulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.reflist { list-style: decimal; padding-left: 22px; display: grid; gap: 6px; }
+.reflist li { line-height: 1.5; }
+.reflist a { color: var(--accent); }

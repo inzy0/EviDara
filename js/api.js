@@ -166,6 +166,35 @@ export function getFullText(pmcid) {
   return p;
 }
 
+// The study's reference list from OpenAlex (free). Europe PMC's full-text XML often omits the bibliography — brand-new
+// records in particular return only the body (or 500 on fullTextXML) — so the References card has nothing to pull. This
+// resolves the paper by PMCID/PMID/DOI, reads its `referenced_works`, and expands them to real titles, years, DOIs and
+// retraction flags. Advisory triangulation only; it never feeds the deterministic Validity Index. Capped for speed.
+export async function openAlexReferences({ pmcid, pmid, doi } = {}, cap = 120) {
+  const sel = 'id,display_name,publication_year,doi,is_retracted';
+  let q = null;
+  if (pmcid) q = `pmcid:${pmcNorm(pmcid)}`;
+  else if (doi) q = `doi:${String(doi).replace(/^https?:\/\/doi\.org\//i, '')}`;
+  else if (pmid) q = `pmid:${String(pmid).split('/').pop()}`;
+  if (!q) return { count: 0, refs: [] };
+  let work;
+  try { work = await (await fetch(oaUrl(`${OA_HOST}/works/${encodeURIComponent(q)}?select=referenced_works,referenced_works_count,doi`), { signal: AbortSignal.timeout(9000) })).json(); }
+  catch { return { count: 0, refs: [] }; }
+  const ids = (work?.referenced_works || []).map(u => String(u).split('/').pop()).filter(Boolean);
+  const count = work?.referenced_works_count || ids.length;
+  const refs = [];
+  for (let i = 0; i < Math.min(ids.length, cap); i += 50) {
+    const chunk = ids.slice(i, i + 50).join('|');
+    try {
+      const j = await (await fetch(oaUrl(`${OA_HOST}/works?filter=openalex_id:${chunk}&select=${sel}&per-page=50`), { signal: AbortSignal.timeout(9000) })).json();
+      for (const w of (j.results || [])) refs.push({ oaId: String(w.id || '').split('/').pop(), title: w.display_name || '', year: w.publication_year || null, doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, retracted: !!w.is_retracted });
+    } catch { /* keep whatever resolved */ }
+  }
+  // Order by year (newest first) so the list reads sensibly; unknown years last.
+  refs.sort((a, b) => (b.year || 0) - (a.year || 0));
+  return { count, refs };
+}
+
 function parseJats(xml) {
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
   const kids = (el, tag) => Array.from(el?.children || []).filter(c => c.tagName === tag);

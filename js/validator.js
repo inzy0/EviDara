@@ -160,14 +160,14 @@ function noveltyBrief(doc) {
   return { aim: aim ? aim.trim().slice(0, 300) : '', novelty: novelty.map(s => s.trim().slice(0, 300)) };
 }
 
-function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta, figures, tables, pmcid }) {
+function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta, figures, tables, pmcid, doi, references }) {
   const secs = (sections || []).map(s => {
     const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
     const text = paras.join(' ');
     return { title: s.title || 'Section', paras, text, sentences: splitSentences(text).filter(t => t && t.length > 2) };
   }).filter(s => s.paras.length);
   const fullText = secs.map(s => s.text).join('\n');
-  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null, pmcid: pmcid || null, figures: figures || [], tables: tables || [] };
+  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null, pmcid: pmcid || null, doi: doi || null, references: references || null, figures: figures || [], tables: tables || [] };
 }
 
 function reportingReport(doc) {
@@ -227,7 +227,10 @@ function crossVerify(doc) {
   const strong = /\b(prov(e|es|en|ed)|confirms?\b|causes?\b|caused\b|guarantee|definitiv|unequivocal|undeniabl|first to (show|demonstrate|report|prove)|cure[sd]?\b|clearly demonstrates)\b/i;
   const dsc = doc.sections.filter(s => /discuss|conclusion|interpret/i.test(s.title)).map(s => s.text).join(' ') || text;
   const claims = splitSentences(dsc).filter(s => strong.test(s)).slice(0, 6).map(s => s.trim());
-  const refs = (text.match(/\b(doi\.org|10\.\d{4,9}\/|et al\.|\[\d{1,3}\])/gi) || []).length;
+  const textRefs = (text.match(/\b(doi\.org|10\.\d{4,9}\/|et al\.|\[\d{1,3}\])/gi) || []).length;
+  // Use the OpenAlex reference count when the full text omits the bibliography (common for brand-new records).
+  const oaCount = (doc.references && (doc.references.count || (doc.references.refs || []).length)) || 0;
+  const refs = Math.max(textRefs, oaCount);
   return { effs: [...new Set(effs)].slice(0, 12), ns, consistency, claims, refs };
 }
 
@@ -728,18 +731,45 @@ function referencesCard(doc) {
   const card = h('div', { class: 'card' }); const body = h('div', {});
   const refSec = doc.sections.find(s => /references|bibliography|works cited|literature cited/i.test(s.title));
   const text = refSec ? refSec.text : doc.fullText;
-  const dois = [...new Set((text.match(/10\.\d{4,9}\/[^\s"'<>,;)\]}]+/g) || []).map(d => d.replace(/[.,;]+$/, '')))];
+  const textDois = [...new Set((text.match(/10\.\d{4,9}\/[^\s"'<>,;)\]}]+/g) || []).map(d => d.replace(/[.,;]+$/, '')))];
   const inText = (doc.fullText.match(/\[\d{1,3}(?:[,–-]\s?\d{1,3})*\]|\([A-Z][A-Za-z]+(?: et al\.?)?,?\s*\d{4}[a-z]?\)/g) || []).length;
-  async function resolve(btn) {
+  const oaRefs = (doc.references && Array.isArray(doc.references.refs)) ? doc.references.refs : [];
+  const oaCount = doc.references ? (doc.references.count || oaRefs.length) : 0;
+
+  // Prefer the reference list resolved from OpenAlex (works even when the full text omits the bibliography).
+  if (oaRefs.length) {
+    const retracted = oaRefs.filter(r => r.retracted);
+    const withDoi = oaRefs.filter(r => r.doi);
+    const years = oaRefs.map(r => r.year).filter(Boolean);
+    const med = years.length ? [...years].sort((a, b) => a - b)[Math.floor(years.length / 2)] : null;
+    const recent = years.filter(y => y >= new Date().getFullYear() - 5).length;
+    const donut = donutSVG([{ label: 'Not retracted', value: oaRefs.length - retracted.length, color: vcol('--ok', '#2ea043') }, { label: 'Retracted', value: retracted.length, color: vcol('--bad', '#e5484d') }]);
+    body.replaceChildren(h('div', { class: 'refaudit' }, donut,
+      h('div', {}, h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, `${oaRefs.length} resolved`),
+        retracted.length ? h('span', { class: 'chip warn' }, `⚠ ${retracted.length} RETRACTED`) : h('span', { class: 'chip' }, 'no retractions'),
+        med ? h('span', { class: 'chip' }, `median year ${med}`) : null, years.length ? h('span', { class: 'chip' }, `${recent}/${years.length} last 5 yrs`) : null,
+        h('span', { class: 'chip' }, `${withDoi.length} with DOI`)),
+        h('p', { class: 'meta' }, `The study cites ${oaCount} works (OpenAlex). ${oaRefs.length} resolved to a real indexed record with its title, year and retraction status.`))),
+      retracted.length ? h('div', { class: 'proofblock' }, h('div', { class: 'prooflabel' }, '⚠ Retracted references cited'), h('ul', { class: 'gaplist' }, ...retracted.map(r => h('li', {}, h('b', {}, 'Retracted: '), `${r.title || r.doi} (${r.year || 'n.d.'})`)))) : null,
+      h('details', { class: 'exrev', style: 'margin-top:8px' }, h('summary', {}, h('span', { class: 'exrole' }, h('b', {}, `All ${oaRefs.length} references`))),
+        h('div', { class: 'exbody' }, h('ol', { class: 'gaplist reflist' }, ...oaRefs.map(r => h('li', {},
+          r.doi ? h('a', { href: 'https://doi.org/' + r.doi, target: '_blank', rel: 'noopener noreferrer' }, r.title || r.doi) : (r.title || '(untitled record)'),
+          h('span', { class: 'meta' }, ` · ${r.year || 'n.d.'}${r.retracted ? ' · ⚠ RETRACTED' : ''}`)))))),
+      h('p', { class: 'meta' }, 'Reference list resolved from OpenAlex (free) — real titles, years and retraction flags. Advisory triangulation; it never changes the Validity Index.'));
+  } else if (textDois.length) {
+    body.replaceChildren(h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => resolveText(e.currentTarget) }, 'Check the references (resolve DOIs)')));
+  }
+
+  async function resolveText(btn) {
     btn.disabled = true; body.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Resolving references via OpenAlex (free)…'));
     try {
-      const { oaUrl } = await import('./api.js'); const sample = dois.slice(0, 20); const rows = []; let retracted = 0; const years = [];
+      const { oaUrl } = await import('./api.js'); const sample = textDois.slice(0, 20); const rows = []; let retracted = 0; const years = [];
       for (const d of sample) {
         try { const w = await (await fetch(oaUrl(`https://api.openalex.org/works/doi:${encodeURIComponent(d)}?select=display_name,publication_year,is_retracted`), { signal: AbortSignal.timeout(8000) })).json();
           if (w && w.display_name) { if (w.is_retracted) retracted++; if (w.publication_year) years.push(w.publication_year); rows.push({ d, ok: true, year: w.publication_year, retracted: w.is_retracted, title: w.display_name }); } else rows.push({ d, ok: false }); }
         catch { rows.push({ d, ok: false }); }
       }
-      const resolved = rows.filter(r => r.ok).length; const med = years.length ? [...years].sort((a, b) => a - b)[Math.floor(years.length / 2)] : null;
+      const med = years.length ? [...years].sort((a, b) => a - b)[Math.floor(years.length / 2)] : null;
       const recent = years.filter(y => y >= new Date().getFullYear() - 5).length;
       const real = rows.filter(r => r.ok && !r.retracted).length; const unresolved = rows.filter(r => !r.ok).length;
       const donut = donutSVG([{ label: 'Resolved (real)', value: real, color: vcol('--ok', '#2ea043') }, { label: 'Retracted', value: retracted, color: vcol('--bad', '#e5484d') }, { label: 'Unverifiable', value: unresolved, color: '#d9a400' }]);
@@ -754,10 +784,17 @@ function referencesCard(doc) {
         h('p', { class: 'meta' }, 'Citing retracted work, or a reference that does not resolve, is exactly what reviewers and integrity checks look for. The first 20 DOIs are resolved to stay fast.'));
     } catch (e) { body.replaceChildren(h('div', { class: 'warn' }, 'Could not resolve references: ' + e.message)); btn.disabled = false; }
   }
+
+  const refCount = oaRefs.length || oaCount || textDois.length;
+  const haveList = oaRefs.length > 0;
   card.replaceChildren(h('h3', {}, 'References & written literature'),
-    h('p', { class: 'meta' }, 'The reference list and in-text citations, read from the study. Resolving checks each DOI exists, its year, and whether it has been retracted (OpenAlex, free).'),
-    h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${dois.length} DOIs`), h('span', { class: 'chip' }, `${inText} in-text citations`), refSec ? h('span', { class: 'chip ok' }, 'reference section found') : h('span', { class: 'chip warn' }, 'no explicit reference section')),
-    dois.length ? h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: e => resolve(e.currentTarget) }, 'Check the references (resolve DOIs)')) : h('p', { class: 'meta' }, 'No DOIs detected to resolve.'), body);
+    h('p', { class: 'meta' }, 'The study’s reference list and in-text citations. Resolved against OpenAlex (free): each reference’s existence, year and whether it has been retracted.'),
+    h('div', { class: 'chips' },
+      h('span', { class: 'chip' + (refCount ? '' : ' warn') }, `${refCount} reference${refCount === 1 ? '' : 's'}`),
+      inText ? h('span', { class: 'chip' }, `${inText} in-text citations`) : null,
+      haveList ? h('span', { class: 'chip ok' }, 'reference list resolved') : refSec ? h('span', { class: 'chip ok' }, 'reference section found') : h('span', { class: 'chip warn' }, 'no reference section in the full text')),
+    (!haveList && !textDois.length) ? h('p', { class: 'meta' }, oaCount ? `OpenAlex lists ${oaCount} cited works but none resolved just now — reopen the Validator shortly.` : 'No references were found in the full text, and OpenAlex lists none for this record (it may be too new to be indexed yet).') : null,
+    body);
   return card;
 }
 function talkCard(doc, rep) {
@@ -2618,7 +2655,7 @@ async function openAlexDoc(key) {
   else if (/^10\.\d{4,}\//.test(key)) q = `doi:${key.replace(/^doi:/i, '')}`;
   else if (/^W\d+$/i.test(key)) q = key.toUpperCase();
   else return null;
-  const base = `https://api.openalex.org/works/${encodeURIComponent(q)}?select=display_name,abstract_inverted_index,publication_year,primary_location,type,doi`;
+  const base = `https://api.openalex.org/works/${encodeURIComponent(q)}?select=display_name,abstract_inverted_index,publication_year,primary_location,type,doi,ids`;
   const grab = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
   try {
     let w = null;
@@ -2626,7 +2663,10 @@ async function openAlexDoc(key) {
     if (!w || !w.display_name) return null;
     const abs = reconstructAbstract(w.abstract_inverted_index);
     const sections = abs ? [{ title: 'Abstract', paras: [abs] }] : [];
-    return normalizeDoc({ title: w.display_name, sections, design: designOf(`${w.display_name} ${abs}`), journal: w.primary_location?.source?.display_name || '', year: String(w.publication_year || ''), source: 'OpenAlex' });
+    const doi = w.doi ? w.doi.replace('https://doi.org/', '') : null;
+    let references = null;
+    try { const { openAlexReferences } = await import('./api.js'); references = await openAlexReferences({ doi, pmcid: w.ids?.pmcid, pmid: w.ids?.pmid }); } catch { /* none */ }
+    return normalizeDoc({ title: w.display_name, sections, design: designOf(`${w.display_name} ${abs}`), journal: w.primary_location?.source?.display_name || '', year: String(w.publication_year || ''), source: 'OpenAlex', doi, references });
   } catch { return null; }
 }
 
@@ -2654,7 +2694,11 @@ async function fromEvidara(rawKey) {
     ...((full?.sections) || []).map(s => ({ title: s.title, paras: s.paras && s.paras.length ? s.paras : (s.text ? [s.text] : []) })),
   ];
   if (!sections.length) { const oa = await openAlexDoc(key); if (oa && oa.sections.length) return oa; throw new Error('This record has no readable abstract or full text to validate. Upload the manuscript PDF/Word, or paste its text.'); }
-  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')), pmcid: a.pmcid || null, figures: (full?.figures) || [], tables: (full?.tables) || [] });
+  // Pull the reference list from OpenAlex (free). Europe PMC's full text often omits the bibliography (and 500s on
+  // brand-new records), so the References card has nothing to read; this gives a real, resolved list either way.
+  let references = null;
+  try { const { openAlexReferences } = await import('./api.js'); references = await openAlexReferences({ pmcid: a.pmcid, pmid: a.pmid, doi: a.doi }); } catch { /* references stay from text only */ }
+  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')), pmcid: a.pmcid || null, doi: a.doi || null, references, figures: (full?.figures) || [], tables: (full?.tables) || [] });
 }
 
 async function fromFile(file) {
