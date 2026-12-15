@@ -432,6 +432,53 @@ function picosView(nb) {
     saveNb(nb); toast(addedStudy ? `${tLabel(type)} + its study added to the map` : `${tLabel(type)} added to the map`);
   }
 
+  const srcKey = it => it.pmcid || (it.href && /^PMC/i.test(it.href) ? it.href : '');
+  // Build a whole classified tree on the map from a loaded PICOS summary: root → section branches → items (+ studies).
+  function buildTreeFromPicos(s) {
+    if (!confirm(`Build a classified tree for “${s.query}” on the map?\nIt adds section branches (Interventions, Outcomes, Findings, Limitations, Future, Gaps, Population, Topography) with their items and source studies. Any PICOS branches previously built for this topic are replaced.`)) return;
+    const query = s.query;
+    // clear previously built structural nodes for this query, then drop any now-orphaned PICOS studies
+    const removeIds = new Set(nb.nodes.filter(n => n.picos === query && n.type !== 'study').map(n => n.id));
+    nb.nodes = nb.nodes.filter(n => !removeIds.has(n.id));
+    nb.edges = nb.edges.filter(e => !removeIds.has(e.from) && !removeIds.has(e.to));
+    const connected = new Set(nb.edges.flatMap(e => [e.from, e.to]));
+    nb.nodes = nb.nodes.filter(n => !(n.picos === query && n.type === 'study' && !connected.has(n.id)));
+    let root = rootDivision();
+    if (!root) { root = node('division', nb.title, '', 1800, 1200); nb.nodes.push(root); }
+    const cx = root.x, cy = root.y;
+    const secDefs = [
+      ['💉', 'Interventions', s.interventions, it => ({ type: 'question', title: it.name, body: `${it.n} studies · ${it.rct} RCT (PICOS scan)` })],
+      ['🎯', 'Outcomes', s.outcomes, it => ({ type: 'question', title: it.name, body: `${it.n} studies · ${it.rct} RCT (PICOS scan)` })],
+      ['✅', 'Findings', s.findings, it => ({ type: 'finding', title: (it.title || it.s).slice(0, 90), body: '“' + it.s + '”', source: srcKey(it), meta: { title: it.title, year: it.year, journal: it.journal } })],
+      ['⚠️', 'Limitations', s.limits, it => ({ type: 'note', title: (it.title || it.s).slice(0, 90), body: '“' + it.s + '”', source: srcKey(it), meta: { title: it.title, year: it.year, journal: it.journal } })],
+      ['🔭', 'Future directions', s.future, it => ({ type: 'question', title: (it.title || it.s).slice(0, 90), body: '“' + it.s + '”', source: srcKey(it), meta: { title: it.title, year: it.year, journal: it.journal } })],
+      ['🕳️', 'Gaps', s.gaps, g => ({ type: 'gap', title: `${g.i} → ${g.o}`, body: 'No study in the scan pairs this intervention with this outcome.' })],
+      ['👥', 'Population', s.population, it => ({ type: 'division', title: it.name, body: `${it.n} studies` })],
+      ['🦴', 'Topography', s.topography, it => ({ type: 'division', title: it.name, body: `${it.n} studies` })],
+    ].filter(d => (d[2] || []).length);
+    const nSec = secDefs.length || 1; const R1 = 620;
+    let built = 0;
+    secDefs.forEach(([em, label, items, mk], si) => {
+      const ang = (si / nSec) * Math.PI * 2 - Math.PI / 2;
+      const sec = node('division', `${em} ${label} (${items.length})`, '', Math.round(cx + Math.cos(ang) * R1), Math.round(cy + Math.sin(ang) * R1));
+      sec.picos = query; nb.nodes.push(sec); nb.edges.push(edge(root.id, sec.id, ''));
+      const show = items.slice(0, 12); const spread = 1.0;
+      show.forEach((it, ci) => {
+        const t = show.length > 1 ? (ci / (show.length - 1) - 0.5) * spread : 0; const a2 = ang + t; const r2 = R1 + 340 + (ci % 2) * 150;
+        const spec = mk(it);
+        const n = node(spec.type, spec.title, spec.body || '', Math.round(cx + Math.cos(a2) * r2), Math.round(cy + Math.sin(a2) * r2));
+        n.picos = query; n.color = tColor(spec.type); nb.nodes.push(n); nb.edges.push(edge(sec.id, n.id, '')); built++;
+        if (spec.source) {
+          let sn = nb.nodes.find(x => x.type === 'study' && x.studyKey === spec.source);
+          if (!sn) { sn = node('study', (spec.meta?.title || spec.source).slice(0, 160), '', Math.round(cx + Math.cos(a2) * (r2 + 170)), Math.round(cy + Math.sin(a2) * (r2 + 170))); sn.studyKey = spec.source; sn.studyMeta = spec.meta || null; sn.picos = query; nb.nodes.push(sn); }
+          nb.edges.push(edge(n.id, sn.id, 'source'));
+        }
+      });
+    });
+    saveNb(nb); toast(`Built a classified tree — ${built} nodes across ${secDefs.length} branches`);
+    location.hash = `#trees/${nb.id}/map`;
+  }
+
   async function loadPicker() {
     picker.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Looking for scanned topics…'));
     try {
@@ -468,6 +515,10 @@ function picosView(nb) {
       const chipList = (items, type) => h('div', { class: 'mt-pchips' }, ...items.map(it => h('button', { class: 'chip', type: 'button', title: `Add as ${tLabel(type)}`, onclick: () => addPicosNode(type, it.name, `${it.n} studies · ${it.rct} RCT${it.sr ? ' · ' + it.sr + ' review' : ''} (from the PICOS scan)`) }, `${tEmoji(type)} ${it.name} · ${it.n}`)));
       body.replaceChildren(
         h('div', { class: 'mt-picos-stats' }, stat(s.counts.total, 'studies'), stat(s.counts.rct, 'RCTs'), stat(s.counts.reviews, 'reviews'), s.since ? stat(s.since, 'since') : null),
+        h('div', { class: 'mt-picos-build' },
+          h('div', {}, h('b', {}, '🌳 Build the whole topic as a classified tree'), h('div', { class: 'meta' }, 'Lays the root → PICOS branches (Interventions · Outcomes · Findings · Limitations · Future · Gaps · Population · Topography) → their items and source studies onto the map, expanded and classified. Or add items one at a time below.')),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn', type: 'button', onclick: () => buildTreeFromPicos(s) }, 'Build classified tree →')),
         section('✅ What has been found', 'Conclusion & result sentences, quoted verbatim.', s.findings.map(it => quoteCard(it, 'finding', '＋ Finding'))),
         section('⚠️ Limitations the authors state', 'What weakens the current evidence.', s.limits.map(it => quoteCard(it, 'note', '＋ Note'))),
         section('🔭 What still needs to be found', 'Future research the authors call for.', s.future.map(it => quoteCard(it, 'question', '＋ Question'))),

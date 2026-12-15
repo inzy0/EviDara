@@ -2593,6 +2593,9 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .mt-picos-head .spacer { flex: 1; }
 .mt-picos-head .meta { max-width: 70ch; margin-top: 4px; }
 .mt-picos-select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 240px; }
+.mt-picos-build { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 8px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mt-picos-build .spacer { flex: 1; }
+.mt-picos-build .meta { max-width: 68ch; margin-top: 3px; }
 .mt-picos-stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
 .mt-stat { flex: 1 1 120px; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; }
 .mt-stat b { font-size: 26px; font-family: var(--font-display); }
