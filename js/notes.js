@@ -171,8 +171,19 @@ export function enableNotes(doc, ctx) {
   const flash = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
 
   // ---- "✱ Comment anywhere": drop a floating personal comment at any point in the text ----
+  // A persistent floating button is always on the reader; turn it on, then click anywhere in the whole paper to drop
+  // a comment. Comments stay put until you change or delete them.
   let pinMode = false;
-  const setPinMode = on => { pinMode = on; doc.classList.toggle('pinning', on); drawPanel(); if (on) toast('Click anywhere in the text to drop a comment'); };
+  const fab = h('button', { class: 'notefab', type: 'button', title: 'Drop a comment anywhere in this paper', 'aria-pressed': 'false' }, '✱ Comment');
+  fab.addEventListener('click', () => { if (eraser) setEraser(false); setPinMode(!pinMode); });
+  document.body.append(fab);
+  const setPinMode = on => {
+    pinMode = on; doc.classList.toggle('pinning', on);
+    fab.classList.toggle('on', on); fab.setAttribute('aria-pressed', String(on)); fab.textContent = on ? '✱ Click in the text · Esc to stop' : '✱ Comment';
+    drawPanel(); if (on) toast('Click anywhere in the text to drop a comment');
+  };
+  const onEscPin = e => { if (e.key === 'Escape' && pinMode) { e.stopPropagation(); setPinMode(false); } };
+  document.addEventListener('keydown', onEscPin, true);
   const pinEl = n => { const el = document.createElement('span'); el.className = 'pinmark'; el.dataset.note = n.id; el.textContent = '✱'; el.title = 'Your comment'; el.style.setProperty('--hlc', colorSwatch(n.color)); return el; };
   function placePin(n) {
     if (doc.querySelector(`[data-note="${n.id}"]`)) return;
@@ -358,7 +369,7 @@ export function enableNotes(doc, ctx) {
   const onDocDown = e => { if (!tip.contains(e.target)) hideTip(); };
   doc.addEventListener('mouseup', onUp); doc.addEventListener('keyup', onUp); doc.addEventListener('touchend', onUp);
   document.addEventListener('mousedown', onDocDown);
-  const mo = new MutationObserver(() => { if (!document.body.contains(doc)) { tip.remove(); hover.remove(); closeBubble(); mo.disconnect(); } });
+  const mo = new MutationObserver(() => { if (!document.body.contains(doc)) { tip.remove(); hover.remove(); fab.remove(); try { document.removeEventListener('keydown', onEscPin, true); } catch {} closeBubble(); mo.disconnect(); } });
   mo.observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
   apply(); drawPanel();
   panel.open = true; // show the highlights/notes panel by default so its tools are visible
@@ -367,9 +378,9 @@ export function enableNotes(doc, ctx) {
   // listeners so Clean mode is truly clean.
   panel.teardown = () => {
     try { doc.removeEventListener('mouseup', onUp); doc.removeEventListener('keyup', onUp); doc.removeEventListener('touchend', onUp); doc.removeEventListener('click', placePinFromClick); } catch {}
-    try { document.removeEventListener('mousedown', onDocDown); } catch {}
+    try { document.removeEventListener('mousedown', onDocDown); document.removeEventListener('keydown', onEscPin, true); } catch {}
     pinMode = false; doc.classList.remove('pinning');
-    hideTip(); hideHover(); tip.remove(); hover.remove(); closeBubble();
+    hideTip(); hideHover(); tip.remove(); hover.remove(); fab.remove(); closeBubble();
     doc.querySelectorAll('.secnote-zone').forEach(z => z.remove());
     for (const n of notesFor(ctx.key)) unmark(doc, n.id);
     try { mo.disconnect(); } catch {}
