@@ -12,6 +12,7 @@ import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
+import { discussCard as aiDiscussCard } from './aidiscuss.js';
 import { conclusionReel } from './reels.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
@@ -22,7 +23,7 @@ import { authorChips, likes, share, saveToLibrary, toggleLike, refreshLikeCounts
 import { online, user, api, requireVerified } from './backend.js';
 
 const view = document.getElementById('view');
-const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss']];
+const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['authors', 'Author statements'], ['discuss', 'Discuss'], ['next', 'Read next']];
 
 // Open the same paper as an Evidara article page built from OpenAlex (used when Europe PMC has no record or is down).
 // Returns true if it redirected. Works for a PMC id, a PubMed id, or a bare DOI.
@@ -141,7 +142,7 @@ export async function paper([key, tabArg]) {
   };
   const draw = () => {
     body.replaceChildren();
-    ({ overview, read, talk, analysis, figures, authors, discuss })[tab](body, ctx);
+    ({ overview, read, talk, analysis, figures, authors, discuss, next: readnext })[tab](body, ctx);
   };
   drawRail();
   ctx.loadFull = async () => {
@@ -151,7 +152,7 @@ export async function paper([key, tabArg]) {
     if (ctx.full && !ctx.full._en) { const sample = (ctx.full.sections || []).slice(0, 3).map(x => x.text).join(' ').slice(0, 2000); ctx.fullLang = TR.languageOf(sample, a.language); }
     if (ctx.full && ctx.fullLang && ctx.fullLang !== 'en' && !ctx.full._en) translateFull(ctx).then(() => { if (document.body.contains(body) && tab === 'read') draw(); }).catch(() => {});
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
-    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && !(tab === 'talk' && ctx.talkEl)) draw(); }
+    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && tab !== 'next' && !(tab === 'talk' && ctx.talkEl)) draw(); }
   };
   if (a.pmcid && a.hasFullText) { draw(); await ctx.loadFull(); }
   else { ctx.fullErr = 'This record has no open full text in Europe PMC.'; draw(); }
@@ -191,6 +192,7 @@ function visualsCard(ctx) {
   const label = h('div', { class: 'vis-label' });
   const how = h('details', { class: 'vis-how' });
   const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Generate AI illustration');
+  const switchBtn = h('button', { class: 'btn ghost', type: 'button', title: 'Pick a different design, palette and style for the next illustration' }, '🎲 Switch design');
   const left = h('span', { class: 'meta' });
   let items = [], cur = 0, variant = 0;
   const figs = () => (ctx.full?.figures || []).filter(f => f.href);
@@ -198,7 +200,7 @@ function visualsCard(ctx) {
     const ai = await aiImages(key);
     const design = coverDataUrl(a, { w: 1280, h: 720 });
     items = [
-      ...ai.map((x, i) => ({ kind: 'ai', src: x.src, idx: i, prompt: x.prompt, model: x.model })),
+      ...ai.map((x, i) => ({ kind: 'ai', src: x.src, idx: i, prompt: x.prompt, model: x.model, look: x.look })),
       { kind: 'design', src: design },
       ...figs().map(f => ({ kind: 'figure', fig: f })),
     ];
@@ -211,7 +213,7 @@ function visualsCard(ctx) {
       h('button', { class: 'vis-nav prev', type: 'button', 'aria-label': 'Previous image', onclick: () => show(cur - 1) }, '‹'),
       h('button', { class: 'vis-nav next', type: 'button', 'aria-label': 'Next image', onclick: () => show(cur + 1) }, '›'));
     label.replaceChildren(
-      it.kind === 'ai' ? h('span', { class: 'chip warn' }, `AI illustration · not from the paper · ${it.model}`) : it.kind === 'design' ? h('span', { class: 'chip' }, 'Design cover · made by Evidara from the title and study type') : h('span', { class: 'chip ok' }, `${it.fig.label || 'Figure'} · from the paper`),
+      it.kind === 'ai' ? h('span', { class: 'chip warn' }, `AI illustration · not from the paper · ${it.model}${it.look ? ' · ' + it.look : ''}`) : it.kind === 'design' ? h('span', { class: 'chip' }, 'Design cover · made by Evidara from the title and study type') : h('span', { class: 'chip ok' }, `${it.fig.label || 'Figure'} · from the paper`),
       it.kind === 'figure' ? h('span', { class: 'meta vis-cap' }, (it.fig.caption || '').slice(0, 260)) : null,
       h('span', { class: 'row' },
         it.kind !== 'figure' ? h('a', { class: 'btn small ghost', href: it.src, download: `evidara-${it.kind}-${(a.authors[0]?.last || 'paper').replace(/\W/g, '')}${a.year}.jpg` }, 'Download') : null,
@@ -226,18 +228,21 @@ function visualsCard(ctx) {
   const drawHow = () => {
     const p = buildPrompt(a, ctx.full, variant);
     how.replaceChildren(h('summary', {}, 'How the AI illustration is made'),
-      h('p', { class: 'meta' }, `Style for a ${p.style.design.toLowerCase()}: ${p.style.name}. Topic from the title${p.concepts.length ? `; concepts from the record: ${p.concepts.join(', ')}` : ''}.`),
+      h('p', { class: 'meta' }, `Each study gets its own look, seeded from the record so no two studies match; "Switch design" rotates it. Next design: ${p.look.name}, palette ${p.palette}. Topic from the title${p.concepts.length ? `; concepts from the record: ${p.concepts.join(', ')}` : ''}.`),
       h('pre', { class: 'mono vis-prompt' }, p.prompt));
   };
-  genBtn.addEventListener('click', async () => {
+  async function gen() {
     if (!aiReady()) { toast('AI images switch on once the Evidara AI service is connected. The design cover and official figures are ready now.'); return; }
-    genBtn.disabled = true; const old = genBtn.lastChild.textContent; genBtn.lastChild.textContent = ' Generating…';
-    try { const p = buildPrompt(a, ctx.full, variant++); const it = await generateAI(key, p.prompt); left.textContent = it.left != null ? `${it.left} left today` : ''; await collect(); drawThumbs(); show(0); drawHow(); }
+    genBtn.disabled = true; switchBtn.disabled = true; const old = genBtn.lastChild.textContent; genBtn.lastChild.textContent = ' Generating…';
+    try { const p = buildPrompt(a, ctx.full, variant++); const it = await generateAI(key, p.prompt, { look: p.look.name, palette: p.palette }); left.textContent = it.left != null ? `${it.left} left today` : ''; await collect(); drawThumbs(); show(0); drawHow(); }
     catch (e) { toast(e.message); }
-    genBtn.disabled = false; genBtn.lastChild.textContent = old;
-  });
+    genBtn.disabled = false; switchBtn.disabled = false; genBtn.lastChild.textContent = old;
+  }
+  genBtn.addEventListener('click', gen);
+  // Switch design: advance to a different look/palette, then generate it straight away.
+  switchBtn.addEventListener('click', () => { variant++; gen(); });
   const box = h('div', { class: 'card visuals' },
-    h('div', { class: 'rhead' }, h('h3', {}, 'Visuals'), h('div', { class: 'row' }, genBtn, left)),
+    h('div', { class: 'rhead' }, h('h3', {}, 'Visuals'), h('div', { class: 'row' }, genBtn, aiReady() ? switchBtn : null, left)),
     aiReady() ? null : h('p', { class: 'note' }, 'AI illustrations are not connected yet. The Evidara design cover and the paper\'s own figures are shown.'),
     stage, label, thumbs, how);
   (async () => { await collect(); drawThumbs(); show(0); drawHow(); })();
@@ -419,16 +424,28 @@ async function talk(box, ctx) {
       intro: ctx.full ? 'Ask the paper anything. It answers on behalf of its authors from the whole paper you can read in "Read paper" (methods, results, discussion and tables), and says so when something is not reported.'
         : 'Ask the paper anything. It answers on behalf of its authors from the abstract (the full text is not available for this record).',
       starters: ['What did you find, in plain words?', 'Walk me through your methods and participants.', 'What do the main numbers and tables show?', 'What are your limitations and risks of bias?', 'How should a clinician or coach apply this?', 'What should researchers study next?'] });
-    ctx.readNext = h('div', { class: 'card readnext' }, h('h3', {}, 'Read next'), h('div', { class: 'meta' }, 'Finding related studies…'));
+  }
+  box.append(ctx.talkEl);
+}
+
+// ---------- Read next (Discuss this study + related studies), same as the #article page ----------
+function readnext(box, ctx) {
+  const { a } = ctx;
+  if (!ctx.readNextTab) {
+    const discussCard = aiDiscussCard(a, () => ctx.full);
+    const list = h('div', { class: 'card readnext' }, h('h3', {}, 'Read next'), h('div', { class: 'meta' }, 'Finding related studies…'));
+    const none = msg => list.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, msg));
     if (a.doi) relatedPapers(a.doi).then(rs => {
-      if (!rs?.length) { ctx.readNext.remove(); return; }
-      ctx.readNext.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Related studies to keep building your understanding.'),
+      if (!rs?.length) { none('No related studies found for this paper yet.'); return; }
+      list.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Related studies to keep building your understanding. Each opens here in Evidara.'),
         h('ol', { class: 'readlist' }, ...rs.slice(0, 8).map(w => { const key = w.pmcid || (w.pmid ? 'MED:' + w.pmid : null);
           const href = key ? `#paper/${encodeURIComponent(key)}` : (w.doi ? `#article/${encodeURIComponent('doi:' + w.doi.toLowerCase())}` : '#');
-          return h('li', {}, h('a', { href }, w.title), h('span', { class: 'meta' }, ` · ${w.year || ''}`)); })));
-    }).catch(() => ctx.readNext.remove()); else ctx.readNext.remove();
+          return h('li', {}, h('a', { href }, w.title), h('span', { class: 'meta' }, ` · ${[w.venue, w.year].filter(Boolean).join(' ')}`)); })));
+    }).catch(() => none('Could not load related studies right now.'));
+    else none('Related studies need a DOI, which this record does not have.');
+    ctx.readNextTab = h('div', {}, discussCard, list);
   }
-  box.append(ctx.talkEl, ctx.readNext);
+  box.append(ctx.readNextTab);
 }
 
 // ---------- Figures ----------

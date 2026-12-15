@@ -41,17 +41,55 @@ export function styleFor(a) {
   return { design: d, name: 'Concept', art: 'modern premium conceptual 3D illustration, soft glass materials', motif: 'bloom' };
 }
 
-const PALETTE = { bloom: 'deep teal, plum, coral and orchid', ink: 'warm cream, ink black and brick red', pulse: 'near-black with neon mint and violet', saffron: 'saffron, maroon and deep teal', clinic: 'white, teal and navy' };
+// Distinct visual treatments (rendering techniques). The study's design type no longer dictates the look — instead
+// a treatment, palette, composition and lighting are chosen per study (seeded from its id) and rotated on every
+// generation, so no two studies share a look and "Switch design" gives a genuinely different image each press.
+const LOOKS = [
+  { name: 'Layered paper-cut', art: 'layered paper-cut concept illustration with deep stacked cardstock layers and soft drop shadows' },
+  { name: 'Frosted-glass 3D', art: 'premium 3D render in soft frosted glass and translucent resin, subsurface scattering, clean studio product lighting' },
+  { name: 'Risograph print', art: 'two-colour risograph print with visible grain, halftone dots and slight mis-registration, retro poster feel' },
+  { name: 'Isometric low-poly', art: 'clean isometric low-poly 3D scene, faceted geometric forms, matte toy-like materials' },
+  { name: 'Ink & watercolour', art: 'loose watercolour and ink-wash illustration, bleeding pigments, textured cotton paper, hand-painted' },
+  { name: 'Line engraving', art: 'fine antique line-engraving and etching, dense cross-hatching, old scientific-plate aesthetic, one spot colour' },
+  { name: 'Bauhaus collage', art: 'bold Bauhaus geometric collage, primary shapes, hard edges, constructivist poster composition' },
+  { name: 'Bioluminescent macro', art: 'dark macro photograph of glowing bioluminescent organic structures, shallow depth of field, dramatic rim light' },
+  { name: 'Clay diorama', art: 'handmade claymation diorama, soft plasticine forms, tilt-shift miniature, warm set lighting' },
+  { name: 'Stained glass', art: 'luminous stained-glass panel, lead-lined coloured segments, backlit cathedral glow' },
+  { name: 'Blueprint schematic', art: 'elegant blueprint schematic on deep indigo, fine white technical linework, exploded-diagram feel' },
+  { name: 'Gouache poster', art: 'mid-century gouache science poster, flat matte shapes, textured brushwork, limited palette' },
+  { name: 'Duotone screenprint', art: 'high-contrast duotone screenprint, bold silhouettes, grainy ink texture, gig-poster energy' },
+  { name: 'Origami forms', art: 'folded origami paper sculpture, crisp creases and facets, soft gradient studio backdrop' },
+  { name: 'Liquid metal', art: 'flowing liquid chrome and iridescent metal forms, reflective and sleek, futuristic 3D render' },
+  { name: 'Embroidered textile', art: 'embroidered felt and stitched textile artwork, tactile threads, craft-paper background' },
+  { name: 'Neon synthwave', art: 'retro synthwave scene with neon grid, glowing outlines and a hazy gradient sky' },
+  { name: 'Botanical plate', art: 'vintage botanical / zoological study plate, precise naturalist painting on aged paper' },
+];
+const PALETTES = [
+  'emerald green, gold and charcoal', 'crimson, slate grey and bone white', 'amber, teal and deep navy',
+  'coral, cream and burnt sienna', 'violet, lime and ink black', 'cobalt blue, warm orange and sand',
+  'forest green, rust and oat', 'magenta and cyan duotone on off-white', 'mustard, aubergine and sage',
+  'terracotta, dusty pink and olive', 'ultramarine, pale gold and graphite', 'teal, blush and midnight blue',
+  'ochre, moss and deep brown', 'electric purple, mint and dark teal', 'oxblood, ivory and brass',
+  'steel blue, apricot and cool grey', 'deep teal, plum and orchid', 'sepia and warm monochrome with one red accent',
+];
+const COMPS = ['centred hero composition with generous negative space', 'wide cinematic composition, subject on the right third', 'close-up macro composition with strong depth of field', 'top-down flat-lay composition with symmetrical balance', 'diagonal dynamic composition flowing corner to corner', 'soft-vignette framing with a spotlit subject'];
+const LIGHTS = ['soft diffused studio light', 'dramatic low-key rim lighting', 'bright airy high-key light', 'warm golden directional light', 'cool moonlit backlight', 'even gallery lighting'];
+// Stable per-study seed from the record id (falls back to doi/title).
+function lookSeed(a) { const s = String(a.id || a.doi || a.title || 'x'); let x = 2166136261; for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; }
+// Each dimension advances with variant by a stride co-prime with its length, so switching never lands on the same combo twice in a row and each study starts from its own unique point.
 export function buildPrompt(a, full, variant = 0) {
   const st = styleFor(a);
   const topic = topicOf(a);
   const concepts = conceptsOf(a, full);
-  const comps = ['centred hero composition with generous negative space', 'wide cinematic composition, subject on the right third', 'close-up macro composition with strong depth of field', 'top-down composition with symmetrical balance'];
-  const pal = PALETTE[document.documentElement.dataset.theme] || PALETTE.bloom;
-  const prompt = `${st.art}. Subject: ${topic}.${concepts.length ? ` Key concepts: ${concepts.join(', ')}.` : ''} ${comps[variant % comps.length]}. Colour palette: ${pal}. ` +
-    'Award-winning scientific editorial artwork, highly detailed, soft studio lighting, subtle glow, ultra sharp, magazine cover quality. ' +
-    'Strictly no text, no letters, no numbers, no charts with values, no logos, no watermarks, no real people, no faces, no patients, no blood or gore.';
-  return { prompt: prompt.slice(0, 2000), style: st, topic, concepts };
+  const seed = lookSeed(a);
+  const look = LOOKS[(seed + variant) % LOOKS.length];
+  const palette = PALETTES[(seed * 7 + variant * 3) % PALETTES.length];
+  const comp = COMPS[(seed * 3 + variant * 5) % COMPS.length];
+  const light = LIGHTS[(seed * 5 + variant * 2) % LIGHTS.length];
+  const prompt = `${look.art}. Subject: an abstract, respectful interpretation of ${topic}.${concepts.length ? ` Key concepts: ${concepts.join(', ')}.` : ''} ${comp}. ${light}. Colour palette: ${palette}. ` +
+    'Award-winning scientific editorial artwork, highly detailed, ultra sharp, magazine-cover quality, rich full-frame composition. ' +
+    'Strictly no text, no letters, no numbers, no charts, no graphs, no data plots, no logos, no watermarks, no real people, no faces, no patients, no blood or gore.';
+  return { prompt: prompt.slice(0, 2000), style: st, look, palette, comp, light, topic, concepts };
 }
 
 // ---------- deterministic design covers (canvas) ----------
@@ -198,7 +236,7 @@ export function coverDataUrl(a, opts) { try { return designCover(a, opts).toData
 // ---------- AI illustrations through the Evidara AI Worker ----------
 export const aiReady = () => online() || !!CONFIG.aiWorkerUrl;
 function clientId() { let id = store.get('clientId', null); if (!id) { id = crypto.getRandomValues(new Uint32Array(4)).join('-'); store.set('clientId', id); } return id; }
-export async function generateAI(key, prompt) {
+export async function generateAI(key, prompt, meta = {}) {
   if (!aiReady()) throw new Error('AI image generation is not connected yet (the site owner needs to deploy the Evidara API)');
   let j;
   if (online()) j = await api('/image', { method: 'POST', body: { prompt, key }, headers: { 'X-Evidara-Client': clientId() } });
@@ -207,7 +245,7 @@ export async function generateAI(key, prompt) {
   j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `AI service error ${r.status}`);
   }
-  const item = { src: `data:${j.mime || 'image/jpeg'};base64,${j.image}`, prompt, model: j.model || 'FLUX.1 schnell', at: Date.now(), left: j.left };
+  const item = { src: `data:${j.mime || 'image/jpeg'};base64,${j.image}`, prompt, model: j.model || 'FLUX.1 schnell', look: meta.look || '', palette: meta.palette || '', at: Date.now(), left: j.left };
   const list = (await idb.get('aiimg:' + key)) || [];
   list.unshift(item); await idb.set('aiimg:' + key, list.slice(0, 8));
   return item;

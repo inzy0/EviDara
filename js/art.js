@@ -14,6 +14,7 @@ import { toggleLike, likes, saveToLibrary, share, refreshLikeCounts } from './fe
 import { openSpotlight } from './spotlight.js';
 import { pdfUrl } from './figures.js';
 import * as V from './visuals.js';
+import { discussCard as aiDiscussCard } from './aidiscuss.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const MEM = new Map();
@@ -364,9 +365,7 @@ export async function articlePage([id]) {
   const overviewHead = h('div', {},
     h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
     h('p', { class: 'meta' }, 'Easy: key details, the abstract and the main finding. Intermediate: everything you need to read the study (why, who, how, results, conclusion, limitations, strength). Advanced: every result, what is new, comparisons with other studies, explanations, strengths, limitations, implications and future research, from the full paper when Europe PMC has it. Every line is quoted from the source; no AI writes the content.'));
-  const discussCard = h('div', { class: 'card' }, h('h3', {}, 'Discuss this study'),
-    h('p', { class: 'meta' }, 'Two hosts discuss this study and the studies around it — open-source AI, every line checked against the paper’s own text, played with natural voices.'),
-    (() => { const b = h('button', { class: 'btn', type: 'button', onclick: () => aiDiscussion(b) }, '🎧 Start an AI discussion'); return b; })());
+  const discussCard = aiDiscussCard(concA, () => FT);
   const tabsEl = h('div', { class: 'seg wide', role: 'tablist' }, ...TABS.map(([id, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: id }, class: id === tab ? 'on' : '', onclick: () => showTab(id) }, l)));
   function showTab(t) {
     tab = t; tabsEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
