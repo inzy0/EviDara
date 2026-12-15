@@ -10,7 +10,7 @@ import { idb } from './idb.js';
 import { completed, finishReadingCard } from './learning.js';
 import { richPara } from './readerfmt.js';
 import { tableBlock, figureBlock } from './visuals.js';
-import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
+import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers, readFigureRef } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
 import { conclusionReel } from './reels.js';
@@ -218,7 +218,8 @@ function visualsCard(ctx) {
       h('span', { class: 'row' },
         it.kind !== 'figure' ? h('a', { class: 'btn small ghost', href: it.src, download: `evidara-${it.kind}-${(a.authors[0]?.last || 'paper').replace(/\W/g, '')}${a.year}.jpg` }, 'Download') : null,
         it.kind !== 'figure' ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { coverChoice.set(key, it.kind === 'ai' ? { ai: it.idx } : 'design'); toast('Set as this paper\'s cover in feeds and reels'); } }, 'Use as cover') : null,
-        it.kind === 'ai' ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { await removeAI(key, it.idx); await collect(); drawThumbs(); show(0); } }, 'Remove') : null));
+        it.kind === 'ai' ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { await removeAI(key, it.idx); await collect(); drawThumbs(); show(0); } }, 'Remove') : null,
+        it.kind === 'figure' && aiReady() ? (() => { const fb = h('button', { class: 'btn small', type: 'button', title: 'Generate an original illustration inspired by this figure (photos/micrographs only, never charts or patient photos)', onclick: () => illustrateFromFigure(it.fig, fb) }, '✨ Illustrate from this figure'); return fb; })() : null));
     thumbs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === cur));
   }
   function drawThumbs() {
@@ -237,6 +238,28 @@ function visualsCard(ctx) {
     try { const p = buildPrompt(a, ctx.full, variant++); const it = await generateAI(key, p.prompt, { look: p.look.name, palette: p.palette }); left.textContent = it.left != null ? `${it.left} left today` : ''; await collect(); drawThumbs(); show(0); drawHow(); }
     catch (e) { toast(e.message); }
     genBtn.disabled = false; switchBtn.disabled = false; genBtn.lastChild.textContent = old;
+  }
+  // Make an illustration inspired by one of the paper's OWN figures. The figure is read by the vision model (photo vs
+  // chart, and whether it shows a person); only a non-identifiable photo/micrograph/scan is used, and only its
+  // de-identified subject + style feed a fresh generation — the figure's pixels are never reused.
+  async function illustrateFromFigure(fig, btn) {
+    if (!aiReady()) { toast('AI illustrations switch on once the Evidara AI service is connected.'); return; }
+    const cands = figCandidates(a.pmcid, fig.href);
+    if (!cands.length) { toast('This figure image is not available to read.'); return; }
+    btn.disabled = true; const old = btn.textContent; btn.textContent = 'Reading the figure…';
+    try {
+      const ref = await readFigureRef(cands);
+      if (ref.person) { toast('That figure shows a person or patient, so Evidara won’t use it as a reference. Pick a non-identifiable scientific image — a micrograph, culture, gel or scan.'); return; }
+      if (ref.kind !== 'photo') { toast(`That looks like a ${ref.kind === 'diagram' ? 'diagram' : 'chart or graph'} — pick a photo, micrograph or scan to base an illustration on.`); return; }
+      if (!ref.subject) { toast('Could not read a usable subject from that figure. Try another figure.'); return; }
+      btn.textContent = 'Illustrating…';
+      const p = buildPrompt(a, ctx.full, variant++, { subject: ref.subject, style: ref.style });
+      const it = await generateAI(key, p.prompt, { look: 'inspired by ' + (fig.label || 'a figure'), palette: p.palette });
+      left.textContent = it.left != null ? `${it.left} left today` : '';
+      await collect(); drawThumbs(); show(0); drawHow();
+      toast(`Made an illustration inspired by ${fig.label || 'the figure'} (not the figure itself).`);
+    } catch (e) { toast(e.message); }
+    btn.disabled = false; btn.textContent = old;
   }
   genBtn.addEventListener('click', gen);
   // Switch design: advance to a different look/palette, then generate it straight away.

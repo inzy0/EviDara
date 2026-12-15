@@ -77,7 +77,7 @@ const LIGHTS = ['soft diffused studio light', 'dramatic low-key rim lighting', '
 // Stable per-study seed from the record id (falls back to doi/title).
 function lookSeed(a) { const s = String(a.id || a.doi || a.title || 'x'); let x = 2166136261; for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; }
 // Each dimension advances with variant by a stride co-prime with its length, so switching never lands on the same combo twice in a row and each study starts from its own unique point.
-export function buildPrompt(a, full, variant = 0) {
+export function buildPrompt(a, full, variant = 0, ref = null) {
   const st = styleFor(a);
   const topic = topicOf(a);
   const concepts = conceptsOf(a, full);
@@ -86,10 +86,50 @@ export function buildPrompt(a, full, variant = 0) {
   const palette = PALETTES[(seed * 7 + variant * 3) % PALETTES.length];
   const comp = COMPS[(seed * 3 + variant * 5) % COMPS.length];
   const light = LIGHTS[(seed * 5 + variant * 2) % LIGHTS.length];
-  const prompt = `${look.art}. Subject: an abstract, respectful interpretation of ${topic}.${concepts.length ? ` Key concepts: ${concepts.join(', ')}.` : ''} ${comp}. ${light}. Colour palette: ${palette}. ` +
+  // When a figure reference is given, the illustration is grounded in the figure's own (de-identified) subject and
+  // echoes its look — but it is still an original generation in the study's unique treatment, never the figure's pixels.
+  const subject = ref?.subject ? ref.subject : `an abstract, respectful interpretation of ${topic}`;
+  const refEcho = ref?.style ? ` Echo the look of the source figure: ${ref.style}.` : '';
+  const prompt = `${look.art}. Subject: ${subject}.${concepts.length ? ` Key concepts: ${concepts.join(', ')}.` : ''}${refEcho} ${comp}. ${light}. Colour palette: ${palette}. ` +
     'Award-winning scientific editorial artwork, highly detailed, ultra sharp, magazine-cover quality, rich full-frame composition. ' +
     'Strictly no text, no letters, no numbers, no charts, no graphs, no data plots, no logos, no watermarks, no real people, no faces, no patients, no blood or gore.';
-  return { prompt: prompt.slice(0, 2000), style: st, look, palette, comp, light, topic, concepts };
+  return { prompt: prompt.slice(0, 2000), style: st, look, palette, comp, light, topic, concepts, ref: !!ref };
+}
+
+// ---------- reference figures: read one of the paper's OWN figures (photo/micrograph, never a chart) to inspire an
+// illustration. The figure pixels are fetched through the worker's figproxy (the PMC OA archive has no CORS), shrunk,
+// and sent to the vision route, which returns a de-identified {kind, person, subject, style}. The pixels are NOT reused
+// in any generated image. ----------
+async function figureToDataUrl(cands) {
+  if (!online() || !cands || !cands.length) return null;
+  const base = CONFIG.apiUrl.replace(/\/$/, '');
+  for (const u of cands) {
+    try {
+      const r = await fetch(base + '/figproxy?src=' + encodeURIComponent(u), { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      if (!blob || blob.size < 200 || !/^image\//.test(blob.type)) continue;
+      const bmp = await createImageBitmap(blob);
+      const k = Math.min(1, 768 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(8, Math.round(bmp.width * k)); c.height = Math.max(8, Math.round(bmp.height * k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      try { bmp.close(); } catch { /* ignore */ }
+      return c.toDataURL('image/jpeg', 0.82);
+    } catch { /* try next candidate */ }
+  }
+  return null;
+}
+// Returns { kind: 'photo'|'chart'|'diagram', person: bool, subject, style } or throws.
+export async function readFigureRef(cands) {
+  if (!aiReady()) throw new Error('AI is not connected yet');
+  const image = await figureToDataUrl(cands);
+  if (!image) throw new Error('This figure image could not be loaded');
+  if (online()) return api('/ai/figref', { method: 'POST', body: { image }, headers: { 'X-Evidara-Client': clientId() } });
+  const r = await fetch(CONFIG.aiWorkerUrl.replace(/\/$/, '') + '/ai/figref', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Evidara-Client': clientId() }, body: JSON.stringify({ image }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `AI service error ${r.status}`);
+  return j;
 }
 
 // ---------- deterministic design covers (canvas) ----------

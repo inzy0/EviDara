@@ -1892,6 +1892,33 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'Could not read the reference right now. Try again.'); }
   }
 
+  // Screen a paper FIGURE to decide if it can inspire an abstract illustration. Returns a de-identified JSON only:
+  // the kind (photo vs chart vs diagram), whether it shows a person/patient (so the client can refuse it), and a
+  // SUBJECT + STYLE phrase with no people, identities, text or numbers. The figure's own pixels are never reused in a
+  // generated image — the client feeds this text to the normal text-to-image route — so no patient imagery is
+  // reproduced and no copyrighted figure is transformed. Mistral Small 3.1 (vision) on the free Workers AI allowance.
+  if (p === '/ai/figref' && M === 'POST') {
+    if (!env.AI) fail(503, 'Reference reading is not switched on yet.');
+    const b = await body(1600000);
+    const img = String(b.image || '');
+    if (!/^data:image\/(jpeg|png|webp);base64,/.test(img) || img.length > 1500000) fail(400, 'Send one JPEG, PNG or WebP image under about 1 MB');
+    const day = now().slice(0, 10);
+    const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
+    if (!u?.admin && await bump(env.DB, day, 'ref:' + who, Number(u ? 30 : 6)) === null) fail(429, 'Daily limit for reading reference images reached.');
+    try {
+      const out = await env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content: [
+        { type: 'text', text: 'You are screening ONE figure from a scientific paper to decide whether it can inspire an abstract illustration. Reply with ONLY a compact JSON object, no prose, with exactly these keys: "kind" (one of "photo","chart","diagram" — "photo" = photograph, micrograph, microscopy, histology, gel or blot, culture plate, specimen, or a medical scan such as CT/MRI/X-ray; "chart" = any graph or plot: bar, line, scatter, pie, forest, survival/Kaplan-Meier, box, ROC, spectra; "diagram" = schematic, flowchart, pathway or drawing), "person" (true if the image shows a recognisable face, a person, or an identifiable patient or body part; else false), "subject" (under 20 words describing only the scientific content, with NO people, NO identities, NO text, NO numbers), "style" (under 20 words of visual style: medium, colour palette, lighting, texture). Example: {"kind":"photo","person":false,"subject":"branching filamentous fungal hyphae on an agar culture plate","style":"macro microscopy, warm amber tones, soft shallow focus"}' },
+        { type: 'image_url', image_url: { url: img } }] }], max_tokens: 220 });
+      const txt = String(out?.response || out?.choices?.[0]?.message?.content || '').trim();
+      const m = txt.match(/\{[\s\S]*\}/); if (!m) throw new Error('no json');
+      let j; try { j = JSON.parse(m[0]); } catch { throw new Error('bad json'); }
+      const kind = ['photo', 'chart', 'diagram'].includes(j.kind) ? j.kind : 'chart';
+      const person = j.person === true || j.person === 'true';
+      const clean = s => String(s || '').replace(/[<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      return { kind, person, subject: clean(j.subject), style: clean(j.style), model: AI_PUBLIC };
+    } catch (e) { if (ALLOWANCE(e)) allowanceFail(); fail(502, 'Could not read the reference right now. Try again.'); }
+  }
+
   // Narration voice: Deepgram Aura-2 on Workers AI (MeloTTS was retired by Cloudflare on 2026-11-20), counted against the
   // free daily Workers AI allowance. Returns an MP3 the creator can keep and that the Studio mixes into the video.
   if (p === '/tts' && M === 'POST') {
