@@ -1322,8 +1322,24 @@ mark.hl, .hl-para { background: color-mix(in srgb, var(--hlc, #fde047) 48%, tran
 /* Underline / strikethrough mark styles (no fill) */
 mark.hl.ul { background: transparent; box-shadow: inset 0 -2px 0 var(--hlc, #8cc8ff); border-radius: 0; }
 mark.hl.st { background: transparent; text-decoration: line-through; text-decoration-color: var(--hlc, #ff9fb0); text-decoration-thickness: 2px; }
+mark.hl.q { background: color-mix(in srgb, var(--hlc, #ffb780) 40%, transparent); box-shadow: inset 0 -2px 0 #e8863a; }
+mark.hl.q::after { content: '?'; font-size: .7em; font-weight: 800; color: #b5611a; vertical-align: super; margin-left: 1px; }
+mark.hl.imp { background: color-mix(in srgb, var(--hlc, #8fe6a6) 40%, transparent); box-shadow: inset 0 -2px 0 #3fb869; }
+mark.hl.imp::after { content: '!'; font-size: .7em; font-weight: 800; color: #2d9152; vertical-align: super; margin-left: 1px; }
 .hl-para.ul { box-shadow: -4px 0 0 var(--hlc, #8cc8ff); background: transparent; }
 .hl-para.st { box-shadow: -4px 0 0 var(--hlc, #ff9fb0); background: transparent; text-decoration: line-through; text-decoration-color: var(--hlc, #ff9fb0); }
+.hl-para.q { box-shadow: -4px 0 0 #e8863a; } .hl-para.imp { box-shadow: -4px 0 0 #3fb869; }
+/* Per-section comment boxes (your understanding of a whole section) */
+.secnote-zone { margin: 14px 0 6px; display: grid; gap: 10px; }
+.secnote-add { align-self: start; border: 1px dashed var(--line); background: var(--surface-2); color: var(--muted); padding: 8px 12px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 13px; transition: border-color .15s, color .15s; }
+.secnote-add:hover { border-color: var(--accent); color: var(--text); }
+.secnote { border: 1px solid var(--line); border-left: 4px solid var(--hlc, var(--accent)); background: var(--surface-2); border-radius: 0 12px 12px 0; padding: 10px 12px; display: grid; gap: 6px; }
+.secnote.q { border-left-color: #e8863a; } .secnote.imp { border-left-color: #3fb869; }
+.secnote-head { display: flex; align-items: center; gap: 6px; }
+.secnote-head .spacer { flex: 1; } .secnote-glyph { font-size: 15px; }
+.secnote-text { margin: 0; line-height: 1.55; white-space: pre-wrap; }
+.secnote-links { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.secnote-tools { gap: 10px; flex-wrap: wrap; }
 mark.hl.flash, .hl-para.flash { outline: 2px solid var(--accent); }
 .notestyles { margin: 2px 0 6px; }
 .notehover { position: absolute; z-index: 95; max-width: 300px; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(0,0,0,.3); font-size: 13px; pointer-events: none; }

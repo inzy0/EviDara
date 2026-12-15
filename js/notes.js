@@ -10,8 +10,10 @@ const K = 'evd:notes';
 export const COLORS = [['y', '#ffd868', 'Yellow'], ['g', '#8fe6a6', 'Green'], ['b', '#8cc8ff', 'Blue'], ['p', '#d6a8ff', 'Purple'], ['r', '#ff9fb0', 'Pink'], ['o', '#ffb780', 'Orange']];
 const colorSwatch = id => (COLORS.find(c => c[0] === id) || COLORS[0])[1];
 const colorLabel = id => (COLORS.find(c => c[0] === id) || COLORS[0])[2];
-// Mark styles. [id, glyph, label, markClass]. 'highlight' fills, 'underline' underlines, 'strike' strikes through.
-export const STYLES = [['highlight', '🖍', 'Highlight', ''], ['underline', '＿', 'Underline', 'ul'], ['strike', '🚫', 'Strikethrough', 'st']];
+// Mark styles. [id, glyph, label, markClass]. highlight fills, underline underlines, strike strikes through,
+// question flags a doubt (?), important flags a key point (!).
+export const STYLES = [['highlight', '🖍', 'Highlight', ''], ['underline', '＿', 'Underline', 'ul'], ['strike', '🚫', 'Strikethrough', 'st'], ['question', '❓', 'Question / doubt', 'q'], ['important', '❗', 'Important', 'imp']];
+const STYLE_CLASSES = ['ul', 'st', 'q', 'imp'];
 const styleClass = s => (STYLES.find(x => x[0] === s) || STYLES[0])[3];
 const styleLabel = s => (STYLES.find(x => x[0] === s) || STYLES[0])[2];
 let defColor = (() => { try { return localStorage.getItem('evd:notecolor') || 'y'; } catch { return 'y'; } })();
@@ -76,7 +78,7 @@ export const exportNotes = (list, name = 'evidara-notes') => download(`${name}.m
 function markText(root, quote, id, color, style = 'highlight') {
   const q = String(quote).replace(/\s+/g, ' ').trim(); if (q.length < 3) return false;
   const sc = styleClass(style);
-  const paint = el => { el.dataset.note = id; el.style.setProperty('--hlc', colorSwatch(color)); el.classList.toggle('ul', style === 'underline'); el.classList.toggle('st', style === 'strike'); };
+  const paint = el => { el.dataset.note = id; el.style.setProperty('--hlc', colorSwatch(color)); el.classList.remove(...STYLE_CLASSES); if (sc) el.classList.add(sc); };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
@@ -91,8 +93,8 @@ function markText(root, quote, id, color, style = 'highlight') {
   return false;
 }
 function recolor(doc, id, color) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => el.style.setProperty('--hlc', colorSwatch(color))); }
-function restyle(doc, id, style) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { el.classList.toggle('ul', style === 'underline'); el.classList.toggle('st', style === 'strike'); }); }
-function unmark(doc, id) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else { el.classList.remove('hl-para', 'ul', 'st'); delete el.dataset.note; el.style.removeProperty('--hlc'); } }); }
+function restyle(doc, id, style) { const sc = styleClass(style); doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { el.classList.remove(...STYLE_CLASSES); if (sc) el.classList.add(sc); }); }
+function unmark(doc, id) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else { el.classList.remove('hl-para', ...STYLE_CLASSES); delete el.dataset.note; el.style.removeProperty('--hlc'); } }); }
 
 // ---------- floating colour picker (shared) ----------
 function colorRow(current, onPick) {
@@ -109,11 +111,11 @@ function styleRow(current, onPick) {
 
 // ---------- the Evidara note composer (replaces the browser prompt) ----------
 // Returns a promise of { text, color } or null if cancelled. Anchored near a rect when given.
-function composer({ rect, color = defColor, style = 'highlight', value = '', title = 'Add a note', confirm = 'Save note', withStyle = true } = {}) {
+function composer({ rect, color = defColor, style = 'highlight', value = '', title = 'Add a note', confirm = 'Save note', withStyle = true, placeholder = 'Write your note — your words, kept on this device…' } = {}) {
   return new Promise(resolve => {
     let picked = color, pickedStyle = style, done = false;
     const finish = v => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); document.removeEventListener('mousedown', onDown, true); box.remove(); resolve(v); };
-    const ta = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Write your note — your words, kept on this device…' }); ta.value = value;
+    const ta = h('textarea', { rows: placeholder.length > 60 ? 4 : 3, maxlength: 4000, placeholder }); ta.value = value;
     const cRow = colorRow(picked, id => { picked = id; setDefColor(id); });
     const sRow = withStyle ? styleRow(pickedStyle, s => { pickedStyle = s; }) : null;
     const box = h('div', { class: 'card notecomposer', role: 'dialog', 'aria-label': title },
@@ -157,8 +159,50 @@ export function enableNotes(doc, ctx) {
   const tip = h('div', { class: 'hltip', hidden: true, role: 'toolbar', 'aria-label': 'Highlight' });
   document.body.append(tip);
   const sectionOf = node => { const el = node?.nodeType === 1 ? node : node?.parentElement; const sec = el?.closest('section, .artsec'); return sec?.querySelector('h2, h3')?.textContent || ''; };
-  const apply = () => { for (const n of notesFor(ctx.key)) if (!doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id, n.color, n.style); };
+  const apply = () => { for (const n of notesFor(ctx.key)) if (n.kind !== 'section' && !doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id, n.color, n.style); renderSectionZones(); };
   const flash = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
+
+  // ---- per-section comment boxes: your understanding / review / questions on a whole section ----
+  const sectionEls = () => Array.from(doc.querySelectorAll('section, .artsec')).filter(s => s.querySelector('h2, h3, h4') && !s.closest('.secnote-zone'));
+  const anchorOf = s => s.id || (s.querySelector('h2, h3, h4')?.textContent || '').trim();
+  const titleOf = s => (s.querySelector('h2, h3, h4')?.textContent || '').trim();
+  const sectionNotesFor = (anchor, title) => notesFor(ctx.key).filter(n => n.kind === 'section' && ((n.anchor && n.anchor === anchor) || (n.section && n.section === title)));
+  function renderSectionZones() {
+    doc.querySelectorAll('.secnote-zone').forEach(z => z.remove());
+    for (const s of sectionEls()) {
+      const anchor = anchorOf(s), title = titleOf(s);
+      const mine = sectionNotesFor(anchor, title);
+      const zone = h('div', { class: 'secnote-zone' },
+        ...mine.map(n => sectionCard(n)),
+        h('button', { class: 'secnote-add', type: 'button', onclick: () => addSectionNote(title, anchor) }, `＋ Your understanding of “${(title || 'this section').slice(0, 42)}”`));
+      s.append(zone);
+    }
+  }
+  function sectionCard(n) {
+    const sc = styleClass(n.style); const glyph = (STYLES.find(x => x[0] === n.style) || [])[1] || '';
+    const card = h('div', { class: 'secnote' + (sc ? ' ' + sc : ''), style: `--hlc:${colorSwatch(n.color)}`, 'data-note': n.id });
+    const links = (n.links || []).map(noteById).filter(Boolean);
+    card.replaceChildren(
+      h('div', { class: 'secnote-head' }, h('span', { class: 'secnote-glyph' }, glyph || '💬'),
+        h('b', {}, n.style && n.style !== 'highlight' ? styleLabel(n.style) : 'Understanding'),
+        h('span', { class: 'spacer' }), h('span', { class: 'meta' }, new Date(n.at).toLocaleDateString())),
+      ...(n.comments.length ? n.comments.map(c => h('p', { class: 'secnote-text' }, c.text)) : [h('p', { class: 'meta' }, 'No text yet.')]),
+      links.length ? h('div', { class: 'secnote-links' }, h('span', { class: 'meta' }, '↔ '), ...links.map(l => l.key === ctx.key
+        ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { const el = doc.querySelector(`[data-note="${l.id}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } }, `“${(l.quote || l.comments?.[0]?.text || 'note').slice(0, 36)}”`)
+        : h('a', { class: 'linkbtn', href: l.href || `#paper/${encodeURIComponent(l.key)}/read` }, `“${(l.quote || 'note').slice(0, 36)}” ↗`))) : null,
+      h('div', { class: 'row secnote-tools' },
+        h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const r = await composer({ title: 'Add to your understanding', confirm: 'Add', color: n.color, style: n.style }); if (r && r.text) { addComment(n.id, r.text); if (r.color !== n.color) setColor(n.id, r.color); if (r.style !== n.style) setStyle(n.id, r.style); renderSectionZones(); drawPanel(); } } }, '＋ Add'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const other = await linkPicker(n.id); if (other) { linkNotes(n.id, other); renderSectionZones(); drawPanel(); toast('Linked'); } } }, '↔ Link'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => { const cur = noteById(n.id); const order = STYLES.map(x => x[0]); const next = order[(order.indexOf(cur.style) + 1) % order.length]; setStyle(n.id, next); renderSectionZones(); toast(styleLabel(next)); } }, '⇄ Mark'),
+        h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); renderSectionZones(); drawPanel(); } }, 'Delete')));
+    return card;
+  }
+  async function addSectionNote(title, anchor) {
+    const r = await composer({ title: `Your understanding of “${(title || 'this section').slice(0, 42)}”`, confirm: 'Save', placeholder: 'Your understanding, review, reasoning and justification — questions and doubts too. Your words, kept on this device.' });
+    if (!r || !r.text) return;
+    addNote({ key: ctx.key, title: ctx.title, journal: ctx.journal, year: ctx.year, doi: ctx.doi, href: ctx.href || '', kind: 'section', section: title, anchor, quote: '', color: r.color, style: r.style || 'highlight', comments: [{ id: uid(), text: r.text, at: Date.now() }] });
+    renderSectionZones(); drawPanel(); toast('Added to this section');
+  }
 
   // Lightweight hover message: show a highlight's first comment when the reader hovers the mark.
   const hover = h('div', { class: 'notehover', hidden: true }); document.body.append(hover);
@@ -187,7 +231,7 @@ export function enableNotes(doc, ctx) {
         h('div', { class: 'notebub-head' }, colorRow(cur.color, c => { setColor(id, c); recolor(doc, id, c); }),
           h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: closeBubble }, icon('close', 16))),
         styleRow(cur.style || 'highlight', s => { setStyle(id, s); restyle(doc, id, s); }),
-        h('blockquote', { class: 'quote' }, `“${cur.quote}”`),
+        cur.quote ? h('blockquote', { class: 'quote' }, `“${cur.quote}”`) : (cur.section ? h('div', { class: 'meta' }, `💬 ${cur.section}`) : null),
         h('div', { class: 'notebub-comments' }, ...(cur.comments.length ? cur.comments.map(c =>
           h('div', { class: 'cmt' }, h('div', { class: 'cmt-text' }, c.text), h('div', { class: 'cmt-tools' },
             h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const r = await composer({ value: c.text, color: cur.color, title: 'Edit comment', confirm: 'Save', withStyle: false }); if (r) { updateComment(id, c.id, r.text); draw(); drawPanel(); } } }, 'Edit'),
@@ -215,14 +259,16 @@ export function enableNotes(doc, ctx) {
   const drawPanel = () => {
     const ns = notesFor(ctx.key);
     panel.replaceChildren(h('summary', {}, `Your highlights & notes (${ns.length})`),
-      h('p', { class: 'meta', style: 'margin:2px 0 6px' }, 'Select any text in the paper for the toolbar: 🖍 Highlight · ＿ Underline · 🚫 Strikethrough · ✎ Note. Click a mark to change its colour or style, add comments, or ↔ link it to related ideas (your topic tree). Hover a mark to see its note. Everything stays on this device.'),
+      h('p', { class: 'meta', style: 'margin:2px 0 6px' }, 'Select any text for the toolbar: 🖍 Highlight · ＿ Underline · 🚫 Strike · ❓ Question/doubt · ❗ Important · ✎ Note. At the end of every section, “＋ Your understanding” opens a box for your review, reasoning, questions and links. Click a mark to change colour/style, add comments or ↔ link ideas; hover to read it. Everything stays on this device.'),
       h('div', { class: 'row noteptools' },
         h('button', { class: 'btn ghost small eraserbtn' + (eraser ? ' on' : ''), type: 'button', 'aria-pressed': String(eraser), title: 'Eraser: click a highlight to rub it out', onclick: () => setEraser(!eraser) }, eraser ? '🧽 Eraser on — click a highlight' : '🧽 Eraser'),
         eraser ? h('span', { class: 'meta' }, 'Click any highlight to erase it. Turn off when done.') : null),
       ns.length ? h('ol', { class: 'notelist' }, ...ns.map(n => h('li', {},
         h('div', { class: 'row', style: 'align-items:flex-start;gap:8px' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
-          h('blockquote', { class: 'quote', style: 'flex:1', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, `“${n.quote}”`)),
-        n.section ? h('div', { class: 'meta' }, n.section) : null,
+          n.kind === 'section'
+            ? h('div', { class: 'quote', style: 'flex:1;cursor:pointer', onclick: () => { const t = n.anchor && doc.querySelector('#' + CSS.escape(n.anchor)); const el = t || [...doc.querySelectorAll('section')].find(s => s.querySelector('h2,h3,h4')?.textContent?.trim() === n.section); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, h('b', {}, `💬 ${n.section || 'Section'}: `), (n.comments[0]?.text || '').slice(0, 120))
+            : h('blockquote', { class: 'quote', style: 'flex:1', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, `“${n.quote}”`)),
+        (n.section && n.kind !== 'section') ? h('div', { class: 'meta' }, n.section) : null,
         n.comments.length ? h('ul', { class: 'cmtmini' }, ...n.comments.map(c => h('li', {}, c.text))) : null,
         n.links?.length ? h('div', { class: 'meta' }, `↔ ${n.links.length} link${n.links.length > 1 ? 's' : ''}`) : null,
         h('div', { class: 'row' },
@@ -271,6 +317,7 @@ export function enableNotes(doc, ctx) {
     try { doc.removeEventListener('mouseup', onUp); doc.removeEventListener('keyup', onUp); doc.removeEventListener('touchend', onUp); } catch {}
     try { document.removeEventListener('mousedown', onDocDown); } catch {}
     hideTip(); hideHover(); tip.remove(); hover.remove(); closeBubble();
+    doc.querySelectorAll('.secnote-zone').forEach(z => z.remove());
     for (const n of notesFor(ctx.key)) unmark(doc, n.id);
     try { mo.disconnect(); } catch {}
   };
