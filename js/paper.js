@@ -414,12 +414,13 @@ function read(box, ctx) {
   doc.append(h('p', { class: 'note' }, `Full text from Europe PMC under ${reuse(a).label}. Shown as written; nothing summarised or changed.`));
   box.append(h('div', { class: 'readwrap' }, toc, doc));
   import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: keyOf(a), title: a.title, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
-  import('./notes.js').then(N => doc.prepend(N.enableNotes(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi }))).catch(() => {});
+  import('./understanding.js').then(U => box.querySelector('.readwrap')?.before(U.readModeSwitch(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
   try {
     box.append(finishReadingCard({ key: keyOf(a), title: a.title, design: studyDesign(a), href: `#paper/${encodeURIComponent(keyOf(a))}/read`,
       getSentences: () => [...ctx.abs, ...(ctx.full?.sections || [])].flatMap(s => splitSentences(s.text)) }));
   } catch {}
 }
+
 
 // ---------- Talk to this study (whole paper when the full text is available) ----------
 function paperText(ctx) {

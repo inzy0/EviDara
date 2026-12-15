@@ -138,8 +138,8 @@ export async function articlePage([id]) {
   const S = sections(it.abstract), N = numbers(`${it.title}. ${it.abstract || ''}`), AP = appraisal(`${it.title}. ${it.abstract || ''}`), KF = keyFinding(it.abstract);
   const q = s => h('blockquote', { class: 'quote' }, `“${s}”`);
   const sec = (title, ...kids) => h('div', { class: 'artsec' }, h('h3', {}, title), ...kids.filter(Boolean));
-  let notesApi = null;
-  function draw() { drawInner(); body.prepend(abstractBlock(), fullBlock()); notesApi?.apply(); }
+  let readModes = null;
+  function draw() { drawInner(); body.prepend(abstractBlock(), fullBlock()); readModes?.repaint?.(); }
   // The abstract itself, always visible, exactly as the record gives it.
   const absFrom = meta.abstract_inverted_index && !recall(id)?.abstract ? 'OpenAlex' : ((it.dbs || [])[0] || 'the record');
   const abstractBlock = () => it.abstract
@@ -370,7 +370,7 @@ export async function articlePage([id]) {
   const tabsEl = h('div', { class: 'seg wide', role: 'tablist' }, ...TABS.map(([id, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: id }, class: id === tab ? 'on' : '', onclick: () => showTab(id) }, l)));
   function showTab(t) {
     tab = t; tabsEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    if (t === 'overview') tabBody.replaceChildren(overviewHead, notesApi || '', body);
+    if (t === 'overview') tabBody.replaceChildren(overviewHead, readModes || '', body);
     else if (t === 'talk') tabBody.replaceChildren(talk);
     else if (t === 'analysis') {
       if (!analysisEl) { analysisEl = h('div', {}, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
@@ -419,7 +419,7 @@ export async function articlePage([id]) {
 
   view.replaceChildren(h('div', { class: 'cols paper' }, h('div', { class: 'center wide' }, header, tabBody), rail));
   drawRail();
-  import('./notes.js').then(N => { notesApi = N.enableNotes(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); if (tab === 'overview') showTab('overview'); }).catch(() => {});
+  import('./understanding.js').then(U => { readModes = U.readModeSwitch(body, { key: it.id, title: it.title, journal: it.journal, year: it.year, doi: it.doi, href: location.hash.split('?')[0] }); if (tab === 'overview') showTab('overview'); }).catch(() => {});
   try {
     body.append(finishReadingCard({ key: it.id, title: it.title, design: it.design, href: location.hash.split('?')[0],
       getSentences: () => splitSentences([it.abstract, ...(((typeof FT !== 'undefined' && FT) ? FT.sections : []) || []).map(x => x.text)].filter(Boolean).join(' ')) }));

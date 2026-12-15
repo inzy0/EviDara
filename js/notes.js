@@ -231,12 +231,22 @@ export function enableNotes(doc, ctx) {
     tip.style.top = `${Math.max(8, r.top + window.scrollY - 46)}px`;
     tip.style.left = `${Math.min(window.innerWidth - 220, Math.max(8, r.left + window.scrollX + r.width / 2 - 100))}px`;
   }, 0);
+  const onDocDown = e => { if (!tip.contains(e.target)) hideTip(); };
   doc.addEventListener('mouseup', onUp); doc.addEventListener('keyup', onUp); doc.addEventListener('touchend', onUp);
-  document.addEventListener('mousedown', e => { if (!tip.contains(e.target)) hideTip(); });
+  document.addEventListener('mousedown', onDocDown);
   const mo = new MutationObserver(() => { if (!document.body.contains(doc)) { tip.remove(); closeBubble(); mo.disconnect(); } });
   mo.observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
   apply(); drawPanel();
   panel.apply = apply;
+  // Fully detach this private-notes layer (used when a page switches reading modes): remove its marks, toolbars and
+  // listeners so Clean mode is truly clean.
+  panel.teardown = () => {
+    try { doc.removeEventListener('mouseup', onUp); doc.removeEventListener('keyup', onUp); doc.removeEventListener('touchend', onUp); } catch {}
+    try { document.removeEventListener('mousedown', onDocDown); } catch {}
+    hideTip(); tip.remove(); closeBubble();
+    for (const n of notesFor(ctx.key)) unmark(doc, n.id);
+    try { mo.disconnect(); } catch {}
+  };
   return panel;
 }
 

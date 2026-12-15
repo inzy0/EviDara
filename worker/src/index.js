@@ -1533,6 +1533,95 @@ async function route(req, env, url, u, ctx) {
     return { board, me };
   }
 
+  // ---------- Public "understanding" layer: shared annotations + screen-recorded walkthroughs ----------
+  // A learner publishes how they read a study: highlights, underlines, questions (?), commitments (!), notes, links
+  // and whole-section comments — each anchored to a quote/section. Everyone can read them, grouped by author; a study
+  // page has a clean mode and an open understanding mode. No AI writes any of this; patient details are screened.
+  if (p === '/annotations' && M === 'POST') {
+    need(u); allowed(u, 'comment'); await rate(env, 'annot:' + u.id, 400);
+    const b = await body(80000);
+    const key = clip(b.key, 200); if (!key) fail(400, 'Missing study');
+    const KINDS = ['highlight', 'underline', 'note', 'question', 'commitment', 'link', 'section'];
+    const kind = KINDS.includes(b.kind) ? b.kind : 'note';
+    const quote = clip(b.quote, 1200).trim();
+    const note = clip(b.note, 3000).trim();
+    const section = clip(b.section, 300).trim();
+    const href = clip(b.href, 600).trim();
+    const color = clip(b.color, 12);
+    if (kind !== 'section' && quote.length < 3) fail(400, 'Select some text to annotate');
+    if (['note', 'question', 'commitment', 'section'].includes(kind) && !note) fail(400, 'Write your note');
+    if (kind === 'link' && !href && !note) fail(400, 'Add a link or a note');
+    for (const t of [quote, note]) if (t && screenText(t)) fail(400, 'Remove patient-identifying details first');
+    const cnt = (await env.DB.prepare('SELECT COUNT(*) n FROM annotations WHERE study_key = ?1 AND user_id = ?2 AND hidden = 0').bind(key, u.id).first())?.n || 0;
+    if (cnt >= 400) fail(429, 'You already have a lot of notes on this study.');
+    const id = uid(); const name = clip(u.profile?.name || u.name || 'Member', 120); const memberId = u.profile?.member_id || '';
+    await env.DB.prepare(`INSERT INTO annotations (id, study_key, user_id, member_id, name, verified, kind, color, quote, section, note, href, title, hidden, created_at, updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,0,?14,?14)`)
+      .bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, kind, color, quote, section, note, href, clip(b.title, 300), now()).run();
+    // One small contribution credit per study for publishing your understanding (not per annotation — no gaming).
+    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(uid(), u.id, 'contribute', 'understand:' + key, clip(b.title, 300), 2, JSON.stringify({ topic: 'Published understanding of a study' }), now()).run();
+    return { ok: true, id, awarded: cr.meta?.changes ? 2 : 0, total: await creditTotal(env, u.id) };
+  }
+  // Edit your own annotation's note/colour/href.
+  if (p === '/annotations' && M === 'PUT') {
+    need(u); const b = await body(80000); const id = clip(b.id, 64); if (!id) fail(400, 'Missing id');
+    const row = await env.DB.prepare('SELECT user_id FROM annotations WHERE id = ?1').bind(id).first();
+    if (!row) fail(404, 'Not found'); if (row.user_id !== u.id) fail(403, 'You can only edit your own note');
+    const note = clip(b.note, 3000).trim(); const href = clip(b.href, 600).trim(); const color = clip(b.color, 12);
+    if (note && screenText(note)) fail(400, 'Remove patient-identifying details first');
+    await env.DB.prepare('UPDATE annotations SET note = ?2, href = ?3, color = COALESCE(NULLIF(?4,\'\'), color), updated_at = ?5 WHERE id = ?1').bind(id, note, href, color, now()).run();
+    return { ok: true };
+  }
+  // Read a study's public annotations (anyone). The client groups them by author and renders them on the reader.
+  if (p === '/annotations' && M === 'GET') {
+    const key = clip(url.searchParams.get('key'), 200); if (!key) fail(400, 'Missing study');
+    const rows = (await env.DB.prepare(`SELECT id, member_id AS memberId, name, verified, kind, color, quote, section, note, href, created_at AS at, user_id
+      FROM annotations WHERE study_key = ?1 AND hidden = 0 ORDER BY created_at ASC LIMIT 2000`).bind(key).all()).results;
+    return { annotations: rows.map(r => ({ id: r.id, memberId: r.memberId, name: r.name || 'Member', verified: !!r.verified, kind: r.kind, color: r.color, quote: r.quote, section: r.section, note: r.note, href: r.href, at: r.at, userId: r.user_id, mine: u ? r.user_id === u.id : false })) };
+  }
+  if (p === '/annotations/delete' && M === 'POST') {
+    need(u); const b = await body(2000); const id = clip(b.id, 64); if (!id) fail(400, 'Missing id');
+    const row = await env.DB.prepare('SELECT user_id FROM annotations WHERE id = ?1').bind(id).first();
+    if (!row) fail(404, 'Not found');
+    if (row.user_id !== u.id && !can(u, 'moderate')) fail(403, 'You can only remove your own note');
+    await env.DB.prepare('UPDATE annotations SET hidden = 1, updated_at = ?2 WHERE id = ?1').bind(id, now()).run();
+    return { ok: true };
+  }
+  // Publish a short screen-recorded walkthrough (you explaining the study). Stored in R2, served publicly.
+  if (p === '/walkthrough' && M === 'POST') {
+    need(u); allowed(u, 'comment'); await rate(env, 'walk:' + u.id, 20);
+    if (!env.FILES) fail(503, 'Video walkthroughs need Evidara file storage (R2), which is not switched on yet.');
+    const b = await body(85e6);
+    const key = clip(b.key, 200); if (!key) fail(400, 'Missing study');
+    const title = clip(b.title, 300).trim();
+    if (title && screenText(title)) fail(400, 'Remove patient-identifying details from the title first');
+    if (typeof b.video !== 'string' || !/^data:video\/[\w.+-]+;base64,/.test(b.video)) fail(400, 'Missing the recording');
+    const mime = (b.video.match(/^data:(video\/[\w.+-]+);base64,/) || [])[1] || 'video/webm';
+    const secs = Math.max(0, Math.min(1800, Math.round(Number(b.secs) || 0)));
+    const videoKey = await putDataUrl(env, `walk/${u.id}/${uid().slice(0, 10)}`, b.video, 80e6);
+    const id = uid(); const name = clip(u.profile?.name || u.name || 'Member', 120); const memberId = u.profile?.member_id || '';
+    await env.DB.prepare(`INSERT INTO walkthroughs (id, study_key, user_id, member_id, name, verified, video_key, mime, secs, title, hidden, created_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,?11)`).bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, videoKey, mime, secs, title, now()).run();
+    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(uid(), u.id, 'contribute', 'walk:' + key, title, 3, JSON.stringify({ topic: 'Recorded a study walkthrough' }), now()).run();
+    return { ok: true, id, url: `${pubBase}/files/${videoKey}`, awarded: cr.meta?.changes ? 3 : 0, total: await creditTotal(env, u.id) };
+  }
+  if (p === '/walkthroughs' && M === 'GET') {
+    const key = clip(url.searchParams.get('key'), 200); if (!key) fail(400, 'Missing study');
+    const rows = (await env.DB.prepare(`SELECT id, member_id AS memberId, name, verified, video_key AS videoKey, mime, secs, title, created_at AS at, user_id
+      FROM walkthroughs WHERE study_key = ?1 AND hidden = 0 ORDER BY verified DESC, created_at DESC LIMIT 100`).bind(key).all()).results;
+    return { walkthroughs: rows.map(r => ({ id: r.id, memberId: r.memberId, name: r.name || 'Member', verified: !!r.verified, url: `${pubBase}/files/${r.videoKey}`, mime: r.mime, secs: r.secs, title: r.title, at: r.at, mine: u ? r.user_id === u.id : false })) };
+  }
+  if (p === '/walkthrough/delete' && M === 'POST') {
+    need(u); const b = await body(2000); const id = clip(b.id, 64); if (!id) fail(400, 'Missing id');
+    const row = await env.DB.prepare('SELECT user_id, video_key FROM walkthroughs WHERE id = ?1').bind(id).first();
+    if (!row) fail(404, 'Not found');
+    if (row.user_id !== u.id && !can(u, 'moderate')) fail(403, 'You can only remove your own walkthrough');
+    await env.DB.prepare('UPDATE walkthroughs SET hidden = 1 WHERE id = ?1').bind(id).run();
+    return { ok: true };
+  }
+
   if (p === '/me/ext' && M === 'GET') { need(u); return { ext: await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first() || {} }; }
   if (p === '/me/ext' && M === 'PUT') {
     need(u); allowed(u, 'profile'); const b = await body(2.5e6);

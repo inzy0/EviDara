@@ -178,3 +178,46 @@ CREATE TABLE IF NOT EXISTS reflections (
   UNIQUE(user_id, study_key)
 );
 CREATE INDEX IF NOT EXISTS reflections_study ON reflections(study_key, hidden, created_at);
+
+-- Public "understanding" layer: a learner's shared annotations on a study (highlights, underlines, questions,
+-- commitments, notes, links, whole-section comments), each anchored to a quote + section. Everyone can read; the
+-- study page groups them by author. No AI; patient details are screened. kind: highlight|underline|note|question|
+-- commitment|link|section.
+CREATE TABLE IF NOT EXISTS annotations (
+  id TEXT PRIMARY KEY,
+  study_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  member_id TEXT,
+  name TEXT,
+  verified INTEGER DEFAULT 0,
+  kind TEXT NOT NULL,
+  color TEXT,
+  quote TEXT,
+  section TEXT,
+  note TEXT,
+  href TEXT,
+  title TEXT,
+  hidden INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS annotations_study ON annotations(study_key, hidden, created_at);
+CREATE INDEX IF NOT EXISTS annotations_user ON annotations(user_id, study_key);
+
+-- A short screen-recorded walkthrough (a learner explaining a study). Video lives in R2 (files served publicly);
+-- the row holds the metadata. One per row; a study page lists them under the understanding mode.
+CREATE TABLE IF NOT EXISTS walkthroughs (
+  id TEXT PRIMARY KEY,
+  study_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  member_id TEXT,
+  name TEXT,
+  verified INTEGER DEFAULT 0,
+  video_key TEXT NOT NULL,
+  mime TEXT,
+  secs INTEGER DEFAULT 0,
+  title TEXT,
+  hidden INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS walkthroughs_study ON walkthroughs(study_key, hidden, created_at);
