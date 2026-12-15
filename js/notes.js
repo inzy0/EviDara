@@ -94,7 +94,7 @@ function markText(root, quote, id, color, style = 'highlight') {
 }
 function recolor(doc, id, color) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => el.style.setProperty('--hlc', colorSwatch(color))); }
 function restyle(doc, id, style) { const sc = styleClass(style); doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { el.classList.remove(...STYLE_CLASSES); if (sc) el.classList.add(sc); }); }
-function unmark(doc, id) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else { el.classList.remove('hl-para', ...STYLE_CLASSES); delete el.dataset.note; el.style.removeProperty('--hlc'); } }); }
+function unmark(doc, id) { doc.querySelectorAll(`[data-note="${id}"]`).forEach(el => { if (el.tagName === 'MARK') el.replaceWith(...el.childNodes); else if (el.classList.contains('pinmark')) el.remove(); else { el.classList.remove('hl-para', ...STYLE_CLASSES); delete el.dataset.note; el.style.removeProperty('--hlc'); } }); }
 
 // ---------- floating colour picker (shared) ----------
 function colorRow(current, onPick) {
@@ -159,8 +159,57 @@ export function enableNotes(doc, ctx) {
   const tip = h('div', { class: 'hltip', hidden: true, role: 'toolbar', 'aria-label': 'Highlight' });
   document.body.append(tip);
   const sectionOf = node => { const el = node?.nodeType === 1 ? node : node?.parentElement; const sec = el?.closest('section, .artsec'); return sec?.querySelector('h2, h3')?.textContent || ''; };
-  const apply = () => { for (const n of notesFor(ctx.key)) if (n.kind !== 'section' && !doc.querySelector(`[data-note="${n.id}"]`)) markText(doc, n.quote, n.id, n.color, n.style); renderSectionZones(); };
+  const apply = () => {
+    for (const n of notesFor(ctx.key)) {
+      if (doc.querySelector(`[data-note="${n.id}"]`)) continue;
+      if (n.kind === 'section') continue;
+      if (n.kind === 'pin') placePin(n);
+      else markText(doc, n.quote, n.id, n.color, n.style);
+    }
+    renderSectionZones();
+  };
   const flash = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
+
+  // ---- "✱ Comment anywhere": drop a floating personal comment at any point in the text ----
+  let pinMode = false;
+  const setPinMode = on => { pinMode = on; doc.classList.toggle('pinning', on); drawPanel(); if (on) toast('Click anywhere in the text to drop a comment'); };
+  const pinEl = n => { const el = document.createElement('span'); el.className = 'pinmark'; el.dataset.note = n.id; el.textContent = '✱'; el.title = 'Your comment'; el.style.setProperty('--hlc', colorSwatch(n.color)); return el; };
+  function placePin(n) {
+    if (doc.querySelector(`[data-note="${n.id}"]`)) return;
+    if (n.quote && n.quote.length >= 3) {
+      const target = n.quote.replace(/\s+/g, ' ');
+      const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT); let node;
+      while ((node = walker.nextNode())) {
+        if (node.parentElement?.closest('mark.hl, .pinmark, button, .secnote-zone')) continue;
+        const i = node.nodeValue.replace(/\s+/g, ' ').indexOf(target);
+        if (i < 0) continue;
+        try { const r = document.createRange(); r.setStart(node, Math.min(i + target.length, node.nodeValue.length)); r.collapse(true); r.insertNode(pinEl(n)); return true; } catch { /* try next */ }
+      }
+    }
+    const blocks = Array.from(doc.querySelectorAll('p, li, h2, h3, h4, td, blockquote')).filter(b => !b.closest('.secnote-zone'));
+    const b = n.block ? blocks.find(x => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 48) === n.block) : null;
+    (b || doc).append(pinEl(n));
+    return true;
+  }
+  async function placePinFromClick(e) {
+    if (!pinMode) return;
+    if (e.target.closest('[data-note]')) return;                 // clicking an existing pin opens it
+    const selc = window.getSelection(); if (selc && !selc.isCollapsed) return; // text selected → selection toolbar handles it
+    let range = null;
+    if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(e.clientX, e.clientY);
+    else if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(e.clientX, e.clientY); if (c) { range = document.createRange(); range.setStart(c.offsetNode, c.offset); } }
+    if (!range || !doc.contains(range.startContainer)) return;
+    const node = range.startContainer, off = range.startOffset;
+    const block = (node.nodeType === 1 ? node : node.parentElement)?.closest('p, li, h2, h3, h4, td, blockquote');
+    const snippet = node.nodeType === 3 ? node.nodeValue.slice(Math.max(0, off - 28), off).replace(/\s+/g, ' ').trim() : '';
+    const blockKey = (block?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+    e.preventDefault();
+    const res = await composer({ title: 'Comment anywhere — your personal view', confirm: 'Add comment', withStyle: false, placeholder: 'Your personal view — a floating comment dropped right here. Your words, kept on this device.' });
+    if (!res || !res.text) return;
+    const n = addNote({ key: ctx.key, title: ctx.title, journal: ctx.journal, year: ctx.year, doi: ctx.doi, href: ctx.href || '', kind: 'pin', quote: snippet, block: blockKey, section: sectionOf(node), color: res.color, style: 'highlight', comments: [{ id: uid(), text: res.text, at: Date.now() }] });
+    placePin(n); drawPanel(); toast('Comment added');
+  }
+  doc.addEventListener('click', placePinFromClick);
 
   // ---- per-section comment boxes: your understanding / review / questions on a whole section ----
   const sectionEls = () => Array.from(doc.querySelectorAll('section, .artsec')).filter(s => s.querySelector('h2, h3, h4') && !s.closest('.secnote-zone'));
@@ -230,8 +279,8 @@ export function enableNotes(doc, ctx) {
       bubble.replaceChildren(
         h('div', { class: 'notebub-head' }, colorRow(cur.color, c => { setColor(id, c); recolor(doc, id, c); }),
           h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: closeBubble }, icon('close', 16))),
-        styleRow(cur.style || 'highlight', s => { setStyle(id, s); restyle(doc, id, s); }),
-        cur.quote ? h('blockquote', { class: 'quote' }, `“${cur.quote}”`) : (cur.section ? h('div', { class: 'meta' }, `💬 ${cur.section}`) : null),
+        cur.kind === 'pin' ? null : styleRow(cur.style || 'highlight', s => { setStyle(id, s); restyle(doc, id, s); }),
+        cur.kind === 'pin' ? h('div', { class: 'meta' }, '✱ Comment' + (cur.section ? ' · ' + cur.section : '')) : cur.quote ? h('blockquote', { class: 'quote' }, `“${cur.quote}”`) : (cur.section ? h('div', { class: 'meta' }, `💬 ${cur.section}`) : null),
         h('div', { class: 'notebub-comments' }, ...(cur.comments.length ? cur.comments.map(c =>
           h('div', { class: 'cmt' }, h('div', { class: 'cmt-text' }, c.text), h('div', { class: 'cmt-tools' },
             h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const r = await composer({ value: c.text, color: cur.color, title: 'Edit comment', confirm: 'Save', withStyle: false }); if (r) { updateComment(id, c.id, r.text); draw(); drawPanel(); } } }, 'Edit'),
@@ -259,14 +308,17 @@ export function enableNotes(doc, ctx) {
   const drawPanel = () => {
     const ns = notesFor(ctx.key);
     panel.replaceChildren(h('summary', {}, `Your highlights & notes (${ns.length})`),
-      h('p', { class: 'meta', style: 'margin:2px 0 6px' }, 'Select any text for the toolbar: 🖍 Highlight · ＿ Underline · 🚫 Strike · ❓ Question/doubt · ❗ Important · ✎ Note. At the end of every section, “＋ Your understanding” opens a box for your review, reasoning, questions and links. Click a mark to change colour/style, add comments or ↔ link ideas; hover to read it. Everything stays on this device.'),
+      h('p', { class: 'meta', style: 'margin:2px 0 6px' }, 'Select any text for the toolbar: 🖍 Highlight · ＿ Underline · 🚫 Strike · ❓ Question/doubt · ❗ Important · ✎ Note. Use ✱ Comment anywhere to drop a floating personal view at any point. At the end of every section, “＋ Your understanding” opens a box for your review, reasoning, questions and links. Click a mark to change colour/style, add comments or ↔ link ideas; hover to read it. Everything stays on this device.'),
       h('div', { class: 'row noteptools' },
-        h('button', { class: 'btn ghost small eraserbtn' + (eraser ? ' on' : ''), type: 'button', 'aria-pressed': String(eraser), title: 'Eraser: click a highlight to rub it out', onclick: () => setEraser(!eraser) }, eraser ? '🧽 Eraser on — click a highlight' : '🧽 Eraser'),
-        eraser ? h('span', { class: 'meta' }, 'Click any highlight to erase it. Turn off when done.') : null),
+        h('button', { class: 'btn ghost small' + (pinMode ? ' on' : ''), type: 'button', 'aria-pressed': String(pinMode), title: 'Drop a comment anywhere: turn on, then click in the text', onclick: () => { if (eraser) setEraser(false); setPinMode(!pinMode); } }, pinMode ? '✱ Click in the text to comment' : '✱ Comment anywhere'),
+        h('button', { class: 'btn ghost small eraserbtn' + (eraser ? ' on' : ''), type: 'button', 'aria-pressed': String(eraser), title: 'Eraser: click a highlight to rub it out', onclick: () => { if (pinMode) setPinMode(false); setEraser(!eraser); } }, eraser ? '🧽 Eraser on — click a highlight' : '🧽 Eraser'),
+        eraser ? h('span', { class: 'meta' }, 'Click any highlight to erase it. Turn off when done.') : pinMode ? h('span', { class: 'meta' }, 'Click anywhere in the text to drop your comment. Turn off when done.') : null),
       ns.length ? h('ol', { class: 'notelist' }, ...ns.map(n => h('li', {},
         h('div', { class: 'row', style: 'align-items:flex-start;gap:8px' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
           n.kind === 'section'
             ? h('div', { class: 'quote', style: 'flex:1;cursor:pointer', onclick: () => { const t = n.anchor && doc.querySelector('#' + CSS.escape(n.anchor)); const el = t || [...doc.querySelectorAll('section')].find(s => s.querySelector('h2,h3,h4')?.textContent?.trim() === n.section); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, h('b', {}, `💬 ${n.section || 'Section'}: `), (n.comments[0]?.text || '').slice(0, 120))
+            : n.kind === 'pin'
+            ? h('div', { class: 'quote', style: 'flex:1;cursor:pointer', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, h('b', {}, '✱ '), (n.comments[0]?.text || '').slice(0, 120))
             : h('blockquote', { class: 'quote', style: 'flex:1', onclick: () => { const el = doc.querySelector(`[data-note="${n.id}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); flash(el); } openBubble(n.id); } }, `“${n.quote}”`)),
         (n.section && n.kind !== 'section') ? h('div', { class: 'meta' }, n.section) : null,
         n.comments.length ? h('ul', { class: 'cmtmini' }, ...n.comments.map(c => h('li', {}, c.text))) : null,
@@ -314,8 +366,9 @@ export function enableNotes(doc, ctx) {
   // Fully detach this private-notes layer (used when a page switches reading modes): remove its marks, toolbars and
   // listeners so Clean mode is truly clean.
   panel.teardown = () => {
-    try { doc.removeEventListener('mouseup', onUp); doc.removeEventListener('keyup', onUp); doc.removeEventListener('touchend', onUp); } catch {}
+    try { doc.removeEventListener('mouseup', onUp); doc.removeEventListener('keyup', onUp); doc.removeEventListener('touchend', onUp); doc.removeEventListener('click', placePinFromClick); } catch {}
     try { document.removeEventListener('mousedown', onDocDown); } catch {}
+    pinMode = false; doc.classList.remove('pinning');
     hideTip(); hideHover(); tip.remove(); hover.remove(); closeBubble();
     doc.querySelectorAll('.secnote-zone').forEach(z => z.remove());
     for (const n of notesFor(ctx.key)) unmark(doc, n.id);
