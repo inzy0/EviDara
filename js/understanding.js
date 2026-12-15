@@ -230,6 +230,8 @@ export function understandingPanel(doc, ctx) {
     drawPanel();
   }
 
+  // Build the walkthrough recorder once so an in-progress recording survives panel redraws.
+  const walkEl = walkthroughs(ctx);
   // people filter + grouped list + walkthroughs
   function drawPanel() {
     const byUser = new Map();
@@ -264,7 +266,7 @@ export function understandingPanel(doc, ctx) {
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, editToggle,
         editing ? h('button', { class: 'btn small ghost', type: 'button', onclick: sectionComment }, '💬 Comment on a section') : null),
       editing ? h('p', { class: 'note' }, 'Select any text in the paper, then pick Highlight · Underline · ? (why) · ! (commitment) · Note · Link. Everything you add is public, under your name, and screened for patient details.') : null,
-      chips, walkthroughs(ctx), list);
+      chips, walkEl, list);
   }
 
   // activate/deactivate the on-text layer
