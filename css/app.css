@@ -1765,6 +1765,8 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .pm-auto { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; } .pm-auto input { accent-color: var(--accent, #ff7a59); }
 .pm-automesh { color: var(--accent, #ff7a59); opacity: .85; font-style: italic; }
 .pm-saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .pm-savedchip { display: inline-flex; align-items: center; gap: 2px; }
+.pm-public { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.pm-pubchip { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)) !important; background: color-mix(in srgb, var(--accent) 12%, transparent) !important; }
 .pm-crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
 .pm-arc { cursor: pointer; stroke: rgba(11,18,32,.65); stroke-width: 1.2; transition: opacity .15s; } .pm-arc:hover { opacity: .8; }
 .pm-al { fill: #fff; font: 700 11px Inter, system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.45); stroke-width: 2.5px; }

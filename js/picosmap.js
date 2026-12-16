@@ -311,6 +311,48 @@ async function saveTopic(t) { const { idb } = await import('./idb.js'); return i
 export async function loadTopic(qy) { const { idb } = await import('./idb.js'); return idb.get(topicKey(qy)); }
 export async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
+
+// ---- Public library: prebuilt maps anyone can load straight from the site, no scan ----
+// A manifest (data/picos/index.json) + one gzipped file per map (data/picos/<slug>.json.gz). Loading a public map
+// caches it into this browser's IndexedDB, so it reopens instantly and the Mind-trees library can read it too.
+const PUB_DIR = 'data/picos';
+export const slugifyTopic = qy => String(qy || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+export async function listPublicTopics() {
+  try { const r = await fetch(`${PUB_DIR}/index.json`, { cache: 'no-cache' }); if (!r.ok) return []; const j = await r.json(); return (Array.isArray(j) ? j : j.maps || []).filter(m => m && m.slug && m.query); }
+  catch { return []; }
+}
+async function fetchTopicFile(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (/\.gz($|\?)/.test(url)) {
+    if (typeof DecompressionStream !== 'function') throw new Error('gzip unsupported in this browser');
+    const text = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(text);
+  }
+  return r.json();
+}
+export async function loadPublicTopic(entry) {
+  const slug = typeof entry === 'string' ? entry : entry.slug;
+  const file = (typeof entry === 'object' && entry.file) || `${slug}.json.gz`;
+  let topic;
+  try { topic = await fetchTopicFile(`${PUB_DIR}/${file}`); }
+  catch (e) { try { topic = await fetchTopicFile(`${PUB_DIR}/${slug}.json`); } catch { throw e; } }
+  if (!topic || !topic.query || !Array.isArray(topic.recs)) throw new Error('that public map file is empty or malformed');
+  await saveTopic(topic);
+  return topic;
+}
+// Owner: package a locally-saved map for the public library — a gzipped file (if the browser supports it) and the
+// manifest entry. The caller downloads the file + an updated index.json and commits both to site/data/picos/.
+export async function exportTopic(query) {
+  const t = await loadTopic(query); if (!t) throw new Error('no saved map for "' + query + '"');
+  const json = JSON.stringify(t); const slug = slugifyTopic(query); const studies = t.recs?.length || 0;
+  let blob, file;
+  if (typeof CompressionStream === 'function') {
+    blob = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    file = `${slug}.json.gz`;
+  } else { blob = new Blob([json], { type: 'application/json' }); file = `${slug}.json`; }
+  const entry = { slug, query: t.query, file, studies, total: t.exact?.total || studies, rct: t.exact?.rct || 0, reviews: t.exact?.sr || 0, at: t.at, bytes: blob.size };
+  return { blob, file, entry };
+}
 // runtime shape used by the views
 const hydrate = recs => recs.map(r => ({ ...r, uid: r.uid || (r.pmid ? 'MED:' + r.pmid : (r.src || 'MED') + ':' + (r.id || r.pmid || '')), src: r.src || 'MED', href: r.href || (r.pmid ? 'MED:' + r.pmid : (r.pmcid || '')), mesh: (r.m || []).map(([ui, mj, auto]) => ({ ui, name: nameOf(ui), major: !!mj, auto: !!auto })) }));
 // Loop-based min/max — Math.min(...bigArray) overflows the call stack past ~120k args (a big map has 1M+ records).
@@ -459,17 +501,46 @@ export async function picosMap(stage, hint, initial = '') {
   const prog = h('progress', { max: 1, value: 0, hidden: true, class: 'pm-prog' });
   const stopB = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => { stopping = true; } }, 'Stop and keep what is read');
   const savedBox = h('div', { class: 'pm-saved' });
+  const pubBox = h('div', { class: 'pm-public' });
+  const pendingPubs = new Map(); // maps published this session, so one index.json download carries them all
   // Auto-index records NLM never indexed (preprints, PMC-only, patents) by matching their title/keywords/abstract to
   // MeSH terms — deterministic dictionary lookup, flagged as auto, toggleable so the map can be read either way.
   const autoChk = h('input', { type: 'checkbox', id: 'pm-auto', checked: includeAuto });
   const autoBox = h('label', { class: 'pm-auto meta', for: 'pm-auto', title: 'Place studies that have no NLM MeSH on the map by matching their title, author keywords and abstract to MeSH terms (lexical match, not NLM indexing).' }, autoChk, ' Auto-MeSH un-indexed studies');
   autoChk.addEventListener('change', () => { includeAuto = autoChk.checked; store.set('picosAuto', includeAuto); if (data) { S = build(data.query, data.recs, yearCap, includeAuto); U = null; draw(); } });
-  stage.querySelector('.pm-top').append(h('div', { class: 'row pm-scanrow' }, h('span', { class: 'meta' }, 'Scan'), capSel, autoBox, prog, stopB), savedBox);
+  stage.querySelector('.pm-top').append(h('div', { class: 'row pm-scanrow' }, h('span', { class: 'meta' }, 'Scan'), capSel, autoBox, prog, stopB), savedBox, pubBox);
   let stopping = false;
+  const dl = (blob, name) => { const u = URL.createObjectURL(blob); const a = h('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+  async function publishTopic(query) {
+    try {
+      toast('Packaging the map…');
+      const { blob, file, entry } = await exportTopic(query);
+      pendingPubs.set(entry.slug, entry);
+      dl(blob, file);
+      const cur = await listPublicTopics();
+      const maps = [...cur.filter(m => !pendingPubs.has(m.slug)), ...pendingPubs.values()].sort((a, b) => (b.studies || 0) - (a.studies || 0));
+      dl(new Blob([JSON.stringify({ maps }, null, 2)], { type: 'application/json' }), 'index.json');
+      const mb = (entry.bytes / 1048576).toFixed(1);
+      toast(`Downloaded ${file} (${mb} MB) + index.json. Commit both to site/data/picos/ and push to make “${query}” public.`);
+    } catch (e) { toast('Could not export: ' + e.message); }
+  }
+  const drawPublic = async () => {
+    let maps = []; try { maps = await listPublicTopics(); } catch {}
+    if (!maps.length) { pubBox.replaceChildren(); return; }
+    pubBox.replaceChildren(h('span', { class: 'meta' }, '📚 Public library:'), ...maps.map(m => h('button', { type: 'button', class: 'chip pick pm-pubchip',
+      title: `${(m.studies || 0).toLocaleString()} studies${m.rct ? ' · ' + m.rct.toLocaleString() + ' RCT' : ''}${m.reviews ? ' · ' + m.reviews.toLocaleString() + ' reviews' : ''} — load instantly, no scan`,
+      onclick: async () => {
+        body.replaceChildren(h('div', { class: 'pm-loading' }, h('span', { class: 'spinner' }), ` Loading “${m.query}” from the public library…`));
+        try { const t = await loadPublicTopic(m); q.value = t.query; store.set('picosQ', t.query); history.replaceState(null, '', `#map/picos/${encodeURIComponent(t.query)}`); finish(t.query, t); drawSaved(); }
+        catch (e) { toast('Could not load that public map: ' + e.message); body.replaceChildren(h('div', { class: 'empty' }, 'Could not load that public map: ' + e.message)); }
+      } }, `${m.query} · ${(m.studies || 0).toLocaleString()}`)));
+  };
+  drawPublic();
   const drawSaved = async () => {
     const list = await listTopics();
     savedBox.replaceChildren(...(list.length ? [h('span', { class: 'meta' }, 'Saved maps:'), ...list.map(t => h('span', { class: 'pm-savedchip' },
       h('button', { type: 'button', class: 'chip pick', title: `${t.n.toLocaleString()} of ${t.total.toLocaleString()} studies, scanned ${new Date(t.at).toLocaleString()}`, onclick: () => { q.value = t.query; run(); } }, `${t.query} · ${t.n.toLocaleString()}`),
+      h('button', { type: 'button', class: 'linkbtn', title: 'Publish to the public library (downloads the files to commit)', onclick: () => publishTopic(t.query) }, '⇪'),
       h('button', { type: 'button', class: 'linkbtn', title: 'Delete this saved map', onclick: async () => { if (confirm(`Delete the saved map for "${t.query}"?`)) { await deleteTopic(t.query); drawSaved(); } } }, '×')))] : [h('span', { class: 'meta' }, 'Maps you build are saved in this browser and reopen instantly.')]));
   };
   drawSaved();
