@@ -206,13 +206,23 @@ function understandEpmc(r) {
     pt, m, q: scanAbstractText(r.abstractText || '') };
 }
 async function esCount(euFetch, term) { return +((await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&term=${encodeURIComponent(term)}`)).json()).esearchresult?.count || 0); }
-// PubMed lists at most 10,000 records per search, so big topics are split into publication-year ranges.
+// PubMed only returns the first ~10,000 records of any one search (efetch rejects retstart > 9999 with HTTP 400),
+// so a big topic is split by publication DATE until every slice is safely under that ceiling. The range is given as
+// {y,m,d} dates and bisected by the calendar midpoint: sparse years resolve in one count call, dense recent ranges
+// recurse down to months and, if needed, days — so no slice can ever exceed the retrievable window.
+const PM_CEIL = 9000, DAY_MS = 86400000;
+const ymd = d => `${d.y}/${String(d.m).padStart(2, '0')}/${String(d.d).padStart(2, '0')}`;
+const dayTerm = (query, lo, hi) => `(${query}) AND ${ymd(lo)}:${ymd(hi)}[dp]`;
+const toObj = ms => { const dt = new Date(ms); return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() }; };
 async function slices(euFetch, query, lo, hi) {
-  const c = await esCount(euFetch, `(${query}) AND ${lo}:${hi}[dp]`);
+  const c = await esCount(euFetch, dayTerm(query, lo, hi));
   if (!c) return [];
-  if (c <= 9500 || hi <= lo) return [[lo, hi, c]];
-  const mid = Math.floor((lo + hi) / 2);
-  return [...await slices(euFetch, query, lo, mid), ...await slices(euFetch, query, mid + 1, hi)];
+  const loMs = Date.UTC(lo.y, lo.m - 1, lo.d), hiMs = Date.UTC(hi.y, hi.m - 1, hi.d);
+  // under the ceiling, or a single day that still isn't (vanishingly rare) — can't subdivide further
+  if (c <= PM_CEIL || hiMs - loMs < DAY_MS) return [[lo, hi, Math.min(c, 9999)]];
+  const midMs = loMs + Math.floor((hiMs - loMs) / 2 / DAY_MS) * DAY_MS;
+  const nextMs = midMs + DAY_MS;
+  return [...await slices(euFetch, query, lo, toObj(midMs)), ...await slices(euFetch, query, toObj(nextMs), hi)];
 }
 // Scan every study across platforms: PubMed/MEDLINE first (richest — MeSH UIs + structured abstracts), then Europe
 // PMC for everything NOT already in MEDLINE (preprints, PMC-only articles, patents, Agricola…), deduplicated by a
@@ -239,15 +249,17 @@ async function scanAll(query, { cap = Infinity, since = '', onStep = () => {}, s
   exact.epmcExtra = await epmcCount(epmcExtraQ);
   exact.oa = await oaCount(query); // OpenAlex total reach (includes overlaps with the above; deduped during the scan)
   exact.platforms = exact.total + exact.epmcExtra;
-  const parts = await slices(euFetch, q, 1800, NOW + 1);
+  const parts = await slices(euFetch, q, { y: 1800, m: 1, d: 1 }, { y: NOW + 1, m: 12, d: 31 });
   const todo = parts.reduce((a, x) => a + x[2], 0) + exact.epmcExtra + Math.round(exact.oa * 0.5);
-  // ---- PubMed / MEDLINE ----
-  for (const [lo, hi] of parts.sort((a, b) => b[0] - a[0])) {
-    const es = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&usehistory=y&term=${encodeURIComponent(`(${q}) AND ${lo}:${hi}[dp]`)}`)).json();
+  // ---- PubMed / MEDLINE ---- (newest slices first)
+  for (const [lo, hi] of parts.sort((a, b) => Date.UTC(b[0].y, b[0].m - 1, b[0].d) - Date.UTC(a[0].y, a[0].m - 1, a[0].d))) {
+    const es = await (await euFetch(`${EU}/esearch.fcgi?db=pubmed&retmode=json&retmax=0&usehistory=y&term=${encodeURIComponent(dayTerm(q, lo, hi))}`)).json();
     const { webenv, querykey, count } = es.esearchresult || {};
-    for (let start = 0; start < +count; start += 200) {
+    // never let retstart cross NCBI's 9,999 ceiling even if a slice counted slightly high
+    for (let start = 0; start < +count && start < 9800; start += 200) {
       if (stop() || recs.length >= cap) return { exact, recs, todo, capped: recs.length >= cap, stopped: stop() };
-      onStep(`Scanning PubMed / MEDLINE: ${recs.length.toLocaleString()} of ${denom(todo).toLocaleString()} read (${lo}-${hi})…`, recs.length / denom(todo));
+      const lbl = lo.y === hi.y ? `${lo.y}` : `${lo.y}-${hi.y}`;
+      onStep(`Scanning PubMed / MEDLINE: ${recs.length.toLocaleString()} of ${denom(todo).toLocaleString()} read (${lbl})…`, recs.length / denom(todo));
       const xml = await (await euFetch(`${EU}/efetch.fcgi?db=pubmed&retmode=xml&query_key=${querykey}&WebEnv=${encodeURIComponent(webenv)}&retstart=${start}&retmax=200`, 60000)).text();
       const doc = new DOMParser().parseFromString(xml, 'text/xml');
       for (const pa of doc.querySelectorAll('PubmedArticle')) push(understand(pa));
@@ -588,7 +600,7 @@ export async function picosMap(stage, hint, initial = '') {
       h('div', { class: 'pm-stats' }, ...[['studies', n.n], ['RCTs', n.rct], ['reviews', n.sr], [`since ${NOW - 2}`, n.recent]].map(([l, v]) => h('div', {}, h('b', {}, String(v)), h('span', {}, l)))),
       h('p', {}, h('span', { class: 'pm-tag', style: `background:${STATUS[n.status].color}` }, STATUS[n.status].name), ' ', h('span', { class: 'meta' }, STATUS[n.status].rule)),
       exactBox, (() => { const d = h('div'); d.innerHTML = spark(n.years); return d; })(),
-      h('h4', {}, 'Studies'), h('ol', { class: 'pm-list' }, ...n.recs.slice(0, 25).map(studyLink)),
+      h('h4', {}, `Studies (${n.recs.length.toLocaleString()})`), h('ol', { class: 'pm-list', style: n.recs.length > 40 ? 'max-height:52vh;overflow:auto' : '' }, ...n.recs.slice().sort((a, b) => (S.isRct(b) - S.isRct(a)) || (S.isSr(b) - S.isSr(a)) || ((b.year || 0) - (a.year || 0))).map(studyLink)),
       h('div', { class: 'row' }, h('a', { class: 'btn small', href: `#feed?q=${encodeURIComponent(`${data.query} ${n.name.replace(/ vs .*/, '')}`)}` }, 'Search this in Explore'), h('a', { class: 'btn small ghost', href: `#hub?q=${encodeURIComponent(`${data.query} ${n.name}`)}&ask=1` }, 'Ask AI about it')));
     if (!n.key.startsWith('pt:') && !n.key.startsWith('vs:')) {
       try {
@@ -631,7 +643,7 @@ export async function picosMap(stage, hint, initial = '') {
     const out = h('div', { class: 'pm-gapout' });
     const table = h('table', { class: 'pm-gap' }, h('thead', {}, h('tr', {}, h('th', {}, 'Intervention ↓ · Outcome →'), ...O.map(o => h('th', { title: o.name }, h('span', {}, o.name))))),
       h('tbody', {}, ...I.map(i => h('tr', {}, h('th', {}, i.name), ...O.map(o => { const c = cell(i, o); const rc = c.filter(S.isRct).length;
-        return h('td', { class: c.length ? '' : 'zero', style: c.length ? `background:rgba(255,122,89,${0.15 + 0.85 * c.length / mx})` : '', title: `${i.name} × ${o.name}: ${c.length} studies, ${rc} RCTs`, onclick: () => out.replaceChildren(h('h4', {}, `${i.name} × ${o.name}`), c.length ? h('ol', { class: 'pm-list' }, ...c.slice(0, 25).map(studyLink)) : h('p', {}, 'No study in these records measured this outcome for this intervention: a candidate question to test.')) },
+        return h('td', { class: c.length ? '' : 'zero', style: c.length ? `background:rgba(255,122,89,${0.15 + 0.85 * c.length / mx})` : '', title: `${i.name} × ${o.name}: ${c.length} studies, ${rc} RCTs`, onclick: () => { const sorted = c.slice().sort((a, b) => (S.isRct(b) - S.isRct(a)) || (S.isSr(b) - S.isSr(a)) || ((b.year || 0) - (a.year || 0))); out.replaceChildren(h('h4', {}, `${i.name} × ${o.name}`), c.length ? h('p', { class: 'meta' }, `All ${c.length.toLocaleString()} studies (randomised trials and reviews first).`) : null, c.length ? h('ol', { class: 'pm-list', style: c.length > 40 ? 'max-height:62vh;overflow:auto' : '' }, ...sorted.map(studyLink)) : h('p', {}, 'No study in these records measured this outcome for this intervention: a candidate question to test.')); } },
           c.length ? String(c.length) : '0', rc ? h('sup', {}, `${rc}R`) : null); })))));
     pane.replaceChildren(h('p', { class: 'meta' }, 'Each cell = studies that have both the intervention and the outcome. Superscript R = randomised trials. 0 = no study in these records: a gap to test. Click a cell for its studies.'), h('div', { class: 'pm-gapwrap' }, table), out);
   }
