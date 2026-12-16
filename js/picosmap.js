@@ -130,7 +130,7 @@ function sectorOf(ui, name) {
   if (POP_CHECK.has(name)) return 'P';
   if (CMP_NAMES.has(name)) return 'C';
   if (OUT_NAMES.has(name)) return 'O';
-  const t = (CATS[ui] || '').split('|'); const has = p => t.some(x => x.startsWith(p));
+  const t = ((CATS && CATS[ui]) || '').split('|'); const has = p => t.some(x => x.startsWith(p));
   if (GENERIC.has(name)) return null;
   if (has('E05.318') || has('N05.715') || has('V')) return 'S';
   if (has('I03')) return 'X'; // sports and activities: the context a study is set in
@@ -371,6 +371,7 @@ function quotes(recs, kind, max = 12) {
 // Pulls only real, already-scanned records from this browser — no network, no AI. Returns null if not scanned here.
 export async function topicSummary(query) {
   const t = await loadTopic(query); if (!t) return null;
+  await cats(); // MeSH names/sectors must be loaded before build()/hydrate() (crashes otherwise when opened cold)
   const recs = hydrate(t.recs || []);
   const b = build(query, recs, 9999, true);
   const q2 = (kind) => quotes(recs, kind, 10).map(({ s, r }) => ({ s, title: r.title || '', year: r.year || 0, pmcid: r.pmcid || '', href: r.href || '', doi: r.doi || '', journal: r.journal || '' }));
@@ -395,6 +396,7 @@ export async function topicSummary(query) {
 // Linked conditions), quality-sorted (randomised trials & reviews first, then newest). No caps, no AI — real records.
 export async function topicLibrary(query, { includeAuto = true } = {}) {
   const t = await loadTopic(query); if (!t) return { found: false, query };
+  await cats(); // ensure MeSH names/sectors are loaded before build()/hydrate()
   const recs = hydrate(t.recs || []);
   const S = build(query, recs, 9999, includeAuto);
   const keyOf = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : (r.href || r.doi || r.uid || ''));
