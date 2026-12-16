@@ -279,11 +279,13 @@ function mapView(nb) {
   const zoomBy = f => { const r = viewport.getBoundingClientRect(); const cx = r.width / 2, cy = r.height / 2; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * f)); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); };
   function fit() {
     const vis = visibleNodes(); if (!vis.length) return;
-    const minX = Math.min(...vis.map(n => n.x)) - 40, minY = Math.min(...vis.map(n => n.y)) - 40;
-    const maxX = Math.max(...vis.map(n => n.x)) + 240, maxY = Math.max(...vis.map(n => n.y)) + 160;
+    // loop min/max (spread overflows the call stack on very large maps)
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of vis) { if (n.x < minX) minX = n.x; if (n.y < minY) minY = n.y; if (n.x > maxX) maxX = n.x; if (n.y > maxY) maxY = n.y; }
+    minX -= 40; minY -= 40; maxX += 240; maxY += 160;
     const cw = maxX - minX, ch = maxY - minY; const r = viewport.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    zoom = Math.min(1.6, Math.max(0.08, Math.min(r.width / cw, r.height / ch)));
+    zoom = Math.min(1.6, Math.max(0.05, Math.min(r.width / cw, r.height / ch)));
     pan.x = (r.width - cw * zoom) / 2 - minX * zoom; pan.y = (r.height - ch * zoom) / 2 - minY * zoom; applyTransform();
   }
   function focusNode(n) { const r = viewport.getBoundingClientRect(); zoom = Math.max(zoom, 0.9); pan.x = r.width / 2 - (n.x + 100) * zoom; pan.y = r.height / 2 - (n.y + 60) * zoom; applyTransform(); const el = nodeEls.get(n.id); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200); }
@@ -327,13 +329,24 @@ function mapView(nb) {
     const total = Math.max(1, leaf);
     for (const [id, p] of pos) { const n = findNode(id); if (!n) continue; const ang = (p.a / total) * Math.PI * 2 - Math.PI / 2; const r = p.depth * ring; n.x = Math.round(cx + Math.cos(ang) * r); n.y = Math.round(cy + Math.sin(ang) * r); }
   }
-  // By type: one column per node type, tidy vertical stacks (a classified, legible grid).
+  // By type: a block per node type, wrapped into sub-columns so a big type stays compact, not a tall strip.
   function byType() {
-    const cols = NTYPES.map(([t]) => t).filter(t => nb.nodes.some(n => n.type === t));
-    cols.forEach((t, ci) => { nb.nodes.filter(n => n.type === t).forEach((n, ri) => { n.x = 200 + ci * 250; n.y = 160 + ri * 150; }); });
+    const types = NTYPES.map(([t]) => t).filter(t => nb.nodes.some(n => n.type === t));
+    let biggest = 1; types.forEach(t => { const c = nb.nodes.filter(n => n.type === t).length; if (c > biggest) biggest = c; });
+    const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
+    const subColGap = 240, rowGap = 150, bandGap = 120; let x = 200;
+    types.forEach(t => {
+      const list = nb.nodes.filter(n => n.type === t);
+      const sub = Math.max(1, Math.ceil(list.length / maxRows));
+      const perCol = Math.ceil(list.length / sub);
+      list.forEach((n, i) => { n.x = x + Math.floor(i / perCol) * subColGap; n.y = 160 + (i % perCol) * rowGap; });
+      x += sub * subColGap + bandGap;
+    });
   }
-  // Classified (layered): columns by role — topics ▸ questions ▸ findings/notes/gaps/theories ▸ studies — with rows
-  // ordered by connection (barycenter) so linked nodes line up and edges flow cleanly left→right.
+  // Classified (layered): role bands left→right — topics ▸ questions ▸ findings/notes/gaps/theories ▸ studies.
+  // Within each band nodes are ordered by connection (barycenter) so linked nodes line up, then WRAPPED into
+  // several sub-columns so a band with many nodes stays compact (roughly square) instead of one very tall,
+  // unreachable strip. Edges still flow cleanly left→right across the bands.
   function classified() {
     const ROLE = { division: 0, question: 1, finding: 2, theory: 2, gap: 2, mystery: 2, view: 2, note: 2, study: 3 };
     const roleOf = t => (t in ROLE ? ROLE[t] : 2);
@@ -344,10 +357,28 @@ function mapView(nb) {
     const cols = {};
     order.forEach(id => { const n = findNode(id); if (!n) return; const c = roleOf(n.type); (cols[c] || (cols[c] = [])).push(id); });
     const colIdxs = Object.keys(cols).map(Number).sort((a, b) => a - b);
+    // order nodes within each role by connection (barycenter) so linked nodes stay near each other
     const rank = new Map(); colIdxs.forEach(c => cols[c].forEach((id, i) => rank.set(id, i)));
     for (let pass = 0; pass < 8; pass++) { const dir = pass % 2 ? [...colIdxs].reverse() : colIdxs; for (const c of dir) { const bc = new Map(); cols[c].forEach(id => { const ns = neighborsOf(id).filter(x => rank.has(x)); bc.set(id, ns.length ? ns.reduce((s, x) => s + rank.get(x), 0) / ns.length : rank.get(id)); }); cols[c].sort((a, b) => bc.get(a) - bc.get(b)); cols[c].forEach((id, i) => rank.set(id, i)); } }
-    const colGap = 320, rowGap = 150; let maxRows = 1; colIdxs.forEach(c => { if (cols[c].length > maxRows) maxRows = cols[c].length; });
-    colIdxs.forEach((c, ci) => { const list = cols[c]; const off = (maxRows - list.length) / 2; list.forEach((id, i) => { const n = findNode(id); n.x = 300 + ci * colGap; n.y = Math.round(200 + (off + i) * rowGap); }); });
+    // wrap long bands: cap each sub-column's height so the whole map stays near-square and fits the screen
+    let biggest = 1; colIdxs.forEach(c => { if (cols[c].length > biggest) biggest = cols[c].length; });
+    const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
+    const subColGap = 250, rowGap = 150, bandGap = 130;
+    let x = 300;
+    colIdxs.forEach(c => {
+      const list = cols[c];
+      const sub = Math.max(1, Math.ceil(list.length / maxRows));
+      const perCol = Math.ceil(list.length / sub);
+      list.forEach((id, i) => {
+        const sc = Math.floor(i / perCol), row = i % perCol;
+        const colCount = Math.min(perCol, list.length - sc * perCol);
+        const off = (maxRows - colCount) / 2; // vertically centre short sub-columns within the band
+        const n = findNode(id); if (!n) return;
+        n.x = x + sc * subColGap;
+        n.y = Math.round(200 + (off + row) * rowGap);
+      });
+      x += sub * subColGap + bandGap;
+    });
   }
   function arrange(kind) {
     if (kind === 'radial') radial(); else if (kind === 'type') byType(); else if (kind === 'classified') classified(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
