@@ -380,8 +380,28 @@ function mapView(nb) {
       x += sub * subColGap + bandGap;
     });
   }
+  // Layered DAG: column = distance from the root (root → sectors → categories → studies), each long column wrapped into
+  // sub-columns like classified. Best for deep hierarchies such as the auto-categorised full library.
+  function layered() {
+    const { roots, kids } = buildHierarchy();
+    const depth = new Map(); const q = [...roots]; roots.forEach(r => depth.set(r, 0));
+    while (q.length) { const id = q.shift(); for (const ch of kids(id)) if (!depth.has(ch)) { depth.set(ch, depth.get(id) + 1); q.push(ch); } }
+    for (const n of nb.nodes) if (!depth.has(n.id)) depth.set(n.id, 0);
+    const cols = {}; nb.nodes.forEach(n => { const d = depth.get(n.id); (cols[d] || (cols[d] = [])).push(n.id); });
+    const colIdxs = Object.keys(cols).map(Number).sort((a, b) => a - b);
+    const rank = new Map(); colIdxs.forEach(c => cols[c].forEach((id, i) => rank.set(id, i)));
+    for (let pass = 0; pass < 8; pass++) { const dir = pass % 2 ? [...colIdxs].reverse() : colIdxs; for (const c of dir) { const bc = new Map(); cols[c].forEach(id => { const ns = neighborsOf(id).filter(x => rank.has(x)); bc.set(id, ns.length ? ns.reduce((s, x) => s + rank.get(x), 0) / ns.length : rank.get(id)); }); cols[c].sort((a, b) => bc.get(a) - bc.get(b)); cols[c].forEach((id, i) => rank.set(id, i)); } }
+    let biggest = 1; colIdxs.forEach(c => { if (cols[c].length > biggest) biggest = cols[c].length; });
+    const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
+    const subColGap = 250, rowGap = 150, bandGap = 150; let x = 300;
+    colIdxs.forEach(c => {
+      const list = cols[c]; const sub = Math.max(1, Math.ceil(list.length / maxRows)); const perCol = Math.ceil(list.length / sub);
+      list.forEach((id, i) => { const sc = Math.floor(i / perCol), row = i % perCol; const colCount = Math.min(perCol, list.length - sc * perCol); const off = (maxRows - colCount) / 2; const n = findNode(id); if (!n) return; n.x = x + sc * subColGap; n.y = Math.round(200 + (off + row) * rowGap); });
+      x += sub * subColGap + bandGap;
+    });
+  }
   function arrange(kind) {
-    if (kind === 'radial') radial(); else if (kind === 'type') byType(); else if (kind === 'classified') classified(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
+    if (kind === 'radial') radial(); else if (kind === 'type') byType(); else if (kind === 'classified') classified(); else if (kind === 'layered') layered(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
     saveNb(nb); paint(); setTimeout(fit, 30);
   }
   // ---- delete the selected node(s) and their links ----
@@ -419,6 +439,7 @@ function mapView(nb) {
     h('select', { class: 'mt-arrange', title: 'Arrange the map', onchange: e => { const v = e.target.value; if (v) { arrange(v); e.target.value = ''; } } },
       h('option', { value: '' }, '✦ Arrange…'),
       h('option', { value: 'classified' }, 'Classified (topics▸studies)'),
+      h('option', { value: 'layered' }, 'Layered (sectors▸categories▸studies)'),
       h('option', { value: 'ttb' }, 'Tidy tree ↓'),
       h('option', { value: 'ltr' }, 'Tidy tree →'),
       h('option', { value: 'radial' }, 'Radial'),
@@ -520,7 +541,7 @@ async function pullStudiesForQuestion(nb, q, place) {
   const A = await import('./api.js');
   const query = (q.title || '').replace(/\?+\s*$/, '').trim();
   if (!query) { toast('Give the question a title first'); return null; }
-  const r = await A.searchArticles({ query, pageSize: 6, openOnly: false });
+  const r = await A.searchArticles({ query, pageSize: 25, openOnly: false });
   const items = r.items || []; let added = 0;
   for (const a of items) {
     let key; try { key = A.keyOf(a); } catch { key = a.pmcid || a.doi || ''; }
@@ -537,18 +558,30 @@ async function pullStudiesForQuestion(nb, q, place) {
 // =========================================================================
 let currentNbId = null;
 let mtKeyHandler = null; // delete-selected keyboard shortcut for the map (removed/re-added per render so it never stacks)
-async function openStudyPreview(n) {
-  document.querySelectorAll('.mt-preview').forEach(p => p.remove());
+let mtPreviewEsc = null; // Esc-to-close for the expanded study view
+async function openStudyPreview(n, opts = {}) {
+  closeStudyPreview();
   const readerEl = h('article', { class: 'reader' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading the study…'));
   const quoteBtn = h('button', { class: 'btn small ghost', type: 'button', title: 'Add the selected text to this node', onclick: pullQuote }, '＋ Quote → node');
-  const panel = h('div', { class: 'mt-preview', role: 'dialog', 'aria-label': 'Study preview' },
-    h('div', { class: 'mt-preview-head' }, h('b', {}, '📄 ' + (n.studyMeta?.title || n.studyKey).slice(0, 80)), h('span', { class: 'spacer' }), quoteBtn,
+  // auto background blur: a dimmed, blurred backdrop so the opened study stands alone, in focus
+  const backdrop = h('div', { class: 'mt-backdrop', onclick: closeStudyPreview });
+  const expandBtn = h('button', { class: 'iconbtn sm', type: 'button', title: 'Expand / shrink', onclick: () => { const ex = panel.classList.toggle('expanded'); backdrop.style.display = ex ? '' : 'none'; expandBtn.textContent = ex ? '🗗' : '⤢'; } }, '🗗');
+  const panel = h('div', { class: 'mt-preview expanded', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Study' },
+    h('div', { class: 'mt-preview-head' }, h('b', {}, '📄 ' + (n.studyMeta?.title || n.studyKey).slice(0, 110)), h('span', { class: 'spacer' }), quoteBtn,
       h('a', { class: 'btn small ghost', href: `#paper/${encodeURIComponent(n.studyKey)}/read`, target: '_blank' }, 'Full page ↗'),
-      h('button', { class: 'iconbtn sm', type: 'button', onclick: () => panel.remove() }, icon('close', 18))),
+      expandBtn,
+      h('button', { class: 'iconbtn sm', type: 'button', title: 'Close (Esc)', onclick: closeStudyPreview }, icon('close', 18))),
     readerEl);
-  document.body.append(panel);
+  document.body.append(backdrop, panel);
+  if (mtPreviewEsc) document.removeEventListener('keydown', mtPreviewEsc);
+  mtPreviewEsc = e => { if (e.key === 'Escape') closeStudyPreview(); };
+  document.addEventListener('keydown', mtPreviewEsc);
   function pullQuote() { const t = (window.getSelection()?.toString() || '').replace(/\s+/g, ' ').trim(); if (!t) { toast('Select some text in the study first'); return; } const nb = getNb(currentNbId); if (!nb) return; const nn = nb.nodes.find(x => x.id === n.id); if (!nn) return; nn.body = (nn.body ? nn.body + '\n\n' : '') + '“' + t + '”'; saveNb(nb); toast('Quote added to this node'); }
   mountStudyReader(readerEl, n.studyKey);
+}
+function closeStudyPreview() {
+  document.querySelectorAll('.mt-preview, .mt-backdrop').forEach(el => el.remove());
+  if (mtPreviewEsc) { document.removeEventListener('keydown', mtPreviewEsc); mtPreviewEsc = null; }
 }
 
 // =========================================================================
@@ -626,6 +659,50 @@ function picosView(nb) {
     location.hash = `#trees/${nb.id}/map`;
   }
 
+  const SEC_EMOJI = { P: '👥', I: '💉', C: '⚖️', O: '🎯', S: '🧪', T: '🦴', M: '🔬', X: '🌍', L: '🔗' };
+  // Build the WHOLE scanned library onto the map, auto-categorised: root → sector divisions → category divisions →
+  // every study (deduped by key, so one study links to all its categories). mode 'hq' keeps only the high-quality
+  // few per category; 'all' keeps every article (1,000+ supported). Real scanned records only — nothing invented.
+  async function buildLibraryFromPicos(mode) {
+    const query = nb.picosQuery || nb.title;
+    toast('Assembling the library…');
+    const P = await import('./picosmap.js');
+    const lib = await P.topicLibrary(query, { includeAuto: true });
+    if (!lib.found) { toast('Scan this topic in Map ▸ PICOS first'); return; }
+    const hq = mode === 'hq';
+    const catsPerSector = hq ? 10 : 24, perCat = hq ? 8 : Infinity;
+    const plan = lib.sectors.map(s => ({ ...s, cats: s.cats.slice(0, catsPerSector).map(c => ({ ...c, studies: c.studies.slice(0, perCat) })) }));
+    const seenKeys = new Set(); let catCount = 0;
+    plan.forEach(s => s.cats.forEach(c => { catCount++; c.studies.forEach(st => st.key && seenKeys.add(st.key)); }));
+    const uniqueStudies = seenKeys.size, totalNodes = 1 + plan.length + catCount + uniqueStudies;
+    if (!confirm(`Build the ${hq ? 'high-quality ' : 'full '}auto-categorised library for “${query}”?\n\n• ${plan.length} sectors\n• ${catCount} categories\n• ${uniqueStudies.toLocaleString()} unique studies\n• ~${totalNodes.toLocaleString()} nodes total${totalNodes > 1500 ? '\n\nThis is a large map — laying it out may take a moment.' : ''}\n\nAny library previously built for this topic is replaced.`)) return;
+    // clear a previous library for this query, then drop now-orphaned library studies
+    const rm = new Set(nb.nodes.filter(n => n.lib === query && n.type !== 'study').map(n => n.id));
+    nb.nodes = nb.nodes.filter(n => !rm.has(n.id));
+    nb.edges = nb.edges.filter(e => !rm.has(e.from) && !rm.has(e.to));
+    const conn = new Set(nb.edges.flatMap(e => [e.from, e.to]));
+    nb.nodes = nb.nodes.filter(n => !(n.lib === query && n.type === 'study' && !conn.has(n.id)));
+    let root = rootDivision();
+    if (!root) { root = node('division', nb.title, '', 1800, 1200); nb.nodes.push(root); }
+    const studyByKey = new Map(nb.nodes.filter(n => n.type === 'study' && n.studyKey).map(n => [n.studyKey, n]));
+    let nStudies = 0, nCats = 0;
+    for (const s of plan) {
+      const secNode = node('division', `${SEC_EMOJI[s.sec] || '🗂'} ${s.name}`, '', 0, 0); secNode.lib = query; nb.nodes.push(secNode); nb.edges.push(edge(root.id, secNode.id, ''));
+      for (const c of s.cats) {
+        const catNode = node('division', c.name, `${c.n} studies · ${c.rct} RCT${c.sr ? ' · ' + c.sr + ' review' : ''}`, 0, 0); catNode.lib = query; nb.nodes.push(catNode); nb.edges.push(edge(secNode.id, catNode.id, '')); nCats++;
+        for (const st of c.studies) {
+          if (!st.key) continue;
+          let sn = studyByKey.get(st.key);
+          if (!sn) { sn = node('study', (st.title || st.key).slice(0, 160), '', 0, 0); sn.studyKey = st.key; sn.studyMeta = { title: st.title, year: st.year, journal: st.journal }; sn.lib = query; nb.nodes.push(sn); studyByKey.set(st.key, sn); nStudies++; }
+          if (!nb.edges.some(e => e.from === catNode.id && e.to === sn.id)) nb.edges.push(edge(catNode.id, sn.id, ''));
+        }
+      }
+    }
+    saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'layered');
+    toast(`Built ${nStudies.toLocaleString()} studies across ${nCats} categories`);
+    location.hash = `#trees/${nb.id}/map`;
+  }
+
   async function loadPicker() {
     picker.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Looking for scanned topics…'));
     try {
@@ -666,6 +743,12 @@ function picosView(nb) {
           h('div', {}, h('b', {}, '🌳 Build the whole topic as a classified tree'), h('div', { class: 'meta' }, 'Lays the root → PICOS branches (Interventions · Outcomes · Findings · Limitations · Future · Gaps · Population · Topography) → their items and source studies onto the map, expanded and classified. Or add items one at a time below.')),
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn', type: 'button', onclick: () => buildTreeFromPicos(s) }, 'Build classified tree →')),
+        h('div', { class: 'mt-picos-build' },
+          h('div', {}, h('b', {}, `📚 Build the full library — all ${(s.counts.studies || s.counts.total || 0).toLocaleString()} studies, auto-categorised`), h('div', { class: 'meta' }, 'Drops every scanned study onto the map, grouped into sector → category divisions by its MeSH headings (one study links to all its categories), quality-sorted. Choose the whole library, or just the high-quality few per category.')),
+          h('span', { class: 'spacer' }),
+          h('div', { class: 'row', style: 'gap:8px' },
+            h('button', { class: 'btn ghost', type: 'button', title: 'High-quality only: up to 8 best (RCTs/reviews/recent) per category', onclick: () => buildLibraryFromPicos('hq') }, '✨ High-quality'),
+            h('button', { class: 'btn', type: 'button', title: 'Every scanned study, auto-categorised (1,000+ supported)', onclick: () => buildLibraryFromPicos('all') }, 'Build full library →'))),
         section('✅ What has been found', 'Conclusion & result sentences, quoted verbatim.', s.findings.map(it => quoteCard(it, 'finding', '＋ Finding'))),
         section('⚠️ Limitations the authors state', 'What weakens the current evidence.', s.limits.map(it => quoteCard(it, 'note', '＋ Note'))),
         section('🔭 What still needs to be found', 'Future research the authors call for.', s.future.map(it => quoteCard(it, 'question', '＋ Question'))),

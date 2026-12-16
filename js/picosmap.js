@@ -390,6 +390,27 @@ export async function topicSummary(query) {
     topography: strip(sec('L').slice(0, 12)), population: strip(sec('P').slice(0, 12)),
   };
 }
+// The FULL scanned library, auto-classified for the Mind trees: every record grouped under its MeSH category within
+// each PICOS sector (Population, Intervention, Comparison, Outcome, Study design, Topography, Methods, Context,
+// Linked conditions), quality-sorted (randomised trials & reviews first, then newest). No caps, no AI — real records.
+export async function topicLibrary(query, { includeAuto = true } = {}) {
+  const t = await loadTopic(query); if (!t) return { found: false, query };
+  const recs = hydrate(t.recs || []);
+  const S = build(query, recs, 9999, includeAuto);
+  const keyOf = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : (r.href || r.doi || r.uid || ''));
+  const strip = r => ({ key: keyOf(r), title: r.title || '', year: r.year || 0, journal: r.journal || '', rct: S.isRct(r), sr: S.isSr(r) });
+  const qsort = (a, b) => (S.isRct(b) - S.isRct(a)) || (S.isSr(b) - S.isSr(a)) || ((b.year || 0) - (a.year || 0));
+  const sectors = [];
+  for (const sc of SECTORS) {
+    const cats = (S.bySec[sc.id] || []).filter(n => n.n >= 1)
+      .sort((a, b) => b.n - a.n)
+      .map(n => ({ name: n.name, n: n.n, rct: n.rct, sr: n.sr, status: n.status, studies: n.recs.slice().sort(qsort).map(strip) }));
+    if (cats.length) sectors.push({ sec: sc.id, name: sc.name, color: sc.color, cats });
+  }
+  return { found: true, query: t.query, at: t.at, total: recs.length,
+    counts: { total: t.exact?.total || recs.length, studies: recs.length, rct: recs.filter(S.isRct).length, reviews: recs.filter(S.isSr).length },
+    sectors };
+}
 
 // Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise
 // Therapy -> Physical Therapy Modalities -> Therapeutics), each node counting distinct studies.
