@@ -2575,6 +2575,7 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .mt-arrange { height: 30px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text); padding: 0 8px; cursor: pointer; }
 .mt-arrange:hover { border-color: var(--accent); }
 .mt-tbtn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mt-tbtn.danger:hover { border-color: #ff6b81; color: #ff6b81; background: color-mix(in srgb, #ff6b81 12%, transparent); }
 .mt-viewport.selecting { cursor: crosshair; }
 .mt-marquee { position: absolute; z-index: 3; border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; border-radius: 4px; }
 /* node editor drawer */

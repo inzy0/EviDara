@@ -384,11 +384,34 @@ function mapView(nb) {
     if (kind === 'radial') radial(); else if (kind === 'type') byType(); else if (kind === 'classified') classified(); else tidy(kind === 'ltr' ? 'ltr' : 'ttb');
     saveNb(nb); paint(); setTimeout(fit, 30);
   }
+  // ---- delete the selected node(s) and their links ----
+  function deleteSelected() {
+    if (!selectedSet.size) { toast('Select node(s) first — click one, or use ⬚ Select / Shift-drag a box.'); return; }
+    const ids = new Set(selectedSet); const n = ids.size;
+    if (!confirm(`Delete ${n} selected node${n > 1 ? 's' : ''} and ${n > 1 ? 'their' : 'its'} links?`)) return;
+    nb.nodes = nb.nodes.filter(x => !ids.has(x.id));
+    nb.edges = nb.edges.filter(e => !ids.has(e.from) && !ids.has(e.to));
+    selectedSet.clear(); selectedId = null;
+    if (linkFrom && ids.has(linkFrom)) linkFrom = null;
+    saveNb(nb); paint(); toast(`Deleted ${n} node${n > 1 ? 's' : ''}`);
+  }
+  // Delete / Backspace removes the selection (ignored while typing in a field or an open drawer/preview)
+  if (mtKeyHandler) document.removeEventListener('keydown', mtKeyHandler);
+  mtKeyHandler = e => {
+    if (currentNbId !== nb.id) return;
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    const t = e.target;
+    if (t && (t.closest('input, textarea, select, [contenteditable="true"], .mt-drawer, .mt-preview'))) return;
+    if (!selectedSet.size) return;
+    e.preventDefault(); deleteSelected();
+  };
+  document.addEventListener('keydown', mtKeyHandler);
 
   // ---- toolbar (floating, minimalistic) ----
   const findIn = h('input', { type: 'search', class: 'mt-find', placeholder: 'Find…', oninput: () => { filter = findIn.value.trim().toLowerCase(); paint(); }, onkeydown: e => { if (e.key === 'Enter') { const m = visibleNodes().find(n => (n.title + ' ' + n.body).toLowerCase().includes(filter)); if (m) { selectedSet.clear(); selectedSet.add(m.id); selectedId = m.id; paint(); focusNode(m); } } } });
   zoomLabel = h('span', { class: 'mt-zoom' }, '80%');
   const selectBtn = h('button', { class: 'mt-tbtn', type: 'button', title: 'Select mode: drag a box to pick nodes, then drag them together (or Shift-drag anytime)', onclick: () => { selectMode = !selectMode; selectBtn.classList.toggle('on', selectMode); viewport.classList.toggle('selecting', selectMode); } }, '⬚');
+  const delBtn = h('button', { class: 'mt-tbtn danger', type: 'button', title: 'Delete the selected node(s) and their links (or press Delete)', onclick: deleteSelected }, '🗑');
   const toolbar = h('div', { class: 'mt-toolbar' },
     findIn,
     h('div', { class: 'mt-zoomctl' }, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom out', onclick: () => zoomBy(1 / 1.2) }, '−'), zoomLabel, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom in', onclick: () => zoomBy(1.2) }, '＋')),
@@ -400,7 +423,7 @@ function mapView(nb) {
       h('option', { value: 'ltr' }, 'Tidy tree →'),
       h('option', { value: 'radial' }, 'Radial'),
       h('option', { value: 'type' }, 'By type')),
-    selectBtn,
+    selectBtn, delBtn,
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Collapse every branch', onclick: () => { nb.nodes.filter(n => childrenOf(n.id).length).forEach(n => collapsed.add(n.id)); saveCollapsed(); paint(); setTimeout(fit, 20); } }, '⊟'),
     h('button', { class: 'mt-tbtn', type: 'button', title: 'Expand everything', onclick: () => { collapsed.clear(); saveCollapsed(); paint(); } }, '⊞'));
 
@@ -513,6 +536,7 @@ async function pullStudiesForQuestion(nb, q, place) {
 // FLOATING STUDY PREVIEW (reuses the reader + notes.js highlighter)
 // =========================================================================
 let currentNbId = null;
+let mtKeyHandler = null; // delete-selected keyboard shortcut for the map (removed/re-added per render so it never stacks)
 async function openStudyPreview(n) {
   document.querySelectorAll('.mt-preview').forEach(p => p.remove());
   const readerEl = h('article', { class: 'reader' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading the study…'));
