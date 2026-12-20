@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch({ chrome = process.env.CHROME || DEFAULT_CHROME, port = Number(process.env.CDP_PORT) || 9393 } = {}) {
   const dir = process.env.PROFILE || mkdtempSync(join(tmpdir(), 'evd-cdp-'));
-  const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, '--no-sandbox', '--disable-gpu', '--window-size=1400,1000', `--user-data-dir=${dir}`], { stdio: 'ignore' });
+  const proc = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--window-size=1400,1000', `--user-data-dir=${dir}`], { stdio: 'ignore' });
 
   let ws = null;
   for (let i = 0; i < 60; i++) {
