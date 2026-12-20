@@ -576,7 +576,7 @@ export async function picosMap(stage, hint, initial = '') {
   const body = h('div', { class: 'pm-body' });
   stage.replaceChildren(h('div', { class: 'pm' },
     h('div', { class: 'pm-top glass' }, h('div', { class: 'row' }, q, go),
-      h('div', { class: 'chips' }, ...['tendon', 'muscle', 'ligament', 'hamstring strain injury', 'knee osteoarthritis', 'low back pain', 'anterior cruciate ligament reconstruction', 'stroke rehabilitation', 'rotator cuff tendinopathy', 'type 2 diabetes exercise'].map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => { q.value = x; run(); } }, x))),
+      h('div', { class: 'chips' }, ...['tendon', 'tendinopathy', 'tendon healing', 'Achilles tendon rupture', 'rotator cuff tendinopathy', 'muscle', 'muscle hypertrophy', 'hamstring muscle injury', 'muscle atrophy', 'sarcopenia', 'ligament', 'anterior cruciate ligament', 'anterior cruciate ligament reconstruction', 'medial collateral ligament injury', 'hamstring strain injury', 'knee osteoarthritis', 'low back pain', 'stroke rehabilitation', 'type 2 diabetes exercise'].map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => { q.value = x; run(); } }, x))),
       status),
     body));
   let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
