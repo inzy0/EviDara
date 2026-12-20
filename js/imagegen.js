@@ -76,7 +76,33 @@ const COMPS = ['centred hero composition with generous negative space', 'wide ci
 const LIGHTS = ['soft diffused studio light', 'dramatic low-key rim lighting', 'bright airy high-key light', 'warm golden directional light', 'cool moonlit backlight', 'even gallery lighting'];
 // Stable per-study seed from the record id (falls back to doi/title).
 function lookSeed(a) { const s = String(a.id || a.doi || a.title || 'x'); let x = 2166136261; for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; }
-// Each dimension advances with variant by a stride co-prime with its length, so switching never lands on the same combo twice in a row and each study starts from its own unique point.
+
+// Domain anchor: a CONCRETE thing to depict, inferred from the study's OWN title + MeSH (its own words,
+// no invented facts). This is what makes the image recognisably about the research instead of vague
+// abstract art — it gives the model a literal subject to render, grounded in what the study is about.
+// Leading word-boundary only (\bstem), so prefixes match their inflections (neuro→Neuronal, hippocamp→Hippocampal);
+// order matters — more specific domains first, so a hippocampus study is "neural", not "hip" musculoskeletal.
+const DOMAIN = [
+  [/\b(brain|neuro|cortex|cortical|cognit|neural|synap|dopamin|axon|hippocamp|cerebell|glia)/i, 'the relevant neural / brain structures, anatomically faithful'],
+  [/\b(heart|cardiac|myocard|vascular|artery|arterial|vein|venous|coronary|aort|blood pressure|circulat)/i, 'the relevant cardiovascular anatomy, anatomically faithful'],
+  [/\b(lung|pulmon|respir|airway|bronch|alveol)/i, 'the relevant respiratory anatomy, anatomically faithful'],
+  [/\b(joint|ligament|tendon|muscle|bone|cartilage|spine|spinal|knee|shoulder|\bhip\b|ankle|elbow|wrist|skelet|rotator cuff|acl|meniscus|patell|femur|tibia)/i, 'the relevant musculoskeletal anatomy, anatomically faithful'],
+  [/\b(gait|posture|kinematic|kinetic|biomechan|locomot|movement|\bjump|sprint|lifting|squat|running)/i, 'the relevant human movement / biomechanics, an anatomically faithful body in motion'],
+  [/\b(mri|ct scan|computed tomography|ultrasound|radiograph|x-?ray|\bimaging|tomograph|pet scan|sonograph)/i, 'a clean, stylised medical-imaging view of the relevant anatomy'],
+  [/\b(diet|nutrition|nutrient|protein intake|supplement|vitamin|mineral|macronutrient|carbohydrate|\bfood|dietary)/i, 'the relevant foods and nutrients, clearly recognisable'],
+  [/\b(cell|cellular|molecul|gene|genom|genetic|protein|receptor|enzyme|mitochond|signall?ing|pathway|in vitro|\bdna|\brna|antibod|immun|cytokine|microb|bacteri|virus|microbiome)/i, 'the relevant cells and molecular structures in close detail'],
+  [/\b(surg|operat|arthroscop|implant|graft|prosthe|resection|transplant)/i, 'the relevant anatomical structures in a clean surgical context'],
+];
+function domainAnchor(a) {
+  const hay = (a.title || '') + ' ' + (a.mesh || []).join(' ');
+  for (const [re, phrase] of DOMAIN) if (re.test(hay)) return phrase;
+  return 'a clear, literal depiction of the study topic';
+}
+
+// Each dimension advances with variant by a stride co-prime with its length, so switching never lands on the same
+// combo twice in a row and each study starts from its own unique point. The prompt leads with a CONCRETE,
+// study-grounded subject (title theme + the study's own MeSH/keyword concepts + a domain anchor) so the image is
+// well-defined and about the research; the artistic treatment (look/palette) is applied to that subject, not instead of it.
 export function buildPrompt(a, full, variant = 0, ref = null) {
   const st = styleFor(a);
   const topic = topicOf(a);
@@ -88,12 +114,16 @@ export function buildPrompt(a, full, variant = 0, ref = null) {
   const light = LIGHTS[(seed * 5 + variant * 2) % LIGHTS.length];
   // When a figure reference is given, the illustration is grounded in the figure's own (de-identified) subject and
   // echoes its look — but it is still an original generation in the study's unique treatment, never the figure's pixels.
-  const subject = ref?.subject ? ref.subject : `an abstract, respectful interpretation of ${topic}`;
+  const subject = ref?.subject ? ref.subject : domainAnchor(a);
   const refEcho = ref?.style ? ` Echo the look of the source figure: ${ref.style}.` : '';
-  const prompt = `${look.art}. Subject: ${subject}.${concepts.length ? ` Key concepts: ${concepts.join(', ')}.` : ''}${refEcho} ${comp}. ${light}. Colour palette: ${palette}. ` +
-    'Award-winning scientific editorial artwork, highly detailed, ultra sharp, magazine-cover quality, rich full-frame composition. ' +
+  const prompt = `A clear, well-defined scientific editorial illustration about ${topic}. ` +
+    `Main subject: ${subject}.` +
+    (concepts.length ? ` Feature these key concepts from the study, clearly and literally: ${concepts.join(', ')}.` : '') +
+    ` Rendered as ${look.art}.${refEcho} ${comp}. ${light}. Colour palette: ${palette}. ` +
+    'Recognisable, literal forms that depict the actual research subject — not vague or empty abstract shapes. ' +
+    'Highly detailed, ultra sharp, magazine-cover quality, rich full-frame composition. ' +
     'Strictly no text, no letters, no numbers, no charts, no graphs, no data plots, no logos, no watermarks, no real people, no faces, no patients, no blood or gore.';
-  return { prompt: prompt.slice(0, 2000), style: st, look, palette, comp, light, topic, concepts, ref: !!ref };
+  return { prompt: prompt.slice(0, 2000), style: st, look, palette, comp, light, topic, concepts, subject, ref: !!ref };
 }
 
 // ---------- reference figures: read one of the paper's OWN figures (photo/micrograph, never a chart) to inspire an

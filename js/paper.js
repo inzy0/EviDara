@@ -230,7 +230,7 @@ function visualsCard(ctx) {
   const drawHow = () => {
     const p = buildPrompt(a, ctx.full, variant);
     how.replaceChildren(h('summary', {}, 'How the AI illustration is made'),
-      h('p', { class: 'meta' }, `Each study gets its own look, seeded from the record so no two studies match; "Switch design" rotates it. Next design: ${p.look.name}, palette ${p.palette}. Topic from the title${p.concepts.length ? `; concepts from the record: ${p.concepts.join(', ')}` : ''}.`),
+      h('p', { class: 'meta' }, `Built around this study: the subject is ${p.subject}, from the title “${p.topic}”${p.concepts.length ? `, featuring the study's own concepts: ${p.concepts.join(', ')}` : ''}. Each study gets its own treatment, seeded from the record so no two studies match; "Switch design" rotates it — next: ${p.look.name}, palette ${p.palette}.`),
       h('pre', { class: 'mono vis-prompt' }, p.prompt));
   };
   async function gen() {
