@@ -75,18 +75,25 @@ export function licenseInfo(code) { return LICENSES[code] || LICENSES.unknown; }
  * @property {string} thumb
  * @property {string[]} topics      subset of TOPICS ids
  * @property {string} url           canonical page
- * @property {?string} embed        iframe src — only when action === 'embed'
- * @property {?string} stream       audio/video stream url — only when action === 'stream'
+ * @property {?string} embed        official-player iframe src (YouTube IFrame / IA embed) — playback, not re-host
+ * @property {?string} stream       publisher stream url (podcast enclosure) — playback, not re-host
+ * @property {?string} file         original media file — ONLY present when rehostable (verified CC/PD on a re-host source)
+ * @property {boolean} rehostable   may be downloaded + re-hosted (the legally-sensitive flag)
  * @property {{code:string,name:string,url:string,verified:boolean}} license
- * @property {'embed'|'link'|'stream'|'download'} action
+ * @property {'embed'|'link'|'stream'|'download'} action  recommended primary interaction
  * @property {{available:boolean,source?:string,url?:string,text?:string}} transcript
  * @property {string} attribution
  * @property {string} provenance
  * @property {number} at
  */
 
+// Which sources have an official embeddable player (embedding is playback via the source, never re-host).
+const EMBED_OK = new Set(['youtube', 'youtube_cc', 'archive']);
+const STREAM_OK = new Set(['podcast']);
+
 /** Validate + fill a partial into a normalised, license-tagged MediaRecord. Throws on missing essentials.
- *  Never invents a licence: an absent licence becomes the source default (which is conservative). */
+ *  Never invents a licence (absent → source default, which is conservative) and keeps the re-host `file`
+ *  ONLY when the item is actually rehostable. embed/stream point back at the source, so they are kept freely. */
 export function normalizeRecord(p = {}) {
   const s = SOURCES[p.source];
   if (!s) throw new Error('media: unknown or missing source');
@@ -95,6 +102,7 @@ export function normalizeRecord(p = {}) {
   const code = (p.license && p.license.code) || s.defaultLicense || 'unknown';
   const verified = !!(p.license && p.license.verified);
   const lic = LICENSES[code] || LICENSES.unknown;
+  const rehostable = canRehost(p.source, code, { verified });
   const action = actionFor(p.source, code, { verified });
   const tr = p.transcript && p.transcript.available
     ? { available: true, source: p.transcript.source || '', url: p.transcript.url || '', text: p.transcript.text || '' }
@@ -110,8 +118,10 @@ export function normalizeRecord(p = {}) {
     thumb: p.thumb || '',
     topics: Array.isArray(p.topics) ? p.topics.filter(t => TOPIC_IDS.has(t)) : [],
     url: p.url,
-    embed: action === ACTIONS.EMBED ? (p.embed || null) : null,
-    stream: action === ACTIONS.STREAM ? (p.stream || null) : null,
+    embed: EMBED_OK.has(p.source) ? (p.embed || null) : null,
+    stream: STREAM_OK.has(p.source) ? (p.stream || null) : null,
+    file: rehostable ? (p.file || null) : null,
+    rehostable,
     license: { code, name: lic.name, url: lic.url || '', verified },
     action,
     transcript: tr,
