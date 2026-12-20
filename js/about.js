@@ -111,11 +111,13 @@ const GUIDE = [
   ['check', 'Learn & Credits', 'Quick one-question checks and study paths. Earn credits for genuine learning and valuable contribution.'],
   ['people', 'People & Messages', 'A verified community of healthcare and sports-science professionals.'],
   ['globe', 'Map', 'See who researches what, and where, around the world.'],
+  ['book', 'Study guide & Mind trees', 'Scan a topic once in the Map, then read a start-to-finish study guide — from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Build your own living map of a topic in Mind trees.', '#guide'],
   ['library', 'Library & History', 'Save studies, and revisit everything you’ve read, searched and discussed.'],
 ];
 export function navGuide() {
-  return h('div', { class: 'navguide' }, ...GUIDE.map(([ic, name, desc]) =>
-    h('div', { class: 'navguide-row' }, h('span', { class: 'ico' }, icon(ic, 20)), h('div', {}, h('b', {}, name), h('div', { class: 'meta' }, desc)))));
+  return h('div', { class: 'navguide' }, ...GUIDE.map(([ic, name, desc, href]) =>
+    h('div', { class: 'navguide-row' }, h('span', { class: 'ico' }, icon(ic, 20)),
+      h('div', {}, href ? h('a', { class: 'navguide-link', href, onclick: () => document.querySelectorAll('.modal').forEach(m => m.remove()) }, name) : h('b', {}, name), h('div', { class: 'meta' }, desc)))));
 }
 
 // Re-openable welcome tour: what Evidara is + how to get around.

@@ -2039,7 +2039,9 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .navguide { display: grid; gap: 8px; margin: 4px 0; }
 .navguide-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .navguide-row .ico { flex: none; color: var(--accent); margin-top: 1px; }
-.navguide-row b { font-size: 14px; }
+.navguide-row b, .navguide-link { font-size: 14px; }
+.navguide-link { font-weight: 700; color: var(--accent); text-decoration: none; }
+.navguide-link:hover { text-decoration: underline; }
 .navguide-h { margin: 14px 0 6px; font-size: 15px; }
 .tourcard { max-width: 620px; max-height: 86vh; overflow-y: auto; }
 .tourfoot { margin-top: 16px; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
