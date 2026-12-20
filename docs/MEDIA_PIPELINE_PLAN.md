@@ -1,6 +1,6 @@
 # Evidara Media Pipeline — plan
 
-**Status:** draft · P1 in progress (schema + license matrix + starter allowlist)
+**Status:** P1 shipped (schema + license matrix + allowlist) · P2 keyless shipped (Wikimedia + Internet Archive, live) · P2-keyed scaffolded (YouTube + Podcast Index Worker endpoints + frontend adapters, off until the owner sets the keys) · P3 hub shipped · Credits/legal page shipped (#attribution)
 **Scope:** a holistic "Watch & listen" layer (video + audio) across strength & conditioning,
 physiotherapy & rehab, sports medicine, sports / orthopaedic surgery, sports nutrition, recovery and
 anatomy — pullable per topic and woven into the Study guide and PICOS map. Built on the existing stack

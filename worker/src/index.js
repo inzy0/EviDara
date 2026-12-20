@@ -101,6 +101,9 @@ async function rateContribution(env, text, topic) {
   } catch { return 1; }
 }
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+// SHA-1 hex (Podcast Index auth needs it). ISO-8601 duration ("PT1H2M3S") → whole seconds (YouTube durations).
+async function sha1hex(t) { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+function iso8601dur(s) { const m = String(s || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0) : 0; }
 const toHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 // Password hashing: PBKDF2-SHA256, 100k iterations, per-user random salt. Returns {hash, salt} as hex.
 async function pbkdf2(pw, saltHex) {
@@ -612,6 +615,88 @@ async function route(req, env, url, u, ctx) {
         return { id: ext.DOI || x.paperId, title: x.title || 'Untitled', authors: (x.authors || []).map(a => a.name).filter(Boolean), year: String(x.year || ''), journal: x.venue || '', abstract: x.abstract || '', doi: ext.DOI || null, pmcid: pmc, pmid: ext.PubMed || null, url: x.openAccessPdf?.url || (ext.DOI ? `https://doi.org/${ext.DOI}` : '') }; });
       return { items };
     } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
+  }
+
+  // ---- Keyed media sources (server-side keys; docs/MEDIA_PIPELINE_PLAN.md P2) -----------------------
+  // The browser never sees the keys. Each returns { items: [...] } of PARTIALS shaped for the frontend's
+  // normalizeRecord() (js/media.js) — the single place that decides embed/stream/re-host — or, until its
+  // key(s) are set, { items: [], disabled: true } (the hub then just shows the keyless sources). Read-only,
+  // rate-limited per network, and edge-cached hard so an identical query collapses to one upstream call.
+
+  // YouTube Data API v3 — search.list (ids) then videos.list (duration / licence / embeddable). Embed-and-link
+  // ONLY: we return the official youtube-nocookie player URL and never a downloadable file; CC-marked videos
+  // are tagged youtube_cc / cc-by, everything else youtube / youtube-std. safeSearch=strict; optional CC-only
+  // (cc=1) and channel restriction (channel=<id>) for curation. Needs env.YOUTUBE_API_KEY (the owner's key).
+  if (seg[0] === 'media' && seg[1] === 'youtube' && !seg[2] && M === 'GET') {
+    if (!env.YOUTUBE_API_KEY) return { items: [], disabled: true };
+    const q = clip(url.searchParams.get('q') || '', 120).trim();
+    if (q.length < 2) return { items: [] };
+    const topics = clip(url.searchParams.get('topics') || '', 120).split(',').map(s => s.trim()).filter(Boolean).slice(0, 7);
+    const max = Math.max(1, Math.min(25, Number(url.searchParams.get('max')) || 18));
+    const order = ['relevance', 'date', 'viewCount', 'rating'].includes(url.searchParams.get('order')) ? url.searchParams.get('order') : 'relevance';
+    const ccOnly = url.searchParams.get('cc') === '1';
+    const channel = /^[\w-]{10,40}$/.test(url.searchParams.get('channel') || '') ? url.searchParams.get('channel') : '';
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/youtube?' + new URLSearchParams({ q, t: topics.join(','), max: String(max), order, cc: ccOnly ? '1' : '0', ch: channel }));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800', 'X-Evidara-Cache': 'hit' } });
+    try {
+      const sp = new URLSearchParams({ key: env.YOUTUBE_API_KEY, part: 'snippet', type: 'video', q, maxResults: String(max), order, safeSearch: 'strict', videoEmbeddable: 'true', relevanceLanguage: 'en' });
+      if (ccOnly) sp.set('videoLicense', 'creativeCommon');
+      if (channel) sp.set('channelId', channel);
+      const sr = await fetch('https://www.googleapis.com/youtube/v3/search?' + sp, { signal: AbortSignal.timeout(15000) });
+      const sj = await sr.json().catch(() => ({}));
+      if (!sr.ok) return { items: [], error: clip(sj?.error?.message || ('YouTube ' + sr.status), 140) };
+      const ids = (sj.items || []).map(it => it.id && it.id.videoId).filter(Boolean);
+      if (!ids.length) { const out = { items: [] }; ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=900' } }))); return out; }
+      const vr = await fetch('https://www.googleapis.com/youtube/v3/videos?' + new URLSearchParams({ key: env.YOUTUBE_API_KEY, part: 'snippet,contentDetails,status', id: ids.join(',') }), { signal: AbortSignal.timeout(15000) });
+      const vj = await vr.json().catch(() => ({}));
+      const items = (vj.items || []).filter(v => v.status && v.status.embeddable !== false).map(v => {
+        const sn = v.snippet || {}, cd = v.contentDetails || {}, th = sn.thumbnails || {}, cc = v.status.license === 'creativeCommon';
+        return { source: cc ? 'youtube_cc' : 'youtube', kind: 'video', title: sn.title || 'Untitled',
+          creator: sn.channelTitle || '', published: sn.publishedAt || '', duration: iso8601dur(cd.duration),
+          thumb: (th.medium || th.high || th.default || {}).url || '',
+          url: 'https://www.youtube.com/watch?v=' + v.id, embed: 'https://www.youtube-nocookie.com/embed/' + v.id,
+          topics, license: { code: cc ? 'cc-by' : 'youtube-std', verified: cc }, attribution: sn.channelTitle || 'YouTube', provenance: 'YouTube Data API v3' };
+      });
+      const out = { items };
+      ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } })));
+      return out;
+    } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'YouTube did not answer in time' : (e?.message || e)).slice(0, 120) }; }
+  }
+
+  // Podcast Index — search/byterm (shows). Auth: X-Auth-Key + X-Auth-Date (unix seconds) + Authorization =
+  // SHA-1 hex of key+secret+date. Show-level records that link to the publisher; no audio re-hosted (the feed
+  // itself streams at its source). Needs env.PODCASTINDEX_KEY + env.PODCASTINDEX_SECRET (the owner's).
+  if (seg[0] === 'media' && seg[1] === 'podcasts' && !seg[2] && M === 'GET') {
+    if (!env.PODCASTINDEX_KEY || !env.PODCASTINDEX_SECRET) return { items: [], disabled: true };
+    const q = clip(url.searchParams.get('q') || '', 120).trim();
+    if (q.length < 2) return { items: [] };
+    const topics = clip(url.searchParams.get('topics') || '', 120).split(',').map(s => s.trim()).filter(Boolean).slice(0, 7);
+    const max = Math.max(1, Math.min(20, Number(url.searchParams.get('max')) || 12));
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/podcasts?' + new URLSearchParams({ q, t: topics.join(','), max: String(max) }));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800', 'X-Evidara-Cache': 'hit' } });
+    try {
+      const date = String(Math.floor(Date.now() / 1000));
+      const auth = await sha1hex(env.PODCASTINDEX_KEY + env.PODCASTINDEX_SECRET + date);
+      const headers = { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', 'X-Auth-Key': env.PODCASTINDEX_KEY, 'X-Auth-Date': date, Authorization: auth };
+      const sr = await fetch('https://api.podcastindex.org/api/1.0/search/byterm?' + new URLSearchParams({ q, max: String(max), clean: '1', fulltext: '1' }), { headers, signal: AbortSignal.timeout(15000) });
+      const sj = await sr.json().catch(() => ({}));
+      if (!sr.ok) return { items: [], error: clip(sj?.description || ('Podcast Index ' + sr.status), 140) };
+      const items = (sj.feeds || []).map(f => ({
+        source: 'podcast', kind: 'audio', title: f.title || 'Podcast',
+        creator: f.author || f.ownerName || '', published: f.newestItemPubdate ? new Date(f.newestItemPubdate * 1000).toISOString() : '',
+        duration: 0, thumb: f.artwork || f.image || '', url: f.link || f.url || '', topics,
+        license: { code: 'podcast-feed', verified: false }, attribution: f.author || f.ownerName || f.title || 'Publisher', provenance: 'Podcast Index',
+      })).filter(x => x.url);
+      const out = { items };
+      ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } })));
+      return out;
+    } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'Podcast Index did not answer in time' : (e?.message || e)).slice(0, 120) }; }
   }
 
   // auth

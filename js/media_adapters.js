@@ -8,6 +8,7 @@
 // PMC open access (CC-BY supplementary video parsed from the article's full-text XML).
 
 import { normalizeRecord } from './media.js';
+import { CONFIG } from './config.js';
 
 const stripHtml = s => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 const vidExt = /\.(mp4|mov|avi|webm|m4v|ogv|mkv)(["'?)\s]|$)/i;
@@ -147,7 +148,44 @@ export async function searchPmcVideo(query, { topics = [], limit = 10 } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Combined keyless search
+// Keyed sources (P2) — the keys live in the Cloudflare Worker, never in the browser.
+// Each adapter calls the Worker's /media/<source> endpoint, gets PARTIALS, and finalises them through the
+// SAME normalizeRecord() as the keyless sources (one place decides embed/stream/re-host). When CONFIG.apiUrl
+// is unset (this-device mode) or the owner's key is not set yet, the Worker answers {disabled:true} and these
+// return [] — the hub then simply shows the keyless sources. YouTube/podcasts are never re-hosted: the Worker
+// returns only the official player URL (youtube-nocookie) / the publisher's own page.
+const apiBase = () => String(CONFIG.apiUrl || '').replace(/\/$/, '');
+async function fetchKeyed(path) {
+  if (!apiBase()) return { items: [], disabled: true };
+  try {
+    const r = await fetch(apiBase() + path, { headers: { Accept: 'application/json' } });
+    const j = await r.json().catch(() => ({}));
+    return { items: Array.isArray(j.items) ? j.items : [], disabled: !!j.disabled, error: j.error };
+  } catch { return { items: [], error: 'unreachable' }; }
+}
+// Map a Worker partial → a normalised MediaRecord (skips anything malformed, same as the keyless mappers).
+function mapKeyed(items, topics = []) {
+  const out = [];
+  for (const p of (Array.isArray(items) ? items : [])) {
+    try { out.push(normalizeRecord({ ...p, topics: p.topics && p.topics.length ? p.topics : topics })); } catch { /* skip */ }
+  }
+  return out;
+}
+export async function searchYouTube(query, { topics = [], max = 18, order = 'relevance', cc = false, channel = '' } = {}) {
+  const qs = new URLSearchParams({ q: query, topics: topics.join(','), max: String(max), order });
+  if (cc) qs.set('cc', '1');
+  if (channel) qs.set('channel', channel);
+  const { items } = await fetchKeyed('/media/youtube?' + qs);
+  return mapKeyed(items, topics);
+}
+export async function searchPodcasts(query, { topics = [], max = 12 } = {}) {
+  const qs = new URLSearchParams({ q: query, topics: topics.join(','), max: String(max) });
+  const { items } = await fetchKeyed('/media/podcasts?' + qs);
+  return mapKeyed(items, topics);
+}
+
+// ---------------------------------------------------------------------------
+// Combined searches
 // ---------------------------------------------------------------------------
 export function dedupe(records) {
   const seen = new Map();
@@ -163,4 +201,13 @@ export async function searchKeyless(query, { topics = [], limit = 20 } = {}) {
   ]);
   const all = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
   return dedupe(all);
+}
+// Everything we can reach for this query: keyless (always) + keyed (when their keys are set). Keyed sources that
+// are off or unreachable contribute nothing and never break the search. Keyless results come first.
+export async function searchMedia(query, { topics = [], limit = 20, youtube = true, podcasts = true } = {}) {
+  const jobs = [searchKeyless(query, { topics, limit })];
+  if (youtube) jobs.push(searchYouTube(query, { topics, max: Math.min(25, limit) }));
+  if (podcasts) jobs.push(searchPodcasts(query, { topics, max: Math.min(20, limit) }));
+  const settled = await Promise.allSettled(jobs);
+  return dedupe(settled.flatMap(r => r.status === 'fulfilled' ? r.value : []));
 }

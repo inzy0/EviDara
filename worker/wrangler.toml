@@ -31,3 +31,10 @@ STEPS = "4"
 # HD (Leonardo Lucid Origin) steps: the single most expensive image call. 22 keeps HD sharp at a lower Neuron cost.
 HD_STEPS = "22"
 # Admin emails are private: set them with   wrangler secret put ADMIN_EMAILS   (comma-separated)
+# Watch & listen — keyed media sources (optional; off until set). Keys stay server-side as secrets:
+#   wrangler secret put YOUTUBE_API_KEY        (YouTube Data API v3 — embed-and-link only)
+#   wrangler secret put PODCASTINDEX_KEY       (Podcast Index — free developer key)
+#   wrangler secret put PODCASTINDEX_SECRET    (Podcast Index — its secret)
+# Until each is set, /media/youtube and /media/podcasts answer {items:[],disabled:true} and the hub shows
+# only the keyless sources (Wikimedia Commons + Internet Archive). MEDIA_PER_IP caps per-network daily use.
+MEDIA_PER_IP = "2000"

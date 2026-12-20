@@ -6,7 +6,7 @@
 import { h, toast } from './util.js';
 import { icon } from './icons.js';
 import { TOPICS } from './media.js';
-import { searchKeyless } from './media_adapters.js';
+import { searchMedia } from './media_adapters.js';
 
 const view = document.getElementById('view');
 const SRC_BADGE = { wikimedia: 'Wikimedia Commons', archive: 'Internet Archive', pmc: 'PMC open access', youtube: 'YouTube', youtube_cc: 'YouTube (CC-BY)', podcast: 'Podcast', zenodo: 'Zenodo', gov: 'Public-domain gov' };
@@ -89,9 +89,13 @@ export async function mediaPage(rest = []) {
     location.replace(`#media/${encodeURIComponent(q)}`);
     grid.replaceChildren(); status.replaceChildren(h('span', { class: 'spinner' }), ` Searching open video & audio for “${q}”…`);
     try {
-      const recs = await searchKeyless(q, { topics: [...picked], limit: 24 });
-      if (!recs.length) { status.textContent = `No openly-licensed media found for “${q}” yet. Try different words.`; return; }
-      status.textContent = `${recs.length} openly-licensed item${recs.length === 1 ? '' : 's'} — Wikimedia Commons, Internet Archive and PMC open access. More sources (curated YouTube channels, podcasts) arrive once their keys are set.`;
+      const recs = await searchMedia(q, { topics: [...picked], limit: 24 });
+      if (!recs.length) { status.textContent = `No media found for “${q}” yet. Try different words.`; return; }
+      const srcs = new Set(recs.map(r => r.source));
+      const present = [...srcs].map(s => SRC_BADGE[s] || s);
+      const keyed = srcs.has('youtube') || srcs.has('youtube_cc') || srcs.has('podcast');
+      status.textContent = `${recs.length} item${recs.length === 1 ? '' : 's'} — from ${present.join(', ')}.`
+        + (keyed ? '' : ' Curated YouTube and podcasts appear here once their API keys are set.');
       grid.replaceChildren(...recs.map(r => mediaCardEl(r, { researchQ: q })));
     } catch (e) {
       status.textContent = 'Could not reach the media sources right now: ' + (e?.message || e);
