@@ -138,14 +138,15 @@ export async function guidePage(rest = []) {
       h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “📖 Open study guide” — or come back here.')),
     h('b', { class: 'mt-gh-h' }, 'Your scanned topics'),
     topics.length
-      ? h('div', { class: 'mt-grid' }, ...topics.map(t => h('div', { class: 'card mt-card' },
+      ? h('div', { class: 'mt-grid' }, ...topics.map(t => { const nc = countUserNotesFor(t.query); return h('div', { class: 'card mt-card' },
           h('div', { class: 'mt-card-emoji' }, '📖'),
           h('h3', {}, t.query),
-          h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${t.n.toLocaleString()} studies`)),
+          h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${t.n.toLocaleString()} studies`),
+            nc ? h('span', { class: 'chip' }, `📝 ${nc} note${nc === 1 ? '' : 's'}`) : null),
           h('div', { class: 'meta' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
           h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
             h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
-            h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map')))))
+            h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map'))); }))
       : h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Pick one above — it opens the evidence map, scans the literature, and then one tap builds the guide.')));
 }
 
@@ -717,12 +718,22 @@ function gCard(cat) {
 // The user's OWN mind-tree notes for this topic — note/view/theory/mystery/finding/gap nodes they wrote
 // (and clips they saved from Watch & listen), excluding the auto-generated scan nodes (picos/lib/curr) and
 // the structural division/study nodes. Shown in the guide beside the evidence; these are their words, not findings.
-function guideNotes(nb) {
+const NOTE_KEEP = new Set(['note', 'view', 'theory', 'mystery', 'finding', 'gap']);
+// The user's OWN notes in a notebook (hand-written + saved clips), excluding auto scan nodes and structure.
+function userNoteNodes(nb) {
   const AUTO = n => n.picos || n.lib || n.curr;
-  const KEEP = new Set(['note', 'view', 'theory', 'mystery', 'finding', 'gap']);
-  const mine = nb.nodes
-    .filter(n => !AUTO(n) && KEEP.has(n.type) && (String(n.title || '').trim() || String(n.body || '').trim()))
+  return (nb.nodes || [])
+    .filter(n => !AUTO(n) && NOTE_KEEP.has(n.type) && (String(n.title || '').trim() || String(n.body || '').trim()))
     .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+// Count of the user's notes for a topic query (matched to a notebook the same way openStudyGuide does).
+function countUserNotesFor(query) {
+  const low = String(query || '').toLowerCase();
+  const nb = listNbs().find(n => (n.picosQuery || '').toLowerCase() === low) || listNbs().find(n => (n.title || '').toLowerCase() === low);
+  return nb ? userNoteNodes(nb).length : 0;
+}
+function guideNotes(nb) {
+  const mine = userNoteNodes(nb);
   const card = n => {
     const mediaUrl = n.media && n.media.url;
     const docs = (n.docs || []).filter(d => d && d.url && (!mediaUrl || d.url !== mediaUrl));
