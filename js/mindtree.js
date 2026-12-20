@@ -89,6 +89,35 @@ export async function treesPage([id, mode]) {
   workspace(nb, mode || nb.view || 'map');
 }
 
+// Study-guide hub: list the topics scanned on this device, each one tap to its readable guide,
+// plus quick links to scan a new topic. #guide/<query> deep-links straight into that topic's guide.
+export async function guidePage(rest = []) {
+  const P = await import('./picosmap.js');
+  const q = (Array.isArray(rest) ? rest.join('/') : (rest || '')).trim();
+  if (q) { P.openStudyGuide(decodeURIComponent(q)); return; }
+  view.replaceChildren(h('section', { class: 'section mt-guidehub' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading your scanned topics…')));
+  let topics = []; try { topics = await P.listTopics(); } catch {}
+  const tissues = ['tendon', 'tendinopathy', 'tendon healing', 'Achilles tendon rupture', 'rotator cuff tendinopathy', 'muscle', 'muscle hypertrophy', 'hamstring muscle injury', 'muscle atrophy', 'sarcopenia', 'ligament', 'anterior cruciate ligament', 'medial collateral ligament injury'];
+  view.replaceChildren(h('section', { class: 'section mt-guidehub' },
+    h('h2', {}, '📖 Study guides'),
+    h('p', { class: 'sub' }, 'A readable, start-to-finish study guide for any topic — built from a real evidence scan and ordered from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Scan a topic once in the evidence map, then open its guide here. Real studies only; quotes verbatim; nothing is AI-generated.'),
+    h('div', { class: 'mt-gh-scan' },
+      h('b', {}, 'Scan a new topic'),
+      h('div', { class: 'chips' }, ...tissues.map(x => h('a', { class: 'chip pick', href: `#map/picos/${encodeURIComponent(x)}` }, x))),
+      h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “📖 Open study guide” — or come back here.')),
+    h('b', { class: 'mt-gh-h' }, 'Your scanned topics'),
+    topics.length
+      ? h('div', { class: 'mt-grid' }, ...topics.map(t => h('div', { class: 'card mt-card' },
+          h('div', { class: 'mt-card-emoji' }, '📖'),
+          h('h3', {}, t.query),
+          h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${t.n.toLocaleString()} studies`)),
+          h('div', { class: 'meta' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
+          h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
+            h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
+            h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map')))))
+      : h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Pick one above — it opens the evidence map, scans the literature, and then one tap builds the guide.')));
+}
+
 function listView() {
   const nbs = listNbs();
   const grid = h('div', { class: 'mt-grid' },

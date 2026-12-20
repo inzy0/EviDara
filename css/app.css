@@ -2624,6 +2624,10 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .mt-pchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mt-pchips .chip { cursor: pointer; }
 .mt-pchips .chip:hover { border-color: var(--accent); }
+/* ---- Study guide hub (#guide): scanned topics → one tap to the guide ---- */
+.mt-guidehub .mt-gh-scan { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 14px 0 22px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.mt-guidehub .mt-gh-scan .chips { margin: 10px 0 6px; }
+.mt-guidehub .mt-gh-h { display: block; margin: 18px 0 8px; font-size: 16px; }
 /* ---- Study guide: a readable scratch→advanced document ---- */
 .mt-guide { overflow: auto; height: 100%; }
 .mt-guide-doc { max-width: 900px; margin: 0 auto; padding: 8px 20px 80px; line-height: 1.62; }
