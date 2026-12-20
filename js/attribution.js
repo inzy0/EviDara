@@ -1,7 +1,7 @@
 // Sources, licences & credits (#attribution). One honest place that credits every platform Evidara reads,
 // states the licence/terms its content is governed by, and shows how Evidara stays inside those terms — plus a
 // plain legal-safety section. Nothing here is legal advice; it records what Evidara actually does. Keep the
-// media rows in step with js/media.js (SOURCES) and js/media_adapters.js, and the research rows with js/about.js.
+// research rows in step with js/about.js.
 import { h } from './util.js';
 import { icon } from './icons.js';
 
@@ -10,48 +10,6 @@ const view = document.getElementById('view');
 // A contributing platform: what it gives us, the licence its content carries, how we credit it, and the concrete
 // steps we take to stay within its terms. `live` false = wired but switched off until its key/stage is set.
 const GROUPS = [
-  ['Video — “Watch & listen”', 'A YouTube learning hub: education-first channels and videos across strength & conditioning, performance, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy — chosen for teaching value, not brand or product promotion, and not endorsements. Everything plays in YouTube’s own player (embed-and-link only; nothing is downloaded or re-hosted).', [
-    {
-      name: 'YouTube', url: 'https://www.youtube.com', live: true,
-      supplies: 'Curated, education-first channels and search across the fields — plus Creative-Commons talks where a creator marks them.',
-      licence: 'YouTube Standard Licence, or CC BY where the creator marks it',
-      credit: 'Creator name, channel link and the video’s own licence; played only through YouTube’s official embedded player. Channels are listed for teaching value, not as endorsements.',
-      comply: 'Embed-and-link only — never downloaded or re-hosted, ads and the creator’s branding left intact, no claim of endorsement, channels chosen for learning not promotion. Curated channels link out today; in-hub search and a channel’s recent videos turn on once the site owner sets a YouTube Data API key, under the YouTube API Services Terms.',
-      terms: ['API Services Terms', 'https://developers.google.com/youtube/terms/api-services-terms-of-service'],
-    },
-    {
-      name: 'Wikimedia Commons', url: 'https://commons.wikimedia.org', live: false, badge: 'Not shown',
-      supplies: 'Freely-licensed medical, anatomy and movement video and animation.',
-      licence: 'Per file — CC BY-SA, CC BY, CC0 or public domain',
-      credit: 'If shown, each clip would carry its uploader/author, the exact licence and a link back to the file page.',
-      comply: 'Not currently shown — Watch & listen is YouTube-only. The open-licence adapter is kept in the code for a future open-media stage, where authorship and licence (including CC BY-SA share-alike) travel with every item and a file is re-hosted only under a verified free licence.',
-      terms: ['Terms of Use', 'https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use'],
-    },
-    {
-      name: 'Internet Archive', url: 'https://archive.org', live: false, badge: 'Not shown',
-      supplies: 'Open lectures, educational film and public-domain footage.',
-      licence: 'Per item — often public domain or CC; otherwise all-rights-reserved',
-      credit: 'If shown, each item would carry the contributor, its stated licence and a link to the archive.org details page.',
-      comply: 'Not currently shown — Watch & listen is YouTube-only. The adapter is kept for a future open-media stage (embed-and-link via the Archive’s own player; re-host only verified CC/public-domain items).',
-      terms: ['Terms of Use', 'https://archive.org/about/terms.php'],
-    },
-    {
-      name: 'Europe PMC / PMC open access', url: 'https://europepmc.org', live: false, badge: 'Future stage',
-      supplies: 'Supplementary video attached to open-access papers.',
-      licence: 'The paper’s own CC licence (CC BY / CC BY-NC / CC0)',
-      credit: 'If shown, each clip would carry the paper’s authors, licence and a link to the article.',
-      comply: 'From the open-access subset only, under each article’s declared licence. Returns in the server-side open-access-package stage (the browser full-text route omits the media).',
-      terms: ['Copyright & licences', 'https://europepmc.org/Copyright'],
-    },
-    {
-      name: 'Podcast Index / publisher feeds', url: 'https://podcastindex.org', live: false, badge: 'Not shown',
-      supplies: 'Health, sports-science and clinical podcasts.',
-      licence: 'Publisher’s own feed — stream or link',
-      credit: 'If shown, the show, episode and publisher would be named and linked, and played from the publisher’s own feed.',
-      comply: 'Not currently shown — Watch & listen is YouTube-only. If re-enabled, audio would stream or link from the publisher’s feed with no audio re-hosted, and would need the owner’s Podcast Index key.',
-      terms: ['Podcast Index', 'https://podcastindex.org'],
-    },
-  ]],
   ['Research databases & open-access literature', 'Where Evidara’s papers, abstracts and full text come from. Open databases are searched inside Evidara; others open on their own site. Nothing is copied from a paywalled source — its title, abstract and a credited link appear, and reading it needs the publisher.', [
     { name: 'Europe PMC', url: 'https://europepmc.org', live: true, supplies: 'Open-access papers and full text (includes PubMed and PubMed Central).', licence: 'Each article’s own licence', credit: 'Named as the record source; every article governed by its own licence.', comply: 'Full text shown only for the open-access subset, under the article’s declared licence.', terms: ['Terms', 'https://europepmc.org/Copyright'] },
     { name: 'OpenAlex', url: 'https://openalex.org', live: true, supplies: 'CC0 index of 250M+ works: open-access feed, authors, institutions.', licence: 'CC0 (metadata)', credit: 'Credited as the index behind the feed, authors and map.', comply: 'Uses the open metadata as published; links out to each work.', terms: ['Terms', 'https://docs.openalex.org/additional-help/terms'] },

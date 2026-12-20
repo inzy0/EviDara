@@ -797,7 +797,7 @@ function guideNotes(nb) {
     h('p', { class: 'g-desc' }, 'Your own notes, views, theories and the clips you saved to this tree — kept on this device, shown here beside the evidence. These are your words, not study findings.'),
     mine.length
       ? h('div', { class: 'g-notegrid' }, ...mine.map(card))
-      : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the 🕸 Map tree or 💬 Chat, or save a clip from “📺 Watch & listen” into this tree — they’ll appear here.'));
+      : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the 🕸 Map tree or 💬 Chat — they’ll appear here.'));
 }
 function guideDoc(c, nb) {
   const date = c.at ? new Date(c.at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
