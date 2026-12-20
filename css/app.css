@@ -2661,6 +2661,21 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .media-transcript > summary { cursor: pointer; color: var(--muted); }
 .media-credits { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .media-grid { grid-template-columns: 1fr 1fr; gap: 10px; } .media-ctitle { font-size: 13.5px; } }
+/* ---- Media per-item note + add-to-mind-tree (#media) ---- */
+.mn-notebtn.has-note::after { content: ' •'; color: var(--accent); font-weight: 900; }
+.mn-backdrop { position: fixed; inset: 0; background: rgba(8,10,20,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 1200; animation: mtfade .18s ease; }
+.mn-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(560px, 94vw); max-height: 90vh; overflow: auto; z-index: 1201; background: var(--bg); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 90px rgba(0,0,0,.55); padding: 16px 18px 20px; animation: mtpop .2s ease; }
+.mn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.mn-head b { font-size: 16px; }
+.mn-clip { font-weight: 500; color: var(--muted); }
+.mn-ta { width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.mn-trees { display: grid; gap: 8px; margin: 12px 0; max-height: 300px; overflow: auto; }
+.mn-tree { display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.mn-tree:hover { border-color: var(--accent); background: var(--surface-2); }
+.mn-tree-emoji { font-size: 18px; flex: none; }
+.mn-tree b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mn-newrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.mn-newtree { flex: 1; min-width: 180px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
 /* ---- Sources, licences & credits (#attribution) ---- */
 .attribution .attr-principles { margin: 8px 0 22px; }
 .attr-pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 18px; margin-top: 10px; }

@@ -41,6 +41,37 @@ function newNb(title, emoji = '🌳') { return { id: uid(), title: title || 'Unt
 const node = (type, title, body, x, y) => ({ id: uid(), type, title: title || '', body: body || '', color: tColor(type), x: x ?? 1600, y: y ?? 1100, studyKey: null, studyMeta: null, docs: [], at: Date.now() });
 const edge = (from, to, label) => ({ id: uid(), from, to, label: label || '' });
 
+// ---------- external resources (media) → tree ----------------------------------
+// Public helpers for the "Watch & listen" hub to drop a video/audio clip into a mind tree.
+// A clip lands as a 'note' node (its link in the node's docs), never a 'study' node — media is
+// never treated as a peer-reviewed study or an evidence source. On-device only, like every tree.
+export function listTreesBrief() {
+  return listNbs().map(n => ({ id: n.id, title: n.title, emoji: n.emoji || '🌳', nodes: n.nodes.length }));
+}
+export function createTree(title, emoji = '🌳') {
+  const nb = newNb((title || '').trim() || 'Untitled tree', (emoji || '🌳').slice(0, 3));
+  const root = node('division', nb.title, '', 1800, 1200); nb.nodes.push(root); saveNb(nb);
+  return nb.id;
+}
+export function addMediaNodeToTree(nbId, rec, noteText = '') {
+  const nb = getNb(nbId); if (!nb || !rec || !rec.url) return null;
+  const root = nb.nodes.find(n => n.type === 'division') || nb.nodes[0];
+  const p = root
+    ? { x: Math.round((root.x || 1800) + (Math.random() - 0.5) * 520), y: Math.round((root.y || 1200) + 340 + Math.random() * 300) }
+    : { x: 1700, y: 1200 };
+  const n = node('note', String(rec.title || 'Media').slice(0, 160), '', p.x, p.y);
+  const kindLabel = rec.kind === 'audio' ? 'audio' : 'video';
+  const licName = (rec.license && rec.license.name) ? rec.license.name : '';
+  const meta = ['📺 ' + kindLabel, rec.creator || '', licName].filter(Boolean).join(' · ');
+  n.body = (String(noteText || '').trim() ? noteText.trim() + '\n\n' : '') + meta;
+  n.docs = [{ url: rec.url, label: (rec.kind === 'audio' ? '▶ Listen at source' : '▶ Watch at source') + (rec.creator ? ' — ' + rec.creator : '') }];
+  n.media = { source: rec.source, kind: rec.kind, url: rec.url, license: (rec.license && rec.license.code) || '' };
+  nb.nodes.push(n);
+  if (root) nb.edges.push(edge(root.id, n.id, 'media'));
+  saveNb(nb);
+  return { id: nb.id, title: nb.title, nodeId: n.id };
+}
+
 // ---------- seed: Tendon + Muscles (scaffolding + open questions only — no invented study facts) ----------
 function seedIfEmpty() {
   if (listNbs().length) return;

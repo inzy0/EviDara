@@ -7,6 +7,16 @@ import { h, toast } from './util.js';
 import { icon } from './icons.js';
 import { TOPICS } from './media.js';
 import { searchMedia } from './media_adapters.js';
+import { openMediaNote, openAddToTree, hasNote } from './media_notes.js';
+
+// A compact "📝 Note" button that flags when a private note exists for this clip; onChange keeps the dot in step.
+function noteBtn(rec, extra = {}) {
+  const b = h('button', { class: 'btn small ghost mn-notebtn' + (hasNote(rec.id) ? ' has-note' : ''), type: 'button', title: 'Your private note on this clip (on this device)', onclick: () => openMediaNote(rec, { onChange: has => b.classList.toggle('has-note', has) }) }, '📝 Note');
+  return b;
+}
+function treeBtn(rec) {
+  return h('button', { class: 'btn small ghost', type: 'button', title: 'Add this clip to a Mind tree notebook', onclick: () => openAddToTree(rec, {}) }, '🌳 Mind tree');
+}
 
 const view = document.getElementById('view');
 const SRC_BADGE = { wikimedia: 'Wikimedia Commons', archive: 'Internet Archive', pmc: 'PMC open access', youtube: 'YouTube', youtube_cc: 'YouTube (CC-BY)', podcast: 'Podcast', zenodo: 'Zenodo', gov: 'Public-domain gov' };
@@ -43,6 +53,7 @@ export function openMediaPlayer(rec, { researchQ = '' } = {}) {
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
         rq ? h('a', { class: 'btn small', href: `#hub?q=${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Gather the peer-reviewed research on this topic to compare against the video' }, '🔎 Find the research') : null,
         rq ? h('a', { class: 'btn small ghost', href: `#guide/${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Open the evidence study guide for this topic' }, '📖 Study guide') : null,
+        noteBtn(rec), treeBtn(rec),
         h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗')),
       h('div', { class: 'meta' }, rec.attribution ? `By ${rec.attribution}. ` : '', rec.license.url ? h('a', { href: rec.license.url, target: '_blank', rel: 'noopener' }, 'Licence') : '', ' · This is the creator\'s content, shown via the source. Evidence is what counts — use “Find the research” to check any claim against peer-reviewed studies.'),
       rec.transcript && rec.transcript.available && (rec.transcript.text || rec.transcript.url)
@@ -70,6 +81,7 @@ export function mediaCardEl(rec, { researchQ = '' } = {}) {
       h('div', { class: 'row', style: 'gap:8px;margin-top:8px;flex-wrap:wrap' },
         h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec, { researchQ }) }, playLbl),
         rq ? h('a', { class: 'btn small ghost', href: `#hub?q=${encodeURIComponent(rq)}`, title: 'Find the peer-reviewed research on this topic' }, '🔎 Research') : null,
+        noteBtn(rec), treeBtn(rec),
         h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗'))));
 }
 
