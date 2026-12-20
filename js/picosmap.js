@@ -456,6 +456,77 @@ export async function topicLibrary(query, { includeAuto = true } = {}) {
     sectors };
 }
 
+// ---- Topic Study Builder: a scratch→advanced curriculum from the scanned records (no AI writes facts) ----
+// Superficial→deep aspect spine; within each aspect categories are ordered Basic→Intermediate→Advanced by evidence
+// maturity. Plus specialty/domain bands, multi-specialty crossover studies, consensus strength, heuristic
+// agreement/disagreement flags (verbatim quotes only), untested gaps, common theory, and linking questions.
+const ASPECTS = [
+  { key: 'structure', emoji: '🧱', label: 'Structure & types', match: /structure|type|classif|morpholog|gross anatom|shape/i, sec: ['T'] },
+  { key: 'composition', emoji: '🧬', label: 'Composition & fibres', match: /collagen|fibr|matrix|proteoglycan|elastin|composition|extracellular|tenocyte|cell/i },
+  { key: 'architecture', emoji: '🏗️', label: 'Architecture & ultrastructure', match: /architect|ultrastructure|cross.?section|fascicle|crimp|alignment/i },
+  { key: 'development', emoji: '🌱', label: 'Development & ageing', match: /develop|embry|growth|ageing|aging|maturation|senescence/i },
+  { key: 'mechanism', emoji: '⚙️', label: 'Mechanism & mechanics', match: /mechan|biomech|physiolog|stiffness|elastic|viscoelastic|tensile|signal|molecular/i },
+  { key: 'load', emoji: '🏋️', label: 'Load & training', match: /load|exercise|training|strength|physical activ|sport|stress|strain|conditioning|overload/i },
+  { key: 'injury', emoji: '🩹', label: 'Injury, flags & complications', match: /injur|ruptur|tear|tendinopath|tendinitis|lesion|complication|pain|overuse|strain injur/i },
+  { key: 'healing', emoji: '🩺', label: 'Healing & regeneration', match: /healing|repair|regenerat|wound|remodel|scar/i },
+  { key: 'nutrition', emoji: '🥗', label: 'Nutrition, recovery & supplements', match: /nutri|diet|supplement|vitamin|protein|amino|food|recovery|rest|sleep/i },
+  { key: 'treatment', emoji: '💉', label: 'Treatment & rehabilitation', match: /therap|treatment|surg|rehabilit|graft|inject|conservativ|management|physiotherap/i, sec: ['I'] },
+  { key: 'outcome', emoji: '🎯', label: 'Outcomes & measures', match: null, sec: ['O'] },
+  { key: 'intercorrelation', emoji: '🔗', label: 'Intercorrelation (muscle · fascia · bone · joint)', match: /muscle|fascia|ligament|bone|joint|myotendinous|enthesis|aponeurosis/i, sec: ['L'] },
+];
+const POS_CUE = /\b(improv|effective|efficac|benefit|signific(ant|antly)? (increas|improv|reduc|better|higher)|was effective|is effective|superior|reduc(e|ed|es) (pain|risk|the)|enhanc|promot(e|ed|es)|positive (effect|associat)|associated with (improv|better|reduc|lower|decreas)|beneficial)/i;
+const NEG_CUE = /\b(no (significant|signif\.?|effect|benefit|difference|associat|improvement|change)|not (effective|significant|associat|superior|beneficial)|ineffective|no clear|insufficient evidence|lack of (effect|benefit|efficac|evidence)|did not (improve|reduce|differ|change|affect)|failed to|no evidence|unclear|conflicting|inconclusive)/i;
+const polarity = s => { const p = POS_CUE.test(s), n = NEG_CUE.test(s); return n && !p ? 'neg' : p && !n ? 'pos' : (p && n) ? 'mixed' : 'neutral'; };
+export async function topicCurriculum(query, { includeAuto = true } = {}) {
+  const t = await loadTopic(query); if (!t) return { found: false, query };
+  await cats();
+  const recs = hydrate(t.recs || []);
+  const S = build(query, recs, 9999, includeAuto);
+  const keyOf = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : (r.href || r.doi || r.uid || ''));
+  const strip = r => ({ key: keyOf(r), title: r.title || '', year: r.year || 0, journal: r.journal || '', rct: S.isRct(r), sr: S.isSr(r) });
+  const qsort = (a, b) => (S.isRct(b) - S.isRct(a)) || (S.isSr(b) - S.isSr(a)) || ((b.year || 0) - (a.year || 0));
+  const levelOf = st => st === 'established' ? 'basic' : (st === 'emerging' || st === 'test' || st === 'sparse') ? 'advanced' : 'intermediate';
+  const consensusOf = (sr, rct) => sr >= 2 ? 'strong' : sr === 1 ? 'moderate' : rct >= 2 ? 'trials' : 'limited';
+  // every category across every sector
+  const allCats = [];
+  for (const sc of SECTORS) for (const n of (S.bySec[sc.id] || [])) allCats.push({ name: n.name, sec: sc.id, secName: sc.name, n: n.n, rct: n.rct, sr: n.sr, status: n.status, level: levelOf(n.status), recs: n.recs });
+  // assign to the first matching aspect; leftovers go to "More headings"
+  const used = new Set();
+  const aspects = ASPECTS.map(a => {
+    const members = allCats.filter(c => !used.has(c) && ((a.sec && a.sec.includes(c.sec)) || (a.match && a.match.test(c.name))));
+    members.forEach(c => used.add(c));
+    return { key: a.key, emoji: a.emoji, label: a.label, cats: members };
+  });
+  const leftovers = allCats.filter(c => !used.has(c));
+  if (leftovers.length) aspects.push({ key: 'more', emoji: '➕', label: 'More headings', cats: leftovers });
+  const LR = { basic: 0, intermediate: 1, advanced: 2 };
+  const shapeCat = c => {
+    const fq = []; for (const r of c.recs) for (const s of (r.q?.findings || [])) { const pol = polarity(s); if (pol === 'pos' || pol === 'neg') fq.push({ s, pol, title: r.title || '', key: keyOf(r) }); }
+    const pos = fq.filter(x => x.pol === 'pos'), neg = fq.filter(x => x.pol === 'neg');
+    const conflict = (pos.length && neg.length) ? { pos: pos.slice(0, 2), neg: neg.slice(0, 2) } : null;
+    return { name: c.name, sec: c.sec, secName: c.secName, n: c.n, rct: c.rct, sr: c.sr, level: c.level, consensus: consensusOf(c.sr, c.rct), conflict, studies: c.recs.slice().sort(qsort).slice(0, 5).map(strip) };
+  };
+  aspects.forEach(a => { a.cats = a.cats.sort((x, y) => (LR[x.level] - LR[y.level]) || (y.n - x.n)).slice(0, 12).map(shapeCat); });
+  const aspectsOut = aspects.filter(a => a.cats.length);
+  // specialty/domain bands
+  const specialties = SECTORS.map(sc => ({ sec: sc.id, name: sc.name, cats: (S.bySec[sc.id] || []).slice(0, 10).map(n => ({ name: n.name, n: n.n })) })).filter(s => s.cats.length);
+  // multi-combined specialty: records spanning >=3 sectors (cross-cutting, high value), quality first
+  const recSecs = new Map();
+  for (const r of recs) { const secs = new Set(); for (const m of r.mesh) { if (!includeAuto && m.auto) continue; const sx = sectorOf(m.ui, m.name); if (sx) secs.add(sx); } recSecs.set(r, secs); }
+  const crossover = recs.filter(r => recSecs.get(r).size >= 3).sort(qsort).slice(0, 20).map(r => ({ ...strip(r), specialties: [...recSecs.get(r)] }));
+  // untested intervention -> outcome gaps
+  const I = (S.bySec.I || []).slice(0, 14), O = (S.bySec.O || []).slice(0, 12);
+  const gaps = []; for (const i of I) { const iset = new Set(i.recs); for (const o of O) if (!o.recs.some(r => iset.has(r))) gaps.push({ i: i.name, o: o.name }); }
+  // common theory: the headings shared across the most records (the loop every specialty returns to)
+  const common = allCats.slice().sort((a, b) => b.n - a.n).slice(0, 12).map(c => ({ name: c.name, n: c.n, sec: c.secName }));
+  // linking questions: future-research calls (verbatim) + the gaps phrased as questions
+  const future = quotes(recs, 'future', 16).map(({ s, r }) => ({ q: s, from: 'future', title: r.title || '', key: keyOf(r) }));
+  const linking = [...future, ...gaps.slice(0, 10).map(g => ({ q: `Does ${g.i} affect ${g.o}? No study in the scan pairs them yet.`, from: 'gap' }))];
+  return { found: true, query: t.query, at: t.at, total: recs.length,
+    counts: { total: t.exact?.total || recs.length, studies: recs.length, rct: recs.filter(S.isRct).length, reviews: recs.filter(S.isSr).length },
+    aspects: aspectsOut, specialties, crossover, gaps: gaps.slice(0, 16), common, linking };
+}
+
 // Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise
 // Therapy -> Physical Therapy Modalities -> Therapeutics), each node counting distinct studies.
 const ROOTS = { P: ['M01'], I: ['E02', 'E04', 'E03', 'E07', 'D27', 'D26'], C: [], O: ['G', 'C23', 'F01', 'F02', 'E01.789', 'N06'], S: ['E05.318', 'N05.715', 'V'], T: ['A'], M: ['E01', 'E05', 'L01'], X: ['I0', 'N02', 'N03', 'N04', 'Z01'], L: ['C'] };

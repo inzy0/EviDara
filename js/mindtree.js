@@ -334,7 +334,7 @@ function mapView(nb) {
     const types = NTYPES.map(([t]) => t).filter(t => nb.nodes.some(n => n.type === t));
     let biggest = 1; types.forEach(t => { const c = nb.nodes.filter(n => n.type === t).length; if (c > biggest) biggest = c; });
     const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
-    const subColGap = 240, rowGap = 150, bandGap = 120; let x = 200;
+    const subColGap = 240, rowGap = 235, bandGap = 120; let x = 200;
     types.forEach(t => {
       const list = nb.nodes.filter(n => n.type === t);
       const sub = Math.max(1, Math.ceil(list.length / maxRows));
@@ -363,7 +363,7 @@ function mapView(nb) {
     // wrap long bands: cap each sub-column's height so the whole map stays near-square and fits the screen
     let biggest = 1; colIdxs.forEach(c => { if (cols[c].length > biggest) biggest = cols[c].length; });
     const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
-    const subColGap = 250, rowGap = 150, bandGap = 130;
+    const subColGap = 250, rowGap = 235, bandGap = 130;
     let x = 300;
     colIdxs.forEach(c => {
       const list = cols[c];
@@ -393,7 +393,7 @@ function mapView(nb) {
     for (let pass = 0; pass < 8; pass++) { const dir = pass % 2 ? [...colIdxs].reverse() : colIdxs; for (const c of dir) { const bc = new Map(); cols[c].forEach(id => { const ns = neighborsOf(id).filter(x => rank.has(x)); bc.set(id, ns.length ? ns.reduce((s, x) => s + rank.get(x), 0) / ns.length : rank.get(id)); }); cols[c].sort((a, b) => bc.get(a) - bc.get(b)); cols[c].forEach((id, i) => rank.set(id, i)); } }
     let biggest = 1; colIdxs.forEach(c => { if (cols[c].length > biggest) biggest = cols[c].length; });
     const maxRows = Math.max(6, Math.ceil(Math.sqrt(biggest * 1.6)));
-    const subColGap = 250, rowGap = 150, bandGap = 150; let x = 300;
+    const subColGap = 250, rowGap = 235, bandGap = 150; let x = 300;
     colIdxs.forEach(c => {
       const list = cols[c]; const sub = Math.max(1, Math.ceil(list.length / maxRows)); const perCol = Math.ceil(list.length / sub);
       list.forEach((id, i) => { const sc = Math.floor(i / perCol), row = i % perCol; const colCount = Math.min(perCol, list.length - sc * perCol); const off = (maxRows - colCount) / 2; const n = findNode(id); if (!n) return; n.x = x + sc * subColGap; n.y = Math.round(200 + (off + row) * rowGap); });
@@ -703,6 +703,71 @@ function picosView(nb) {
     location.hash = `#trees/${nb.id}/map`;
   }
 
+  // Topic Study Builder: a scratch→advanced curriculum — superficial→deep aspect spine, each heading ordered
+  // Basic→Advanced by evidence maturity, plus specialties, multi-specialty crossovers, consensus/conflict flags,
+  // gaps, common theory and linking questions. All from the real scan; nothing invented.
+  const LEVEL_TAG = { basic: '🟢 Basic', intermediate: '🟡 Intermediate', advanced: '🔴 Advanced' };
+  async function buildCurriculumFromPicos() {
+    const query = nb.picosQuery || nb.title;
+    toast('Building the study curriculum…');
+    const P = await import('./picosmap.js');
+    const c = await P.topicCurriculum(query, { includeAuto: true });
+    if (!c.found) { toast('Scan this topic in Map ▸ PICOS first'); return; }
+    const catCount = c.aspects.reduce((a, x) => a + x.cats.length, 0);
+    if (!confirm(`Build a scratch→advanced study curriculum for “${query}”?\n\n• ${c.aspects.length} aspects (superficial→deep)\n• ${catCount} headings, each tagged Basic→Advanced\n• ${c.specialties.length} specialties + ${c.crossover.length} crossover studies\n• ${c.gaps.length} gaps · ${c.linking.length} linking questions\n\nReal scanned records only. Any curriculum previously built for this topic is replaced.`)) return;
+    const rm = new Set(nb.nodes.filter(n => n.curr === query && n.type !== 'study').map(n => n.id));
+    nb.nodes = nb.nodes.filter(n => !rm.has(n.id));
+    nb.edges = nb.edges.filter(e => !rm.has(e.from) && !rm.has(e.to));
+    const conn = new Set(nb.edges.flatMap(e => [e.from, e.to]));
+    nb.nodes = nb.nodes.filter(n => !(n.curr === query && n.type === 'study' && !conn.has(n.id)));
+    let root = rootDivision();
+    if (!root) { root = node('division', nb.title, '', 1800, 1200); nb.nodes.push(root); }
+    const studyByKey = new Map(nb.nodes.filter(n => n.type === 'study' && n.studyKey).map(n => [n.studyKey, n]));
+    const mk = (type, title, body) => { const n = node(type, String(title).slice(0, 160), body || '', 0, 0); n.curr = query; nb.nodes.push(n); return n; };
+    const addStudy = st => { if (!st || !st.key) return null; let sn = studyByKey.get(st.key); if (!sn) { sn = node('study', (st.title || st.key).slice(0, 160), '', 0, 0); sn.studyKey = st.key; sn.studyMeta = { title: st.title, year: st.year, journal: st.journal }; sn.curr = query; nb.nodes.push(sn); studyByKey.set(st.key, sn); } return sn; };
+    const link = (a, b, lbl) => { if (a && b && !nb.edges.some(e => e.from === a.id && e.to === b.id)) nb.edges.push(edge(a.id, b.id, lbl || '')); };
+    // superficial → deep aspect spine
+    c.aspects.forEach(a => {
+      const asp = mk('division', `${a.emoji} ${a.label}`, ''); link(root, asp);
+      a.cats.forEach(cat => {
+        const cn = mk('division', cat.name, `${LEVEL_TAG[cat.level]} · consensus: ${cat.consensus} · ${cat.n} studies · ${cat.rct} RCT${cat.sr ? ` · ${cat.sr} rev` : ''} · [${cat.secName}]`);
+        link(asp, cn, cat.level);
+        cat.studies.forEach(st => link(cn, addStudy(st)));
+        if (cat.conflict) {
+          const cf = mk('mystery', `⚔ Mixed evidence: ${cat.name}`.slice(0, 120), `Supports: “${cat.conflict.pos.map(x => x.s).join('” · “')}”\n\nAgainst: “${cat.conflict.neg.map(x => x.s).join('” · “')}”`);
+          link(cn, cf, 'agreement / disagreement');
+          [...cat.conflict.pos, ...cat.conflict.neg].forEach(x => link(cf, addStudy(x)));
+        }
+      });
+    });
+    // specialty / domain bands
+    const specHub = mk('division', '🧭 Specialties / domains', `${c.specialties.length} specialties mapping this topic`); link(root, specHub);
+    c.specialties.forEach(s => link(specHub, mk('division', s.name, s.cats.slice(0, 6).map(x => `${x.name} (${x.n})`).join(' · '))));
+    // multi-combined specialty crossover studies
+    if (c.crossover.length) {
+      const xHub = mk('division', `🔀 Multi-combined specialty (${c.crossover.length})`, 'Studies spanning three or more specialties — the cross-cutting work.'); link(root, xHub);
+      c.crossover.forEach(st => link(xHub, addStudy(st), st.specialties.join('+')));
+    }
+    // common theory looped
+    if (c.common.length) {
+      const th = mk('division', '🔁 Common theory (shared across specialties)', 'Headings nearly every specialty returns to.'); link(root, th);
+      c.common.forEach(x => link(th, mk('theory', x.name, `${x.n} studies · ${x.sec}`)));
+    }
+    // gaps to test
+    if (c.gaps.length) {
+      const gh = mk('division', `🕳️ Gaps to test (${c.gaps.length})`, 'Intervention → outcome pairs no study has paired yet.'); link(root, gh);
+      c.gaps.forEach(g => link(gh, mk('gap', `${g.i} → ${g.o}`, 'No study in the scan pairs these.')));
+    }
+    // linking questions (study next)
+    if (c.linking.length) {
+      const lh = mk('division', `❓ Study next (${c.linking.length})`, 'What authors say still needs answering, plus the untested pairs.'); link(root, lh);
+      c.linking.forEach(l => { const qn = mk('question', l.q.slice(0, 120), l.from === 'future' ? '“' + l.q + '”' : l.q); if (l.key) link(qn, addStudy({ key: l.key, title: l.title }), 'source'); link(lh, qn); });
+    }
+    saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'layered');
+    toast(`Built the curriculum — ${c.aspects.length} aspects, ${catCount} headings`);
+    location.hash = `#trees/${nb.id}/map`;
+  }
+
   async function loadPicker() {
     picker.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Looking for scanned topics…'));
     try {
@@ -739,6 +804,10 @@ function picosView(nb) {
       const chipList = (items, type) => h('div', { class: 'mt-pchips' }, ...items.map(it => h('button', { class: 'chip', type: 'button', title: `Add as ${tLabel(type)}`, onclick: () => addPicosNode(type, it.name, `${it.n} studies · ${it.rct} RCT${it.sr ? ' · ' + it.sr + ' review' : ''} (from the PICOS scan)`) }, `${tEmoji(type)} ${it.name} · ${it.n}`)));
       body.replaceChildren(
         h('div', { class: 'mt-picos-stats' }, stat(s.counts.total, 'studies'), stat(s.counts.rct, 'RCTs'), stat(s.counts.reviews, 'reviews'), s.since ? stat(s.since, 'since') : null),
+        h('div', { class: 'mt-picos-build mt-picos-hero' },
+          h('div', {}, h('b', {}, '🎓 Build the study curriculum — scratch → advanced'), h('div', { class: 'meta' }, 'Learn the whole topic superficial→deep: an aspect spine (Structure · Composition · Architecture · Development · Mechanism · Load · Injury · Healing · Nutrition · Treatment · Outcomes · Intercorrelation), each heading tagged 🟢 Basic → 🟡 Intermediate → 🔴 Advanced by evidence maturity, with specialty bands, multi-specialty crossover studies, consensus & agreement/disagreement flags, gaps, common theory and linking questions. All from the real scan — nothing invented.')),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn', type: 'button', onclick: () => buildCurriculumFromPicos() }, '🎓 Build curriculum →')),
         h('div', { class: 'mt-picos-build' },
           h('div', {}, h('b', {}, '🌳 Build the whole topic as a classified tree'), h('div', { class: 'meta' }, 'Lays the root → PICOS branches (Interventions · Outcomes · Findings · Limitations · Future · Gaps · Population · Topography) → their items and source studies onto the map, expanded and classified. Or add items one at a time below.')),
           h('span', { class: 'spacer' }),
