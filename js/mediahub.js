@@ -1,27 +1,25 @@
-// Media pipeline — P3: the "Watch & listen" hub (#media). A live surface over the keyless adapters
-// (Wikimedia Commons, Internet Archive, PMC open access). Video + audio across the six fields.
-// Every item carries a source + licence badge; playback is via the source's own player (YouTube IFrame /
-// IA embed) or the publisher stream — we re-host nothing here. No keys, no backend.
+// Media pipeline — "Watch & listen" (#media): a YouTube learning hub. Curated, education-first channels
+// across strength & conditioning, performance, physiotherapy, sports medicine, surgery, nutrition,
+// recovery and anatomy — chosen for teaching value, not brand or product promotion — plus YouTube search
+// (via the owner-keyed Worker; embed-and-link only, never re-hosted). A note on any clip is a mind-tree
+// note (one store with Mind trees), so it also shows in that topic's study guide.
 
 import { h, toast } from './util.js';
 import { icon } from './icons.js';
 import { TOPICS, loadAllowlist } from './media.js';
-import { searchMedia, searchYouTubeChannel } from './media_adapters.js';
-import { openMediaNote, openAddToTree, hasNote, listNotes, setNote } from './media_notes.js';
+import { searchYouTube, searchYouTubeChannel } from './media_adapters.js';
+import { openClipNote, clipSaved, listClipNotes, removeClipNote } from './media_notes.js';
 
 // Set by mediaPage so a note saved from any card/player refreshes the "My clip notes" list live.
 let refreshNotes = null;
-// A compact "📝 Note" button that flags when a private note exists for this clip; onChange keeps the dot in step.
-function noteBtn(rec, extra = {}) {
-  const b = h('button', { class: 'btn small ghost mn-notebtn' + (hasNote(rec.id) ? ' has-note' : ''), type: 'button', title: 'Your private note on this clip (on this device)', onclick: () => openMediaNote(rec, { onChange: has => { b.classList.toggle('has-note', has); if (refreshNotes) refreshNotes(); } }) }, '📝 Note');
+// A compact "📝 Note" button that flags when the clip is saved as a note; onChange keeps the dot in step.
+function noteBtn(rec) {
+  const b = h('button', { class: 'btn small ghost mn-notebtn' + (clipSaved(rec) ? ' has-note' : ''), type: 'button', title: 'Note this clip into a Mind tree (on this device)', onclick: () => openClipNote(rec, { onChange: saved => { b.classList.toggle('has-note', saved); if (refreshNotes) refreshNotes(); } }) }, '📝 Note');
   return b;
-}
-function treeBtn(rec) {
-  return h('button', { class: 'btn small ghost', type: 'button', title: 'Add this clip to a Mind tree notebook', onclick: () => openAddToTree(rec, {}) }, '🌳 Mind tree');
 }
 
 const view = document.getElementById('view');
-const SRC_BADGE = { wikimedia: 'Wikimedia Commons', archive: 'Internet Archive', pmc: 'PMC open access', youtube: 'YouTube', youtube_cc: 'YouTube (CC-BY)', podcast: 'Podcast', zenodo: 'Zenodo', gov: 'Public-domain gov' };
+const SRC_BADGE = { youtube: 'YouTube', youtube_cc: 'YouTube (CC-BY)' };
 const TOPIC_LABEL = Object.fromEntries(TOPICS.map(t => [t[0], t[1]]));
 
 function fmtDur(sec) {
@@ -55,7 +53,7 @@ export function openMediaPlayer(rec, { researchQ = '' } = {}) {
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
         rq ? h('a', { class: 'btn small', href: `#hub?q=${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Gather the peer-reviewed research on this topic to compare against the video' }, '🔎 Find the research') : null,
         rq ? h('a', { class: 'btn small ghost', href: `#guide/${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Open the evidence study guide for this topic' }, '📖 Study guide') : null,
-        noteBtn(rec), treeBtn(rec),
+        noteBtn(rec),
         h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗')),
       h('div', { class: 'meta' }, rec.attribution ? `By ${rec.attribution}. ` : '', rec.license.url ? h('a', { href: rec.license.url, target: '_blank', rel: 'noopener' }, 'Licence') : '', ' · This is the creator\'s content, shown via the source. Evidence is what counts — use “Find the research” to check any claim against peer-reviewed studies.'),
       rec.transcript && rec.transcript.available && (rec.transcript.text || rec.transcript.url)
@@ -83,13 +81,13 @@ export function mediaCardEl(rec, { researchQ = '' } = {}) {
       h('div', { class: 'row', style: 'gap:8px;margin-top:8px;flex-wrap:wrap' },
         h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec, { researchQ }) }, playLbl),
         rq ? h('a', { class: 'btn small ghost', href: `#hub?q=${encodeURIComponent(rq)}`, title: 'Find the peer-reviewed research on this topic' }, '🔎 Research') : null,
-        noteBtn(rec), treeBtn(rec),
+        noteBtn(rec),
         h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗'))));
 }
 
 export async function mediaPage(rest = []) {
   const q0 = decodeURIComponent((Array.isArray(rest) ? rest.join('/') : (rest || '')).trim());
-  const input = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search video & audio — e.g. ACL rehab, tendon loading, hamstring injury, squat technique', value: q0 });
+  const input = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search YouTube learning — e.g. ACL rehab, tendon loading, hamstring injury, squat technique', value: q0 });
   const grid = h('div', { class: 'media-grid' });
   const status = h('div', { class: 'meta media-status' });
   const picked = new Set();
@@ -101,29 +99,27 @@ export async function mediaPage(rest = []) {
   async function run(q) {
     q = (q || input.value).trim(); if (q.length < 2) { toast('Type something to search'); return; }
     location.replace(`#media/${encodeURIComponent(q)}`);
-    grid.replaceChildren(); status.replaceChildren(h('span', { class: 'spinner' }), ` Searching open video & audio for “${q}”…`);
+    grid.replaceChildren(); status.replaceChildren(h('span', { class: 'spinner' }), ` Searching YouTube learning for “${q}”…`);
     try {
-      const recs = await searchMedia(q, { topics: [...picked], limit: 24 });
-      if (!recs.length) { status.textContent = `No media found for “${q}” yet. Try different words.`; return; }
-      const srcs = new Set(recs.map(r => r.source));
-      const present = [...srcs].map(s => SRC_BADGE[s] || s);
-      const keyed = srcs.has('youtube') || srcs.has('youtube_cc') || srcs.has('podcast');
-      status.textContent = `${recs.length} item${recs.length === 1 ? '' : 's'} — from ${present.join(', ')}.`
-        + (keyed ? '' : ' Curated YouTube and podcasts appear here once their API keys are set.');
+      const recs = await searchYouTube(q, { topics: [...picked], max: 24 });
+      if (!recs.length) {
+        status.replaceChildren(document.createTextNode(`YouTube search turns on once the owner’s YouTube key is set. Meanwhile, browse the curated channels below, or `),
+          h('a', { href: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, target: '_blank', rel: 'noopener noreferrer' }, `search “${q}” on YouTube ↗`));
+        return;
+      }
+      status.textContent = `${recs.length} video${recs.length === 1 ? '' : 's'} for “${q}” — safe-search on, education-first.`;
       grid.replaceChildren(...recs.map(r => mediaCardEl(r, { researchQ: q })));
     } catch (e) {
-      status.textContent = 'Could not reach the media sources right now: ' + (e?.message || e);
+      status.textContent = 'Could not reach YouTube right now: ' + (e?.message || e);
     }
   }
   input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
 
-  // ---- My clip notes (on-device) ----
-  const recUrlFromId = id => id.slice(id.indexOf(':') + 1);
-  const fallbackRec = (id, title) => ({ id, source: id.slice(0, id.indexOf(':')), kind: 'video', title, url: recUrlFromId(id), license: { code: 'unknown', name: 'Licence not verified', verified: false } });
+  // ---- My clip notes (read from the one Mind-tree store) ----
   const notesWrap = h('div', { class: 'media-notes-sec' });
   function noteRow(n) {
     const rec = n.rec;
-    const title = (rec && rec.title) || recUrlFromId(n.id);
+    const title = (rec && rec.title) || n.url;
     return h('article', { class: 'media-note' },
       rec && rec.thumb
         ? h('img', { class: 'media-note-thumb', src: rec.thumb, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })
@@ -132,21 +128,21 @@ export async function mediaPage(rest = []) {
         h('b', { class: 'media-note-title' }, title),
         h('div', { class: 'chips' },
           rec ? h('span', { class: 'chip sm' }, SRC_BADGE[rec.source] || rec.source) : null,
-          rec && rec.license ? h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name) : null),
-        h('p', { class: 'media-note-text' }, n.text),
+          rec && rec.license ? h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name) : null,
+          h('a', { class: 'chip sm linkchip', href: `#trees/${n.nbId}/guide`, title: 'Open this clip’s Mind tree & study guide' }, `🌳 ${n.nbTitle}`)),
+        n.text ? h('p', { class: 'media-note-text' }, n.text) : null,
         h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
           rec ? h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec) }, rec.kind === 'audio' ? '▶ Listen' : '▶ Watch')
-              : h('a', { class: 'btn small', href: recUrlFromId(n.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
-          h('button', { class: 'btn small ghost', type: 'button', onclick: () => openMediaNote(rec || fallbackRec(n.id, title), { onChange: () => drawNotes() }) }, '✏ Edit'),
-          rec ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openAddToTree(rec, { note: n.text }) }, '🌳 Mind tree') : null,
-          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (confirm('Remove this note from this device?')) { setNote(n.id, ''); drawNotes(); } } }, 'Remove'))));
+              : h('a', { class: 'btn small', href: n.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
+          rec ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openClipNote(rec, { onChange: () => drawNotes() }) }, '✏ Edit') : null,
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (confirm('Remove this clip note from its Mind tree?')) { removeClipNote(n.nbId, n.nodeId); drawNotes(); } } }, 'Remove'))));
   }
   function drawNotes() {
-    const notes = listNotes();
+    const notes = listClipNotes();
     if (!notes.length) { notesWrap.replaceChildren(); return; }
     notesWrap.replaceChildren(h('details', { class: 'media-fold', open: true },
       h('summary', {}, `📝 My clip notes (${notes.length})`),
-      h('p', { class: 'meta' }, 'Private to this device — your own notes on clips you’ve saved. Open to watch/listen, edit the note, or add it to a Mind tree.'),
+      h('p', { class: 'meta' }, 'Your saved clips — kept with your Mind-tree notes on this device, and shown in each topic’s study guide. Open to watch, edit the note, or jump to its tree.'),
       h('div', { class: 'media-notelist' }, ...notes.map(noteRow))));
   }
   refreshNotes = drawNotes;
@@ -181,10 +177,10 @@ export async function mediaPage(rest = []) {
     let data = null; try { data = await loadAllowlist(); } catch { /* offline */ }
     const chans = ((data && data.sources) || []).filter(s => s.source === 'youtube' && s.channelId);
     if (!chans.length) { chWrap.replaceChildren(); return; }
-    const groups = [['sports', '🏋️ Sports — training, performance & rehab'], ['learning', '🎓 Learning — anatomy, physiology & medicine']];
+    const groups = [['sports', '🏋️ Sport & performance — S&C, performance, physio & nutrition'], ['learning', '🎓 Learning — anatomy, physiology, medicine & surgery']];
     chWrap.replaceChildren(h('details', { class: 'media-fold', open: !q0 },
-      h('summary', {}, `📺 Curated channels — sports & learning (${chans.length})`),
-      h('p', { class: 'meta' }, 'Reputable, evidence-oriented YouTube channels, hand-picked per field. Open any channel on YouTube now; their recent videos play inside the hub (embed-only — ad behaviour is YouTube’s) once the owner’s YouTube key is set. Channels are a starting point — always check a claim with “Find the research”.'),
+      h('summary', {}, `📺 Curated channels — sport & learning (${chans.length})`),
+      h('p', { class: 'meta' }, 'Education-first YouTube channels across strength & conditioning, performance, physiotherapy, sports medicine, surgery and nutrition — chosen for teaching value, not brand or product promotion, and not endorsements. Open any channel on YouTube now; their recent videos play inside the hub (embed-only — ad behaviour is YouTube’s) once the owner’s YouTube key is set. Channels are a starting point — always check a claim with “Find the research”.'),
       ...groups.map(([g, label]) => {
         const list = chans.filter(c => (c.group || '') === g);
         if (!list.length) return null;
@@ -194,7 +190,7 @@ export async function mediaPage(rest = []) {
 
   view.replaceChildren(h('section', { class: 'section media-hub' },
     h('h2', {}, '📺 Watch & listen'),
-    h('p', { class: 'sub' }, 'Open-licensed, ad-free video and audio across strength & conditioning, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy — from Wikimedia Commons and the Internet Archive, all under a verified open licence (nothing re-hosted otherwise). Each item links to “Find the research”, so you can check any claim against the peer-reviewed evidence rather than take a video’s word for it. Curated YouTube channels (sports & learning) and podcasts turn on once their API keys are set. Not medical advice.'),
+    h('p', { class: 'sub' }, 'A YouTube learning hub — education-first channels and videos across strength & conditioning, performance, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy, chosen for teaching value, not brand or product promotion. Videos play in YouTube’s own player (embed-and-link only; nothing re-hosted). Every clip links to “Find the research”, so you can check any claim against the peer-reviewed evidence rather than take a video’s word for it. YouTube search turns on once the owner’s YouTube key is set; the curated channels link out now. Not medical advice.'),
     h('div', { class: 'row media-searchrow' }, input, h('button', { class: 'btn', type: 'button', onclick: () => run() }, 'Search')),
     h('div', { class: 'media-filterlbl meta' }, 'Filter by field (optional):'),
     topicRow,
@@ -202,11 +198,11 @@ export async function mediaPage(rest = []) {
     grid,
     notesWrap,
     chWrap,
-    h('p', { class: 'meta media-credits' }, 'Every clip is shown under its own licence, with its creator credited and a link back to the source. ',
+    h('p', { class: 'meta media-credits' }, 'Videos play in YouTube’s own player, with the channel credited and a link back. Channels are picked for teaching, not promotion. ',
       h('a', { href: '#attribution' }, 'Sources, licences & credits →'))));
 
   drawNotes();
   buildChannels();
   if (q0) run(q0);
-  else status.textContent = 'Search above to pull open video & audio for any topic — or browse the curated channels and your saved notes below.';
+  else status.textContent = 'Search YouTube learning above — or browse the curated channels and your saved notes below.';
 }

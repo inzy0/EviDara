@@ -1,39 +1,26 @@
-// Media per-item notes + "add to Mind tree" — on-device only (localStorage), no AI, no network.
-// A note is the viewer's own words about one clip (what to check, a timestamp, a claim to verify).
-// "Add to Mind tree" drops the clip into a chosen mind-tree notebook as a 'note' node, its link in
-// the node's docs — so a research notebook can hold video/audio beside its studies. A clip is never
-// treated as a study or an evidence source; it lands as a note, and the user's note is their words only.
+// Clip notes — ONE store with mind-tree notes. A note on a Watch & listen clip is a mind-tree 'note'
+// node (see mindtree.addMediaNodeToTree): the clip's link, your note, and a slim snapshot all live on
+// that node, so there is no separate media-notes store. This module is just the UI — the note editor
+// (with a tree picker) and the saved-clips helpers. On-device only, no AI, no network.
 import { h, toast } from './util.js';
 import { icon } from './icons.js';
-import { listTreesBrief, createTree, addMediaNodeToTree } from './mindtree.js';
+import { listTreesBrief, createTree, addMediaNodeToTree, findMediaNote, listMediaNotes, removeMediaNote } from './mindtree.js';
 
-const KEY = 'evd:media:notes';
-const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
-const write = o => { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch { toast('This device is out of storage for notes'); return false; } };
+const LAST_TREE = 'evd:media:lasttree';
 
-export function getNote(id) { return ((read()[id]) || {}).text || ''; }
-export function hasNote(id) { const t = ((read()[id]) || {}).text; return !!(t && t.trim()); }
-// A slim snapshot of the clip so "My clip notes" can list and replay it without a fresh search.
-function slim(rec) {
-  if (!rec) return null;
-  const k = ['id', 'source', 'kind', 'title', 'creator', 'published', 'duration', 'thumb', 'topics', 'url', 'embed', 'stream', 'file', 'rehostable', 'license', 'attribution'];
-  const o = {}; k.forEach(f => { if (rec[f] !== undefined) o[f] = rec[f]; }); return o;
-}
-export function setNote(id, text, rec) {
-  const o = read(); const t = String(text || '').trim();
-  if (t) o[id] = { text: t, at: Date.now(), rec: slim(rec) || (o[id] && o[id].rec) || null };
-  else delete o[id];
-  return write(o);
-}
-// Every noted clip, newest first: [{ id, text, at, rec }]. rec may be null for notes saved before snapshots.
-export function listNotes() {
-  return Object.entries(read())
-    .map(([id, v]) => ({ id, text: (v && v.text) || '', at: (v && v.at) || 0, rec: (v && v.rec) || null }))
-    .filter(n => n.text.trim())
-    .sort((a, b) => b.at - a.at);
+// Is this clip saved as a note in any tree?
+export function clipSaved(rec) { return !!(rec && rec.url && findMediaNote(rec.url)); }
+// Every saved clip across all trees (for the hub "My clip notes" list).
+export function listClipNotes() { return listMediaNotes(); }
+export function removeClipNote(nbId, nodeId) { return removeMediaNote(nbId, nodeId); }
+
+// Ensure a home tree for clip notes when the user doesn't pick one.
+function ensureWatchTree() {
+  const t = listTreesBrief().find(x => (x.title || '').toLowerCase() === 'watch & listen');
+  return t ? t.id : createTree('Watch & listen', '📺');
 }
 
-// ---- shared modal shell (stacks above the media player, z 1190/1191) ----
+// ---- modal shell (stacks above the media player, z 1190/1191) ----
 let mnEsc = null;
 export function closeMediaNote() {
   document.querySelectorAll('.mn-modal, .mn-backdrop').forEach(e => e.remove());
@@ -41,7 +28,7 @@ export function closeMediaNote() {
 }
 function modalShell(titleEl, ...body) {
   const backdrop = h('div', { class: 'mn-backdrop', onclick: closeMediaNote });
-  const modal = h('div', { class: 'mn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Media note' },
+  const modal = h('div', { class: 'mn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Clip note' },
     h('div', { class: 'mn-head' }, titleEl,
       h('button', { class: 'iconbtn sm', type: 'button', title: 'Close (Esc)', onclick: closeMediaNote }, icon('close', 18))),
     ...body);
@@ -52,55 +39,49 @@ function modalShell(titleEl, ...body) {
   return modal;
 }
 
-// ---- per-item note editor ----
-export function openMediaNote(rec, { onChange } = {}) {
+// ---- the one note editor: write a note + choose the tree it saves into ----
+export function openClipNote(rec, { onChange } = {}) {
   closeMediaNote();
-  const ta = h('textarea', { class: 'mn-ta', rows: 7, placeholder: 'Your own notes on this clip — what to check, a timestamp, a claim to verify against the research…' });
-  ta.value = getNote(rec.id);
-  const persist = (announce) => { setNote(rec.id, ta.value, rec); if (announce) toast(ta.value.trim() ? 'Note saved on this device' : 'Note cleared'); if (onChange) onChange(hasNote(rec.id)); };
-  modalShell(
-    h('b', {}, '📝 Note — ', h('span', { class: 'mn-clip' }, String(rec.title || '').slice(0, 80))),
-    h('p', { class: 'meta' }, 'Private to this device. Not medical advice — check any claim with “Find the research”.'),
-    ta,
-    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:12px' },
-      h('button', { class: 'btn small', type: 'button', onclick: () => { persist(true); closeMediaNote(); } }, 'Save note'),
-      h('button', { class: 'btn small ghost', type: 'button', onclick: () => { persist(false); openAddToTree(rec, { note: ta.value, onChange }); } }, '🌳 Add to Mind tree'),
-      hasNote(rec.id) ? h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { ta.value = ''; persist(true); closeMediaNote(); } }, 'Delete note') : null));
-  setTimeout(() => ta.focus(), 40);
-}
+  const existing = findMediaNote(rec.url); // {nbId, nbTitle, node} | null
+  const ta = h('textarea', { class: 'mn-ta', rows: 6, placeholder: 'Your own notes on this clip — what to check, a timestamp, a claim to verify against the research…' });
+  ta.value = existing ? (existing.node.media.note || '') : '';
 
-// ---- "add to Mind tree" picker ----
-export function openAddToTree(rec, { note = '', onChange } = {}) {
-  closeMediaNote();
-  const list = h('div', { class: 'mn-trees' });
-  const draw = () => {
-    const ts = listTreesBrief();
-    list.replaceChildren(...(ts.length
-      ? ts.map(t => h('button', { class: 'mn-tree', type: 'button', onclick: () => add(t.id) },
-          h('span', { class: 'mn-tree-emoji' }, t.emoji),
-          h('b', {}, (t.title || 'Untitled tree').slice(0, 48)),
-          h('span', { class: 'meta' }, `${t.nodes} node${t.nodes === 1 ? '' : 's'}`)))
-      : [h('p', { class: 'meta' }, 'No mind trees on this device yet — name one below to create it and add this clip.')]));
-  };
-  function add(id) {
-    const r = addMediaNodeToTree(id, rec, note);
-    if (!r) { toast('Could not add to that tree'); return; }
+  const trees = listTreesBrief();
+  const defId = existing ? existing.nbId : (localStorage.getItem(LAST_TREE) || (trees[0] && trees[0].id) || '');
+  const sel = h('select', { class: 'mn-treesel' },
+    h('option', { value: '' }, trees.length ? 'New “📺 Watch & listen” tree' : 'Creates a “📺 Watch & listen” tree'),
+    ...trees.map(t => h('option', { value: t.id, selected: t.id === defId }, `${t.emoji} ${t.title}`)));
+  const newIn = h('input', { type: 'text', class: 'mn-newtree', placeholder: '…or type a new tree name' });
+
+  function save() {
+    let id = newIn.value.trim() ? createTree(newIn.value) : (sel.value || ensureWatchTree());
+    const r = addMediaNodeToTree(id, rec, ta.value);
+    if (!r) { toast('Could not save that'); return; }
+    try { localStorage.setItem(LAST_TREE, id); } catch { /* storage full */ }
+    closeMediaNote();
     success(r);
+    if (onChange) onChange(true);
+  }
+  function del() {
+    if (existing) removeMediaNote(existing.nbId, existing.node.id);
+    closeMediaNote(); toast('Note removed'); if (onChange) onChange(false);
   }
   function success(r) {
-    closeMediaNote();
-    modalShell(h('b', {}, '✓ Added to a Mind tree'),
-      h('p', {}, 'This clip is now a note in ', h('b', {}, '“' + r.title + '”'), '. It lands as a note, with its link and your words — media is never treated as a study.'),
+    modalShell(h('b', {}, '✓ Saved to a Mind tree'),
+      h('p', {}, 'This clip is a note in ', h('b', {}, '“' + r.title + '”'), ' — it shows in your notes and in that topic’s study guide.'),
       h('div', { class: 'row', style: 'gap:8px;margin-top:10px' },
         h('a', { class: 'btn small', href: '#trees/' + r.id + '/map', onclick: closeMediaNote }, 'Open the tree ↗'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: closeMediaNote }, 'Done')));
   }
-  const nameIn = h('input', { type: 'text', class: 'mn-newtree', placeholder: 'New tree name (e.g. ACL rehab, Tendon loading)…', onkeydown: e => { if (e.key === 'Enter' && nameIn.value.trim()) add(createTree(nameIn.value)); } });
+
   modalShell(
-    h('b', {}, '🌳 Add to a Mind tree'),
-    h('p', { class: 'meta' }, 'Drops this clip into a research notebook as a note — its link and your note travel with it. Media is never treated as a study or an evidence source.'),
-    list,
-    h('div', { class: 'mn-newrow' }, nameIn,
-      h('button', { class: 'btn small', type: 'button', onclick: () => { if (!nameIn.value.trim()) { toast('Name the new tree first'); nameIn.focus(); return; } add(createTree(nameIn.value)); } }, '＋ New tree & add')));
-  draw();
+    h('b', {}, '📝 Note — ', h('span', { class: 'mn-clip' }, String(rec.title || '').slice(0, 80))),
+    h('p', { class: 'meta' }, existing ? `In your “${existing.nbTitle}” tree. Private to this device — check any claim with “Find the research”.` : 'Saved into a Mind tree (one place for all your notes). Private to this device — check any claim with “Find the research”.'),
+    ta,
+    h('label', { class: 'meta', style: 'margin-top:6px' }, 'Save into'),
+    h('div', { class: 'mn-newrow' }, sel, newIn),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:12px' },
+      h('button', { class: 'btn small', type: 'button', onclick: save }, existing ? 'Save changes' : 'Save note'),
+      existing ? h('button', { class: 'linkbtn danger', type: 'button', onclick: del }, 'Remove from tree') : null));
+  setTimeout(() => ta.focus(), 40);
 }

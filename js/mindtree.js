@@ -53,23 +53,57 @@ export function createTree(title, emoji = '🌳') {
   const root = node('division', nb.title, '', 1800, 1200); nb.nodes.push(root); saveNb(nb);
   return nb.id;
 }
+// Clip notes live HERE, in the one tree store — a clip note is a mind-tree 'note' node carrying the
+// user's note (media.note), a slim clip snapshot (media.rec) to list/replay it, and the clip link.
+function slimRec(rec) {
+  const k = ['id', 'source', 'kind', 'title', 'creator', 'published', 'duration', 'thumb', 'topics', 'url', 'embed', 'stream', 'file', 'rehostable', 'license', 'attribution'];
+  const o = {}; k.forEach(f => { if (rec && rec[f] !== undefined) o[f] = rec[f]; }); return o;
+}
+function mediaMetaLine(rec) {
+  const kindLabel = rec && rec.kind === 'audio' ? 'audio' : 'video';
+  const licName = (rec && rec.license && rec.license.name) ? rec.license.name : '';
+  return ['📺 ' + kindLabel, (rec && rec.creator) || '', licName].filter(Boolean).join(' · ');
+}
+function applyMediaNode(n, rec, noteText) {
+  const note = String(noteText || '').trim();
+  n.type = 'note';
+  n.title = String(rec.title || 'Media').slice(0, 160);
+  n.body = (note ? note + '\n\n' : '') + mediaMetaLine(rec);
+  n.docs = [{ url: rec.url, label: (rec.kind === 'audio' ? '▶ Listen at source' : '▶ Watch at source') + (rec.creator ? ' — ' + rec.creator : '') }];
+  n.media = { source: rec.source, kind: rec.kind, url: rec.url, license: (rec.license && rec.license.code) || '', note, rec: slimRec(rec) };
+}
+// Upsert a clip note into a tree (reuses the clip's existing node for this url, so re-noting edits in place).
 export function addMediaNodeToTree(nbId, rec, noteText = '') {
   const nb = getNb(nbId); if (!nb || !rec || !rec.url) return null;
-  const root = nb.nodes.find(n => n.type === 'division') || nb.nodes[0];
-  const p = root
-    ? { x: Math.round((root.x || 1800) + (Math.random() - 0.5) * 520), y: Math.round((root.y || 1200) + 340 + Math.random() * 300) }
-    : { x: 1700, y: 1200 };
-  const n = node('note', String(rec.title || 'Media').slice(0, 160), '', p.x, p.y);
-  const kindLabel = rec.kind === 'audio' ? 'audio' : 'video';
-  const licName = (rec.license && rec.license.name) ? rec.license.name : '';
-  const meta = ['📺 ' + kindLabel, rec.creator || '', licName].filter(Boolean).join(' · ');
-  n.body = (String(noteText || '').trim() ? noteText.trim() + '\n\n' : '') + meta;
-  n.docs = [{ url: rec.url, label: (rec.kind === 'audio' ? '▶ Listen at source' : '▶ Watch at source') + (rec.creator ? ' — ' + rec.creator : '') }];
-  n.media = { source: rec.source, kind: rec.kind, url: rec.url, license: (rec.license && rec.license.code) || '' };
-  nb.nodes.push(n);
-  if (root) nb.edges.push(edge(root.id, n.id, 'media'));
+  let n = (nb.nodes || []).find(x => x.media && x.media.url === rec.url);
+  if (!n) {
+    const root = nb.nodes.find(x => x.type === 'division') || nb.nodes[0];
+    const p = root
+      ? { x: Math.round((root.x || 1800) + (Math.random() - 0.5) * 520), y: Math.round((root.y || 1200) + 340 + Math.random() * 300) }
+      : { x: 1700, y: 1200 };
+    n = node('note', '', '', p.x, p.y); nb.nodes.push(n);
+    if (root) nb.edges.push(edge(root.id, n.id, 'media'));
+  }
+  applyMediaNode(n, rec, noteText);
   saveNb(nb);
   return { id: nb.id, title: nb.title, nodeId: n.id };
+}
+// Find a clip's note node across every tree (by its url).
+export function findMediaNote(url) {
+  for (const nb of listNbs()) { const n = (nb.nodes || []).find(x => x.media && x.media.url === url); if (n) return { nbId: nb.id, nbTitle: nb.title, node: n }; }
+  return null;
+}
+// Every saved clip across all trees, newest first: [{ nbId, nbTitle, nodeId, rec, text, url, at }].
+export function listMediaNotes() {
+  const out = [];
+  for (const nb of listNbs()) for (const n of (nb.nodes || [])) if (n.media && n.media.url) out.push({ nbId: nb.id, nbTitle: nb.title, nodeId: n.id, rec: n.media.rec || null, text: n.media.note || '', url: n.media.url, at: n.at || 0 });
+  return out.sort((a, b) => b.at - a.at);
+}
+export function removeMediaNote(nbId, nodeId) {
+  const nb = getNb(nbId); if (!nb) return false;
+  nb.nodes = nb.nodes.filter(x => x.id !== nodeId);
+  nb.edges = nb.edges.filter(e => e.from !== nodeId && e.to !== nodeId);
+  saveNb(nb); return true;
 }
 
 // ---------- seed: Tendon + Muscles (scaffolding + open questions only — no invented study facts) ----------
