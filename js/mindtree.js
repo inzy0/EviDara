@@ -121,12 +121,13 @@ function workspace(nb, mode) {
   const title = h('input', { class: 'mt-title', value: nb.title, 'aria-label': 'Tree name', onchange: () => { nb.title = title.value.trim() || 'Untitled tree'; saveNb(nb); } });
   const body = h('div', { class: 'mt-body' });
   const seg = h('div', { class: 'seg small' },
+    h('button', { type: 'button', 'data-m': 'guide', class: mode === 'guide' ? 'on' : '', onclick: () => go('guide') }, '📖 Study guide'),
     h('button', { type: 'button', 'data-m': 'map', class: mode === 'map' ? 'on' : '', onclick: () => go('map') }, '🕸 Map tree'),
     h('button', { type: 'button', 'data-m': 'outline', class: mode === 'outline' ? 'on' : '', onclick: () => go('outline') }, '📋 Questions & studies'),
     h('button', { type: 'button', 'data-m': 'picos', class: mode === 'picos' ? 'on' : '', onclick: () => go('picos') }, '🗺 PICOS'),
     h('button', { type: 'button', 'data-m': 'chat', class: mode === 'chat' ? 'on' : '', onclick: () => go('chat') }, '💬 Chat'));
   const go = m => { seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); nb.view = m; saveNb(nb); location.replace(`#trees/${nb.id}/${m}`); render(m); };
-  const render = m => { body.replaceChildren(m === 'chat' ? chatView(nb) : m === 'picos' ? picosView(nb) : m === 'outline' ? outlineView(nb) : mapView(nb)); };
+  const render = m => { body.replaceChildren(m === 'guide' ? guideView(nb) : m === 'chat' ? chatView(nb) : m === 'picos' ? picosView(nb) : m === 'outline' ? outlineView(nb) : mapView(nb)); };
   view.replaceChildren(h('section', { class: 'section mt-section', 'data-mode': mode },
     h('div', { class: 'mt-head' },
       h('a', { class: 'btn ghost small', href: '#trees' }, '← Trees'),
@@ -582,6 +583,188 @@ async function openStudyPreview(n, opts = {}) {
 function closeStudyPreview() {
   document.querySelectorAll('.mt-preview, .mt-backdrop').forEach(el => el.remove());
   if (mtPreviewEsc) { document.removeEventListener('keydown', mtPreviewEsc); mtPreviewEsc = null; }
+}
+
+// =========================================================================
+// STUDY GUIDE VIEW — a readable, scratch→advanced study document built from
+// the real scan (topicCurriculum). Paragraphs, plain-English study-design
+// notes, a learning path and per-heading evidence. Quotes are verbatim;
+// nothing here is AI-generated.
+// =========================================================================
+const G_ASPECT_DESC = {
+  structure: 'The physical make-up — the parts a structure is built from and how they fit together. Usually the first thing described and the easiest to agree on.',
+  composition: 'What it is made of at the molecular and cellular level — the building blocks and their proportions.',
+  architecture: 'How those parts are organised in space — layers, fibre direction, geometry — and why the arrangement matters for how it works.',
+  development: 'How it forms and changes across the life course — growth, maturation and ageing.',
+  mechanism: 'How it works: the physiological and molecular processes that let it do its job.',
+  load: 'How it responds to force, stress and use — the mechanics and its adaptation to loading.',
+  injury: 'How it fails or is damaged — the patterns, causes and risk factors for injury or disease.',
+  healing: 'How it repairs — the biology of recovery and remodelling, and what helps or hinders it.',
+  nutrition: 'The dietary and metabolic inputs that support or impair it.',
+  treatment: 'What has been tried to protect, repair or improve it — the interventions and their evidence.',
+  outcome: 'What those interventions and exposures actually change — the measured results that matter.',
+  intercorrelation: 'How it connects to other tissues and systems — the relationships that cross specialty lines.',
+  more: 'Further headings from the scan that did not fall under one spine aspect above.'
+};
+const G_LEVELS = [
+  ['basic', '🟢 Start here — established', 'Well-settled ground. Read these first: they are the shared foundation the rest builds on.'],
+  ['intermediate', '🟡 Build on it — actively researched', 'Being worked on now, with trials or a review underway. Solid but still moving.'],
+  ['advanced', '🔴 Frontier — emerging, contested or barely tested', 'The edge: new, disputed or thinly studied. Read with the caveats in mind.']
+];
+const G_CONSENSUS = {
+  strong: 'Strong — backed by two or more systematic reviews',
+  moderate: 'Moderate — one systematic review',
+  trials: 'Tested in randomised trials, not yet reviewed together',
+  limited: 'Limited — few or lower-tier studies so far'
+};
+const G_DESIGNS = [
+  ['Systematic review / meta-analysis', 'Gathers and critically appraises every study on a question; a meta-analysis also combines their results statistically. Top of the hierarchy because it summarises the whole evidence base, not one sample.'],
+  ['Randomised controlled trial (RCT)', 'Participants are assigned to the intervention or a comparison by chance. That randomisation is what lets a trial support a cause-and-effect claim.'],
+  ['Cohort study', 'Follows groups over time to see who develops the outcome. Observational — it shows association and can be confounded by other differences between the groups.'],
+  ['Case–control study', 'Starts from people with and without the outcome and looks back at their exposures. Efficient for rare outcomes; prone to recall and selection bias.'],
+  ['Case series / report', 'Describes one or a few cases. Good for raising signals and documenting rare events, not for general conclusions.'],
+  ['Narrative review / expert opinion', 'Experience and reasoning without a systematic method. Often the starting point when little firmer evidence exists yet.']
+];
+function openGuideStudy(st) { if (st && st.key) openStudyPreview({ id: 'guide', studyKey: st.key, studyMeta: { title: st.title, year: st.year, journal: st.journal } }); }
+function gQuote(f) {
+  const cite = f.key
+    ? h('cite', {}, '— ', h('a', { href: '#', onclick: e => { e.preventDefault(); openGuideStudy(f); } }, (f.title || 'source').slice(0, 90)))
+    : (f.title ? h('cite', {}, '— ' + f.title.slice(0, 90)) : null);
+  return h('blockquote', { class: 'g-quote' }, '“' + f.s + '”', cite);
+}
+function gStudyRow(st) {
+  return h('div', { class: 'g-study' },
+    h('button', { class: 'btn small ghost', type: 'button', onclick: () => openGuideStudy(st) }, '📄 Read'),
+    h('span', { class: 'g-study-t' }, (st.title || st.key).slice(0, 150)),
+    h('span', { class: 'g-study-m' }, [st.rct ? 'RCT' : null, st.sr ? 'review' : null, st.year || null, st.journal || null].filter(Boolean).join(' · ')));
+}
+function gCard(cat) {
+  const badge = h('span', { class: 'g-pill c-' + cat.consensus }, G_CONSENSUS[cat.consensus] || cat.consensus);
+  const body = [
+    h('div', { class: 'g-card-head' }, h('b', {}, cat.name), badge),
+    h('p', { class: 'g-stat' }, `${cat.n.toLocaleString()} ${cat.n === 1 ? 'study' : 'studies'} · ${cat.rct} randomised trial${cat.rct === 1 ? '' : 's'} · ${cat.sr} review${cat.sr === 1 ? '' : 's'} · in ${cat.secName}`)
+  ];
+  (cat.findings || []).filter(f => f && f.s).forEach(f => body.push(gQuote(f)));
+  if (cat.conflict) {
+    body.push(h('div', { class: 'g-conflict' },
+      h('div', { class: 'g-conflict-h' }, '⚖ Studies disagree here'),
+      h('div', { class: 'g-conflict-side pos' }, h('span', { class: 'g-lbl' }, 'Supports'), ...cat.conflict.pos.map(x => gQuote(x))),
+      h('div', { class: 'g-conflict-side neg' }, h('span', { class: 'g-lbl' }, 'Against'), ...cat.conflict.neg.map(x => gQuote(x)))));
+  }
+  if (cat.studies && cat.studies.length) body.push(h('details', { class: 'g-studies' }, h('summary', {}, `Key studies (${cat.studies.length})`), ...cat.studies.map(gStudyRow)));
+  return h('div', { class: 'g-card lvl-' + cat.level }, ...body);
+}
+function guideDoc(c, nb) {
+  const date = c.at ? new Date(c.at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const scrollTo = id => () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const chip = (lbl, val) => h('span', { class: 'g-chip' }, h('b', {}, val), ' ' + lbl);
+
+  // header + provenance
+  const header = h('header', { class: 'g-head' },
+    h('h1', {}, '📖 ' + c.query),
+    h('p', { class: 'g-sub' }, 'A study guide built from the evidence scan — read top to bottom to go from the settled basics to the open frontier.'),
+    h('div', { class: 'g-chips' },
+      chip('studies', (c.counts.studies || c.total).toLocaleString()),
+      chip('randomised trials', (c.counts.rct || 0).toLocaleString()),
+      chip('reviews', (c.counts.reviews || 0).toLocaleString()),
+      chip('aspects', String(c.aspects.length))),
+    h('p', { class: 'g-prov' }, `Built from ${(c.total).toLocaleString()} real records${date ? ', scanned ' + date : ''}. Every quotation is verbatim from a study abstract; the study-design notes below are standard research methodology, not conclusions about this topic. Agreement and disagreement are flagged from what the studies themselves say — not an AI verdict. Nothing here is AI-generated.`));
+
+  // how to read — study-design legend
+  const legend = h('details', { class: 'g-legend', open: true },
+    h('summary', {}, '📐 How to read the evidence (study designs, strongest first)'),
+    h('p', { class: 'g-legend-intro' }, 'Not all evidence carries the same weight. From strongest to weakest:'),
+    h('ol', { class: 'g-designs' }, ...G_DESIGNS.map(([t, d]) => h('li', {}, h('b', {}, t), ' — ' + d))),
+    h('p', { class: 'g-legend-note' }, 'In each heading below you will see how many randomised trials and reviews back it, and a consensus label from that mix. 🟢/🟡/🔴 mark how settled the heading is.'));
+
+  // learning path
+  const path = h('nav', { class: 'g-path' },
+    h('h2', {}, '🧭 Learning path'),
+    h('p', { class: 'meta' }, 'Superficial → deep. Click any step to jump to it.'),
+    h('ol', {}, ...c.aspects.map((a, i) => h('li', {},
+      h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-asp-' + a.key)(); } }, `${a.emoji} ${a.label}`),
+      h('span', { class: 'g-path-n' }, ` ${a.cats.length} heading${a.cats.length === 1 ? '' : 's'}`)))));
+
+  // aspect sections
+  const sections = c.aspects.map((a, i) => {
+    const byLevel = G_LEVELS.map(([lv, lbl, blurb]) => {
+      const cats = a.cats.filter(cat => cat.level === lv);
+      if (!cats.length) return null;
+      return h('div', { class: 'g-level lvl-' + lv },
+        h('h4', {}, lbl),
+        h('p', { class: 'g-level-blurb' }, blurb),
+        ...cats.map(gCard));
+    }).filter(Boolean);
+    return h('section', { class: 'g-aspect', id: 'g-asp-' + a.key },
+      h('h3', {}, `${i + 1}. ${a.emoji} ${a.label}`),
+      h('p', { class: 'g-desc' }, G_ASPECT_DESC[a.key] || ''),
+      ...byLevel);
+  });
+
+  // mixed evidence (headings whose studies disagree)
+  const conflicts = [];
+  c.aspects.forEach(a => a.cats.forEach(cat => { if (cat.conflict) conflicts.push(cat); }));
+  const extra = [];
+  if (conflicts.length) extra.push(h('section', { class: 'g-aspect g-mixed', id: 'g-mixed' },
+    h('h3', {}, '⚖ Where the evidence disagrees'),
+    h('p', { class: 'g-desc' }, 'Headings where some studies found a benefit and others did not. Disagreement is normal in a live field — these are the questions worth reading both sides of.'),
+    ...conflicts.map(gCard)));
+
+  if (c.common && c.common.length) extra.push(h('section', { class: 'g-aspect', id: 'g-common' },
+    h('h3', {}, '🔁 Common theory — what every specialty returns to'),
+    h('p', { class: 'g-desc' }, 'The headings that appear across the most studies. These are the shared ideas the whole field is built around.'),
+    h('ul', { class: 'g-list' }, ...c.common.map(x => h('li', {}, h('b', {}, x.name), ` — ${x.n.toLocaleString()} studies · ${x.sec}`)))));
+
+  if (c.specialties && c.specialties.length) extra.push(h('section', { class: 'g-aspect', id: 'g-spec' },
+    h('h3', {}, '🧩 Specialties mapping this topic'),
+    h('p', { class: 'g-desc' }, 'The same topic seen through different disciplines — each brings its own headings. This is how one subject pulls in many specialties.'),
+    h('div', { class: 'g-spec-grid' }, ...c.specialties.map(s => h('div', { class: 'g-spec-card' },
+      h('b', {}, s.name),
+      h('div', { class: 'meta' }, s.cats.slice(0, 6).map(x => `${x.name} (${x.n})`).join(' · ')))))));
+
+  if (c.crossover && c.crossover.length) extra.push(h('section', { class: 'g-aspect', id: 'g-cross' },
+    h('h3', {}, '🔀 Cross-cutting studies (span three or more specialties)'),
+    h('p', { class: 'g-desc' }, 'The studies that join several specialties at once — usually the most integrative work, and a good way into the advanced material.'),
+    ...c.crossover.map(gStudyRow)));
+
+  if (c.gaps && c.gaps.length) extra.push(h('section', { class: 'g-aspect', id: 'g-gaps' },
+    h('h3', {}, '🕳️ Gaps — pairs no study has tested'),
+    h('p', { class: 'g-desc' }, 'Interventions and outcomes that appear separately in the scan but have never been studied together. Open questions, straight from the data.'),
+    h('ul', { class: 'g-list' }, ...c.gaps.map(g => h('li', {}, h('b', {}, g.i), ' → ', g.o)))));
+
+  if (c.linking && c.linking.length) extra.push(h('section', { class: 'g-aspect', id: 'g-next' },
+    h('h3', {}, '❓ Study next — what the authors say is still open'),
+    h('p', { class: 'g-desc' }, 'Future-research directions quoted verbatim from the studies, plus the untested pairs above phrased as questions.'),
+    ...c.linking.map(l => l.from === 'future'
+      ? gQuote({ s: l.q, title: l.title, key: l.key })
+      : h('p', { class: 'g-q' }, '• ' + l.q))));
+
+  // footer actions
+  const footer = h('footer', { class: 'g-foot' },
+    h('p', { class: 'meta' }, 'Want this as a map you can rearrange, or the full study library?'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+      h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, '🗺 Build it on the map →'),
+      h('a', { class: 'btn ghost', href: `#map/picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
+
+  return h('article', { class: 'mt-guide-doc' }, header, legend, path, ...sections, ...extra, footer);
+}
+function guideView(nb) {
+  currentNbId = nb.id;
+  const query = nb.picosQuery || nb.title;
+  const wrap = h('div', { class: 'mt-guide' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the study guide from the scan…'));
+  (async () => {
+    let P, c;
+    try { P = await import('./picosmap.js'); c = await P.topicCurriculum(query, { includeAuto: true }); }
+    catch (e) { wrap.replaceChildren(h('div', { class: 'empty' }, 'Could not build the guide: ' + (e?.message || e))); return; }
+    if (!c.found) {
+      wrap.replaceChildren(h('div', { class: 'empty' }, 'No scan found for “' + query + '” on this device. Open ',
+        h('a', { href: `#map/picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
+        ', scan the topic once, then come back here.'));
+      return;
+    }
+    wrap.replaceChildren(guideDoc(c, nb));
+  })();
+  return wrap;
 }
 
 // =========================================================================

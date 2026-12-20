@@ -501,10 +501,12 @@ export async function topicCurriculum(query, { includeAuto = true } = {}) {
   if (leftovers.length) aspects.push({ key: 'more', emoji: '➕', label: 'More headings', cats: leftovers });
   const LR = { basic: 0, intermediate: 1, advanced: 2 };
   const shapeCat = c => {
-    const fq = []; for (const r of c.recs) for (const s of (r.q?.findings || [])) { const pol = polarity(s); if (pol === 'pos' || pol === 'neg') fq.push({ s, pol, title: r.title || '', key: keyOf(r) }); }
+    const fq = [], seenQ = new Set(); for (const r of c.recs) for (const s of (r.q?.findings || [])) { const k = s.slice(0, 80).toLowerCase(); if (seenQ.has(k)) continue; seenQ.add(k); fq.push({ s, pol: polarity(s), title: r.title || '', key: keyOf(r) }); }
     const pos = fq.filter(x => x.pol === 'pos'), neg = fq.filter(x => x.pol === 'neg');
     const conflict = (pos.length && neg.length) ? { pos: pos.slice(0, 2), neg: neg.slice(0, 2) } : null;
-    return { name: c.name, sec: c.sec, secName: c.secName, n: c.n, rct: c.rct, sr: c.sr, level: c.level, consensus: consensusOf(c.sr, c.rct), conflict, studies: c.recs.slice().sort(qsort).slice(0, 5).map(strip) };
+    // a few verbatim findings for the reading view (reviews/positive first, then any)
+    const findings = [...fq].sort((a, b) => (b.pol !== 'neutral') - (a.pol !== 'neutral')).slice(0, 3);
+    return { name: c.name, sec: c.sec, secName: c.secName, n: c.n, rct: c.rct, sr: c.sr, level: c.level, consensus: consensusOf(c.sr, c.rct), conflict, findings, studies: c.recs.slice().sort(qsort).slice(0, 5).map(strip) };
   };
   aspects.forEach(a => { a.cats = a.cats.sort((x, y) => (LR[x.level] - LR[y.level]) || (y.n - x.n)).slice(0, 12).map(shapeCat); });
   const aspectsOut = aspects.filter(a => a.cats.length);
