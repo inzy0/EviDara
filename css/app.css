@@ -1308,7 +1308,7 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 }
 @media (min-width: 1700px) { :root { --rail-w: 380px; } }
 @media (min-width: 2200px) { .cols > .center { max-width: 1500px; justify-self: center; } }
-.plist .media { max-height: 500px; }
+.plist .media:not(.tall), .potd .media:not(.tall) { width: 100%; max-height: none; aspect-ratio: 16 / 9; } /* every feed image fills the card edge to edge, same as Paper of the day */
 /* Feed covers/figures fill the whole card width (no letterbox bars); full figure stays uncropped on the paper page */
 .plist .media-img { object-fit: cover; }
 .player.expanded { background: color-mix(in srgb, var(--bg) 97%, #000); }
