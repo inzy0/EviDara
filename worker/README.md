@@ -40,19 +40,38 @@ You need: a free Cloudflare account, a Google Cloud project (free) and Node.js.
 4. **Connect the site.** In `js/config.js`, set `apiUrl` to that URL and `googleClientId` to the client ID, then commit. The site switches to live mode, with accounts, verification, shared discussion, likes, videos and AI for everyone.
 5. Sign in with your admin email. The **Admin portal** opens with live counts.
 
-## Watch & listen — keyed media sources (optional)
+## Watch & listen (`#media`) — turn on YouTube
 
-The `#media` hub works with no keys (Wikimedia Commons + Internet Archive, searched straight from the browser). YouTube and podcasts are **off until you add your own keys** — both free, created in your own accounts, and stored as Worker secrets so they never touch the browser or the repo. Each endpoint answers `{ "items": [], "disabled": true }` until its key is set, and the hub simply shows the keyless sources meanwhile.
+The `#media` hub is a **YouTube learning hub**: education-first curated channels plus YouTube search, embed-and-link only (the official youtube-nocookie player — nothing is downloaded or re-hosted, CC-marked videos included). It has two states:
 
-- **YouTube Data API v3** (`GET /media/youtube`): embed-and-link only — the official youtube-nocookie player, nothing downloaded or re-hosted; `safeSearch=strict`; optional `cc=1` (Creative-Commons videos only) and `channel=<id>` (one channel) for curation. Used under the [YouTube API Services Terms](https://developers.google.com/youtube/terms/api-services-terms-of-service).
-  1. console.cloud.google.com → a project → *APIs & Services → Library* → enable **YouTube Data API v3**.
-  2. *Credentials → Create credentials → API key*; restrict it to that API.
-  3. `wrangler secret put YOUTUBE_API_KEY`
-- **Podcast Index** (`GET /media/podcasts`): show-level results that link to the publisher; no audio re-hosted. Free developer key + secret from api.podcastindex.org.
-  1. `wrangler secret put PODCASTINDEX_KEY`
-  2. `wrangler secret put PODCASTINDEX_SECRET`
+- **Before you deploy the key** — the curated channels **link out to YouTube and work today**; the search box and in-hub channel playback show a clear "turns on once the owner's YouTube key is set" message with a direct YouTube link. No errors, nothing broken.
+- **After you deploy the key** — search and in-hub playback go **live for every visitor automatically**. `js/config.js` already points `apiUrl` at the Worker, so there is **no frontend or config change** — the only variable is the key + a deploy.
 
-`wrangler deploy` after setting them — no code change needed; the endpoints light up on next request (results edge-cache for 30 min). `MEDIA_PER_IP` (default 2000/day per network) caps use.
+The client half is verified independent of the key (request is built from `CONFIG.apiUrl`, live `items[]` render correctly, YouTube is never re-hosted even when CC, and all off/empty/error paths degrade cleanly with no page errors).
+
+### YouTube Data API v3 — `GET /media/youtube`
+
+The key is free, created in **your own** Google account, and stored only as a Worker secret — it never touches the browser bundle or the repo. The endpoint answers `{ "items": [], "disabled": true }` until the key is set. Query params: `q` (search term), `topics`, `max`, `order`; optional `cc=1` (Creative-Commons videos only) and `channel=<id>` (one channel's recent uploads, used by the curated-channel cards). `safeSearch=strict` always. Used under the [YouTube API Services Terms](https://developers.google.com/youtube/terms/api-services-terms-of-service).
+
+1. **Create the key (your Google Cloud account).** console.cloud.google.com → create/select a project → *APIs & Services → Library* → enable **YouTube Data API v3** → *Credentials → Create credentials → API key*. Copy it. (Recommended: *Restrict key* → restrict to YouTube Data API v3.)
+2. **Store it + deploy (your Cloudflare account).** From a terminal where you can open a browser, in this `worker/` folder:
+   ```
+   npm i -g wrangler        # if not already installed
+   wrangler login           # opens a browser; authenticates YOUR Cloudflare account
+   wrangler secret put YOUTUBE_API_KEY   # paste the key when prompted — goes straight to Cloudflare
+   wrangler deploy          # ships /media/youtube
+   ```
+3. **Done.** No code change — the endpoint lights up on the next request (results edge-cache 30 min) and the hub is live for all visitors. `MEDIA_PER_IP` (default 2000/day per network) caps use.
+
+### Podcasts — `GET /media/podcasts` (optional, not shown in the hub yet)
+
+The podcast adapter and attribution exist, but the current hub is YouTube-only, so this stays off until a later open-media stage. To enable the endpoint anyway: free developer key + secret from api.podcastindex.org, then
+```
+wrangler secret put PODCASTINDEX_KEY
+wrangler secret put PODCASTINDEX_SECRET
+wrangler deploy
+```
+Show-level results that link to the publisher's own page; no audio is re-hosted.
 
 ## Notes
 
