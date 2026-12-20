@@ -1309,6 +1309,8 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 @media (min-width: 1700px) { :root { --rail-w: 380px; } }
 @media (min-width: 2200px) { .cols > .center { max-width: 1500px; justify-self: center; } }
 .plist .media { max-height: 500px; }
+/* Feed covers/figures fill the whole card width (no letterbox bars); full figure stays uncropped on the paper page */
+.plist .media-img { object-fit: cover; }
 .player.expanded { background: color-mix(in srgb, var(--bg) 97%, #000); }
 /* v2.3 follow, notes, compare, palette */
 .followbtn { white-space: nowrap; align-self: center; margin-left: 6px; }
@@ -2626,6 +2628,38 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .mt-pchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mt-pchips .chip { cursor: pointer; }
 .mt-pchips .chip:hover { border-color: var(--accent); }
+/* ---- Watch & listen hub (#media): open video + audio ---- */
+.media-hub .media-searchrow { gap: 8px; margin: 10px 0 6px; }
+.media-hub .bigsearch { flex: 1; }
+.media-filterlbl { margin: 10px 0 4px; }
+.media-topics { margin-bottom: 8px; }
+.media-topics .chip { cursor: pointer; }
+.media-topics .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.media-status { min-height: 20px; margin: 10px 0; display: flex; align-items: center; gap: 8px; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 8px; }
+.media-card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
+.media-thumb { position: relative; width: 100%; aspect-ratio: 16/9; border: none; padding: 0; cursor: pointer; background: #0b0810; display: grid; place-items: center; overflow: hidden; }
+.media-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.media-thumb-ph { display: grid; place-items: center; color: #fff; opacity: .7; }
+.media-kind { position: absolute; left: 10px; bottom: 10px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0,0,0,.6); padding: 3px 10px; border-radius: 999px; }
+.media-dur { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: #fff; background: rgba(0,0,0,.72); padding: 2px 7px; border-radius: 6px; }
+.media-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.media-ctitle { font-size: 15px; margin: 0; line-height: 1.35; }
+.media-meta { font-size: 12.5px; color: var(--muted); }
+.media-backdrop { position: fixed; inset: 0; background: rgba(8,10,20,.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 1190; animation: mtfade .18s ease; }
+.media-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(1040px, 94vw); max-height: 92vh; overflow: auto; z-index: 1191; background: var(--bg); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 90px rgba(0,0,0,.55); animation: mtpop .2s ease; }
+.media-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; }
+.media-modal-head b { font-size: 16px; }
+.media-stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; }
+.media-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.media-stage.audio { aspect-ratio: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; background: var(--surface); color: var(--muted); }
+.media-stage.audio img { max-height: 220px; border-radius: 12px; }
+.media-stage.audio audio { width: min(600px, 90%); }
+.media-stage.link { aspect-ratio: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 36px 24px; color: var(--muted); }
+.media-modal-foot { padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.media-transcript { margin-top: 4px; font-size: 13px; }
+.media-transcript > summary { cursor: pointer; color: var(--muted); }
+@media (max-width: 640px) { .media-grid { grid-template-columns: 1fr 1fr; gap: 10px; } .media-ctitle { font-size: 13.5px; } }
 /* ---- Study guide hub (#guide): scanned topics → one tap to the guide ---- */
 .mt-guidehub .mt-gh-scan { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 14px 0 22px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .mt-guidehub .mt-gh-scan .chips { margin: 10px 0 6px; }

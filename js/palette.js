@@ -3,7 +3,7 @@
 import { h } from './util.js';
 
 const PAGES = [['feed', 'Explore'], ['hub', 'Research hub'], ['history/conversations', 'History: AI conversations'], ['history/searches', 'History: searches'], ['history/following', 'Topics I follow'],
-  ['history/notes', 'Highlights & notes'], ['reels', 'Reels'], ['podcasts', 'Podcasts'], ['messages', 'Messages'], ['learn', 'Learn'], ['map', 'Map'], ['trees', 'Mind trees'], ['guide', 'Study guide'], ['studio', 'Studio'], ['publish-with-us', 'Publish with us'],
+  ['history/notes', 'Highlights & notes'], ['reels', 'Reels'], ['podcasts', 'Podcasts'], ['messages', 'Messages'], ['learn', 'Learn'], ['map', 'Map'], ['trees', 'Mind trees'], ['guide', 'Study guide'], ['media', 'Watch & listen'], ['studio', 'Studio'], ['publish-with-us', 'Publish with us'],
   ['tour', 'What is Evidara — take the tour'], ['shortcuts', 'Keyboard shortcuts'], ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['admin', 'Admin portal']];
 let open = null;
 

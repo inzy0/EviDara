@@ -1,0 +1,105 @@
+// Media pipeline — P3: the "Watch & listen" hub (#media). A live surface over the keyless adapters
+// (Wikimedia Commons, Internet Archive, PMC open access). Video + audio across the six fields.
+// Every item carries a source + licence badge; playback is via the source's own player (YouTube IFrame /
+// IA embed) or the publisher stream — we re-host nothing here. No keys, no backend.
+
+import { h, toast } from './util.js';
+import { icon } from './icons.js';
+import { TOPICS } from './media.js';
+import { searchKeyless } from './media_adapters.js';
+
+const view = document.getElementById('view');
+const SRC_BADGE = { wikimedia: 'Wikimedia Commons', archive: 'Internet Archive', pmc: 'PMC open access', youtube: 'YouTube', youtube_cc: 'YouTube (CC-BY)', podcast: 'Podcast', zenodo: 'Zenodo', gov: 'Public-domain gov' };
+const TOPIC_LABEL = Object.fromEntries(TOPICS.map(t => [t[0], t[1]]));
+
+function fmtDur(sec) {
+  sec = Number(sec) || 0; if (!sec) return '';
+  const h2 = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+  return h2 ? `${h2}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+let mediaEsc = null;
+export function closeMediaPlayer() {
+  document.querySelectorAll('.media-modal, .media-backdrop').forEach(el => el.remove());
+  if (mediaEsc) { document.removeEventListener('keydown', mediaEsc); mediaEsc = null; }
+}
+export function openMediaPlayer(rec) {
+  closeMediaPlayer();
+  let stage;
+  if (rec.embed) stage = h('div', { class: 'media-stage' }, h('iframe', { src: rec.embed, allow: 'fullscreen; encrypted-media', allowfullscreen: 'true', loading: 'lazy', referrerpolicy: 'no-referrer', title: rec.title }));
+  else if (rec.stream) stage = h('div', { class: 'media-stage audio' }, rec.thumb ? h('img', { src: rec.thumb, alt: '' }) : icon('headphones', 48), h('audio', { controls: 'true', src: rec.stream, preload: 'none' }));
+  else stage = h('div', { class: 'media-stage link' }, icon(rec.kind === 'audio' ? 'headphones' : 'reels', 40), h('p', {}, 'This item plays at its source.'), h('a', { class: 'btn', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open at source ↗'));
+  const backdrop = h('div', { class: 'media-backdrop', onclick: closeMediaPlayer });
+  const modal = h('div', { class: 'media-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': rec.title },
+    h('div', { class: 'media-modal-head' }, h('b', {}, rec.title),
+      h('button', { class: 'iconbtn sm', type: 'button', title: 'Close (Esc)', onclick: closeMediaPlayer }, icon('close', 18))),
+    stage,
+    h('div', { class: 'media-modal-foot' },
+      h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, SRC_BADGE[rec.source] || rec.source),
+        h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name),
+        rec.rehostable ? h('span', { class: 'chip sm' }, 'Re-usable') : null),
+      h('div', { class: 'meta' }, rec.attribution ? `By ${rec.attribution}. ` : '', rec.license.url ? h('a', { href: rec.license.url, target: '_blank', rel: 'noopener' }, 'Licence') : '', ' · ', h('a', { href: rec.url, target: '_blank', rel: 'noopener' }, 'Source ↗')),
+      rec.transcript && rec.transcript.available && (rec.transcript.text || rec.transcript.url)
+        ? h('details', { class: 'media-transcript' }, h('summary', {}, 'Transcript (from the publisher)'), rec.transcript.text ? h('p', {}, rec.transcript.text) : h('a', { href: rec.transcript.url, target: '_blank', rel: 'noopener' }, 'Open transcript ↗')) : null));
+  document.body.append(backdrop, modal);
+  mediaEsc = e => { if (e.key === 'Escape') closeMediaPlayer(); };
+  document.addEventListener('keydown', mediaEsc);
+}
+
+export function mediaCardEl(rec) {
+  const playLbl = rec.kind === 'audio' ? '▶ Listen' : '▶ Watch';
+  return h('article', { class: 'media-card' },
+    h('button', { class: 'media-thumb', type: 'button', onclick: () => openMediaPlayer(rec), 'aria-label': playLbl },
+      rec.thumb ? h('img', { src: rec.thumb, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('div', { class: 'media-thumb-ph' }, icon(rec.kind === 'audio' ? 'headphones' : 'reels', 30)),
+      h('span', { class: 'media-kind' }, playLbl),
+      rec.duration ? h('span', { class: 'media-dur' }, fmtDur(rec.duration)) : null),
+    h('div', { class: 'media-body' },
+      h('h3', { class: 'media-ctitle' }, rec.title),
+      rec.creator ? h('div', { class: 'media-meta' }, [rec.creator, rec.published].filter(Boolean).join(' · ')) : null,
+      h('div', { class: 'chips' },
+        h('span', { class: 'chip sm' }, SRC_BADGE[rec.source] || rec.source),
+        h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name),
+        ...(rec.topics || []).slice(0, 2).map(t => h('span', { class: 'chip sm' }, (TOPIC_LABEL[t] || t)))),
+      h('div', { class: 'row', style: 'gap:8px;margin-top:8px' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec) }, playLbl),
+        h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗'))));
+}
+
+export async function mediaPage(rest = []) {
+  const q0 = decodeURIComponent((Array.isArray(rest) ? rest.join('/') : (rest || '')).trim());
+  const input = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search video & audio — e.g. ACL rehab, tendon loading, hamstring injury, squat technique', value: q0 });
+  const grid = h('div', { class: 'media-grid' });
+  const status = h('div', { class: 'meta media-status' });
+  const picked = new Set();
+  const topicRow = h('div', { class: 'chips media-topics' }, ...TOPICS.map(([id, label]) => {
+    const b = h('button', { type: 'button', class: 'chip pick', onclick: () => { b.classList.toggle('on'); b.classList.contains('on') ? picked.add(id) : picked.delete(id); } }, label);
+    return b;
+  }));
+
+  async function run(q) {
+    q = (q || input.value).trim(); if (q.length < 2) { toast('Type something to search'); return; }
+    location.replace(`#media/${encodeURIComponent(q)}`);
+    grid.replaceChildren(); status.replaceChildren(h('span', { class: 'spinner' }), ` Searching open video & audio for “${q}”…`);
+    try {
+      const recs = await searchKeyless(q, { topics: [...picked], limit: 24 });
+      if (!recs.length) { status.textContent = `No openly-licensed media found for “${q}” yet. Try different words.`; return; }
+      status.textContent = `${recs.length} openly-licensed item${recs.length === 1 ? '' : 's'} — Wikimedia Commons, Internet Archive and PMC open access. More sources (curated YouTube channels, podcasts) arrive once their keys are set.`;
+      grid.replaceChildren(...recs.map(mediaCardEl));
+    } catch (e) {
+      status.textContent = 'Could not reach the media sources right now: ' + (e?.message || e);
+    }
+  }
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+
+  view.replaceChildren(h('section', { class: 'section media-hub' },
+    h('h2', {}, '📺 Watch & listen'),
+    h('p', { class: 'sub' }, 'Open-licensed video and audio across strength & conditioning, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy — indexed from Wikimedia Commons, Internet Archive and PMC open access. Playback is via each source; every item shows its licence. Nothing is re-hosted without a verified open licence. Not medical advice.'),
+    h('div', { class: 'row media-searchrow' }, input, h('button', { class: 'btn', type: 'button', onclick: () => run() }, 'Search')),
+    h('div', { class: 'media-filterlbl meta' }, 'Filter by field (optional):'),
+    topicRow,
+    status,
+    grid));
+
+  if (q0) run(q0);
+  else status.textContent = 'Search above to pull open video & audio for any topic.';
+}
