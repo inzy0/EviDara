@@ -629,20 +629,22 @@ async function route(req, env, url, u, ctx) {
   // (cc=1) and channel restriction (channel=<id>) for curation. Needs env.YOUTUBE_API_KEY (the owner's key).
   if (seg[0] === 'media' && seg[1] === 'youtube' && !seg[2] && M === 'GET') {
     if (!env.YOUTUBE_API_KEY) return { items: [], disabled: true };
+    const channel = /^[\w-]{10,40}$/.test(url.searchParams.get('channel') || '') ? url.searchParams.get('channel') : '';
     const q = clip(url.searchParams.get('q') || '', 120).trim();
-    if (q.length < 2) return { items: [] };
+    // need either a search term or a channel to list (channel-only = that channel's recent uploads)
+    if (q.length < 2 && !channel) return { items: [] };
     const topics = clip(url.searchParams.get('topics') || '', 120).split(',').map(s => s.trim()).filter(Boolean).slice(0, 7);
     const max = Math.max(1, Math.min(25, Number(url.searchParams.get('max')) || 18));
     const order = ['relevance', 'date', 'viewCount', 'rating'].includes(url.searchParams.get('order')) ? url.searchParams.get('order') : 'relevance';
     const ccOnly = url.searchParams.get('cc') === '1';
-    const channel = /^[\w-]{10,40}$/.test(url.searchParams.get('channel') || '') ? url.searchParams.get('channel') : '';
     await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
     const cache = caches.default;
     const ckey = new Request('https://media.evidara/youtube?' + new URLSearchParams({ q, t: topics.join(','), max: String(max), order, cc: ccOnly ? '1' : '0', ch: channel }));
     const hit = await cache.match(ckey);
     if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800', 'X-Evidara-Cache': 'hit' } });
     try {
-      const sp = new URLSearchParams({ key: env.YOUTUBE_API_KEY, part: 'snippet', type: 'video', q, maxResults: String(max), order, safeSearch: 'strict', videoEmbeddable: 'true', relevanceLanguage: 'en' });
+      const sp = new URLSearchParams({ key: env.YOUTUBE_API_KEY, part: 'snippet', type: 'video', maxResults: String(max), order, safeSearch: 'strict', videoEmbeddable: 'true', relevanceLanguage: 'en' });
+      if (q) sp.set('q', q);
       if (ccOnly) sp.set('videoLicense', 'creativeCommon');
       if (channel) sp.set('channelId', channel);
       const sr = await fetch('https://www.googleapis.com/youtube/v3/search?' + sp, { signal: AbortSignal.timeout(15000) });

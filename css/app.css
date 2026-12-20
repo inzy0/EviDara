@@ -2676,6 +2676,24 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .mn-tree b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mn-newrow { display: flex; gap: 8px; flex-wrap: wrap; }
 .mn-newtree { flex: 1; min-width: 180px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+/* ---- My clip notes + curated channels (#media) ---- */
+.media-fold { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 14px; }
+.media-fold > summary { cursor: pointer; font-weight: 700; font-size: 16px; list-style: none; display: flex; align-items: center; gap: 8px; }
+.media-fold > summary::before { content: '▸'; color: var(--muted); transition: transform .15s; }
+.media-fold[open] > summary::before { transform: rotate(90deg); }
+.media-notelist { display: grid; gap: 10px; margin-top: 10px; }
+.media-note { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.media-note-thumb { width: 120px; height: 68px; object-fit: cover; border-radius: 8px; flex: none; background: var(--surface-2); }
+.media-note-thumb.ph { display: grid; place-items: center; color: var(--muted); }
+.media-note-main { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.media-note-title { font-size: 14.5px; line-height: 1.25; }
+.media-note-text { margin: 2px 0; font-size: 13.5px; white-space: pre-wrap; color: var(--text); background: var(--surface-2); padding: 8px 10px; border-radius: 10px; }
+.media-chgroup { margin-top: 12px; }
+.media-chgroup h4 { margin: 10px 0 8px; font-size: 14px; }
+.media-chgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.media-ch { display: grid; gap: 7px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.media-ch > b { font-size: 14.5px; }
+@media (max-width: 640px) { .media-note-thumb { width: 92px; height: 54px; } .media-chgrid { grid-template-columns: 1fr 1fr; } }
 /* ---- Sources, licences & credits (#attribution) ---- */
 .attribution .attr-principles { margin: 8px 0 22px; }
 .attr-pgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 18px; margin-top: 10px; }

@@ -13,10 +13,24 @@ const write = o => { try { localStorage.setItem(KEY, JSON.stringify(o)); return 
 
 export function getNote(id) { return ((read()[id]) || {}).text || ''; }
 export function hasNote(id) { const t = ((read()[id]) || {}).text; return !!(t && t.trim()); }
-export function setNote(id, text) {
+// A slim snapshot of the clip so "My clip notes" can list and replay it without a fresh search.
+function slim(rec) {
+  if (!rec) return null;
+  const k = ['id', 'source', 'kind', 'title', 'creator', 'published', 'duration', 'thumb', 'topics', 'url', 'embed', 'stream', 'file', 'rehostable', 'license', 'attribution'];
+  const o = {}; k.forEach(f => { if (rec[f] !== undefined) o[f] = rec[f]; }); return o;
+}
+export function setNote(id, text, rec) {
   const o = read(); const t = String(text || '').trim();
-  if (t) o[id] = { text: t, at: Date.now() }; else delete o[id];
+  if (t) o[id] = { text: t, at: Date.now(), rec: slim(rec) || (o[id] && o[id].rec) || null };
+  else delete o[id];
   return write(o);
+}
+// Every noted clip, newest first: [{ id, text, at, rec }]. rec may be null for notes saved before snapshots.
+export function listNotes() {
+  return Object.entries(read())
+    .map(([id, v]) => ({ id, text: (v && v.text) || '', at: (v && v.at) || 0, rec: (v && v.rec) || null }))
+    .filter(n => n.text.trim())
+    .sort((a, b) => b.at - a.at);
 }
 
 // ---- shared modal shell (stacks above the media player, z 1190/1191) ----
@@ -43,7 +57,7 @@ export function openMediaNote(rec, { onChange } = {}) {
   closeMediaNote();
   const ta = h('textarea', { class: 'mn-ta', rows: 7, placeholder: 'Your own notes on this clip — what to check, a timestamp, a claim to verify against the research…' });
   ta.value = getNote(rec.id);
-  const persist = (announce) => { setNote(rec.id, ta.value); if (announce) toast(ta.value.trim() ? 'Note saved on this device' : 'Note cleared'); if (onChange) onChange(hasNote(rec.id)); };
+  const persist = (announce) => { setNote(rec.id, ta.value, rec); if (announce) toast(ta.value.trim() ? 'Note saved on this device' : 'Note cleared'); if (onChange) onChange(hasNote(rec.id)); };
   modalShell(
     h('b', {}, '📝 Note — ', h('span', { class: 'mn-clip' }, String(rec.title || '').slice(0, 80))),
     h('p', { class: 'meta' }, 'Private to this device. Not medical advice — check any claim with “Find the research”.'),

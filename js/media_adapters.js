@@ -178,6 +178,12 @@ export async function searchYouTube(query, { topics = [], max = 18, order = 'rel
   const { items } = await fetchKeyed('/media/youtube?' + qs);
   return mapKeyed(items, topics);
 }
+// A curated channel's own recent uploads (no search term) — embed-and-link only, same as searchYouTube.
+// Needs the owner's YouTube Data API key on the Worker; returns [] until then.
+export async function searchYouTubeChannel(channelId, { topics = [], max = 12 } = {}) {
+  if (!channelId) return [];
+  return searchYouTube('', { topics, max, order: 'date', channel: channelId });
+}
 export async function searchPodcasts(query, { topics = [], max = 12 } = {}) {
   const qs = new URLSearchParams({ q: query, topics: topics.join(','), max: String(max) });
   const { items } = await fetchKeyed('/media/podcasts?' + qs);
