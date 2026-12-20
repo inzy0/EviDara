@@ -12,7 +12,7 @@
 //  - exact whole-PubMed counts are fetched for any node you open;
 //  - findings, limitations and future-research items are sentences quoted verbatim from the abstracts, with PMIDs.
 // Status labels are computed signals from the shown rules, never claims about effectiveness.
-import { h, toast, store, download } from './util.js';
+import { h, toast, store, download, uid } from './util.js';
 import { CONFIG } from './config.js';
 
 const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
@@ -311,6 +311,19 @@ async function saveTopic(t) { const { idb } = await import('./idb.js'); return i
 export async function loadTopic(qy) { const { idb } = await import('./idb.js'); return idb.get(topicKey(qy)); }
 export async function listTopics() { const { idb } = await import('./idb.js'); const out = []; for (const k of await idb.keys('pm:')) { const t = await idb.get(k); if (t) out.push({ query: t.query, at: t.at, n: t.recs.length, total: t.exact?.total || 0 }); } return out.sort((a, b) => b.at.localeCompare(a.at)); }
 async function deleteTopic(qy) { const { idb } = await import('./idb.js'); return idb.del(topicKey(qy)); }
+// Open (or create) a Mind-tree notebook for this query and jump straight to its readable Study guide.
+// Matches a scanned topic to a tree by query; the guide reads the scan from IndexedDB (no network/AI).
+export function openStudyGuide(query) {
+  const q = String(query || '').trim(); if (!q) return;
+  let v; try { v = JSON.parse(localStorage.getItem('evd:trees') || 'null'); } catch {}
+  if (!v || !Array.isArray(v.notebooks)) v = { version: 1, notebooks: [] };
+  const low = q.toLowerCase();
+  let nb = v.notebooks.find(n => (n.picosQuery || '').toLowerCase() === low) || v.notebooks.find(n => (n.title || '').toLowerCase() === low);
+  if (!nb) { nb = { id: uid(), title: q, emoji: '🌳', created: Date.now(), updated: Date.now(), nodes: [], edges: [], chat: [], view: 'guide', picosQuery: q }; v.notebooks.unshift(nb); }
+  else { nb.picosQuery = nb.picosQuery || q; nb.view = 'guide'; nb.updated = Date.now(); }
+  try { localStorage.setItem('evd:trees', JSON.stringify(v)); } catch {}
+  location.hash = `#trees/${nb.id}/guide`;
+}
 
 // ---- Public library: prebuilt maps anyone can load straight from the site, no scan ----
 // A manifest (data/picos/index.json) + one gzipped file per map (data/picos/<slug>.json.gz). Loading a public map
@@ -563,7 +576,7 @@ export async function picosMap(stage, hint, initial = '') {
   const body = h('div', { class: 'pm-body' });
   stage.replaceChildren(h('div', { class: 'pm' },
     h('div', { class: 'pm-top glass' }, h('div', { class: 'row' }, q, go),
-      h('div', { class: 'chips' }, ...['hamstring strain injury', 'knee osteoarthritis', 'low back pain', 'anterior cruciate ligament reconstruction', 'stroke rehabilitation', 'rotator cuff tendinopathy', 'type 2 diabetes exercise'].map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => { q.value = x; run(); } }, x))),
+      h('div', { class: 'chips' }, ...['tendon', 'muscle', 'ligament', 'hamstring strain injury', 'knee osteoarthritis', 'low back pain', 'anterior cruciate ligament reconstruction', 'stroke rehabilitation', 'rotator cuff tendinopathy', 'type 2 diabetes exercise'].map(x => h('button', { type: 'button', class: 'chip pick', onclick: () => { q.value = x; run(); } }, x))),
       status),
     body));
   let data = null, S = null, view = 'umbrella', yearCap = NOW, rot = 0, zoom = 1, tilt = false, focus = null, uFocus = null, U = null;
@@ -613,6 +626,7 @@ export async function picosMap(stage, hint, initial = '') {
     const list = await listTopics();
     savedBox.replaceChildren(...(list.length ? [h('span', { class: 'meta' }, 'Saved maps:'), ...list.map(t => h('span', { class: 'pm-savedchip' },
       h('button', { type: 'button', class: 'chip pick', title: `${t.n.toLocaleString()} of ${t.total.toLocaleString()} studies, scanned ${new Date(t.at).toLocaleString()}`, onclick: () => { q.value = t.query; run(); } }, `${t.query} · ${t.n.toLocaleString()}`),
+      h('button', { type: 'button', class: 'linkbtn', title: 'Open the readable study guide for this topic', onclick: () => openStudyGuide(t.query) }, '📖'),
       h('button', { type: 'button', class: 'linkbtn', title: 'Publish to the public library (downloads the files to commit)', onclick: () => publishTopic(t.query) }, '⇪'),
       h('button', { type: 'button', class: 'linkbtn', title: 'Delete this saved map', onclick: async () => { if (confirm(`Delete the saved map for "${t.query}"?`)) { await deleteTopic(t.query); drawSaved(); } } }, '×')))] : [h('span', { class: 'meta' }, 'Maps you build are saved in this browser and reopen instantly.')]));
   };
@@ -632,7 +646,8 @@ export async function picosMap(stage, hint, initial = '') {
       t.epmcErr ? h('span', { class: 'meta' }, '(Europe PMC breadth unavailable this run.) ') : null,
       t.oaErr ? h('span', { class: 'meta' }, '(OpenAlex unavailable this run.) ') : null,
       h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
-      h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'));
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'), ' · ',
+      h('button', { class: 'btn small', type: 'button', title: 'Open a readable scratch→advanced study guide built from this scan', onclick: () => openStudyGuide(query) }, '📖 Open study guide'));
     draw();
   };
   const run = async ({ update = false, rescan = false } = {}) => {
