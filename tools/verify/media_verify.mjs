@@ -154,6 +154,17 @@ try {
   })()`);
   { const r = JSON.parse(chans); check('channels: hub renders curated cards in 2 groups', r.cards >= 10 && r.groups === 2, d(r)); }
 
+  const inbuilt = await c.ev(`(async()=>{
+    const A=await import('/js/media_adapters.js');
+    const emb=A.channelUploadsEmbed('UCyPYQTT20IgzVw92LDvtClw');
+    const btn=[...document.querySelectorAll('.media-ch .btn')].find(b=>/Play in Evidara/.test(b.textContent));
+    if(!btn) return JSON.stringify({noBtn:true, embOk:/videoseries\\?list=UU/.test(emb)});
+    btn.click(); await new Promise(r=>setTimeout(r,400));
+    const src=document.querySelector('.media-player-slot .media-chplayer .media-stage iframe')?.getAttribute('src')||'';
+    return JSON.stringify({ embOk:/youtube-nocookie\\.com\\/embed\\/videoseries\\?list=UU/.test(emb), shown: !!document.querySelector('.media-chplayer'), uploads:/youtube-nocookie\\.com\\/embed\\/videoseries\\?list=UU/.test(src) });
+  })()`);
+  { const r = JSON.parse(inbuilt); check('in-built player: a channel plays its uploads in-site via the keyless uploads-playlist embed (no API key)', r.embOk && r.shown && r.uploads, d(r)); }
+
   // ======================================================================= 6. One merged store
   await c.navigate(`${BASE}/#feed`, 1600); await c.ev(RESET);
   const store = await c.ev(`(async()=>{

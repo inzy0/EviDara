@@ -40,12 +40,15 @@ You need: a free Cloudflare account, a Google Cloud project (free) and Node.js.
 4. **Connect the site.** In `js/config.js`, set `apiUrl` to that URL and `googleClientId` to the client ID, then commit. The site switches to live mode, with accounts, verification, shared discussion, likes, videos and AI for everyone.
 5. Sign in with your admin email. The **Admin portal** opens with live counts.
 
-## Watch & listen (`#media`) — turn on YouTube
+## Watch & listen (`#media`) — built-in YouTube
 
-The `#media` hub is a **YouTube learning hub**: education-first curated channels plus YouTube search, embed-and-link only (the official youtube-nocookie player — nothing is downloaded or re-hosted, CC-marked videos included). It has two states:
+The `#media` hub is a **built-in, free, education-first YouTube learning hub**. Everything plays in YouTube's own privacy player (youtube-nocookie) — embed-and-link only, nothing downloaded or re-hosted. It works in three tiers, each needing less than the last:
 
-- **Before you deploy the key** — the curated channels **link out to YouTube and work today**; the search box and in-hub channel playback show a clear "turns on once the owner's YouTube key is set" message with a direct YouTube link. No errors, nothing broken.
-- **After you deploy the key** — search and in-hub playback go **live for every visitor automatically**. `js/config.js` already points `apiUrl` at the Worker, so there is **no frontend or config change** — the only variable is the key + a deploy.
+- **Tier 1 — in-built playback, works today with NO backend and NO key.** Press "Play in Evidara" on any curated channel and its latest uploads play right inside the hub. This uses the channel's public **uploads playlist** (`UU…`, derived from its verified `UC…` id) embedded in the privacy player — no API key, no Worker, no owner action. Live on GitHub Pages now.
+- **Tier 2 — individual, noteable videos: needs only a Worker deploy (still NO API key).** The Worker's `GET /media/ytfeed?channel=UC…` reads the channel's public RSS feed and returns its recent videos, so each appears as a card the reader can play in-site, note into a Mind tree, and run "Find the research" on. Deploy the Worker (below) and this lights up — no Google key required.
+- **Tier 3 — free-text YouTube search across all of YouTube: optional, needs the API key.** Only this tier needs `YOUTUBE_API_KEY`; the hub is fully usable without it.
+
+`js/config.js` already points `apiUrl` at the Worker, so there is **no frontend or config change** for any tier — the only variables are a Worker deploy (Tier 2) and the key (Tier 3).
 
 The client half is verified independent of the key (request is built from `CONFIG.apiUrl`, live `items[]` render correctly, YouTube is never re-hosted even when CC, and all off/empty/error paths degrade cleanly with no page errors).
 

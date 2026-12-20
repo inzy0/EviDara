@@ -184,6 +184,28 @@ export async function searchYouTubeChannel(channelId, { topics = [], max = 12 } 
   if (!channelId) return [];
   return searchYouTube('', { topics, max, order: 'date', channel: channelId });
 }
+// KEYLESS in-built playback. A channel's uploads play IN-SITE with NO API key: the uploads playlist (UU…,
+// derived from the channel's UC… id) embedded in YouTube's privacy player. Works on the static site today —
+// nothing downloaded or re-hosted; YouTube serves the player. Returns '' for a malformed id.
+export function channelUploadsEmbed(channelId) {
+  if (!/^UC[\w-]{20,24}$/.test(channelId || '')) return '';
+  return 'https://www.youtube-nocookie.com/embed/videoseries?list=UU' + channelId.slice(2) + '&rel=0&modestbranding=1';
+}
+// A curated educational playlist embedded in the privacy player (keyless), for owner-pinned learning playlists.
+export function playlistEmbed(listId) {
+  if (!/^[\w-]{12,40}$/.test(listId || '')) return '';
+  return 'https://www.youtube-nocookie.com/embed/videoseries?list=' + listId + '&rel=0&modestbranding=1';
+}
+// KEYLESS individual recent videos from a curated channel, via the Worker's public-RSS reader (/media/ytfeed —
+// no YouTube Data API key, just a deployed Worker). Each is a normalised, embed-and-link record the hub can play
+// in-site and let the reader note. Returns [] when the Worker route isn't deployed yet.
+export async function channelFeed(channelId, { topics = [], max = 15 } = {}) {
+  if (!/^UC[\w-]{20,24}$/.test(channelId || '')) return [];
+  const qs = new URLSearchParams({ channel: channelId, max: String(max) });
+  if (topics.length) qs.set('topics', topics.join(','));
+  const { items } = await fetchKeyed('/media/ytfeed?' + qs);
+  return mapKeyed(items, topics);
+}
 export async function searchPodcasts(query, { topics = [], max = 12 } = {}) {
   const qs = new URLSearchParams({ q: query, topics: topics.join(','), max: String(max) });
   const { items } = await fetchKeyed('/media/podcasts?' + qs);

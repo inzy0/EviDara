@@ -668,6 +668,45 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'YouTube did not answer in time' : (e?.message || e)).slice(0, 120) }; }
   }
 
+  // YouTube channel RSS — KEYLESS. The public feed (youtube.com/feeds/videos.xml?channel_id=UC…) lists a
+  // channel's latest ~15 uploads with video ids, titles and thumbnails — no API key, no quota. We return the
+  // same embed-and-link partials as /media/youtube (official youtube-nocookie player, nothing downloaded or
+  // re-hosted), so the curated educational channels show individual, noteable videos in-site even before any
+  // YouTube Data API key is set. Rate-limited per network and edge-cached 30 min.
+  if (seg[0] === 'media' && seg[1] === 'ytfeed' && !seg[2] && M === 'GET') {
+    const channel = url.searchParams.get('channel') || '';
+    if (!/^UC[\w-]{20,24}$/.test(channel)) return { items: [], error: 'A channel id (UC…) is required' };
+    const topics = clip(url.searchParams.get('topics') || '', 120).split(',').map(s => s.trim()).filter(Boolean).slice(0, 7);
+    const max = Math.max(1, Math.min(15, Number(url.searchParams.get('max')) || 15));
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/ytfeed?' + new URLSearchParams({ ch: channel, t: topics.join(','), max: String(max) }));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800', 'X-Evidara-Cache': 'hit' } });
+    try {
+      const r = await fetch('https://www.youtube.com/feeds/videos.xml?channel_id=' + channel, { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/atom+xml,text/xml' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return { items: [], error: 'YouTube feed ' + r.status };
+      const xml = await r.text();
+      const author = (xml.match(/<author>\s*<name>([^<]*)<\/name>/i) || [, ''])[1];
+      const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+      const items = [];
+      for (const m of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+        const e = m[1];
+        const id = (e.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/) || [])[1]; if (!id) continue;
+        const title = un((e.match(/<title>([\s\S]*?)<\/title>/) || [, ''])[1]).trim();
+        const published = (e.match(/<published>([^<]*)<\/published>/) || [, ''])[1];
+        const thumb = (e.match(/<media:thumbnail[^>]*url="([^"]+)"/) || [])[1] || ('https://i.ytimg.com/vi/' + id + '/mqdefault.jpg');
+        items.push({ source: 'youtube', kind: 'video', title: title || 'Untitled', creator: un(author), published,
+          duration: 0, thumb, url: 'https://www.youtube.com/watch?v=' + id, embed: 'https://www.youtube-nocookie.com/embed/' + id,
+          topics, license: { code: 'youtube-std', verified: false }, attribution: un(author) || 'YouTube', provenance: 'YouTube channel feed (keyless)' });
+        if (items.length >= max) break;
+      }
+      const out = { items };
+      ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } })));
+      return out;
+    } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'YouTube feed did not answer in time' : (e?.message || e)).slice(0, 120) }; }
+  }
+
   // Podcast Index — search/byterm (shows). Auth: X-Auth-Key + X-Auth-Date (unix seconds) + Authorization =
   // SHA-1 hex of key+secret+date. Show-level records that link to the publisher; no audio re-hosted (the feed
   // itself streams at its source). Needs env.PODCASTINDEX_KEY + env.PODCASTINDEX_SECRET (the owner's).

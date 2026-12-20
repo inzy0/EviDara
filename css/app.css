@@ -2650,6 +2650,13 @@ body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 2
 .media-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(1040px, 94vw); max-height: 92vh; overflow: auto; z-index: 1191; background: var(--bg); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 90px rgba(0,0,0,.55); animation: mtpop .2s ease; }
 .media-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; }
 .media-modal-head b { font-size: 16px; }
+.media-player-slot:empty { display: none; }
+.media-chplayer { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); margin: 6px 0 14px; }
+.media-chplayer-head { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; }
+.media-chplayer-head b { font-size: 0.98rem; }
+.media-chplayer .media-stage { border-radius: 0; }
+.media-chplayer > .row:not(.media-chplayer-head) { padding: 10px 12px 0; }
+.media-chplayer .media-credits { padding: 8px 12px 12px; margin: 0; }
 .media-stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; }
 .media-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .media-stage.audio { aspect-ratio: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; background: var(--surface); color: var(--muted); }
