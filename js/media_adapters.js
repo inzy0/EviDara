@@ -124,6 +124,12 @@ export function mapPmcXml(xml, meta = {}, topics = []) {
     } catch { return null; }
   }).filter(Boolean);
 }
+// NOTE (verified live 2026-12-20): Europe PMC's fullTextXML strips <supplementary-material>/<media>, so
+// there is no video href to extract this way — searchPmcVideo returns nothing in practice. Real PMC
+// supplementary video lives in the NCBI OA package (tar.gz), which must be fetched + unpacked server-side
+// (a P4 ingest job), not in the browser. The mapPmcXml/pmcVideoHrefs parsers are kept for that P4 use.
+// Left here (not called by searchKeyless) so the keyless browser search stays fast and only returns
+// sources that actually deliver.
 export async function searchPmcVideo(query, { topics = [], limit = 10 } = {}) {
   const su = `${EPMC}/search?query=${encodeURIComponent(`(${query}) AND OPEN_ACCESS:y AND IN_EPMC:y`)}`
     + `&resultType=core&format=json&pageSize=${limit}`;
@@ -149,10 +155,11 @@ export function dedupe(records) {
   return [...seen.values()];
 }
 export async function searchKeyless(query, { topics = [], limit = 20 } = {}) {
+  // Wikimedia Commons + Internet Archive both verified live to return CC/PD video via CORS.
+  // PMC supplementary video is deferred to the P4 server-side ingest (see searchPmcVideo note).
   const results = await Promise.allSettled([
     searchWikimedia(query, { topics, limit }),
     searchArchive(query, { topics, limit }),
-    searchPmcVideo(query, { topics, limit: Math.min(limit, 10) }),
   ]);
   const all = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
   return dedupe(all);

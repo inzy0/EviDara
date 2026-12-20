@@ -23,8 +23,10 @@ export function closeMediaPlayer() {
   document.querySelectorAll('.media-modal, .media-backdrop').forEach(el => el.remove());
   if (mediaEsc) { document.removeEventListener('keydown', mediaEsc); mediaEsc = null; }
 }
-export function openMediaPlayer(rec) {
+const cleanForSearch = s => String(s || '').replace(/[-_]+/g, ' ').replace(/\b\d{3,}\b/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+export function openMediaPlayer(rec, { researchQ = '' } = {}) {
   closeMediaPlayer();
+  const rq = (researchQ || cleanForSearch(rec.title)).trim();
   let stage;
   if (rec.embed) stage = h('div', { class: 'media-stage' }, h('iframe', { src: rec.embed, allow: 'fullscreen; encrypted-media', allowfullscreen: 'true', loading: 'lazy', referrerpolicy: 'no-referrer', title: rec.title }));
   else if (rec.stream) stage = h('div', { class: 'media-stage audio' }, rec.thumb ? h('img', { src: rec.thumb, alt: '' }) : icon('headphones', 48), h('audio', { controls: 'true', src: rec.stream, preload: 'none' }));
@@ -38,7 +40,11 @@ export function openMediaPlayer(rec) {
       h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, SRC_BADGE[rec.source] || rec.source),
         h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name),
         rec.rehostable ? h('span', { class: 'chip sm' }, 'Re-usable') : null),
-      h('div', { class: 'meta' }, rec.attribution ? `By ${rec.attribution}. ` : '', rec.license.url ? h('a', { href: rec.license.url, target: '_blank', rel: 'noopener' }, 'Licence') : '', ' · ', h('a', { href: rec.url, target: '_blank', rel: 'noopener' }, 'Source ↗')),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        rq ? h('a', { class: 'btn small', href: `#hub?q=${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Gather the peer-reviewed research on this topic to compare against the video' }, '🔎 Find the research') : null,
+        rq ? h('a', { class: 'btn small ghost', href: `#guide/${encodeURIComponent(rq)}`, onclick: closeMediaPlayer, title: 'Open the evidence study guide for this topic' }, '📖 Study guide') : null,
+        h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗')),
+      h('div', { class: 'meta' }, rec.attribution ? `By ${rec.attribution}. ` : '', rec.license.url ? h('a', { href: rec.license.url, target: '_blank', rel: 'noopener' }, 'Licence') : '', ' · This is the creator\'s content, shown via the source. Evidence is what counts — use “Find the research” to check any claim against peer-reviewed studies.'),
       rec.transcript && rec.transcript.available && (rec.transcript.text || rec.transcript.url)
         ? h('details', { class: 'media-transcript' }, h('summary', {}, 'Transcript (from the publisher)'), rec.transcript.text ? h('p', {}, rec.transcript.text) : h('a', { href: rec.transcript.url, target: '_blank', rel: 'noopener' }, 'Open transcript ↗')) : null));
   document.body.append(backdrop, modal);
@@ -46,10 +52,11 @@ export function openMediaPlayer(rec) {
   document.addEventListener('keydown', mediaEsc);
 }
 
-export function mediaCardEl(rec) {
+export function mediaCardEl(rec, { researchQ = '' } = {}) {
   const playLbl = rec.kind === 'audio' ? '▶ Listen' : '▶ Watch';
+  const rq = (researchQ || cleanForSearch(rec.title)).trim();
   return h('article', { class: 'media-card' },
-    h('button', { class: 'media-thumb', type: 'button', onclick: () => openMediaPlayer(rec), 'aria-label': playLbl },
+    h('button', { class: 'media-thumb', type: 'button', onclick: () => openMediaPlayer(rec, { researchQ }), 'aria-label': playLbl },
       rec.thumb ? h('img', { src: rec.thumb, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('div', { class: 'media-thumb-ph' }, icon(rec.kind === 'audio' ? 'headphones' : 'reels', 30)),
       h('span', { class: 'media-kind' }, playLbl),
       rec.duration ? h('span', { class: 'media-dur' }, fmtDur(rec.duration)) : null),
@@ -60,8 +67,9 @@ export function mediaCardEl(rec) {
         h('span', { class: 'chip sm' }, SRC_BADGE[rec.source] || rec.source),
         h('span', { class: 'chip sm' + (rec.license.verified ? ' ok' : '') }, rec.license.name),
         ...(rec.topics || []).slice(0, 2).map(t => h('span', { class: 'chip sm' }, (TOPIC_LABEL[t] || t)))),
-      h('div', { class: 'row', style: 'gap:8px;margin-top:8px' },
-        h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec) }, playLbl),
+      h('div', { class: 'row', style: 'gap:8px;margin-top:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => openMediaPlayer(rec, { researchQ }) }, playLbl),
+        rq ? h('a', { class: 'btn small ghost', href: `#hub?q=${encodeURIComponent(rq)}`, title: 'Find the peer-reviewed research on this topic' }, '🔎 Research') : null,
         h('a', { class: 'btn small ghost', href: rec.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source ↗'))));
 }
 
@@ -84,7 +92,7 @@ export async function mediaPage(rest = []) {
       const recs = await searchKeyless(q, { topics: [...picked], limit: 24 });
       if (!recs.length) { status.textContent = `No openly-licensed media found for “${q}” yet. Try different words.`; return; }
       status.textContent = `${recs.length} openly-licensed item${recs.length === 1 ? '' : 's'} — Wikimedia Commons, Internet Archive and PMC open access. More sources (curated YouTube channels, podcasts) arrive once their keys are set.`;
-      grid.replaceChildren(...recs.map(mediaCardEl));
+      grid.replaceChildren(...recs.map(r => mediaCardEl(r, { researchQ: q })));
     } catch (e) {
       status.textContent = 'Could not reach the media sources right now: ' + (e?.message || e);
     }
@@ -93,7 +101,7 @@ export async function mediaPage(rest = []) {
 
   view.replaceChildren(h('section', { class: 'section media-hub' },
     h('h2', {}, '📺 Watch & listen'),
-    h('p', { class: 'sub' }, 'Open-licensed video and audio across strength & conditioning, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy — indexed from Wikimedia Commons, Internet Archive and PMC open access. Playback is via each source; every item shows its licence. Nothing is re-hosted without a verified open licence. Not medical advice.'),
+    h('p', { class: 'sub' }, 'Open-licensed, ad-free video and audio across strength & conditioning, physiotherapy, sports medicine, surgery, nutrition, recovery and anatomy — from Wikimedia Commons and the Internet Archive, all under a verified open licence (nothing re-hosted otherwise). Each item links to “Find the research”, so you can check any claim against the peer-reviewed evidence rather than take a video’s word for it. Curated YouTube channels and podcasts turn on once their API keys are set. Not medical advice.'),
     h('div', { class: 'row media-searchrow' }, input, h('button', { class: 'btn', type: 'button', onclick: () => run() }, 'Search')),
     h('div', { class: 'media-filterlbl meta' }, 'Filter by field (optional):'),
     topicRow,
