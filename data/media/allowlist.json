@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "status": "proposed",
+  "note": "P1 starter allowlist of reputable, evidence-oriented channels and shows across the six fields. PROPOSED for owner approval. Handles are the public names; exact API ids (YouTube channelId, podcast feed GUID) are resolved and licence-checked in P2 — idVerified:false until then. Nothing here is ingested yet.",
+  "fields": ["sc", "physio", "sportsmed", "surgery", "nutrition", "recovery", "anatomy"],
+  "sources": [
+    { "source": "podcast", "name": "Stronger By Science", "handle": "strongerbyscience", "topics": ["sc", "nutrition"], "note": "Evidence-based S&C / nutrition.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "Pacey Performance Podcast", "handle": "paceyperformance", "topics": ["sc", "recovery"], "note": "Applied sports science & S&C practitioners.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "BJSM Podcast", "handle": "bjsm", "topics": ["sportsmed", "physio"], "note": "British Journal of Sports Medicine official podcast.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "JOSPT Insights", "handle": "jospt", "topics": ["physio", "sportsmed"], "note": "Journal of Orthopaedic & Sports Physical Therapy.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "Physio Edge (David Pope)", "handle": "physioedge", "topics": ["physio"], "note": "Clinical physiotherapy, case-based.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "Perform with Dr Andy Galpin", "handle": "performpodcast", "topics": ["sc", "recovery", "nutrition"], "note": "Exercise physiology / performance science.", "status": "proposed", "idVerified": false },
+    { "source": "podcast", "name": "Sports Science Dudes", "handle": "sportssciencedudes", "topics": ["sc", "nutrition"], "note": "Sports & exercise science (ISSN-adjacent).", "status": "proposed", "idVerified": false },
+
+    { "source": "youtube", "name": "Physiotutors", "handle": "@Physiotutors", "topics": ["physio", "sportsmed"], "note": "Assessment & rehab technique library.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "E3 Rehab", "handle": "@E3Rehab", "topics": ["physio", "sc"], "note": "Evidence-based rehab & S&C.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "The Prehab Guys", "handle": "@ThePrehabGuys", "topics": ["physio", "recovery"], "note": "Prehab / rehab exercise education.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Barbell Medicine", "handle": "@BarbellMedicine", "topics": ["sc", "sportsmed", "nutrition"], "note": "Physician + S&C, evidence-based.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Juggernaut Training Systems", "handle": "@JuggernautTrainingSystems", "topics": ["sc"], "note": "Strength sport coaching & programming.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Nabil Ebraheim (orthopaedic education)", "handle": "@nabilebraheim", "topics": ["surgery", "anatomy"], "note": "University of Toledo orthopaedic teaching videos.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "AO Foundation", "handle": "@AOFoundation", "topics": ["surgery"], "note": "Orthopaedic/trauma surgical education (check per-video licence).", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Armando Hasudungan", "handle": "@armandohasudungan", "topics": ["anatomy", "sportsmed"], "note": "Hand-drawn medical physiology; some CC — verify per video.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Ninja Nerd", "handle": "@NinjaNerdOfficial", "topics": ["anatomy", "sportsmed"], "note": "Physiology & anatomy lectures.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Osmosis from Elsevier", "handle": "@osmosis", "topics": ["anatomy", "sportsmed"], "note": "Medical education animations.", "status": "proposed", "idVerified": false },
+    { "source": "youtube", "name": "Examine", "handle": "@examinecom", "topics": ["nutrition"], "note": "Independent nutrition/supplement evidence.", "status": "proposed", "idVerified": false },
+
+    { "source": "pmc", "name": "PMC open-access supplementary video", "handle": "pmc-oa", "topics": ["surgery", "sportsmed", "physio"], "note": "CC BY surgical-technique & method videos attached to OA articles — re-hostable; resolved per article in P2.", "status": "proposed", "idVerified": false },
+    { "source": "wikimedia", "name": "Wikimedia Commons — medicine", "handle": "commons-medicine", "topics": ["anatomy", "sportsmed", "surgery"], "note": "CC / public-domain medical animations & illustrations — re-hostable.", "status": "proposed", "idVerified": false },
+    { "source": "archive", "name": "Internet Archive — medical/educational", "handle": "ia-medical", "topics": ["anatomy", "sportsmed"], "note": "Public-domain/CC items only, verified per item.", "status": "proposed", "idVerified": false },
+    { "source": "gov", "name": "NIH / CDC public-domain video", "handle": "nih-cdc", "topics": ["sportsmed", "recovery", "nutrition"], "note": "US-government public-domain health video — re-hostable.", "status": "proposed", "idVerified": false }
+  ]
+}
