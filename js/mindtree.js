@@ -142,7 +142,7 @@ export async function guidePage(rest = []) {
           h('div', { class: 'mt-card-emoji' }, '📖'),
           h('h3', {}, t.query),
           h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${t.n.toLocaleString()} studies`),
-            nc ? h('span', { class: 'chip' }, `📝 ${nc} note${nc === 1 ? '' : 's'}`) : null),
+            nc ? h('button', { class: 'chip linkchip', type: 'button', title: 'Open your notes & saved clips for this topic', onclick: e => { e.preventDefault(); e.stopPropagation(); openTopicNotes(t.query); } }, `📝 ${nc} note${nc === 1 ? '' : 's'}`) : null),
           h('div', { class: 'meta' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
           h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
             h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
@@ -727,10 +727,20 @@ function userNoteNodes(nb) {
     .sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 // Count of the user's notes for a topic query (matched to a notebook the same way openStudyGuide does).
-function countUserNotesFor(query) {
+function notebookForTopic(query) {
   const low = String(query || '').toLowerCase();
-  const nb = listNbs().find(n => (n.picosQuery || '').toLowerCase() === low) || listNbs().find(n => (n.title || '').toLowerCase() === low);
+  return listNbs().find(n => (n.picosQuery || '').toLowerCase() === low) || listNbs().find(n => (n.title || '').toLowerCase() === low) || null;
+}
+function countUserNotesFor(query) {
+  const nb = notebookForTopic(query);
   return nb ? userNoteNodes(nb).length : 0;
+}
+// Open the topic's single study-guide view (studies + your notes & saved clips in one page), scrolled to the notes.
+function openTopicNotes(query) {
+  const nb = notebookForTopic(query);
+  if (!nb) { import('./picosmap.js').then(P => P.openStudyGuide(query)).catch(() => {}); return; }
+  sessionStorage.setItem('mt:guidescroll:' + nb.id, 'g-notes');
+  location.hash = `#trees/${nb.id}/guide`;
 }
 function guideNotes(nb) {
   const mine = userNoteNodes(nb);
@@ -925,10 +935,19 @@ function guideView(nb) {
         h('a', { href: `#map/picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
         ', scan the topic once, then come back here.'),
         guideNotes(nb));
+      scrollWanted();
       return;
     }
     main.replaceChildren(guideDoc(c, nb));
+    scrollWanted();
   })();
+  // If we were sent here to read the notes (from the Study-guides hub note count), jump to that section.
+  function scrollWanted() {
+    const to = sessionStorage.getItem('mt:guidescroll:' + nb.id);
+    if (!to) return;
+    sessionStorage.removeItem('mt:guidescroll:' + nb.id);
+    setTimeout(() => document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  }
   return wrap;
 }
 
