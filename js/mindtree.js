@@ -714,6 +714,36 @@ function gCard(cat) {
   if (cat.studies && cat.studies.length) body.push(h('details', { class: 'g-studies' }, h('summary', {}, `Key studies (${cat.studies.length})`), ...cat.studies.map(gStudyRow)));
   return h('div', { class: 'g-card lvl-' + cat.level }, ...body);
 }
+// The user's OWN mind-tree notes for this topic — note/view/theory/mystery/finding/gap nodes they wrote
+// (and clips they saved from Watch & listen), excluding the auto-generated scan nodes (picos/lib/curr) and
+// the structural division/study nodes. Shown in the guide beside the evidence; these are their words, not findings.
+function guideNotes(nb) {
+  const AUTO = n => n.picos || n.lib || n.curr;
+  const KEEP = new Set(['note', 'view', 'theory', 'mystery', 'finding', 'gap']);
+  const mine = nb.nodes
+    .filter(n => !AUTO(n) && KEEP.has(n.type) && (String(n.title || '').trim() || String(n.body || '').trim()))
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+  const card = n => {
+    const mediaUrl = n.media && n.media.url;
+    const docs = (n.docs || []).filter(d => d && d.url && (!mediaUrl || d.url !== mediaUrl));
+    return h('div', { class: 'g-note t-' + n.type, style: `--c:${n.color || tColor(n.type)}` },
+      h('div', { class: 'g-note-head' },
+        h('span', { class: 'g-note-emoji' }, tEmoji(n.type)),
+        h('span', { class: 'g-note-type' }, tLabel(n.type)),
+        n.media ? h('span', { class: 'g-note-media' }, n.media.kind === 'audio' ? '🎧 saved clip' : '📺 saved clip') : null),
+      n.title ? h('b', { class: 'g-note-title' }, n.title) : null,
+      n.body ? h('p', { class: 'g-note-body' }, n.body) : null,
+      (mediaUrl || docs.length) ? h('div', { class: 'g-note-links' },
+        mediaUrl ? h('a', { href: n.media.url, target: '_blank', rel: 'noopener noreferrer' }, n.media.kind === 'audio' ? '▶ Listen at source' : '▶ Watch at source') : null,
+        ...docs.map(d => h('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer' }, (d.label || d.url).slice(0, 60)))) : null);
+  };
+  return h('section', { class: 'g-aspect g-notes', id: 'g-notes' },
+    h('h3', {}, `📝 Your notes & saved clips${mine.length ? ` (${mine.length})` : ''}`),
+    h('p', { class: 'g-desc' }, 'Your own notes, views, theories and the clips you saved to this tree — kept on this device, shown here beside the evidence. These are your words, not study findings.'),
+    mine.length
+      ? h('div', { class: 'g-notegrid' }, ...mine.map(card))
+      : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the 🕸 Map tree or 💬 Chat, or save a clip from “📺 Watch & listen” into this tree — they’ll appear here.'));
+}
 function guideDoc(c, nb) {
   const date = c.at ? new Date(c.at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const scrollTo = id => () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -741,7 +771,9 @@ function guideDoc(c, nb) {
   const path = h('nav', { class: 'g-path' },
     h('h2', {}, '🧭 Learning path'),
     h('p', { class: 'meta' }, 'Superficial → deep. Click any step to jump to it.'),
-    h('ol', {}, ...c.aspects.map((a, i) => h('li', {},
+    h('ol', {},
+      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-notes')(); } }, '📝 Your notes & saved clips')),
+      ...c.aspects.map((a, i) => h('li', {},
       h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-asp-' + a.key)(); } }, `${a.emoji} ${a.label}`),
       h('span', { class: 'g-path-n' }, ` ${a.cats.length} heading${a.cats.length === 1 ? '' : 's'}`)))));
 
@@ -806,7 +838,7 @@ function guideDoc(c, nb) {
       h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, '🗺 Build it on the map →'),
       h('a', { class: 'btn ghost', href: `#map/picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
 
-  return h('article', { class: 'mt-guide-doc' }, header, legend, path, ...sections, ...extra, footer);
+  return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), ...sections, ...extra, footer);
 }
 // Grounded "talking area": answers a question ONLY from the studies in this scan and cites them.
 // Online + signed in → the free askAI engine summarises the matching sources (never Meridian, never invented
@@ -880,7 +912,8 @@ function guideView(nb) {
     if (!c.found) {
       main.replaceChildren(h('div', { class: 'empty' }, 'No scan found for “' + query + '” on this device. Open ',
         h('a', { href: `#map/picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
-        ', scan the topic once, then come back here.'));
+        ', scan the topic once, then come back here.'),
+        guideNotes(nb));
       return;
     }
     main.replaceChildren(guideDoc(c, nb));
