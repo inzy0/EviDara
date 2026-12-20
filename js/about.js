@@ -95,7 +95,8 @@ export function about() {
       block('No invented content', h('p', {}, 'Audio, video and reels never add claims. Signposts like "What did they find?" carry no facts; every content line is a sentence from the source.')),
       block('Patient privacy', h('p', {}, 'No patient data, ever. Every text box, upload and document is screened for identifiers, and anything flagged is refused. The screen is a safety net, not a guarantee.')),
       block('Our databases', h('p', {}, 'Evidara connects you to 35+ research databases and journal sources. We always credit each one as the source of its records, and every article is governed by its own licence.'),
-        h('p', { class: 'meta' }, 'Open databases are searched inside Evidara; others open on their own site. Nothing is copied from a paywalled source — its title, abstract and a credited link appear, and reading it needs the publisher. Preprints are labelled as not yet peer reviewed.')),
+        h('p', { class: 'meta' }, 'Open databases are searched inside Evidara; others open on their own site. Nothing is copied from a paywalled source — its title, abstract and a credited link appear, and reading it needs the publisher. Preprints are labelled as not yet peer reviewed.'),
+        h('p', {}, h('a', { href: '#attribution' }, 'Sources, licences & credits →'), ' every platform we build on, the licence its content carries, and how we stay within its terms.')),
       block('Free to read, listen and watch', h('p', {}, 'Reading, listening and watching are free and unlimited. Generating AI images has a daily limit per member that refreshes every day at 05:30 IST.')),
       block('Your data', h('p', {}, 'Your account keeps your profile, library and learning credits in sync across devices. Studio documents stay in your browser. Nothing is sold or shared. Rules and terms are on the Terms page.')))));
 }

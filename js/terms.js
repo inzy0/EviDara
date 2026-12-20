@@ -27,6 +27,7 @@ export function termsPage() {
     h('div', { class: 'kicker' }, `RULES, REGULATIONS AND TERMS · VERSION ${TERMS_VERSION}`), h('h2', {}, 'Evidara terms'),
     h('p', { class: 'sub' }, 'Everyone accepts these when they sign in. They keep patients safe, keep discussion professional and explain what happens when the rules are broken.'),
     h('div', { class: 'card' }, termsList()),
+    h('p', { class: 'meta' }, 'How we credit the platforms we build on and stay within their licences: ', h('a', { href: '#attribution' }, 'Sources, licences & credits'), '.'),
     h('p', { class: 'meta' }, 'Questions or an appeal? Use ', h('a', { href: '#report' }, 'Report & help'), '.')));
 }
 

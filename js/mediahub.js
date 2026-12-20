@@ -106,7 +106,9 @@ export async function mediaPage(rest = []) {
     h('div', { class: 'media-filterlbl meta' }, 'Filter by field (optional):'),
     topicRow,
     status,
-    grid));
+    grid,
+    h('p', { class: 'meta media-credits' }, 'Every clip is shown under its own licence, with its creator credited and a link back to the source. ',
+      h('a', { href: '#attribution' }, 'Sources, licences & credits →'))));
 
   if (q0) run(q0);
   else status.textContent = 'Search above to pull open video & audio for any topic.';
