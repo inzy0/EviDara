@@ -516,30 +516,30 @@ export async function topicCurriculum(query, { includeAuto = true } = {}) {
   const shapeCat = c => {
     const fq = [], seenQ = new Set(); for (const r of c.recs) for (const s of (r.q?.findings || [])) { const k = s.slice(0, 80).toLowerCase(); if (seenQ.has(k)) continue; seenQ.add(k); fq.push({ s, pol: polarity(s), title: r.title || '', key: keyOf(r) }); }
     const pos = fq.filter(x => x.pol === 'pos'), neg = fq.filter(x => x.pol === 'neg');
-    const conflict = (pos.length && neg.length) ? { pos: pos.slice(0, 2), neg: neg.slice(0, 2) } : null;
-    // a few verbatim findings for the reading view (reviews/positive first, then any)
-    const findings = [...fq].sort((a, b) => (b.pol !== 'neutral') - (a.pol !== 'neutral')).slice(0, 3);
-    return { name: c.name, sec: c.sec, secName: c.secName, n: c.n, rct: c.rct, sr: c.sr, level: c.level, consensus: consensusOf(c.sr, c.rct), conflict, findings, studies: c.recs.slice().sort(qsort).slice(0, 5).map(strip) };
+    const conflict = (pos.length && neg.length) ? { pos: pos.slice(0, 3), neg: neg.slice(0, 3) } : null;
+    // verbatim findings for the reading view (reviews/positive first, then any)
+    const findings = [...fq].sort((a, b) => (b.pol !== 'neutral') - (a.pol !== 'neutral')).slice(0, 6);
+    return { name: c.name, sec: c.sec, secName: c.secName, n: c.n, rct: c.rct, sr: c.sr, level: c.level, consensus: consensusOf(c.sr, c.rct), conflict, findings, studies: c.recs.slice().sort(qsort).slice(0, 12).map(strip) };
   };
-  aspects.forEach(a => { a.cats = a.cats.sort((x, y) => (LR[x.level] - LR[y.level]) || (y.n - x.n)).slice(0, 12).map(shapeCat); });
+  aspects.forEach(a => { a.cats = a.cats.sort((x, y) => (LR[x.level] - LR[y.level]) || (y.n - x.n)).slice(0, 24).map(shapeCat); });
   const aspectsOut = aspects.filter(a => a.cats.length);
   // specialty/domain bands
-  const specialties = SECTORS.map(sc => ({ sec: sc.id, name: sc.name, cats: (S.bySec[sc.id] || []).slice(0, 10).map(n => ({ name: n.name, n: n.n })) })).filter(s => s.cats.length);
+  const specialties = SECTORS.map(sc => ({ sec: sc.id, name: sc.name, cats: (S.bySec[sc.id] || []).slice(0, 16).map(n => ({ name: n.name, n: n.n })) })).filter(s => s.cats.length);
   // multi-combined specialty: records spanning >=3 sectors (cross-cutting, high value), quality first
   const recSecs = new Map();
   for (const r of recs) { const secs = new Set(); for (const m of r.mesh) { if (!includeAuto && m.auto) continue; const sx = sectorOf(m.ui, m.name); if (sx) secs.add(sx); } recSecs.set(r, secs); }
-  const crossover = recs.filter(r => recSecs.get(r).size >= 3).sort(qsort).slice(0, 20).map(r => ({ ...strip(r), specialties: [...recSecs.get(r)] }));
+  const crossover = recs.filter(r => recSecs.get(r).size >= 3).sort(qsort).slice(0, 40).map(r => ({ ...strip(r), specialties: [...recSecs.get(r)] }));
   // untested intervention -> outcome gaps
-  const I = (S.bySec.I || []).slice(0, 14), O = (S.bySec.O || []).slice(0, 12);
+  const I = (S.bySec.I || []).slice(0, 20), O = (S.bySec.O || []).slice(0, 16);
   const gaps = []; for (const i of I) { const iset = new Set(i.recs); for (const o of O) if (!o.recs.some(r => iset.has(r))) gaps.push({ i: i.name, o: o.name }); }
   // common theory: the headings shared across the most records (the loop every specialty returns to)
-  const common = allCats.slice().sort((a, b) => b.n - a.n).slice(0, 12).map(c => ({ name: c.name, n: c.n, sec: c.secName }));
+  const common = allCats.slice().sort((a, b) => b.n - a.n).slice(0, 24).map(c => ({ name: c.name, n: c.n, sec: c.secName }));
   // linking questions: future-research calls (verbatim) + the gaps phrased as questions
-  const future = quotes(recs, 'future', 16).map(({ s, r }) => ({ q: s, from: 'future', title: r.title || '', key: keyOf(r) }));
-  const linking = [...future, ...gaps.slice(0, 10).map(g => ({ q: `Does ${g.i} affect ${g.o}? No study in the scan pairs them yet.`, from: 'gap' }))];
+  const future = quotes(recs, 'future', 30).map(({ s, r }) => ({ q: s, from: 'future', title: r.title || '', key: keyOf(r) }));
+  const linking = [...future, ...gaps.slice(0, 20).map(g => ({ q: `Does ${g.i} affect ${g.o}? No study in the scan pairs them yet.`, from: 'gap' }))];
   return { found: true, query: t.query, at: t.at, total: recs.length,
     counts: { total: t.exact?.total || recs.length, studies: recs.length, rct: recs.filter(S.isRct).length, reviews: recs.filter(S.isSr).length },
-    aspects: aspectsOut, specialties, crossover, gaps: gaps.slice(0, 16), common, linking };
+    aspects: aspectsOut, specialties, crossover, gaps: gaps.slice(0, 40), common, linking };
 }
 
 // Umbrella hierarchy: every heading rolls up its MeSH tree inside its branch (e.g. Resistance Training -> Exercise

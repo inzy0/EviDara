@@ -777,21 +777,82 @@ function guideDoc(c, nb) {
 
   return h('article', { class: 'mt-guide-doc' }, header, legend, path, ...sections, ...extra, footer);
 }
+// Grounded "talking area": answers a question ONLY from the studies in this scan and cites them.
+// Online + signed in → the free askAI engine summarises the matching sources (never Meridian, never invented
+// facts). Offline → it shows the matching verbatim findings. Kept per-notebook in nb.ask.
+const G_STOP = new Set('the and for are was were with that this from have has had not but their them they then than into over under also such been being which who whom whose what when where why how its it is as at by of on in to a an or if we our you your can may might will study studies patient patients group groups effect effects result results using used use between among more most less least high low'.split(' '));
+function guideAsk(nb, query) {
+  if (!Array.isArray(nb.ask)) nb.ask = [];
+  let recs = null, loadP = null;
+  const keyOf = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : (r.href || r.doi || r.uid || ''));
+  const loadRecs = () => loadP || (loadP = (async () => { try { const P = await import('./picosmap.js'); const t = await P.loadTopic(query); recs = (t && t.recs) || []; } catch { recs = []; } return recs; })());
+  const TOK = s => (String(s || '').toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+  const retrieve = (q, n = 8) => {
+    const qt = [...new Set(TOK(q))].filter(w => !G_STOP.has(w));
+    if (!qt.length || !recs) return [];
+    return recs.map(r => { const low = ((r.title || '') + ' ' + ((r.q?.findings) || []).join(' ') + ' ' + ((r.q?.limits) || []).join(' ')).toLowerCase(); let s = 0; for (const w of qt) if (low.includes(w)) s++; if ((r.q?.findings || []).length) s += 0.5; return { r, s }; })
+      .filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, n).map(x => x.r);
+  };
+  const log = h('div', { class: 'mt-ask-log' });
+  const input = h('textarea', { class: 'mt-ask-input', rows: 2, placeholder: `Ask anything about ${query}…` });
+  const drawMsg = m => h('div', { class: 'mt-ask-msg ' + m.role },
+    h('div', { class: 'mt-ask-text' }, m.text),
+    m.sources && m.sources.length ? h('div', { class: 'mt-ask-src' }, h('span', { class: 'meta' }, 'From: '),
+      ...m.sources.map(s => h('button', { class: 'chip', type: 'button', onclick: () => openGuideStudy(s) }, '📄 ' + (s.title || s.key).slice(0, 56)))) : null);
+  const draw = () => { log.replaceChildren(...(nb.ask.length ? nb.ask.map(drawMsg) : [h('div', { class: 'empty' }, `Ask about ${query}. Every answer is drawn from the studies in this scan and cites them.`)])); log.scrollTop = log.scrollHeight; };
+  async function ask(preset) {
+    const q = (preset || input.value).trim(); if (!q) return; input.value = '';
+    nb.ask.push({ role: 'me', text: q, at: Date.now() }); saveNb(nb); draw();
+    const pend = h('div', { class: 'mt-ask-msg ai' }, h('span', { class: 'spinner' }), ' Reading the studies…'); log.append(pend); log.scrollTop = log.scrollHeight;
+    await loadRecs();
+    const hits = retrieve(q);
+    const sources = hits.map(r => ({ key: keyOf(r), title: r.title || '', text: (((r.q?.findings) || []).join(' ') || r.title || '').slice(0, 1200) })).filter(s => s.text);
+    try {
+      if (online() && user() && sources.length) {
+        const A = await import('./api.js');
+        const r = await A.askAI(q, sources.map(s => ({ title: s.title, text: s.text })), 'standard', 'intermediate', { mode: 'answer', engine: 'free' });
+        const ans = (r.answer || '').trim();
+        nb.ask.push({ role: 'ai', text: ans || 'The studies in this scan do not answer that directly.', sources: sources.slice(0, 6).map(s => ({ key: s.key, title: s.title })), at: Date.now() });
+      } else {
+        const quotes = []; const seen = new Set();
+        for (const r of hits) for (const s of (r.q?.findings || [])) { const k = s.slice(0, 60); if (seen.has(k)) continue; seen.add(k); quotes.push({ s, key: keyOf(r), title: r.title || '' }); if (quotes.length >= 6) break; }
+        nb.ask.push({ role: 'ai',
+          text: quotes.length ? 'From the studies in this scan:\n\n' + quotes.map(x => '“' + x.s + '”').join('\n\n') : 'No study in this scan has a finding that matches that. Try different words, or widen the scan in the Map.',
+          sources: [...new Map(quotes.map(x => [x.key, { key: x.key, title: x.title }])).values()], at: Date.now() });
+        if (!online() || !user()) nb.ask.push({ role: 'ai', text: 'Sign in (free) to get a written answer that summarises these studies. Offline, I show the matching verbatim findings only.', at: Date.now() });
+      }
+    } catch (e) { nb.ask.push({ role: 'ai', text: 'The AI is unavailable right now (' + e.message + '). The matching studies are in the guide beside this panel.', at: Date.now() }); }
+    pend.remove(); saveNb(nb); draw();
+  }
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } });
+  const sugg = ['What is the strongest evidence?', 'What helps — treatments and training?', 'What are the risks or complications?', 'What is still uncertain or debated?'];
+  const panel = h('aside', { class: 'mt-guide-ask' },
+    h('div', { class: 'mt-ask-head' }, h('b', {}, '💬 Ask about this topic'),
+      h('button', { class: 'iconbtn sm', type: 'button', title: 'Hide the panel', onclick: () => document.querySelector('.mt-guide')?.classList.add('ask-collapsed') }, icon('close', 18))),
+    h('p', { class: 'mt-ask-note' }, 'Answers are drawn only from the studies in this scan and cite them. The AI summarises those sources — it never adds facts. Not medical advice.'),
+    log,
+    h('div', { class: 'mt-ask-sugg' }, ...sugg.map(s => h('button', { class: 'chip', type: 'button', onclick: () => ask(s) }, s))),
+    h('div', { class: 'mt-ask-bar' }, input, h('button', { class: 'btn small', type: 'button', onclick: () => ask() }, 'Ask')));
+  draw();
+  return panel;
+}
 function guideView(nb) {
   currentNbId = nb.id;
   const query = nb.picosQuery || nb.title;
-  const wrap = h('div', { class: 'mt-guide' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the study guide from the scan…'));
+  const main = h('div', { class: 'mt-guide-main' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the study guide from the scan…'));
+  const reopen = h('button', { class: 'mt-ask-reopen', type: 'button', title: 'Ask about this topic', onclick: () => wrap.classList.remove('ask-collapsed') }, '💬 Ask');
+  const wrap = h('div', { class: 'mt-guide' }, main, guideAsk(nb, query), reopen);
   (async () => {
     let P, c;
     try { P = await import('./picosmap.js'); c = await P.topicCurriculum(query, { includeAuto: true }); }
-    catch (e) { wrap.replaceChildren(h('div', { class: 'empty' }, 'Could not build the guide: ' + (e?.message || e))); return; }
+    catch (e) { main.replaceChildren(h('div', { class: 'empty' }, 'Could not build the guide: ' + (e?.message || e))); return; }
     if (!c.found) {
-      wrap.replaceChildren(h('div', { class: 'empty' }, 'No scan found for “' + query + '” on this device. Open ',
+      main.replaceChildren(h('div', { class: 'empty' }, 'No scan found for “' + query + '” on this device. Open ',
         h('a', { href: `#map/picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
         ', scan the topic once, then come back here.'));
       return;
     }
-    wrap.replaceChildren(guideDoc(c, nb));
+    main.replaceChildren(guideDoc(c, nb));
   })();
   return wrap;
 }
