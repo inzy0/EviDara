@@ -7,8 +7,18 @@ import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 
 const KEY = 'podChannels';
-// The show the owner asked to feature, seeded so the section is never empty.
-const SEED = [{ type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '' }];
+// Default channels, seeded so the section is never empty. Each is removable, and more can be added. The YouTube
+// ids were resolved from each channel's own page and verified against its feed (free medical-education channels).
+const SEED = [
+  { type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '' },
+  { type: 'youtube', id: 'UCNI0qOojpkhsUtaQ4_2NUhQ', title: 'Osmosis from Elsevier' },
+  { type: 'youtube', id: 'UC6QYFutt9cluQ3uSM963_KQ', title: 'Ninja Nerd' },
+  { type: 'youtube', id: 'UCesNt4_Z-Pm41RzpAClfVcg', title: 'Armando Hasudungan' },
+  { type: 'youtube', id: 'UCgBg0aacyJnw4qUnb1FlfEQ', title: 'Institute of Human Anatomy' },
+  { type: 'youtube', id: 'UCwZEjeak8ychtv2Unng5W2A', title: 'Zero To Finals' },
+  { type: 'youtube', id: 'UCkjnrEHQ8bQQmlfNdAQC_5w', title: 'Geeky Medics' },
+  { type: 'youtube', id: 'UCPHpx55tgrbm8FrYYCflAHw', title: 'Dr. Najeeb Lectures' },
+];
 const getChannels = () => { const c = store.get(KEY, null); return Array.isArray(c) ? c : SEED.slice(); };
 const setChannels = l => store.set(KEY, l);
 
