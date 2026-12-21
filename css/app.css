@@ -275,6 +275,10 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-badge.yt { background: color-mix(in srgb, #ff0033 22%, transparent); color: #ff4d4d; }
 .ch-vids .hscroll { margin: 0; }
 .ch-vid .yt-embed { width: 100%; aspect-ratio: 16/9; height: auto; }
+.ch-filter { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: inherit; font-size: 13px; width: 200px; max-width: 46vw; }
+.ch-filter:disabled { opacity: .5; }
+.ch-filter:focus { border-color: var(--accent); outline: none; }
+.ch-count { min-width: 1.5em; text-align: right; }
 .hscroll { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 16px; overflow-x: auto; padding: 12px 2px 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }

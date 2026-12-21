@@ -69,17 +69,31 @@ function channelCard(c, canManage, redraw) {
       h('iframe', { class: 'spotify-embed', src: `https://open.spotify.com/embed/${path}?utm_source=evidara`, width: '100%', height: c.kind === 'episode' ? '232' : '352', frameborder: '0', loading: 'lazy', title: 'Spotify player', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true, style: 'border:0;border-radius:14px;display:block' }));
   }
   const card = h('div', { class: 'ch-card ch-youtube' });
+  const scroll = h('div', { class: 'hscroll' });
   const vids = h('div', { class: 'ch-vids' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Loading videos…'));
-  card.append(h('div', { class: 'ch-head' }, h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-title' }, c.title || 'Channel'), h('span', { class: 'ch-grow' }),
+  // Filter the videos this channel's feed returned (its latest uploads). Whole-channel search needs a YouTube key.
+  const filter = h('input', { type: 'search', class: 'ch-filter', placeholder: 'Filter videos…', 'aria-label': 'Filter ' + (c.title || 'channel') + ' videos', title: "Filters this channel's latest videos", disabled: true });
+  const count = h('span', { class: 'meta ch-count' });
+  let all = [];
+  const render = () => {
+    const q = filter.value.trim().toLowerCase();
+    const sub = q ? all.filter(v => (v.title || '').toLowerCase().includes(q)) : all;
+    count.textContent = q ? `${sub.length}/${all.length}` : `${all.length}`;
+    scroll.replaceChildren(...(sub.length ? sub.map(videoTile) : [h('div', { class: 'meta', style: 'padding:14px 2px' }, `No videos match “${filter.value.trim()}”.`)]));
+  };
+  filter.addEventListener('input', render);
+  card.append(h('div', { class: 'ch-head' }, h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-title' }, c.title || 'Channel'), h('span', { class: 'ch-grow' }), filter, count,
     h('a', { class: 'meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
     canManage ? h('button', { class: 'linkbtn danger', type: 'button', onclick: remove }, 'Remove') : null), vids);
   (async () => {
     if (!online()) { vids.replaceChildren(h('div', { class: 'meta' }, 'Connect the Evidara server to list this channel\'s videos. ', h('a', { href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube ↗'))); return; }
     try {
-      const r = await api('/media/ytfeed?channel=' + encodeURIComponent(c.id) + '&max=12');
-      const items = (r && r.items) || [];
-      if (!items.length) { vids.replaceChildren(h('div', { class: 'meta' }, (r && r.error) || 'No recent videos found for this channel.')); return; }
-      vids.replaceChildren(h('div', { class: 'hscroll' }, ...items.map(videoTile)));
+      const r = await api('/media/ytfeed?channel=' + encodeURIComponent(c.id) + '&max=15');
+      all = (r && r.items) || [];
+      if (!all.length) { vids.replaceChildren(h('div', { class: 'meta' }, (r && r.error) || 'No recent videos found for this channel.')); return; }
+      filter.disabled = false;
+      vids.replaceChildren(scroll);
+      render();
     } catch (e) { vids.replaceChildren(h('div', { class: 'meta' }, 'Could not load videos: ' + e.message)); }
   })();
   return card;
