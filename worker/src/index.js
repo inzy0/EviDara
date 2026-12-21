@@ -707,6 +707,37 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'YouTube feed did not answer in time' : (e?.message || e)).slice(0, 120) }; }
   }
 
+  // Resolve a YouTube channel/@handle/custom/video URL to a channel id (UC…) + title. KEYLESS: reads the public
+  // page server-side and extracts the canonical channelId, so the owner can paste any YouTube link in the channel
+  // manager and we turn it into a feed. Rate-limited per network and edge-cached a day.
+  if (seg[0] === 'media' && seg[1] === 'ytresolve' && !seg[2] && M === 'GET') {
+    const raw = clip(url.searchParams.get('url') || '', 400).trim();
+    if (!raw) return { error: 'A YouTube URL or @handle is required' };
+    const inline = (raw.match(/^(UC[\w-]{20,24})$/) || [])[1] || (raw.match(/\/channel\/(UC[\w-]{20,24})/) || [])[1];
+    if (inline) return { channelId: inline, title: '' };
+    let page = raw;
+    if (/^@[\w.\-]+$/.test(raw)) page = 'https://www.youtube.com/' + raw;
+    else if (!/^https?:\/\//.test(raw)) page = 'https://www.youtube.com/' + raw.replace(/^\/+/, '');
+    if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(page)) return { error: 'Not a YouTube link' };
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/ytresolve?u=' + encodeURIComponent(page));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Evidara-Cache': 'hit' } });
+    try {
+      const r = await fetch(page, { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return { error: 'YouTube page ' + r.status };
+      const html = await r.text();
+      const cid = (html.match(/"(?:channelId|externalId)":"(UC[\w-]{20,24})"/) || [])[1] || (html.match(/\/channel\/(UC[\w-]{20,24})/) || [])[1];
+      if (!cid) return { error: 'Could not find a channel on that page' };
+      const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\\u0026/g, '&');
+      const title = (html.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || (html.match(/"title":"([^"]+)"/) || [, ''])[1] || '';
+      const out = { channelId: cid, title: un(title).slice(0, 120) };
+      ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } })));
+      return out;
+    } catch (e) { return { error: String(e && e.name === 'TimeoutError' ? 'YouTube did not answer in time' : (e?.message || e)).slice(0, 120) }; }
+  }
+
   // Podcast Index — search/byterm (shows). Auth: X-Auth-Key + X-Auth-Date (unix seconds) + Authorization =
   // SHA-1 hex of key+secret+date. Show-level records that link to the publisher; no audio re-hosted (the feed
   // itself streams at its source). Needs env.PODCASTINDEX_KEY + env.PODCASTINDEX_SECRET (the owner's).

@@ -1,0 +1,87 @@
+// Owner-managed media channels on the Podcasts page. Paste a Spotify show or a YouTube channel / @handle / video
+// link and it is pulled in and listed, playable here: Spotify shows via Spotify's own embed player (every episode),
+// YouTube channels via the keyless worker feed (youtube-nocookie playback). Embed + link only — nothing downloaded
+// or re-hosted. Add/remove is owner/admin only (or on a static, backend-less load — the owner's own device).
+import { h, store, toast } from './util.js';
+import { icon } from './icons.js';
+import { online, user, api } from './backend.js';
+
+const KEY = 'podChannels';
+// The show the owner asked to feature, seeded so the section is never empty.
+const SEED = [{ type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '' }];
+const getChannels = () => { const c = store.get(KEY, null); return Array.isArray(c) ? c : SEED.slice(); };
+const setChannels = l => store.set(KEY, l);
+
+function parseSpotify(u) { const m = u.match(/open\.spotify\.com\/(show|episode|playlist)\/([A-Za-z0-9]+)/); return m ? { type: 'spotify', kind: m[1], id: m[2] } : null; }
+function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/.test(u) || /^UC[\w-]{20,24}$/.test(u); }
+
+export function channelsSection() {
+  const canManage = !online() || !!(user() && (user().owner || user().admin));
+  const wrap = h('div', {});
+  const list = h('div', { class: 'ch-list' });
+  const draw = () => { const chans = getChannels(); list.replaceChildren(...(chans.length ? chans.map(c => channelCard(c, canManage, draw)) : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')])); };
+  const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show or YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:220px' });
+  const add = async () => {
+    const v = input.value.trim(); if (!v) return;
+    const sp = parseSpotify(v);
+    if (sp) { const l = getChannels(); if (l.some(x => x.type === sp.type && x.id === sp.id)) { toast('Already added.'); return; } l.unshift({ ...sp, title: '' }); setChannels(l); input.value = ''; draw(); toast('Spotify added.'); return; }
+    if (isYouTube(v)) {
+      if (!online()) { toast('YouTube channels need the Evidara server connected. Spotify shows work offline.'); return; }
+      input.disabled = true;
+      try {
+        const r = await api('/media/ytresolve?url=' + encodeURIComponent(v));
+        if (!r || r.error || !r.channelId) { toast((r && r.error) || 'Could not find that YouTube channel.'); return; }
+        const l = getChannels(); if (l.some(x => x.type === 'youtube' && x.id === r.channelId)) { toast('Already added.'); return; }
+        l.unshift({ type: 'youtube', id: r.channelId, title: r.title || '' }); setChannels(l); input.value = ''; draw(); toast('YouTube channel added.');
+      } catch (e) { toast('Could not reach the server: ' + e.message); }
+      finally { input.disabled = false; }
+      return;
+    }
+    toast('Paste a Spotify show link, or a YouTube channel / @handle / video link.');
+  };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+  wrap.append(h('section', { class: 'podrow ch-section' },
+    h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows & YouTube channels — playable here')),
+    canManage ? h('div', { class: 'row ch-add' }, input, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel')) : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
+    list));
+  draw();
+  return wrap;
+}
+
+function channelCard(c, canManage, redraw) {
+  const remove = () => { setChannels(getChannels().filter(x => !(x.type === c.type && x.id === c.id))); redraw(); };
+  if (c.type === 'spotify') {
+    const path = (c.kind === 'episode' ? 'episode' : c.kind === 'playlist' ? 'playlist' : 'show') + '/' + c.id;
+    return h('div', { class: 'ch-card ch-spotify' },
+      h('div', { class: 'ch-head' }, h('span', { class: 'ch-badge sp' }, 'Spotify'), h('span', { class: 'ch-grow' }),
+        h('a', { class: 'meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
+        canManage ? h('button', { class: 'linkbtn danger', type: 'button', onclick: remove }, 'Remove') : null),
+      h('iframe', { class: 'spotify-embed', src: `https://open.spotify.com/embed/${path}?utm_source=evidara`, width: '100%', height: c.kind === 'episode' ? '232' : '352', frameborder: '0', loading: 'lazy', title: 'Spotify player', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true, style: 'border:0;border-radius:14px;display:block' }));
+  }
+  const card = h('div', { class: 'ch-card ch-youtube' });
+  const vids = h('div', { class: 'ch-vids' }, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Loading videos…'));
+  card.append(h('div', { class: 'ch-head' }, h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-title' }, c.title || 'Channel'), h('span', { class: 'ch-grow' }),
+    h('a', { class: 'meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗'),
+    canManage ? h('button', { class: 'linkbtn danger', type: 'button', onclick: remove }, 'Remove') : null), vids);
+  (async () => {
+    if (!online()) { vids.replaceChildren(h('div', { class: 'meta' }, 'Connect the Evidara server to list this channel\'s videos. ', h('a', { href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube ↗'))); return; }
+    try {
+      const r = await api('/media/ytfeed?channel=' + encodeURIComponent(c.id) + '&max=12');
+      const items = (r && r.items) || [];
+      if (!items.length) { vids.replaceChildren(h('div', { class: 'meta' }, (r && r.error) || 'No recent videos found for this channel.')); return; }
+      vids.replaceChildren(h('div', { class: 'hscroll' }, ...items.map(videoTile)));
+    } catch (e) { vids.replaceChildren(h('div', { class: 'meta' }, 'Could not load videos: ' + e.message)); }
+  })();
+  return card;
+}
+
+function videoTile(v) {
+  const tile = h('div', { class: 'ep ch-vid' });
+  const play = () => tile.replaceChildren(h('iframe', { class: 'yt-embed', src: v.embed + '?rel=0&autoplay=1', width: '100%', height: '170', frameborder: '0', loading: 'lazy', title: v.title, allow: 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, style: 'border:0;border-radius:12px;display:block' }));
+  tile.append(
+    h('div', { class: 'cover md', style: 'position:relative' }, v.thumb ? h('img', { src: v.thumb, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', style: 'width:100%;height:100%;object-fit:cover;border-radius:12px' }) : null,
+      h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play ' + (v.title || 'video'), onclick: play }, icon('play', 22))),
+    h('a', { class: 'ep-title', href: v.url, target: '_blank', rel: 'noopener noreferrer' }, v.title || 'Untitled'),
+    h('div', { class: 'meta' }, v.attribution || 'YouTube'));
+  return tile;
+}

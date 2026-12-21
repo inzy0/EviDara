@@ -260,9 +260,21 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .podhero .meta { color: rgba(255,255,255,.8); }
 .podrow { margin-bottom: 26px; }
 .podrow h2 { font-family: var(--font-display); font-size: 22px; margin: 0; }
-.pod-spotify { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
-.pod-spotify .rhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.pod-spotify .spotify-embed { width: 100%; max-width: 760px; margin-top: 10px; }
+.spotify-embed { width: 100%; max-width: 760px; }
+/* Channels manager (Spotify shows + YouTube channels) */
+.ch-section .rhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ch-add { gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; align-items: center; }
+.ch-add input { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: inherit; }
+.ch-list { display: grid; gap: 16px; }
+.ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ch-grow { flex: 1; }
+.ch-title { font-size: 15px; }
+.ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
+.ch-badge.sp { background: color-mix(in srgb, #1db954 24%, transparent); color: #1db954; }
+.ch-badge.yt { background: color-mix(in srgb, #ff0033 22%, transparent); color: #ff4d4d; }
+.ch-vids .hscroll { margin: 0; }
+.ch-vid .yt-embed { width: 100%; aspect-ratio: 16/9; height: auto; }
 .hscroll { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 16px; overflow-x: auto; padding: 12px 2px 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
