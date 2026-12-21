@@ -721,14 +721,21 @@ async function route(req, env, url, u, ctx) {
     if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(page)) return { error: 'Not a YouTube link' };
     await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
     const cache = caches.default;
-    const ckey = new Request('https://media.evidara/ytresolve?u=' + encodeURIComponent(page));
+    const ckey = new Request('https://media.evidara/ytresolve?v=2&u=' + encodeURIComponent(page));
     const hit = await cache.match(ckey);
     if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Evidara-Cache': 'hit' } });
     try {
       const r = await fetch(page, { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) return { error: 'YouTube page ' + r.status };
       const html = await r.text();
-      const cid = (html.match(/"(?:channelId|externalId)":"(UC[\w-]{20,24})"/) || [])[1] || (html.match(/\/channel\/(UC[\w-]{20,24})/) || [])[1];
+      // Order matters: the page embeds other channels' ids (recommended videos, grid items) too. The page's OWN
+      // channel is the canonical link / og:url / channel metadata; take those first, the loose matches only last.
+      const cid = (html.match(/rel="canonical"\s+href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{20,24})"/) || [])[1]
+        || (html.match(/<meta property="og:url" content="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{20,24})"/) || [])[1]
+        || (html.match(/"externalId":"(UC[\w-]{20,24})"/) || [])[1]
+        || (html.match(/"externalChannelId":"(UC[\w-]{20,24})"/) || [])[1]
+        || (html.match(/\/channel\/(UC[\w-]{20,24})/) || [])[1]
+        || (html.match(/"channelId":"(UC[\w-]{20,24})"/) || [])[1];
       if (!cid) return { error: 'Could not find a channel on that page' };
       const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\\u0026/g, '&');
       const title = (html.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || (html.match(/"title":"([^"]+)"/) || [, ''])[1] || '';
