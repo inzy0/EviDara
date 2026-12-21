@@ -260,6 +260,9 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .podhero .meta { color: rgba(255,255,255,.8); }
 .podrow { margin-bottom: 26px; }
 .podrow h2 { font-family: var(--font-display); font-size: 22px; margin: 0; }
+.pod-spotify { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+.pod-spotify .rhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pod-spotify .spotify-embed { width: 100%; max-width: 760px; margin-top: 10px; }
 .hscroll { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 16px; overflow-x: auto; padding: 12px 2px 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
@@ -499,6 +502,17 @@ input[type=url], input[type=password] { background: var(--surface); border: 1px 
 .section.wide { max-width: 1400px; margin: 0 auto; }
 .section.narrow { max-width: 620px; margin: 40px auto; }
 .h3x { font-family: var(--font-display); font-size: 22px; margin: 6px 0 12px; }
+/* Community access panel */
+.access-card { margin-bottom: 22px; }
+.access-card .rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.access-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.access-opt { display: grid; gap: 4px; text-align: left; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
+.access-opt:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-2px); }
+.access-opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset, 0 10px 30px -18px color-mix(in srgb, var(--accent) 70%, transparent); }
+.access-opt:disabled { cursor: default; opacity: .9; }
+.access-opt b { font-size: 15px; }
+.invite-list { display: grid; gap: 6px; margin-top: 10px; }
+.invite-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--frame, var(--surface)); }
 .person-card { display: grid; gap: 10px; text-decoration: none; }
 .pc-top { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .pc-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2516,7 +2530,67 @@ mark.uann.k-commitment::after { content: '!'; font-size: .7em; font-weight: 800;
 .mt-new .mt-card-emoji { font-size: 40px; }
 /* full-bleed workspace: the canvas reaches every edge of the content area */
 body[data-route="trees"] main#view { padding: 0; }
-body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 28px calc(40px + var(--player-h)); max-width: 1240px; }
+body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 26px clamp(24px, 4vw, 72px) calc(48px + var(--player-h)); max-width: none; }
+
+/* ===== Mind trees & Study guide — full stretch + Meridian-style effects ===== */
+/* Study-guide hub fills the width too (trees hub handled just above). */
+body[data-route="guide"] main#view > .section { max-width: none; padding-left: clamp(24px, 4vw, 72px); padding-right: clamp(24px, 4vw, 72px); }
+/* auto-fit so a few cards stretch across the whole row instead of clustering left */
+body[data-route="trees"] .mt-grid,
+body[data-route="guide"] .mt-grid { grid-template-columns: repeat(auto-fit, minmax(clamp(240px, 22vw, 320px), 1fr)); gap: 20px; margin-top: 22px; }
+/* gradient display heading, like Meridian */
+body[data-route="trees"] .section > h2,
+body[data-route="guide"] .mt-guidehub > h2 {
+  font-size: clamp(26px, 3.2vw, 42px); letter-spacing: -.02em; line-height: 1.08; margin-bottom: 4px;
+  background: linear-gradient(115deg, var(--accent), var(--accent-2) 55%, var(--petal-c, var(--accent-2)));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+/* modernised glass cards: blur, glow shadow, hover-lift, accent top-rail */
+body[data-route="trees"] .mt-card,
+body[data-route="guide"] .mt-card {
+  background: var(--glass-bg, var(--surface)); border: 1px solid var(--glass-border, var(--line));
+  -webkit-backdrop-filter: blur(var(--blur, 18px)); backdrop-filter: blur(var(--blur, 18px));
+  border-radius: 20px; padding: 22px; min-height: 176px; overflow: hidden; isolation: isolate;
+  box-shadow: 0 12px 40px -24px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: transform .45s var(--spring, cubic-bezier(.16,1,.3,1)), box-shadow .45s var(--spring, cubic-bezier(.16,1,.3,1)), border-color .3s ease;
+}
+body[data-route="trees"] .mt-card::before,
+body[data-route="guide"] .mt-card::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; z-index: -1;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2), transparent); opacity: .9;
+}
+body[data-route="trees"] .mt-card:hover,
+body[data-route="guide"] .mt-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 26px 70px -28px color-mix(in srgb, var(--accent) 70%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-border, var(--line)));
+}
+body[data-route="trees"] .mt-card.mt-new,
+body[data-route="guide"] .mt-card.mt-new { background: transparent; box-shadow: none; }
+body[data-route="trees"] .mt-card.mt-new::before,
+body[data-route="guide"] .mt-card.mt-new::before { display: none; }
+/* Meridian aurora: slow-drifting blurred accent blobs behind the page */
+body[data-route="trees"]::before, body[data-route="trees"]::after,
+body[data-route="guide"]::before, body[data-route="guide"]::after {
+  content: ""; position: fixed; z-index: -1; pointer-events: none; border-radius: 50%;
+  filter: blur(80px) saturate(130%); opacity: .5; mix-blend-mode: screen; will-change: transform;
+}
+body[data-route="trees"]::before, body[data-route="guide"]::before {
+  width: 56vw; height: 56vw; left: -14vw; top: -16vw;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 65%, transparent), transparent 62%);
+  animation: evd-aur1 52s ease-in-out infinite alternate;
+}
+body[data-route="trees"]::after, body[data-route="guide"]::after {
+  width: 48vw; height: 48vw; right: -16vw; bottom: -20vw;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent-2) 65%, transparent), transparent 62%);
+  animation: evd-aur2 64s ease-in-out infinite alternate;
+}
+@keyframes evd-aur1 { from { transform: translate(0,0) scale(1); } to { transform: translate(12vw, 9vw) scale(1.14); } }
+@keyframes evd-aur2 { from { transform: translate(0,0) scale(1); } to { transform: translate(-11vw, -10vw) scale(.9); } }
+@media (prefers-reduced-motion: reduce) {
+  body[data-route="trees"]::before, body[data-route="trees"]::after,
+  body[data-route="guide"]::before, body[data-route="guide"]::after { animation: none; }
+}
 .mt-section { max-width: none !important; margin: 0; height: calc(100vh - var(--player-h)); display: flex; flex-direction: column; }
 .mt-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--frame); flex-wrap: wrap; }
 .mt-head .spacer { flex: 1; }

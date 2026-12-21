@@ -20,6 +20,20 @@ const setCustom = c => store.set('podCustom', c);
 
 async function newPodcast() { const { createPost } = await import('./profiledash.js'); createPost(() => podcasts(), 'podcast'); }
 
+// Featured show, streamed straight from Spotify's own embed player — every episode, playable here.
+// No scraping and no key: Spotify serves and licenses the audio; we embed and link, nothing is re-hosted.
+const SPOTIFY_SHOW = '033daz9Cubx62F0sLj51tb';
+function featuredShow() {
+  return h('section', { class: 'podrow pod-spotify' },
+    h('div', { class: 'rhead' }, h('h2', {}, 'Featured show'),
+      h('a', { class: 'meta', href: `https://open.spotify.com/show/${SPOTIFY_SHOW}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open in Spotify ↗')),
+    h('p', { class: 'meta' }, 'Streamed directly from Spotify — every episode, playable right here. Playback and licensing are handled by Spotify.'),
+    h('iframe', { class: 'spotify-embed', src: `https://open.spotify.com/embed/show/${SPOTIFY_SHOW}?utm_source=evidara`,
+      width: '100%', height: '480', frameborder: '0', loading: 'lazy', title: 'Spotify podcast player',
+      allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true,
+      style: 'border:0;border-radius:14px;display:block' }));
+}
+
 export async function podcasts() {
   const pr = profile(); const d = domainByCode(pr.domain);
   const rows = h('div', {});
@@ -68,6 +82,7 @@ export async function podcasts() {
           h('div', { class: 'row' },
             h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
             h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')))),
+      featuredShow(),
       rows),
     h('aside', { class: 'rail' }, queueBox, customBox,
       h('div', { class: 'rcard' }, h('b', {}, 'Your podcast'), h('p', { class: 'meta' }, 'Record or upload your own episode — your audio is stored in your own Google Drive.'),

@@ -57,9 +57,39 @@ export async function people() {
   };
   q.addEventListener('keydown', e => e.key === 'Enter' && go());
   idq.addEventListener('keydown', e => e.key === 'Enter' && (location.hash = `#id/${encodeURIComponent(idq.value)}`));
+
+  // ---- Community access: the owner sets whether new members join openly or by invite ----
+  const canManage = !online() || !!(user() && (user().owner || user().admin));
+  const invites = () => store.get('communityInvites', []);
+  const inviteUrl = code => location.origin + location.pathname + '#join?invite=' + code;
+  const accessBox = h('div', { class: 'card access-card' });
+  const drawAccess = () => {
+    const mode = store.get('communityAccess', 'public');
+    const list = invites();
+    const modeBtn = (val, label, desc) => h('button', { type: 'button', class: 'access-opt' + (mode === val ? ' on' : ''), 'aria-pressed': mode === val, disabled: !canManage,
+      onclick: () => { store.set('communityAccess', val); drawAccess(); toast(val === 'public' ? 'Community set to public — open access.' : 'Community set to invite only.'); } },
+      h('b', {}, label), h('span', { class: 'meta' }, desc));
+    const makeInvite = () => { const code = (Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6)).toUpperCase(); const l = invites(); l.unshift({ code, created: Date.now() }); store.set('communityInvites', l); drawAccess(); copyText(inviteUrl(code)); toast('Invite link copied — share it to invite someone.'); };
+    accessBox.replaceChildren(
+      h('div', { class: 'rhead' }, h('h3', { class: 'h3x' }, 'Community access'), h('span', { class: 'chip ' + (mode === 'public' ? 'ok' : 'warn') }, mode === 'public' ? 'Public · open access' : 'Invite only')),
+      h('p', { class: 'sub' }, canManage ? 'Choose how new members join. You can switch this at any time.' : 'How new members join this community.'),
+      h('div', { class: 'access-opts' },
+        modeBtn('public', 'Public — open access', 'Anyone can request to join; an admin reviews each request.'),
+        modeBtn('invite', 'Invite only', 'New members join only through an invite link from the owner or an existing member.')),
+      ...(canManage && mode === 'invite' ? [
+        h('div', { class: 'row', style: 'margin-top:12px;gap:8px;align-items:center' }, h('button', { class: 'btn small', type: 'button', onclick: makeInvite }, '+ Create invite link'), list.length ? h('span', { class: 'meta' }, `${list.length} active invite${list.length === 1 ? '' : 's'}`) : null),
+        ...(list.length ? [h('div', { class: 'invite-list' }, ...list.map(iv => h('div', { class: 'invite-row' },
+          h('code', { class: 'idbadge sm' }, iv.code), h('span', { class: 'meta' }, new Date(iv.created).toLocaleDateString()),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => { copyText(inviteUrl(iv.code)); toast('Invite link copied.'); } }, 'Copy link'),
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { store.set('communityInvites', invites().filter(x => x.code !== iv.code)); drawAccess(); } }, 'Revoke')))) ] : [])
+      ] : []));
+  };
+  drawAccess();
+
   view.append(h('section', { class: 'section wide' },
     h('h2', {}, 'People'),
     h('p', { class: 'sub' }, 'Verified Evidara members and researchers in your field, listed for you. Follow anyone; connect through paper discussions.'),
+    accessBox,
     h('div', { class: 'row', style: 'margin-bottom:18px' }, q, h('button', { class: 'btn ghost', type: 'button', onclick: go }, 'Search'), idq, h('button', { class: 'btn ghost', type: 'button', onclick: () => (location.hash = `#id/${encodeURIComponent(idq.value)}`) }, 'Look up ID')),
     h('h3', { class: 'h3x' }, 'Verified members'), members,
     h('div', { class: 'rhead', style: 'margin-top:30px' }, h('h3', { class: 'h3x' }, 'Researchers in your field'), h('div', { class: 'row' }, sel, ctry)), autoHead, auto));
@@ -112,6 +142,22 @@ export function idLookup([raw]) {
     p.ok ? h('div', { class: 'card' }, h('span', { class: 'idbadge' }, p.id), h('p', {}, `Valid ID format. Domain: ${p.domain} (${p.code}).`),
       me.id === p.id ? h('p', { class: 'note' }, 'This is your ID.') : h('p', { class: 'note' }, 'Member directory search goes live with accounts. For now only the format and check character can be verified.'))
       : h('div', { class: 'empty' }, p.reason)));
+}
+
+// ---------------- JOIN (invite landing) ----------------
+export function joinPage() {
+  const code = (new URLSearchParams((location.hash.split('?')[1] || '')).get('invite') || '').toUpperCase();
+  if (code) store.set('invitedWith', code);
+  const mode = store.get('communityAccess', 'public');
+  view.replaceChildren(h('section', { class: 'section narrow' },
+    h('h2', {}, code ? "You're invited to Evidara" : 'Join Evidara'),
+    code ? h('p', { class: 'sub' }, h('span', { class: 'idbadge' }, code), ' Your invite is saved on this device; an admin confirms it when they verify your account.') : null,
+    h('p', {}, mode === 'invite'
+      ? 'This community is invite only. With an invite, request verification from your Profile — an admin reviews each one.'
+      : 'This community is open. Request verification from your Profile to become a listed member — an admin reviews each one.'),
+    h('div', { class: 'row', style: 'gap:10px' },
+      h('a', { class: 'btn', href: '#profile' }, 'Go to my Profile'),
+      h('a', { class: 'btn ghost', href: '#people' }, 'Browse people'))));
 }
 
 // ---------------- STUDIO ----------------

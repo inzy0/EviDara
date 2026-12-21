@@ -7,7 +7,7 @@ import { explore } from './feed.js';
 import { paper } from './paper.js';
 import { reels } from './reels.js';
 import { podcasts } from './podpage.js';
-import { people, researcher, idLookup, studio, library, profilePage } from './views.js';
+import { people, researcher, idLookup, studio, library, profilePage, joinPage } from './views.js';
 import { publish, postPage } from './publish.js';
 import { admin } from './admin.js';
 import { termsPage } from './terms.js';
@@ -37,7 +37,7 @@ import('./palette.js').then(P => {
   document.querySelector('.side-foot')?.prepend(h('button', { class: 'snav-item', type: 'button', title: 'Search anything (Ctrl K)', onclick: () => P.openPalette() }, h('span', { class: 'ico' }, icon('search', 22)), h('span', { class: 'lbl' }, 'Quick search ', h('kbd', {}, 'Ctrl K'))));
 }).catch(() => {});
 
-const routes = { feed: explore, home: explore, paper, reels, podcasts, people, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
+const routes = { feed: explore, home: explore, paper, reels, podcasts, people, join: joinPage, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   profile: async ([sub]) => {
     const me = user();
     if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return dashboard(me.profile.member_id);
