@@ -1,26 +1,40 @@
-// Owner-managed media channels on the Podcasts page. Paste a Spotify show or a YouTube channel / @handle / video
-// link and it is pulled in and listed, playable here: Spotify shows via Spotify's own embed player (every episode),
-// YouTube channels via the keyless worker feed (youtube-nocookie playback), plus an Evidara channel for the site's
-// own Daily Evidence podcast. Embed + link only — nothing downloaded or re-hosted. Channels are grouped by domain
-// (Sports, Physiotherapy, Healthcare, More) and carry admin-set badges (Recommended, Essentials, Unique, New). The
-// admin (owner/admin, or the owner's own device on a static load) can add, remove, re-badge, re-order and drag a
-// channel between domains; everyone else sees the curated result. Stored in this browser (per-device, same keyless
-// model as before) — a server-shared list would need a channels endpoint on the Evidara worker.
+// Owner-managed media channels on the Podcasts page. Paste a Spotify show/playlist/episode or a YouTube channel /
+// @handle / video link and it is pulled in and listed, playable here: Spotify via Spotify's own embed player, YouTube
+// channels via the keyless worker feed (youtube-nocookie playback), plus an Evidara channel for the site's own Daily
+// Evidence podcast. Embed + link only — nothing downloaded or re-hosted. Channels are grouped into divisions that the
+// admin fully controls: the four seeded divisions (Sports, Physiotherapy, Healthcare, More) can be renamed, reordered
+// and removed, and new divisions can be added — so Spotify shows can be split into any domains the owner wants. Each
+// channel carries admin-set badges (Recommended, Essentials, Unique, New). The admin (owner/admin, or the owner's own
+// device on a static load) can add, remove, re-badge, re-order and drag a channel between divisions, and manage the
+// divisions themselves; everyone else sees the curated result. The whole curation (channels + divisions) is shared via
+// the worker (GET /media/channels public, PUT admin-only); localStorage mirrors it for offline + instant paint.
 import { h, store, toast } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { bloomSVG } from './core.js';
 
 const KEY = 'podChannels';
-// Domains the channels divide into (shown in this order). Admin assigns each channel to one.
-const CATEGORIES = [
+const CKEY = 'podCats';
+// Divisions seeded so the page is never empty. 'general' is the permanent fallback (never removed); the rest are fully
+// editable. Admin can rename, reorder, remove and add divisions — see the Divisions manager.
+const DEFAULT_CATS = [
   { id: 'sports', name: 'Sports & performance' },
   { id: 'physio', name: 'Physiotherapy & rehab' },
   { id: 'healthcare', name: 'Healthcare & medicine' },
   { id: 'general', name: 'More channels' },
 ];
-const CAT_IDS = CATEGORIES.map(c => c.id);
-const catName = id => (CATEGORIES.find(c => c.id === id) || CATEGORIES[CATEGORIES.length - 1]).name;
+const FALLBACK = 'general';
+const slugify = s => (String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || ('d' + Math.random().toString(36).slice(2, 7)));
+// Divisions persist alongside the channels; always guarantee the fallback division exists.
+const getCats = () => {
+  let c = store.get(CKEY, null);
+  if (!Array.isArray(c) || !c.length) c = DEFAULT_CATS.slice();
+  c = c.filter(x => x && x.id).map(x => ({ id: String(x.id).slice(0, 24), name: String(x.name || x.id).slice(0, 40) }));
+  if (!c.some(x => x.id === FALLBACK)) c.push({ id: FALLBACK, name: 'More channels' });
+  return c;
+};
+const catIds = () => getCats().map(c => c.id);
+const catName = id => (getCats().find(c => c.id === id) || { name: id }).name;
 // Admin-only badges. Colours live in css (.ch-tag-<id>).
 const BADGES = [
   { id: 'recommended', name: 'Recommended' },
@@ -30,9 +44,9 @@ const BADGES = [
 ];
 const badgeName = id => (BADGES.find(b => b.id === id) || {}).name || id;
 
-// Default channels, seeded so the section is never empty. Each is removable, and more can be added. The YouTube
-// ids were resolved from each channel's own page and verified against its feed (free medical-education channels).
-// The seed Spotify show (033daz9…) is "Spacodidact", a general-science podcast — categorised accordingly, not medical.
+// Default channels, seeded so the section is never empty. Each is removable, and more can be added. The YouTube ids
+// were resolved from each channel's own page and verified against its feed (free medical-education channels). The seed
+// Spotify show (033daz9…) is "Spacodidact", a general-science podcast — categorised accordingly, not medical.
 const SEED = [
   { type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: 'general', badges: ['unique'] },
   { type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '', cat: 'general', badges: [] },
@@ -44,25 +58,35 @@ const SEED = [
   { type: 'youtube', id: 'UCkjnrEHQ8bQQmlfNdAQC_5w', title: 'Geeky Medics', cat: 'healthcare', badges: [] },
   { type: 'youtube', id: 'UCPHpx55tgrbm8FrYYCflAHw', title: 'Dr. Najeeb Lectures', cat: 'healthcare', badges: ['recommended'] },
 ];
-// Back-compat: fill domain/badges on any channel stored before these existed.
-const norm = c => ({ ...c, cat: CAT_IDS.includes(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? c.badges.filter(b => BADGES.some(x => x.id === b)) : [] });
+// Back-compat: fill division/badges on any channel stored before these existed; snap unknown divisions to the fallback.
+const norm = c => ({ ...c, cat: catIds().includes(c.cat) ? c.cat : FALLBACK, badges: Array.isArray(c.badges) ? c.badges.filter(b => BADGES.some(x => x.id === b)) : [] });
 const getChannels = () => { const c = store.get(KEY, null); return (Array.isArray(c) ? c : SEED).map(norm); };
-// Shared curation: the admin's list lives on the worker (GET /media/channels is public; PUT is admin-only), so every
-// visitor sees the same curated domains/order/badges. localStorage mirrors it for offline + instant paint, and is the
-// fallback when the server (or this route) isn't reachable yet — nothing breaks before the worker is redeployed.
+
+// Shared curation: the admin's channels AND divisions live on the worker (GET /media/channels is public; PUT is
+// admin-only), so every visitor sees the same curated domains/order/badges. localStorage mirrors it for offline +
+// instant paint, and is the fallback when the server (or this route) isn't reachable yet — nothing breaks before the
+// worker is redeployed.
 let canPush = false;
 // 'checking' | 'shared' (worker route live → saved for all visitors) | 'local' (fallback → this browser only).
 let shareMode = 'checking', shareEl = null;
-const setChannels = l => { store.set(KEY, l); if (canPush && online()) pushRemote(l); };
-async function pushRemote(l) {
-  try { await api('/media/channels', { method: 'PUT', body: { channels: l } }); shareMode = 'shared'; flashSaved(); }
+const persist = () => { if (canPush && online()) pushRemote(); };
+const setChannels = l => { store.set(KEY, l); persist(); };
+const setCats = l => { store.set(CKEY, l); persist(); };
+async function pushRemote() {
+  try { await api('/media/channels', { method: 'PUT', body: { channels: getChannels(), categories: getCats() } }); shareMode = 'shared'; flashSaved(); }
   catch (e) { shareMode = 'local'; renderShare(); }   // kept locally; server optional / route not deployed yet
 }
 async function loadRemote() {
-  if (!online()) { shareMode = 'local'; renderShare(); return false; }
-  try { const r = await api('/media/channels'); shareMode = 'shared'; renderShare(); if (r && Array.isArray(r.channels)) { store.set(KEY, r.channels); return true; } }
+  if (!online()) { shareMode = 'local'; renderShare(); return { changed: false, hadData: false }; }
+  try {
+    const r = await api('/media/channels'); shareMode = 'shared'; renderShare(); let changed = false;
+    const hadData = !!(r && Array.isArray(r.channels));
+    if (r && Array.isArray(r.categories) && r.categories.length) { store.set(CKEY, r.categories); changed = true; }
+    if (hadData) { store.set(KEY, r.channels); changed = true; }
+    return { changed, hadData };
+  }
   catch (e) { shareMode = 'local'; renderShare(); }   // route 404 / unreachable → fall back to local/SEED
-  return false;
+  return { changed: false, hadData: false, err: true };
 }
 // Admin indicator: are edits saved for everyone (worker /media/channels live) or just this device?
 function renderShare() {
@@ -83,7 +107,7 @@ function flashSaved() {
   setTimeout(renderShare, 1700);
 }
 const keyOf = c => c.type + ':' + c.id;
-const gkey = c => (c.type === 'youtube' ? 'yt' : 'tile');   // render group within a domain (tiles vs. the YouTube list)
+const gkey = c => (c.type === 'youtube' ? 'yt' : 'tile');   // render group within a division (tiles vs. the YouTube list)
 
 function parseSpotify(u) { const m = u.match(/open\.spotify\.com\/(show|episode|playlist)\/([A-Za-z0-9]+)/); return m ? { type: 'spotify', kind: m[1], id: m[2] } : null; }
 function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/.test(u) || /^UC[\w-]{20,24}$/.test(u); }
@@ -92,24 +116,46 @@ function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/
 function removeChannel(c) { setChannels(getChannels().filter(x => keyOf(x) !== keyOf(c))); }
 function setCat(c, cat) { const l = getChannels(); const i = l.findIndex(x => keyOf(x) === keyOf(c)); if (i >= 0) { l[i].cat = cat; setChannels(l); } }
 function toggleBadge(c, bid) { const l = getChannels(); const i = l.findIndex(x => keyOf(x) === keyOf(c)); if (i < 0) return; const b = l[i].badges; const j = b.indexOf(bid); if (j >= 0) b.splice(j, 1); else b.push(bid); setChannels(l); }
-function moveWithinGroup(c, dir) {   // up/down among same-domain, same-render-group peers
+function moveWithinGroup(c, dir) {   // up/down among same-division, same-render-group peers
   const l = getChannels(); const peers = l.filter(x => x.cat === c.cat && gkey(x) === gkey(c));
   const pi = peers.findIndex(x => keyOf(x) === keyOf(c)); const swap = peers[pi + dir]; if (!swap) return;
   const i1 = l.findIndex(x => keyOf(x) === keyOf(c)), i2 = l.findIndex(x => keyOf(x) === keyOf(swap));
   [l[i1], l[i2]] = [l[i2], l[i1]]; setChannels(l);
 }
-function moveChannel(dragK, beforeK, catId) {   // drag-drop: pull dragK out, set its domain, insert before beforeK (or append)
+function moveChannel(dragK, beforeK, catId) {   // drag-drop: pull dragK out, set its division, insert before beforeK (or append)
   const l = getChannels(); const di = l.findIndex(c => keyOf(c) === dragK); if (di < 0) return;
   const [moved] = l.splice(di, 1); if (catId) moved.cat = catId;
   if (beforeK) { const bi = l.findIndex(c => keyOf(c) === beforeK); l.splice(bi < 0 ? l.length : bi, 0, moved); } else l.push(moved);
   setChannels(l);
 }
 
-// ---- drag-and-drop wiring (handle is draggable; cards and empty domain zones are drop targets)
+// ---- division mutations
+function addCat(name) {
+  const l = getCats(); let id = slugify(name); while (l.some(c => c.id === id)) id += '-2';
+  l.splice(l.length - 1, 0, { id, name: String(name).slice(0, 40) || id });   // keep the fallback 'More' last
+  setCats(l); return id;
+}
+function renameCat(id, name) { const l = getCats(); const c = l.find(x => x.id === id); if (c) { c.name = String(name).slice(0, 40) || c.id; setCats(l); } }
+function removeCat(id) {
+  if (id === FALLBACK) return;
+  const chans = getChannels(); let moved = false;
+  chans.forEach(c => { if (c.cat === id) { c.cat = FALLBACK; moved = true; } });
+  if (moved) store.set(KEY, chans);
+  setChannels(getChannels());   // persist channels (reassigned)
+  setCats(getCats().filter(c => c.id !== id));   // then drop the division (also persists)
+}
+function moveCat(id, dir) {
+  const l = getCats(); const i = l.findIndex(c => c.id === id); const j = i + dir;
+  if (i < 0 || j < 0 || j >= l.length) return;
+  if (l[i].id === FALLBACK || l[j].id === FALLBACK) return;   // keep fallback pinned last
+  [l[i], l[j]] = [l[j], l[i]]; setCats(l);
+}
+
+// ---- drag-and-drop wiring (handle is draggable; cards and empty division zones are drop targets)
 let dragKey = null;
 function headCtrls(c, canManage, redraw, card) {
   if (!canManage) return [];
-  const handle = h('span', { class: 'ch-drag', draggable: 'true', title: 'Drag to reorder, or onto another domain', 'aria-label': 'Drag ' + (c.title || 'channel'),
+  const handle = h('span', { class: 'ch-drag', draggable: 'true', title: 'Drag to reorder, or onto another division', 'aria-label': 'Drag ' + (c.title || 'channel'),
     ondragstart: e => { dragKey = keyOf(c); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', keyOf(c)); } catch (_) { } card.classList.add('ch-dragging'); },
     ondragend: () => { dragKey = null; card.classList.remove('ch-dragging'); document.querySelectorAll('.ch-dragover,.ch-zoneover').forEach(x => x.classList.remove('ch-dragover', 'ch-zoneover')); } }, '⠿');
   const gear = h('button', { class: 'linkbtn ch-gear', type: 'button', title: 'Manage this channel', 'aria-label': 'Manage ' + (c.title || 'channel'), onclick: () => card.classList.toggle('ch-managing') }, '⚙');
@@ -131,8 +177,8 @@ function badgeChips(c) { return (c.badges && c.badges.length) ? h('span', { clas
 function adminPanel(c, canManage, redraw) {
   if (!canManage) return null;
   return h('div', { class: 'ch-admin' },
-    h('label', { class: 'ch-admin-f' }, h('span', {}, 'Domain'),
-      h('select', { 'aria-label': 'Domain', onchange: e => { setCat(c, e.target.value); redraw(); } }, ...CATEGORIES.map(x => h('option', { value: x.id, selected: x.id === c.cat ? true : false }, x.name)))),
+    h('label', { class: 'ch-admin-f' }, h('span', {}, 'Division'),
+      h('select', { 'aria-label': 'Division', onchange: e => { setCat(c, e.target.value); redraw(); } }, ...getCats().map(x => h('option', { value: x.id, selected: x.id === c.cat ? true : false }, x.name)))),
     h('div', { class: 'ch-admin-f' }, h('span', {}, 'Badges'),
       h('div', { class: 'ch-badgepick' }, ...BADGES.map(b => h('label', { class: 'ch-badgepick-i' },
         h('input', { type: 'checkbox', checked: (c.badges || []).includes(b.id) ? true : false, onchange: () => { toggleBadge(c, b.id); redraw(); } }), b.name)))),
@@ -143,19 +189,48 @@ function adminPanel(c, canManage, redraw) {
       h('button', { class: 'linkbtn danger', type: 'button', onclick: e => { const card = e.target.closest('.ch-card'); if (card) card.classList.add('ch-removing'); setTimeout(() => { removeChannel(c); redraw(); }, 180); } }, 'Remove')));
 }
 
-// A domain section: Spotify/Evidara tiles in a horizontal rail, then the YouTube list. The whole section is a drop
-// zone so a dragged channel can be moved into this domain.
+// A division section: Spotify/Evidara tiles in a horizontal rail (with scroll arrows), then the YouTube list. The whole
+// section is a drop zone so a dragged channel can be moved into this division.
 function categorySection(cat, items, canManage, redraw) {
   const tiles = items.filter(c => c.type !== 'youtube'), yts = items.filter(c => c.type === 'youtube');
   const mk = (c, i) => { const el = channelCard(c, canManage, redraw); el.style.setProperty('--i', i % 8); return el; };   // stagger the entrance
   const parts = [];
-  if (tiles.length) parts.push(h('div', { class: 'ch-rail ch-sp-rail' }, ...tiles.map(mk)));
+  if (tiles.length) { const rail = h('div', { class: 'ch-rail ch-sp-rail' }, ...tiles.map(mk)); parts.push(railScroller(rail)); }
   if (yts.length) parts.push(h('div', { class: 'ch-list' }, ...yts.map(mk)));
   const zone = h('div', { class: 'ch-cat', dataset: { cat: cat.id } },
     h('div', { class: 'ch-cathead' }, h('h3', {}, cat.name), h('span', { class: 'meta' }, `${items.length} channel${items.length === 1 ? '' : 's'}`)),
-    ...(parts.length ? parts : [h('div', { class: 'ch-empty meta' }, canManage ? 'Empty — add a channel to this domain, or drag one here.' : '')]));
+    ...(parts.length ? parts : [h('div', { class: 'ch-empty meta' }, canManage ? 'Empty — add a channel to this division, or drag one here.' : '')]));
   if (canManage) makeZoneDrop(zone, cat.id, redraw);
   return zone;
+}
+
+// ---- Divisions manager (admin only): add / rename / reorder / remove the Spotify (and all) divisions.
+function divisionsManager(redraw) {
+  const box = h('div', { class: 'ch-divmgr' });
+  const draw = () => {
+    const cats = getCats();
+    const rows = cats.map((c, i) => {
+      const name = h('input', { type: 'text', value: c.name, 'aria-label': 'Division name', class: 'ch-div-name',
+        onchange: e => { renameCat(c.id, e.target.value.trim() || c.name); redraw(); } });
+      const n = getChannels().filter(x => x.cat === c.id).length;
+      const isFb = c.id === FALLBACK;
+      return h('div', { class: 'ch-div-row' }, name, h('span', { class: 'meta ch-div-n' }, `${n}`),
+        h('button', { class: 'linkbtn', type: 'button', title: 'Move up', disabled: i === 0 || isFb, onclick: () => { moveCat(c.id, -1); draw(); redraw(); } }, '↑'),
+        h('button', { class: 'linkbtn', type: 'button', title: 'Move down', disabled: i >= cats.length - 2, onclick: () => { moveCat(c.id, 1); draw(); redraw(); } }, '↓'),
+        isFb ? h('span', { class: 'meta ch-div-fb', title: 'The fallback division — always present' }, 'default')
+          : h('button', { class: 'linkbtn danger', type: 'button', title: 'Remove (its channels move to “' + catName(FALLBACK) + '”)', onclick: () => { removeCat(c.id); draw(); redraw(); } }, '✕'));
+    });
+    const nameIn = h('input', { type: 'text', class: 'ch-div-add', placeholder: 'New division name (e.g. Nutrition, Cardiology, Running)', 'aria-label': 'New division name' });
+    const addIt = () => { const v = nameIn.value.trim(); if (!v) return; addCat(v); nameIn.value = ''; draw(); redraw(); toast('Division “' + v + '” added.'); };
+    nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') addIt(); });
+    box.replaceChildren(
+      h('div', { class: 'ch-div-head' }, h('b', {}, 'Divisions'), h('span', { class: 'meta' }, 'Rename, reorder, remove, or add your own')),
+      ...rows,
+      h('div', { class: 'ch-div-addrow' }, nameIn, h('button', { class: 'btn small', type: 'button', onclick: addIt }, '+ Add division')));
+  };
+  draw();
+  const details = h('details', { class: 'ch-divwrap' }, h('summary', {}, '⚙ Manage divisions'), box);
+  return details;
 }
 
 export function channelsSection() {
@@ -163,15 +238,17 @@ export function channelsSection() {
   canPush = canManage;
   const wrap = h('div', {});
   const cats = h('div', { class: 'ch-cats ch-animate' });
+  const toolbar = h('div', { class: 'ch-toolbar' });
   const draw = () => {
     const chans = getChannels();
-    const shown = canManage ? CATEGORIES : CATEGORIES.filter(cat => chans.some(c => c.cat === cat.id));
+    const all = getCats();
+    const shown = canManage ? all : all.filter(cat => chans.some(c => c.cat === cat.id));
     const kids = shown.map(cat => categorySection(cat, chans.filter(c => c.cat === cat.id), canManage, draw));
     cats.replaceChildren(...(kids.length ? kids : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')]));
-    cats.querySelectorAll('.ch-rail').forEach(enableSwipe);   // drag-to-swipe the tile rails (mouse; touch scrolls natively)
+    if (canManage) { catSel.replaceChildren(...getCats().map(x => h('option', { value: x.id }, x.name))); toolbar.replaceChildren(divisionsManager(draw)); }
   };
-  const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show or YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:200px' });
-  const catSel = h('select', { class: 'ch-addcat', 'aria-label': 'Domain for the new channel', title: 'Domain for the new channel' }, ...CATEGORIES.map(x => h('option', { value: x.id }, x.name)));
+  const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show / playlist / episode or a YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:200px' });
+  const catSel = h('select', { class: 'ch-addcat', 'aria-label': 'Division for the new channel', title: 'Division for the new channel' }, ...getCats().map(x => h('option', { value: x.id }, x.name)));
   const add = async () => {
     const v = input.value.trim(); if (!v) return;
     const sp = parseSpotify(v);
@@ -188,7 +265,7 @@ export function channelsSection() {
       finally { input.disabled = false; }
       return;
     }
-    toast('Paste a Spotify show link, or a YouTube channel / @handle / video link.');
+    toast('Paste a Spotify show / playlist / episode link, or a YouTube channel / @handle / video link.');
   };
   const addEvidara = () => { const l = getChannels(); if (l.some(x => x.type === 'evidara' && x.id === 'daily')) { toast('The Evidara podcast is already in your channels.'); return; } l.unshift({ type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: catSel.value, badges: ['unique'] }); setChannels(l); draw(); toast('Evidara podcast added to ' + catName(catSel.value) + '.'); };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
@@ -196,21 +273,60 @@ export function channelsSection() {
   shareMode = online() ? 'checking' : 'local';
   if (shareEl) renderShare();
   wrap.append(h('section', { class: 'podrow ch-section' },
-    h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows, YouTube channels & the Evidara podcast — by domain, playable here')),
+    h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows, YouTube channels & the Evidara podcast — split into your own divisions, playable here')),
     canManage
       ? h('div', { class: 'row ch-add' }, input, catSel, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel'), h('button', { class: 'btn small ghost', type: 'button', onclick: addEvidara }, '+ Evidara podcast'), shareEl)
       : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
+    toolbar,
     cats));
   draw();
-  // Pull the shared curated list (admin's server-saved domains/order/badges) and repaint; then stop the entrance
-  // animation so later edits don't re-animate the whole grid.
-  loadRemote().then(changed => { if (changed) draw(); });
+  // Pull the shared curated list (admin's server-saved divisions/order/badges) and repaint; then stop the entrance
+  // animation so later edits don't re-animate the whole grid. If the shared list is still empty but this is the admin,
+  // seed it once from this device so the owner's current curation goes live for everyone without a manual edit.
+  loadRemote().then(res => {
+    if (res.changed) draw();
+    else if (!res.err && canPush && online() && !res.hadData) pushRemote();
+  });
   setTimeout(() => cats.classList.remove('ch-animate'), 1400);
   return wrap;
 }
 
-// Mouse drag-to-swipe for the horizontal tile rails (touch devices scroll natively). Ignores drags that start on an
-// iframe, link, button, input, select or the drag handle, so those keep working; adds light momentum on release.
+// ---- Horizontal rail scroller used by every podcast rail. Wraps a rail in a relative container with ‹ › arrow
+// buttons (shown only when the rail overflows, and only on hover-capable pointers), translates a vertical mouse wheel
+// into horizontal scroll while the rail can still move that way, and keeps the mouse drag-to-swipe. This fixes the
+// "can't scroll" feel on rails whose tiles are Spotify/YouTube iframes (which otherwise swallow the drag) — the arrows
+// always work. Touch devices scroll/swipe natively, so the arrows stay hidden there.
+export function railScroller(rail) {
+  rail.classList.add('ch-scroller');
+  const prev = h('button', { class: 'ch-arrow prev', type: 'button', 'aria-label': 'Scroll left', tabindex: '-1' }, '‹');
+  const next = h('button', { class: 'ch-arrow next', type: 'button', 'aria-label': 'Scroll right', tabindex: '-1' }, '›');
+  const wrap = h('div', { class: 'ch-railwrap' }, prev, rail, next);
+  const page = dir => rail.scrollBy({ left: dir * Math.max(240, Math.round(rail.clientWidth * 0.85)), behavior: 'smooth' });
+  prev.addEventListener('click', () => page(-1));
+  next.addEventListener('click', () => page(1));
+  const upd = () => {
+    const max = rail.scrollWidth - rail.clientWidth - 2;
+    prev.classList.toggle('on', max > 0 && rail.scrollLeft > 2);
+    next.classList.toggle('on', max > 0 && rail.scrollLeft < max);
+  };
+  rail.addEventListener('scroll', upd, { passive: true });
+  rail.addEventListener('wheel', e => {
+    if (e.ctrlKey) return;
+    const dom = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!dom) return;
+    const max = rail.scrollWidth - rail.clientWidth; if (max <= 0) return;
+    const atStart = rail.scrollLeft <= 0, atEnd = rail.scrollLeft >= max - 1;
+    if ((dom < 0 && atStart) || (dom > 0 && atEnd)) return;   // let the page scroll at the ends
+    e.preventDefault(); rail.scrollLeft += dom;
+  }, { passive: false });
+  enableSwipe(rail);
+  requestAnimationFrame(upd); setTimeout(upd, 300); setTimeout(upd, 1200);   // re-check after iframes/thumbs lay out
+  if (window.ResizeObserver) { try { new ResizeObserver(upd).observe(rail); } catch (_) { } }
+  return wrap;
+}
+
+// Mouse drag-to-swipe for the horizontal rails (touch devices scroll natively). Ignores drags that start on an iframe,
+// link, button, input, select or the drag handle, so those keep working; adds light momentum on release.
 function enableSwipe(rail) {
   if (rail.__swipe) return; rail.__swipe = true;
   let down = false, sx = 0, sl = 0, moved = false, vx = 0, lx = 0, lt = 0, raf = 0;
@@ -242,9 +358,10 @@ function channelCard(c, canManage, redraw) {
 
 function spotifyCard(c, canManage, redraw) {
   const path = (c.kind === 'episode' ? 'episode' : c.kind === 'playlist' ? 'playlist' : 'show') + '/' + c.id;
+  const kindLabel = c.kind === 'episode' ? 'Episode' : c.kind === 'playlist' ? 'Playlist' : 'Show';
   const card = h('div', { class: 'ch-card ch-spotify' });
   card.append(
-    h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), badgeChips(c), h('span', { class: 'ch-grow' }),
+    h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
       h('a', { class: 'meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')),
     h('iframe', { class: 'spotify-embed', src: `https://open.spotify.com/embed/${path}?utm_source=evidara`, width: '100%', height: c.kind === 'episode' ? '232' : '352', frameborder: '0', loading: 'lazy', title: 'Spotify player', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true, style: 'border:0;border-radius:14px;display:block' }),
     adminPanel(c, canManage, redraw));
@@ -306,7 +423,7 @@ function youtubeCard(c, canManage, redraw) {
       all = (r && r.items) || [];
       if (!all.length) { vids.replaceChildren(h('div', { class: 'meta' }, (r && r.error) || 'No recent videos found for this channel.')); return; }
       filter.disabled = false;
-      vids.replaceChildren(scroll);
+      vids.replaceChildren(railScroller(scroll));   // the video strip gets the same arrows + wheel + swipe
       render();
     } catch (e) { vids.replaceChildren(h('div', { class: 'meta' }, 'Could not load videos: ' + e.message)); }
   })();

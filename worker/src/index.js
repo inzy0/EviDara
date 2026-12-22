@@ -674,26 +674,43 @@ async function route(req, env, url, u, ctx) {
   if (seg[0] === 'media' && seg[1] === 'channels' && !seg[2]) {
     const ensure = () => env.DB.prepare('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, data TEXT, updated_at TEXT)').run();
     if (M === 'GET') {
-      try { await ensure(); const r = await env.DB.prepare("SELECT data, updated_at FROM app_settings WHERE k = 'channels'").first(); return { channels: r ? JSON.parse(r.data) : null, updatedAt: r?.updated_at || null }; }
-      catch (e) { return { channels: null, error: String(e?.message || e).slice(0, 120) }; }
+      try {
+        await ensure(); const r = await env.DB.prepare("SELECT data, updated_at FROM app_settings WHERE k = 'channels'").first();
+        const d = r ? JSON.parse(r.data) : null;
+        // Back-compat: old rows stored a bare channels array; new rows store { channels, categories }.
+        const channels = Array.isArray(d) ? d : (d && Array.isArray(d.channels) ? d.channels : null);
+        const categories = d && !Array.isArray(d) && Array.isArray(d.categories) ? d.categories : null;
+        return { channels, categories, updatedAt: r?.updated_at || null };
+      }
+      catch (e) { return { channels: null, categories: null, error: String(e?.message || e).slice(0, 120) }; }
     }
     if (M === 'PUT' || M === 'POST') {
       need(u, 'admin');
       const b = await body(5e5);
-      const CATS = ['sports', 'physio', 'healthcare', 'general'], BDG = ['recommended', 'essentials', 'unique', 'new'];
+      const BDG = ['recommended', 'essentials', 'unique', 'new'];
+      // Divisions are admin-defined: validate ids as slugs, cap the count, and guarantee the 'general' fallback.
+      const seen = new Set();
+      const categories = (Array.isArray(b.categories) ? b.categories : []).map(c => {
+        const id = String(c?.id || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24);
+        if (!id || !/^[a-z0-9]/.test(id) || seen.has(id)) return null; seen.add(id);
+        return { id, name: clip(c?.name, 40) || id };
+      }).filter(Boolean).slice(0, 20);
+      if (!categories.some(c => c.id === 'general')) categories.push({ id: 'general', name: 'More channels' });
+      const catIds = new Set(categories.map(c => c.id));
       const clean = (Array.isArray(b.channels) ? b.channels : []).slice(0, 300).map(c => {
         const type = ['spotify', 'youtube', 'evidara'].includes(c?.type) ? c.type : null; if (!type) return null;
         let id = String(c.id || '').trim();
         if (type === 'spotify') { if (!/^[A-Za-z0-9]{1,40}$/.test(id)) return null; }
         else if (type === 'youtube') { if (!/^UC[\w-]{20,24}$/.test(id)) return null; }
         else { id = (id || 'daily').slice(0, 40); }
-        const o = { type, id, title: clip(c.title, 160) || '', cat: CATS.includes(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? [...new Set(c.badges.filter(x => BDG.includes(x)))].slice(0, 4) : [] };
+        const o = { type, id, title: clip(c.title, 160) || '', cat: catIds.has(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? [...new Set(c.badges.filter(x => BDG.includes(x)))].slice(0, 4) : [] };
         if (type === 'spotify') o.kind = ['show', 'episode', 'playlist'].includes(c.kind) ? c.kind : 'show';
         return o;
       }).filter(Boolean);
       await ensure();
-      await env.DB.prepare("INSERT INTO app_settings (k, data, updated_at) VALUES ('channels', ?1, ?2) ON CONFLICT(k) DO UPDATE SET data = ?1, updated_at = ?2").bind(JSON.stringify(clean), now()).run();
-      return { ok: true, count: clean.length, updatedAt: now() };
+      const payload = JSON.stringify({ channels: clean, categories });
+      await env.DB.prepare("INSERT INTO app_settings (k, data, updated_at) VALUES ('channels', ?1, ?2) ON CONFLICT(k) DO UPDATE SET data = ?1, updated_at = ?2").bind(payload, now()).run();
+      return { ok: true, count: clean.length, categories: categories.length, updatedAt: now() };
     }
   }
 

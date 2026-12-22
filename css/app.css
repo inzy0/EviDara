@@ -350,6 +350,36 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-filter:focus { border-color: var(--accent); outline: none; }
 .ch-count { min-width: 1.5em; text-align: right; }
 .hscroll { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 16px; overflow-x: auto; padding: 12px 2px 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
+/* Rail scroller: ‹ › arrow buttons that appear only when the rail overflows (hover pointers), so Spotify/YouTube
+   iframe tiles — which swallow drag — can always be scrolled. A vertical wheel also scrolls these rails sideways. */
+.ch-railwrap { position: relative; min-width: 0; max-width: 100%; }
+.ch-railwrap > .ch-sp-rail, .ch-railwrap > .hscroll { min-width: 0; max-width: 100%; }
+.ch-arrow { position: absolute; top: calc(50% - 8px); transform: translateY(-50%); z-index: 6; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--text); font-size: 24px; line-height: 1; padding: 0 0 3px; display: none; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.26); backdrop-filter: blur(4px); transition: background .15s, transform .12s, opacity .2s; }
+.ch-arrow.on { display: flex; }
+.ch-arrow.prev { left: 2px; } .ch-arrow.next { right: 2px; }
+.ch-arrow:hover { background: var(--accent); color: var(--on-accent, #fff); border-color: transparent; transform: translateY(-50%) scale(1.08); }
+.ch-arrow:active { transform: translateY(-50%) scale(.96); }
+@media (hover: none) { .ch-arrow { display: none !important; } }   /* touch: native swipe/scroll */
+@media (prefers-reduced-motion: reduce) { .ch-arrow { transition: none; } }
+/* Divisions manager (admin): rename / reorder / remove / add the divisions channels are split into. */
+.ch-toolbar:empty { display: none; }
+.ch-divwrap { margin: 2px 0 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); }
+.ch-divwrap > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 13.5px; list-style: none; user-select: none; }
+.ch-divwrap > summary::-webkit-details-marker { display: none; }
+.ch-divwrap[open] > summary { border-bottom: 1px solid var(--line); }
+.ch-divmgr { padding: 12px 14px; display: grid; gap: 8px; }
+.ch-div-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+.ch-div-row { display: flex; align-items: center; gap: 8px; }
+.ch-div-name { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: inherit; font-size: 13.5px; }
+.ch-div-name:focus { border-color: var(--accent); outline: none; }
+.ch-div-n { min-width: 1.6em; text-align: right; }
+.ch-div-fb { font-size: 11px; opacity: .7; min-width: 3.4em; text-align: right; }
+.ch-div-row .linkbtn { padding: 2px 6px; font-size: 15px; }
+.ch-div-row .linkbtn:disabled { opacity: .3; cursor: default; }
+.ch-div-addrow { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ch-div-add { flex: 1; min-width: 180px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; color: inherit; font-size: 13.5px; }
+.ch-div-add:focus { border-color: var(--accent); outline: none; }
+.ch-kind { font-size: 11px; opacity: .7; }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .ep:hover .ep-play, .ep:focus-within .ep-play { opacity: 1; transform: none; }

@@ -78,17 +78,19 @@ Show-level results that link to the publisher's own page; no audio is re-hosted.
 
 ### Shared channel curation — `GET` / `PUT /media/channels`
 
-The Podcasts page "Channels" section (grouped by domain, with admin badges) can be curated once and shown to **every** visitor, instead of living only in each person's browser.
+The Podcasts page "Channels" section (channels split into admin-defined **divisions**, with admin badges) can be curated once and shown to **every** visitor, instead of living only in each person's browser.
 
-- `GET /media/channels` — **public.** Returns `{ channels: [...] | null, updatedAt }`. `null` means nothing has been saved yet, so the site uses its built-in seed list.
-- `PUT /media/channels` — **admin only** (owner or any admin). Body `{ channels: [...] }`; the worker validates each entry to the keyless embed model (Spotify ids, YouTube `UC…` ids, the Evidara tile; domain + badges sanitised) and stores it as one JSON row in a `app_settings` table (auto-created).
+- `GET /media/channels` — **public.** Returns `{ channels: [...] | null, categories: [...] | null, updatedAt }`. `null` means nothing has been saved yet, so the site uses its built-in seed list and the four default divisions. (Back-compat: rows written by the earlier version stored a bare channels array; the GET unwraps either shape.)
+- `PUT /media/channels` — **admin only** (owner or any admin). Body `{ channels: [...], categories: [{id,name},...] }`; the worker validates each channel to the keyless embed model (Spotify ids, YouTube `UC…` ids, the Evidara tile; badges sanitised), validates each division id as a slug and caps the set (always guaranteeing the `general` fallback), snaps each channel's division to a known id, and stores `{channels, categories}` as one JSON row in an `app_settings` table (auto-created).
 
-The frontend already uses it: on load it reads the shared list (falling back to the local/seed list if the route or server isn't reachable), and an admin's add/remove/re-badge/re-order/drag saves back automatically. **It needs only a `wrangler deploy`** (no key, no secret, no schema step — the table is created on first write):
+Divisions are fully admin-controlled from the page: the four seeded ones (Sports, Physiotherapy, Healthcare, More) can be renamed, reordered and removed, and new ones added — so Spotify shows can be split into any domains the owner wants.
+
+The frontend already uses it: on load it reads the shared list (falling back to the local/seed list if the route or server isn't reachable), an admin's add/remove/re-badge/re-order/drag/division change saves back automatically, and if the shared list is still empty the admin's own device seeds it once. **It needs only a `wrangler deploy`** (no key, no secret, no schema step — the table is created on first write):
 ```
 cd worker
 wrangler deploy
 ```
-Until deployed, the old worker returns 404 for this route and the site silently keeps the per-browser list — nothing breaks.
+If the route is ever unreachable the site silently keeps the per-browser list — nothing breaks.
 
 ## Notes
 

@@ -10,7 +10,7 @@ import * as Pod from './podcast.js';
 import { profile, bloomSVG } from './core.js';
 import { loadPosts } from './feed.js';
 import { postEpisode } from './publish.js';
-import { channelsSection } from './channels.js';
+import { channelsSection, railScroller } from './channels.js';
 
 const view = document.getElementById('view');
 
@@ -63,14 +63,14 @@ export async function podcasts() {
 
   view.replaceChildren(h('div', { class: 'cols' },
     h('div', { class: 'center wide' },
-      channelsSection(),
       h('section', { class: 'podhero' }, h('div', { class: 'cover xl' }, bloomSVG(), h('span', { class: 'cover-tag' }, 'Daily')),
         h('div', {}, h('div', { class: 'meta' }, 'PODCAST'), h('h1', {}, 'Daily Evidence'),
           h('p', { class: 'meta' }, `Today's open-access papers in ${d ? d[1] : 'medicine'}, read your way. Two hosts, the paper's own words, with the source of every line in the transcript.`),
           h('div', { class: 'row' },
             h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
             h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')))),
-      rows),
+      rows,
+      channelsSection()),
     h('aside', { class: 'rail' }, queueBox, customBox,
       h('div', { class: 'rcard' }, h('b', {}, 'Your podcast'), h('p', { class: 'meta' }, 'Record or upload your own episode — your audio is stored in your own Google Drive.'),
         h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')),
@@ -82,7 +82,7 @@ export async function podcasts() {
     papers = r.results.filter(a => reuse(a).derivatives);
     rows.replaceChildren(papers.length
       ? h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Episodes'), h('span', { class: 'meta' }, 'Your customised format — adjust it on the right')),
-          h('div', { class: 'hscroll' }, ...papers.slice(0, 14).map(episodeCard)))
+          railScroller(h('div', { class: 'hscroll' }, ...papers.slice(0, 14).map(episodeCard))))
       : h('div', { class: 'empty' }, 'No papers with an audio-friendly licence in the last 30 days for this domain.'));
 
     // Member & admin podcasts posted to Evidara (audio uploaded to the poster's Google Drive).
@@ -93,20 +93,20 @@ export async function podcasts() {
         if (pods.length) {
           const { openPost } = await import('./profiledash.js');
           rows.prepend(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Podcasts from the community'), h('span', { class: 'meta' }, 'Uploaded by Evidara members and admins')),
-            h('div', { class: 'hscroll' }, ...pods.map(p => { const cover = (p.media || []).find(m => /^image\//.test(m.mime)); return h('div', { class: 'ep' },
+            railScroller(h('div', { class: 'hscroll' }, ...pods.map(p => { const cover = (p.media || []).find(m => /^image\//.test(m.mime)); return h('div', { class: 'ep' },
               h('div', { class: 'cover md' }, cover ? h('img', { src: cover.src || `https://drive.google.com/thumbnail?id=${cover.id}&sz=w600`, alt: '', referrerpolicy: 'no-referrer' }) : bloomSVG(), h('span', { class: 'cover-tag' }, '🎧'),
                 h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Open', onclick: () => openPost(p.id) }, icon('play', 22))),
-              h('button', { class: 'ep-title linkbtn', type: 'button', onclick: () => openPost(p.id) }, p.caption?.slice(0, 60) || 'Podcast'), h('div', { class: 'meta' }, p.author?.name || 'Member')); }))));
+              h('button', { class: 'ep-title linkbtn', type: 'button', onclick: () => openPost(p.id) }, p.caption?.slice(0, 60) || 'Podcast'), h('div', { class: 'meta' }, p.author?.name || 'Member')); })))));
         }
       }
     } catch { /* community podcasts optional */ }
 
     const posts = await loadPosts();
     if (posts.length) rows.prepend(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Evidara community studies'), h('span', { class: 'meta' }, 'Published on Evidara, read in the authors\' own words')),
-      h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => { const c = getCustom(); return h('div', { class: 'ep' },
+      railScroller(h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => { const c = getCustom(); return h('div', { class: 'ep' },
         h('div', { class: 'cover md' }, p.images?.[0] ? h('img', { src: p.images[0].src, alt: '' }) : bloomSVG(), h('span', { class: 'cover-tag' }, p.articleId || 'Community'),
           h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play', onclick: () => Pod.enqueueEpisode(postEpisode(p, c.length === 'short' ? 'short' : 'long')) }, icon('play', 22))),
-        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title), h('div', { class: 'meta' }, p.type)); }))));
+        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title), h('div', { class: 'meta' }, p.type)); })))));
   } catch (e) {
     rows.replaceChildren(h('div', { class: 'empty' }, `Could not load episodes: ${e.message}. `, h('button', { class: 'btn small', type: 'button', onclick: () => podcasts() }, 'Retry')));
   }
