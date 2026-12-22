@@ -3331,9 +3331,28 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .brf-chase.sm { padding: 5px 13px; font-size: 12px; margin-top: 2px; }
 
 /* Owner edit dialog */
-.brf-editcard { max-width: 560px; width: 94vw; display: grid; gap: 12px; }
+.brf-editcard { max-width: 720px; width: 94vw; max-height: 92vh; display: grid; grid-template-rows: auto 1fr auto; gap: 12px; }
+.brf-edit-body { display: grid; gap: 12px; overflow: auto; padding: 2px 2px 4px; }
+.brf-edit-foot { display: flex; gap: 8px; justify-content: flex-end; }
 .brf-edit-f { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .brf-edit-f input, .brf-edit-f textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-weight: 400; resize: vertical; }
+/* references editor — owner curates real studies */
+.brf-edit-sec { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: color-mix(in srgb, var(--surface-2) 55%, transparent); display: grid; gap: 10px; }
+.brf-edit-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.brf-edit-h b { font-size: 14px; color: var(--text); }
+.brf-edit-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
+.brf-edit-note svg { flex: none; margin-top: 2px; opacity: .8; }
+.brf-edit-note b { color: var(--text); }
+.brf-studies { display: grid; gap: 10px; }
+.brf-study { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--surface); }
+.brf-study-main { display: grid; gap: 7px; min-width: 0; }
+.brf-study-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+.brf-sf { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; }
+.brf-sf-finding { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+.brf-sf-title { font-weight: 600; }
+.brf-study-x { flex: none; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--muted); cursor: pointer; font-size: 13px; }
+.brf-study-x:hover { color: var(--danger, #d4453b); border-color: color-mix(in srgb, var(--danger, #d4453b) 40%, var(--line)); }
+@media (max-width: 560px) { .brf-study-meta { grid-template-columns: 1fr; } }
 
 .brf-admin { position: absolute; top: 10px; right: 10px; }
 .brf-admin .btn { backdrop-filter: blur(6px); background: color-mix(in srgb, var(--surface) 80%, transparent); }

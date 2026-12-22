@@ -189,28 +189,72 @@ function ownerTools(b, kind) {
       },
     }, icon('close', 14), ' Delete'));
 }
-// Owner edit: title, summary and an editorial "angle" note. The quoted findings stay locked (no-fabrication rule).
+// Owner edit: title, summary, editorial "angle", the labelled take & idea, and the references —
+// the owner can add as many real studies as they like. Nothing is AI-generated here; each study is
+// one the owner supplies and quotes from its own abstract (human-curated, the allowed path). The take
+// and idea stay clearly-labelled opinion.
+function studyRow(p = {}) {
+  const f = (ph, key, val) => h('input', { type: 'text', class: 'brf-sf brf-sf-' + key, placeholder: ph, value: val || '' });
+  const findingI = h('textarea', { class: 'brf-sf-finding', rows: 2, maxlength: 900, placeholder: 'Quoted finding \u2014 copy a sentence from the study\u2019s own abstract (not your paraphrase)' }, p.finding || '');
+  const row = h('div', { class: 'brf-study' },
+    h('div', { class: 'brf-study-main' },
+      f('Study title', 'title', p.title),
+      findingI,
+      h('div', { class: 'brf-study-meta' },
+        f('Authors (e.g. Smith et al.)', 'authors', p.authors),
+        f('Journal', 'journal', p.journal),
+        f('Year', 'year', p.year)),
+      h('div', { class: 'brf-study-meta' },
+        f('DOI (optional)', 'doi', p.doi),
+        f('PMID (optional)', 'pmid', p.pmid),
+        f('Link (optional \u2014 auto from DOI/PMID)', 'url', p.url))),
+    h('button', { class: 'brf-study-x', type: 'button', title: 'Remove this study', 'aria-label': 'Remove study', onclick: () => row.remove() }, '\u2715'));
+  row._read = () => ({
+    title: row.querySelector('.brf-sf-title').value.trim(),
+    finding: findingI.value.trim(),
+    authors: row.querySelector('.brf-sf-authors').value.trim(),
+    journal: row.querySelector('.brf-sf-journal').value.trim(),
+    year: row.querySelector('.brf-sf-year').value.trim(),
+    doi: row.querySelector('.brf-sf-doi').value.trim(),
+    pmid: row.querySelector('.brf-sf-pmid').value.trim(),
+    url: row.querySelector('.brf-sf-url').value.trim(),
+    open: !!p.open,
+  });
+  return row;
+}
 function openBriefEdit(b) {
   const titleI = h('input', { type: 'text', value: b.title || '', maxlength: 300 });
   const dekI = h('textarea', { rows: 2, maxlength: 600 }, b.dek || '');
-  const angleI = h('textarea', { rows: 4, maxlength: 1200, placeholder: 'Your editorial angle on this brief (optional) \u2014 the voice and framing. The quoted studies, take and idea stay exactly as they are.' }, b.angle || '');
+  const angleI = h('textarea', { rows: 3, maxlength: 1200, placeholder: 'Your editorial angle on this brief (optional) \u2014 the voice and framing.' }, b.angle || '');
+  const takeI = h('textarea', { rows: 3, maxlength: 1500, placeholder: 'Evidara\u2019s take \u2014 labelled opinion, not a finding.' }, b.take || '');
+  const ideaI = h('textarea', { rows: 3, maxlength: 1500, placeholder: 'Evidara\u2019s idea \u2014 an open research question the evidence points to next.' }, b.idea || '');
+  const studyList = h('div', { class: 'brf-studies' }, ...(b.papers || []).map(studyRow));
+  const addBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => { const r = studyRow({}); studyList.append(r); r.querySelector('.brf-sf-title').focus(); } }, '+ Add a study');
+
   const pop = h('div', { class: 'savepop' });
   const close = () => pop.remove();
   const saveBtn = h('button', { class: 'btn small', type: 'button' }, 'Save changes');
   saveBtn.onclick = async () => {
+    const papers = [...studyList.querySelectorAll('.brf-study')].map(r => r._read()).filter(p => p.title || p.finding);
     saveBtn.disabled = true; saveBtn.textContent = 'Saving\u2026';
     try {
-      await api('/brief/' + encodeURIComponent(b.slug), { method: 'PUT', body: { title: titleI.value.trim(), dek: dekI.value.trim(), angle: angleI.value.trim() } });
+      await api('/brief/' + encodeURIComponent(b.slug), { method: 'PUT', body: { title: titleI.value.trim(), dek: dekI.value.trim(), angle: angleI.value.trim(), take: takeI.value.trim(), idea: ideaI.value.trim(), papers } });
       toast('Post updated'); resetBriefs(); window.dispatchEvent(new CustomEvent('evd:briefs-changed')); close();
     } catch (err) { toast(err.message || 'Could not save'); saveBtn.disabled = false; saveBtn.textContent = 'Save changes'; }
   };
   pop.append(h('div', { class: 'savepop-card glass brf-editcard' },
     h('div', { class: 'rhead' }, h('b', {}, 'Edit this post'), h('button', { class: 'iconbtn sm', type: 'button', onclick: close }, '\u2715')),
-    h('p', { class: 'meta' }, 'Framing only \u2014 the quoted study findings, the take and the idea are locked and never change.'),
-    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Title'), titleI),
-    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Summary'), dekI),
-    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Editor\u2019s angle (shown on the post)'), angleI),
-    h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' }, h('button', { class: 'btn small ghost', type: 'button', onclick: close }, 'Cancel'), saveBtn)));
+    h('div', { class: 'brf-edit-body' },
+      h('label', { class: 'brf-edit-f' }, h('span', {}, 'Title'), titleI),
+      h('label', { class: 'brf-edit-f' }, h('span', {}, 'Summary'), dekI),
+      h('label', { class: 'brf-edit-f' }, h('span', {}, 'Editor\u2019s angle (shown on the post)'), angleI),
+      h('div', { class: 'brf-edit-sec' },
+        h('div', { class: 'brf-edit-h' }, h('b', {}, 'References \u2014 the studies'), h('span', { class: 'meta' }, (b.papers || []).length + ' now \u00b7 add as many as you like')),
+        h('p', { class: 'brf-edit-note' }, icon('info', 13), ' Add only real studies, and ', h('b', {}, 'quote the finding from the study\u2019s own abstract'), ' \u2014 word for word, not a paraphrase. Nothing here is AI-generated; this is your curation.'),
+        studyList, addBtn),
+      h('label', { class: 'brf-edit-f' }, h('span', {}, 'Evidara\u2019s take (a thought \u2014 labelled opinion)'), takeI),
+      h('label', { class: 'brf-edit-f' }, h('span', {}, 'Evidara\u2019s idea (what if\u2026 \u2014 an open question)'), ideaI)),
+    h('div', { class: 'brf-edit-foot' }, h('button', { class: 'btn small ghost', type: 'button', onclick: close }, 'Cancel'), saveBtn)));
   pop.addEventListener('click', e => { if (e.target === pop) close(); });
   document.body.append(pop);
 }

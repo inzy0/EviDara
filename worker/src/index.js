@@ -995,19 +995,24 @@ async function route(req, env, url, u, ctx) {
   if (seg[0] === 'brief' && seg[1] && !seg[2]) {
     const slug = clip(seg[1], 160);
     if (M === 'DELETE') { needPerm(u, 'moderate'); await ensureBriefs(env); await env.DB.prepare('UPDATE briefs SET deleted = 1 WHERE slug = ?1').bind(slug).run(); return { ok: true }; }
-    // Owner edits a brief's editorial layer only — title, summary (dek) and an "angle" note. The quoted
-    // findings (papers), take and idea are never touched here, so the no-invented-facts rule holds.
+    // Owner edits a brief: title, summary (dek), the editorial "angle", the clearly-labelled take & idea,
+    // and the references (real studies the owner curates — see sanitizeBriefPapers). Nothing is AI-generated
+    // here; the owner supplies each study and quotes its finding, so the no-invented-facts rule still holds.
     if (M === 'PATCH' || M === 'PUT') {
       needPerm(u, 'moderate'); await ensureBriefs(env);
       const existing = await getBrief(env, slug);
       if (!existing) fail(404, 'Brief not found');
-      const b = await body(8000);
+      const b = await body(200000);
       const title = b.title != null ? clip(String(b.title), 300).trim() : existing.title;
       const dek = b.dek != null ? clip(String(b.dek), 600).trim() : existing.dek;
       const angle = b.angle != null ? clip(String(b.angle), 1200).trim() : (existing.angle || '');
-      if (screenText(title) || screenText(dek) || screenText(angle)) fail(400, 'Remove patient-identifying details');
-      await env.DB.prepare('UPDATE briefs SET title = ?1, dek = ?2, angle = ?3 WHERE slug = ?4').bind(title || existing.title, dek, angle, slug).run();
-      return { ok: true, slug, title: title || existing.title, dek, angle };
+      const take = b.take != null ? clip(String(b.take), 1500).trim() : (existing.take || '');
+      const idea = b.idea != null ? clip(String(b.idea), 1500).trim() : (existing.idea || '');
+      if (screenText(title) || screenText(dek) || screenText(angle) || screenText(take) || screenText(idea)) fail(400, 'Remove patient-identifying details');
+      const papers = b.papers != null ? (sanitizeBriefPapers(b.papers) || existing.papers) : existing.papers;
+      await env.DB.prepare('UPDATE briefs SET title = ?1, dek = ?2, angle = ?3, take = ?4, idea = ?5, papers = ?6 WHERE slug = ?7')
+        .bind(title || existing.title, dek, angle, take, idea, JSON.stringify(papers), slug).run();
+      return { ok: true, slug, title: title || existing.title, dek, angle, take, idea, papers };
     }
     if (M === 'GET') {
       await ensureBriefs(env);
@@ -2829,6 +2834,35 @@ function briefPaper(rec) {
     pmid: String(pmid), pmcid: String(pmcid), doi: String(doi), url,
     open: !!(rec.isOpenAccess === 'Y' || pmcid), finding,
   };
+}
+
+// Sanitise an owner-edited references list. The owner curates REAL studies: each row is cleaned,
+// length-capped and screened for patient identifiers, and a source URL is derived from the DOI/PMID/
+// PMCID when one isn't given. Nothing is generated here — the owner supplies the study and quotes the
+// finding from its own abstract (kept as data, clearly an editorial reference, never an AI invention).
+function sanitizeBriefPapers(arr) {
+  if (!Array.isArray(arr)) return null;
+  const out = [];
+  for (const raw of arr.slice(0, 60)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const title = clip(String(raw.title || '').replace(/\s+/g, ' ').trim(), 300);
+    const finding = clip(String(raw.finding || '').replace(/\s+/g, ' ').trim(), 900);
+    if (!title && !finding) continue; // skip empty rows
+    const doi = clip(String(raw.doi || '').replace(/^https?:\/\/doi\.org\//i, '').trim(), 160);
+    const pmid = clip(String(raw.pmid || '').replace(/\D/g, ''), 20);
+    const pmcid = clip(String(raw.pmcid || '').trim(), 20);
+    let url = clip(String(raw.url || '').trim(), 400);
+    if (url && !/^https?:\/\//i.test(url)) url = '';
+    if (!url) url = doi ? 'https://doi.org/' + doi : pmcid ? 'https://europepmc.org/article/PMC/' + pmcid : pmid ? 'https://europepmc.org/article/MED/' + pmid : '';
+    const p = {
+      title, authors: clip(String(raw.authors || '').trim(), 160),
+      journal: clip(String(raw.journal || '').trim(), 160), year: clip(String(raw.year || '').trim(), 8),
+      pmid, pmcid, doi, url, open: !!raw.open, finding,
+    };
+    if (screenText(p.title) || screenText(p.finding) || screenText(p.authors) || screenText(p.journal)) fail(400, 'Remove patient-identifying details from the references');
+    out.push(p);
+  }
+  return out;
 }
 
 async function briefPickPapers(topic, dayInBlock) {
