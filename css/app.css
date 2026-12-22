@@ -310,6 +310,20 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ev-ep { display: flex; align-items: center; gap: 6px; text-align: left; background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; color: inherit; cursor: pointer; font-size: 12.5px; }
 .ev-ep:hover { border-color: var(--accent); }
 .ev-ep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Transitions: card entrance (initial paint only), hover lift, drag-to-swipe cursor, remove fade-out. */
+.ch-card { transition: transform .2s cubic-bezier(.2,.7,.2,1), box-shadow .2s, opacity .18s; }
+.ch-cats.ch-animate .ch-card { animation: ch-in .34s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.ch-cats.ch-animate .ch-cat { animation: ch-fade .4s ease both; }
+.ch-card:hover { transform: translateY(-3px); box-shadow: 0 10px 26px rgba(0,0,0,.18); }
+.ch-card.ch-dragging:hover { transform: none; }
+.ch-rail { scroll-behavior: smooth; cursor: grab; }
+.ch-rail.ch-grabbing { cursor: grabbing; scroll-behavior: auto; }
+.ch-rail.ch-grabbing * { pointer-events: none; }
+.ch-card.ch-removing { animation: ch-out .18s ease forwards; pointer-events: none; }
+@keyframes ch-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes ch-fade { from { opacity: 0; } }
+@keyframes ch-out { to { opacity: 0; transform: scale(.94) translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .ch-cats.ch-animate .ch-card, .ch-cats.ch-animate .ch-cat, .ch-card.ch-removing { animation: none; } .ch-card:hover { transform: none; } .ch-rail { scroll-behavior: auto; } }
 /* Spotify/Evidara tiles: fixed-width in a horizontal rail — fit, aligned, scroll sideways (no full-width stacking). */
 .ch-sp-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 328px; gap: 16px; overflow-x: auto; padding: 4px 2px 12px; scroll-snap-type: x mandatory; scrollbar-width: thin; overscroll-behavior-x: contain; }
 .ch-sp-rail .ch-card { width: 100%; margin: 0; scroll-snap-align: start; padding: 12px 12px 10px; }

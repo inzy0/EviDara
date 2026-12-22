@@ -47,7 +47,13 @@ const SEED = [
 // Back-compat: fill domain/badges on any channel stored before these existed.
 const norm = c => ({ ...c, cat: CAT_IDS.includes(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? c.badges.filter(b => BADGES.some(x => x.id === b)) : [] });
 const getChannels = () => { const c = store.get(KEY, null); return (Array.isArray(c) ? c : SEED).map(norm); };
-const setChannels = l => store.set(KEY, l);
+// Shared curation: the admin's list lives on the worker (GET /media/channels is public; PUT is admin-only), so every
+// visitor sees the same curated domains/order/badges. localStorage mirrors it for offline + instant paint, and is the
+// fallback when the server (or this route) isn't reachable yet — nothing breaks before the worker is redeployed.
+let canPush = false;
+const setChannels = l => { store.set(KEY, l); if (canPush && online()) pushRemote(l); };
+async function pushRemote(l) { try { await api('/media/channels', { method: 'PUT', body: { channels: l } }); } catch (e) { /* kept locally; server optional/not deployed yet */ } }
+async function loadRemote() { if (!online()) return false; try { const r = await api('/media/channels'); if (r && Array.isArray(r.channels)) { store.set(KEY, r.channels); return true; } } catch (e) { /* fall back to local/SEED */ } return false; }
 const keyOf = c => c.type + ':' + c.id;
 const gkey = c => (c.type === 'youtube' ? 'yt' : 'tile');   // render group within a domain (tiles vs. the YouTube list)
 
@@ -106,16 +112,17 @@ function adminPanel(c, canManage, redraw) {
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { moveWithinGroup(c, -1); redraw(); } }, '↑ Up'),
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { moveWithinGroup(c, 1); redraw(); } }, '↓ Down'),
       h('span', { class: 'ch-grow' }),
-      h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { removeChannel(c); redraw(); } }, 'Remove')));
+      h('button', { class: 'linkbtn danger', type: 'button', onclick: e => { const card = e.target.closest('.ch-card'); if (card) card.classList.add('ch-removing'); setTimeout(() => { removeChannel(c); redraw(); }, 180); } }, 'Remove')));
 }
 
 // A domain section: Spotify/Evidara tiles in a horizontal rail, then the YouTube list. The whole section is a drop
 // zone so a dragged channel can be moved into this domain.
 function categorySection(cat, items, canManage, redraw) {
   const tiles = items.filter(c => c.type !== 'youtube'), yts = items.filter(c => c.type === 'youtube');
+  const mk = (c, i) => { const el = channelCard(c, canManage, redraw); el.style.setProperty('--i', i % 8); return el; };   // stagger the entrance
   const parts = [];
-  if (tiles.length) parts.push(h('div', { class: 'ch-rail ch-sp-rail' }, ...tiles.map(c => channelCard(c, canManage, redraw))));
-  if (yts.length) parts.push(h('div', { class: 'ch-list' }, ...yts.map(c => channelCard(c, canManage, redraw))));
+  if (tiles.length) parts.push(h('div', { class: 'ch-rail ch-sp-rail' }, ...tiles.map(mk)));
+  if (yts.length) parts.push(h('div', { class: 'ch-list' }, ...yts.map(mk)));
   const zone = h('div', { class: 'ch-cat', dataset: { cat: cat.id } },
     h('div', { class: 'ch-cathead' }, h('h3', {}, cat.name), h('span', { class: 'meta' }, `${items.length} channel${items.length === 1 ? '' : 's'}`)),
     ...(parts.length ? parts : [h('div', { class: 'ch-empty meta' }, canManage ? 'Empty — add a channel to this domain, or drag one here.' : '')]));
@@ -125,13 +132,15 @@ function categorySection(cat, items, canManage, redraw) {
 
 export function channelsSection() {
   const canManage = !online() || !!(user() && (user().owner || user().admin));
+  canPush = canManage;
   const wrap = h('div', {});
-  const cats = h('div', { class: 'ch-cats' });
+  const cats = h('div', { class: 'ch-cats ch-animate' });
   const draw = () => {
     const chans = getChannels();
     const shown = canManage ? CATEGORIES : CATEGORIES.filter(cat => chans.some(c => c.cat === cat.id));
     const kids = shown.map(cat => categorySection(cat, chans.filter(c => c.cat === cat.id), canManage, draw));
     cats.replaceChildren(...(kids.length ? kids : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')]));
+    cats.querySelectorAll('.ch-rail').forEach(enableSwipe);   // drag-to-swipe the tile rails (mouse; touch scrolls natively)
   };
   const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show or YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:200px' });
   const catSel = h('select', { class: 'ch-addcat', 'aria-label': 'Domain for the new channel', title: 'Domain for the new channel' }, ...CATEGORIES.map(x => h('option', { value: x.id }, x.name)));
@@ -162,7 +171,36 @@ export function channelsSection() {
       : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
     cats));
   draw();
+  // Pull the shared curated list (admin's server-saved domains/order/badges) and repaint; then stop the entrance
+  // animation so later edits don't re-animate the whole grid.
+  loadRemote().then(changed => { if (changed) draw(); });
+  setTimeout(() => cats.classList.remove('ch-animate'), 1400);
   return wrap;
+}
+
+// Mouse drag-to-swipe for the horizontal tile rails (touch devices scroll natively). Ignores drags that start on an
+// iframe, link, button, input, select or the drag handle, so those keep working; adds light momentum on release.
+function enableSwipe(rail) {
+  if (rail.__swipe) return; rail.__swipe = true;
+  let down = false, sx = 0, sl = 0, moved = false, vx = 0, lx = 0, lt = 0, raf = 0;
+  rail.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('iframe, a, button, input, select, textarea, .ch-drag')) return;
+    down = true; moved = false; sx = e.clientX; sl = rail.scrollLeft; lx = e.clientX; lt = performance.now(); vx = 0; cancelAnimationFrame(raf);
+  });
+  rail.addEventListener('pointermove', e => {
+    if (!down) return; const dx = e.clientX - sx;
+    if (Math.abs(dx) > 4) { moved = true; rail.classList.add('ch-grabbing'); }
+    rail.scrollLeft = sl - dx;
+    const t = performance.now(); if (t > lt) { vx = (e.clientX - lx) / (t - lt); lx = e.clientX; lt = t; }
+  });
+  const end = () => {
+    if (!down) return; down = false; rail.classList.remove('ch-grabbing');
+    let v = vx * 16; const step = () => { if (Math.abs(v) < 0.5) return; rail.scrollLeft -= v; v *= 0.92; raf = requestAnimationFrame(step); };
+    if (Math.abs(v) > 1) step();
+  };
+  rail.addEventListener('pointerup', end); rail.addEventListener('pointercancel', end); rail.addEventListener('pointerleave', end);
+  rail.addEventListener('click', e => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 
 function channelCard(c, canManage, redraw) {

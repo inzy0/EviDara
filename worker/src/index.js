@@ -668,6 +668,35 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'YouTube did not answer in time' : (e?.message || e)).slice(0, 120) }; }
   }
 
+  // Shared curated channel list for the Podcasts page. GET is public (every visitor sees the admin's curation —
+  // domains, order and badges); PUT/POST is admin-only. Stored as one JSON row in app_settings. Validated to the
+  // same keyless embed model as the rest of /media: Spotify ids, YouTube UC… ids, the Evidara tile — nothing else.
+  if (seg[0] === 'media' && seg[1] === 'channels' && !seg[2]) {
+    const ensure = () => env.DB.prepare('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, data TEXT, updated_at TEXT)').run();
+    if (M === 'GET') {
+      try { await ensure(); const r = await env.DB.prepare("SELECT data, updated_at FROM app_settings WHERE k = 'channels'").first(); return { channels: r ? JSON.parse(r.data) : null, updatedAt: r?.updated_at || null }; }
+      catch (e) { return { channels: null, error: String(e?.message || e).slice(0, 120) }; }
+    }
+    if (M === 'PUT' || M === 'POST') {
+      need(u, 'admin');
+      const b = await body(5e5);
+      const CATS = ['sports', 'physio', 'healthcare', 'general'], BDG = ['recommended', 'essentials', 'unique', 'new'];
+      const clean = (Array.isArray(b.channels) ? b.channels : []).slice(0, 300).map(c => {
+        const type = ['spotify', 'youtube', 'evidara'].includes(c?.type) ? c.type : null; if (!type) return null;
+        let id = String(c.id || '').trim();
+        if (type === 'spotify') { if (!/^[A-Za-z0-9]{1,40}$/.test(id)) return null; }
+        else if (type === 'youtube') { if (!/^UC[\w-]{20,24}$/.test(id)) return null; }
+        else { id = (id || 'daily').slice(0, 40); }
+        const o = { type, id, title: clip(c.title, 160) || '', cat: CATS.includes(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? [...new Set(c.badges.filter(x => BDG.includes(x)))].slice(0, 4) : [] };
+        if (type === 'spotify') o.kind = ['show', 'episode', 'playlist'].includes(c.kind) ? c.kind : 'show';
+        return o;
+      }).filter(Boolean);
+      await ensure();
+      await env.DB.prepare("INSERT INTO app_settings (k, data, updated_at) VALUES ('channels', ?1, ?2) ON CONFLICT(k) DO UPDATE SET data = ?1, updated_at = ?2").bind(JSON.stringify(clean), now()).run();
+      return { ok: true, count: clean.length, updatedAt: now() };
+    }
+  }
+
   // YouTube channel RSS — KEYLESS. The public feed (youtube.com/feeds/videos.xml?channel_id=UC…) lists a
   // channel's latest ~15 uploads with video ids, titles and thumbnails — no API key, no quota. We return the
   // same embed-and-link partials as /media/youtube (official youtube-nocookie player, nothing downloaded or
