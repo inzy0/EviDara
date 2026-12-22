@@ -269,12 +269,48 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-add { gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; align-items: center; }
 .ch-add input { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: inherit; }
 .ch-list { display: grid; gap: 16px; }
-/* Divided by platform: a Spotify group and a YouTube group, each under its own badge. */
-.ch-groups { display: grid; gap: 24px; margin-top: 4px; }
-.ch-group { display: grid; gap: 10px; min-width: 0; }
-.ch-grouphead { display: flex; align-items: center; gap: 10px; }
-.ch-grouphead .ch-badge { font-size: 12px; }
-/* Spotify shows: fixed-width tiles in a horizontal rail — fit, aligned, scroll sideways (no full-width stacking). */
+.ch-add select.ch-addcat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; color: inherit; }
+.ch-add .btn.ghost { background: transparent; }
+/* Divided by domain: Sports, Physiotherapy, Healthcare, More — each a section with its own tiles + YouTube list. */
+.ch-cats { display: grid; gap: 26px; margin-top: 4px; }
+.ch-cat { display: grid; gap: 10px; min-width: 0; border-radius: 16px; padding: 2px; transition: background .15s, box-shadow .15s; }
+.ch-cat.ch-zoneover { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.ch-cathead { display: flex; align-items: baseline; gap: 10px; padding: 0 2px; }
+.ch-cathead h3 { font-family: var(--font-display); font-size: 17px; margin: 0; }
+.ch-empty { padding: 14px; border: 1px dashed var(--line); border-radius: 14px; }
+/* Admin-set badges on a channel */
+.ch-badges { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.ch-tag { font-size: 10.5px; font-weight: 700; letter-spacing: .02em; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.ch-tag-recommended { background: color-mix(in srgb, #f5a623 26%, transparent); color: #e08f12; }
+.ch-tag-essentials { background: color-mix(in srgb, #12b886 24%, transparent); color: #0f9e78; }
+.ch-tag-unique { background: color-mix(in srgb, #8a5cf6 26%, transparent); color: #7a49ec; }
+.ch-tag-new { background: color-mix(in srgb, #ff4d79 24%, transparent); color: #ff2e63; }
+/* Drag handle + manage controls (admin only) */
+.ch-drag { cursor: grab; user-select: none; font-size: 15px; line-height: 1; color: var(--muted); padding: 2px 4px; border-radius: 6px; }
+.ch-drag:hover { color: inherit; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ch-drag:active { cursor: grabbing; }
+.ch-gear { font-size: 15px; padding: 0 4px; }
+.ch-card.ch-dragging { opacity: .5; }
+.ch-card.ch-dragover { box-shadow: 0 0 0 2px var(--accent); }
+.ch-admin { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); gap: 10px; grid-template-columns: 1fr; }
+.ch-card.ch-managing .ch-admin { display: grid; }
+.ch-admin-f { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ch-admin-f > span:first-child { font-size: 12px; color: var(--muted); min-width: 56px; }
+.ch-admin select { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: inherit; }
+.ch-badgepick { display: flex; gap: 10px; flex-wrap: wrap; }
+.ch-badgepick-i { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.ch-admin-row { display: flex; align-items: center; gap: 12px; }
+/* Evidara tile */
+.ch-evidara .ev-tile { display: flex; gap: 12px; align-items: flex-start; }
+.ch-evidara .ev-cover { flex: 0 0 96px; width: 96px; height: 96px; }
+.ch-evidara .ev-meta { display: grid; gap: 6px; min-width: 0; }
+.ch-badge.ev { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.ev-eps { display: grid; gap: 4px; margin-top: 10px; }
+.ev-epshead { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.ev-ep { display: flex; align-items: center; gap: 6px; text-align: left; background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; color: inherit; cursor: pointer; font-size: 12.5px; }
+.ev-ep:hover { border-color: var(--accent); }
+.ev-ep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Spotify/Evidara tiles: fixed-width in a horizontal rail — fit, aligned, scroll sideways (no full-width stacking). */
 .ch-sp-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 328px; gap: 16px; overflow-x: auto; padding: 4px 2px 12px; scroll-snap-type: x mandatory; scrollbar-width: thin; overscroll-behavior-x: contain; }
 .ch-sp-rail .ch-card { width: 100%; margin: 0; scroll-snap-align: start; padding: 12px 12px 10px; }
 .ch-sp-rail .spotify-embed { max-width: 100%; }
