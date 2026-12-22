@@ -13,6 +13,7 @@ import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { bloomSVG } from './core.js';
 import { playSpotify, oembed } from './spotify_player.js';
+import { openEpisodes } from './podcast_episodes.js';
 
 const KEY = 'podChannels';
 const CKEY = 'podCats';
@@ -117,6 +118,7 @@ function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/
 function removeChannel(c) { setChannels(getChannels().filter(x => keyOf(x) !== keyOf(c))); }
 function setCat(c, cat) { const l = getChannels(); const i = l.findIndex(x => keyOf(x) === keyOf(c)); if (i >= 0) { l[i].cat = cat; setChannels(l); } }
 function toggleBadge(c, bid) { const l = getChannels(); const i = l.findIndex(x => keyOf(x) === keyOf(c)); if (i < 0) return; const b = l[i].badges; const j = b.indexOf(bid); if (j >= 0) b.splice(j, 1); else b.push(bid); setChannels(l); }
+function setFeed(c, url) { const l = getChannels(); const i = l.findIndex(x => keyOf(x) === keyOf(c)); if (i < 0) return; if (url) l[i].feed = url; else delete l[i].feed; c.feed = url || undefined; setChannels(l); }
 function moveWithinGroup(c, dir) {   // up/down among same-division, same-render-group peers
   const l = getChannels(); const peers = l.filter(x => x.cat === c.cat && gkey(x) === gkey(c));
   const pi = peers.findIndex(x => keyOf(x) === keyOf(c)); const swap = peers[pi + dir]; if (!swap) return;
@@ -183,6 +185,14 @@ function adminPanel(c, canManage, redraw) {
     h('div', { class: 'ch-admin-f' }, h('span', {}, 'Badges'),
       h('div', { class: 'ch-badgepick' }, ...BADGES.map(b => h('label', { class: 'ch-badgepick-i' },
         h('input', { type: 'checkbox', checked: (c.badges || []).includes(b.id) ? true : false, onchange: () => { toggleBadge(c, b.id); redraw(); } }), b.name)))),
+    // For a Spotify SHOW: optionally pin its podcast RSS feed so the in-site episode list uses the exact feed
+    // (overrides the auto name-match). Paste the feed URL, or clear it to go back to auto-matching.
+    (c.type === 'spotify' && (c.kind || 'show') === 'show')
+      ? h('label', { class: 'ch-admin-f' }, h('span', {}, 'Episode feed'),
+          h('input', { type: 'url', class: 'ch-feed', placeholder: 'Auto-matched — paste an RSS URL to pin', value: c.feed || '',
+            title: 'Public podcast RSS feed for the in-site episode list (optional)',
+            onchange: e => { const v = e.target.value.trim(); if (v && !/^https:\/\//i.test(v)) { toast('Feed URL must start with https://'); return; } setFeed(c, v); persist(); } }))
+      : null,
     h('div', { class: 'ch-admin-row' },
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { moveWithinGroup(c, -1); redraw(); } }, '↑ Up'),
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { moveWithinGroup(c, 1); redraw(); } }, '↓ Down'),
@@ -373,8 +383,17 @@ function spotifyCard(c, canManage, redraw) {
     onclick: () => playSpotify({ kind, id: c.id, title: c.title || '' }) },
     art, h('span', { class: 'sp-poster-meta' }, titleEl, h('span', { class: 'meta sp-poster-sub' }, 'Play here · stays in Evidara')));
   lazyArt(card, bg, kind, c.id, c.title, titleEl);
+  // Shows: browse ALL episodes in-site (Spotify's embed only shows the latest). We match the show to its public RSS
+  // feed and play each episode's own audio here — full length, no login, no ads from us. Episodes/playlists/tracks
+  // don't have a show feed, so the button is shown only for shows.
+  const epBtn = kind === 'show'
+    ? h('button', { class: 'ch-epbtn', type: 'button', title: 'Browse and play all episodes in Evidara',
+        onclick: () => openEpisodes({ term: (titleEl.textContent || c.title || '').trim(), sp: { kind, id: c.id }, feed: c.feed || '', onPinFeed: canManage ? (url => { setFeed(c, url); persist(); }) : null }) },
+        icon('headphones', 14), ' Episodes')
+    : null;
   card.append(
     h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
+      epBtn,
       h('a', { class: 'meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')),
     poster,
     adminPanel(c, canManage, redraw));

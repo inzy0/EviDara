@@ -22,12 +22,15 @@ function ensure() {
     h('div', { class: 'sp-mini-head' }, h('span', { class: 'sp-mini-dot' }), titleEl, h('span', { class: 'sp-mini-grow' }), openEl, min, close),
     frame);
   document.body.appendChild(el);
+  // Only one in-site player visible at a time: if the podcast audio player (or anything else) starts, close this.
+  window.addEventListener('evd:media-play', e => { if (e.detail !== 'spotify') hide(); });
 }
 
 // Play a Spotify show / episode / playlist / track inside the docked mini-player.
 export function playSpotify({ kind, id, title }) {
   if (!id) return;
   ensure();
+  window.dispatchEvent(new CustomEvent('evd:media-play', { detail: 'spotify' }));
   el.classList.add('on'); el.classList.remove('sp-collapsed');
   frame.src = embedUrl(kind, id);
   openEl.href = pageUrl(kind, id);

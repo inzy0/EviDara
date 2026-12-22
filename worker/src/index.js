@@ -704,7 +704,12 @@ async function route(req, env, url, u, ctx) {
         else if (type === 'youtube') { if (!/^UC[\w-]{20,24}$/.test(id)) return null; }
         else { id = (id || 'daily').slice(0, 40); }
         const o = { type, id, title: clip(c.title, 160) || '', cat: catIds.has(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? [...new Set(c.badges.filter(x => BDG.includes(x)))].slice(0, 4) : [] };
-        if (type === 'spotify') o.kind = ['show', 'episode', 'playlist'].includes(c.kind) ? c.kind : 'show';
+        if (type === 'spotify') {
+          o.kind = ['show', 'episode', 'playlist'].includes(c.kind) ? c.kind : 'show';
+          // Optional admin-pinned podcast RSS feed, so the in-site episode list uses the exact feed (corrects a wrong auto-match).
+          const f = String(c.feed || '').trim();
+          if (/^https:\/\/\S{5,590}$/.test(f)) o.feed = f.slice(0, 600);
+        }
         return o;
       }).filter(Boolean);
       await ensure();
@@ -822,6 +827,87 @@ async function route(req, env, url, u, ctx) {
       ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' } })));
       return out;
     } catch (e) { return { items: [], error: String(e && e.name === 'TimeoutError' ? 'Podcast Index did not answer in time' : (e?.message || e)).slice(0, 120) }; }
+  }
+
+  // In-site podcast episode list. KEYLESS: resolve a show to its public RSS feed via the free iTunes Search API
+  // (no key), then fetch + parse the feed server-side and return a clean episode list (title, date, duration, and
+  // the episode's own audio enclosure URL). The browser plays that enclosure directly in Evidara's audio mini-player
+  // — full-length episodes, no login, no ads injected by us. ?feed=<rss url> pins an exact feed (admin correction);
+  // otherwise ?q=<show name> is matched to the closest podcast. Rate-limited per network, edge-cached an hour.
+  if (seg[0] === 'media' && seg[1] === 'podrss' && !seg[2] && M === 'GET') {
+    const q = clip(url.searchParams.get('q') || '', 160).trim();
+    let feed = clip(url.searchParams.get('feed') || '', 600).trim();
+    if (feed && !/^https:\/\//i.test(feed)) feed = '';
+    const max = Math.max(1, Math.min(80, Number(url.searchParams.get('max')) || 40));
+    if (!feed && !q) return { error: 'A show name (q) or feed URL is required', episodes: [] };
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/podrss?v=1&' + new URLSearchParams({ q, feed, max: String(max) }));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800', 'X-Evidara-Cache': 'hit' } });
+    const ua = { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/rss+xml,application/xml,text/xml' };
+    const un = s => String(s || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+    const attr = (tag, name) => {
+      const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*"([^"]*)"', 'i')) || tag.match(new RegExp('\\b' + name + "\\s*=\\s*'([^']*)'", 'i'));
+      return m ? un(m[1]) : '';
+    };
+    const durSecs = s => {
+      s = String(s || '').trim(); if (!s) return 0;
+      if (/^\d+$/.test(s)) return +s;
+      const parts = s.split(':').map(n => parseInt(n, 10) || 0);
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      return 0;
+    };
+    try {
+      let show = { title: q, image: '', feedUrl: feed, itunesId: 0, creator: '' };
+      // Resolve the feed URL via iTunes Search (keyless) when not pinned.
+      if (!feed) {
+        // NOTE: Apple rate-limits (429) the shared Cloudflare egress IP, so this server-side resolve is a fallback
+        // only — the browser normally resolves the feed itself (iTunes sends CORS *) from its own un-throttled IP
+        // and passes ?feed= here. Kept so a direct ?q= call still works when Apple isn't throttling.
+        const sr = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '1', country: 'US', term: q }), { headers: ua, signal: AbortSignal.timeout(15000) });
+        const stxt = await sr.text();
+        const sj = (() => { try { return JSON.parse(stxt); } catch { return {}; } })();
+        const hit0 = (sj.results || [])[0];
+        if (!hit0 || !hit0.feedUrl) return { error: sr.status === 429 ? 'Apple is rate-limiting feed lookups right now — try again shortly' : ('No matching podcast feed found for “' + q + '”'), episodes: [], rateLimited: sr.status === 429 };
+        feed = hit0.feedUrl;
+        show = { title: hit0.collectionName || q, image: hit0.artworkUrl600 || hit0.artworkUrl100 || '', feedUrl: feed, itunesId: hit0.collectionId || 0, creator: hit0.artistName || '' };
+      }
+      const r = await fetch(feed, { headers: ua, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return { error: 'Feed returned ' + r.status, episodes: [], show };
+      const xml = await r.text();
+      // Channel-level fallbacks (used when iTunes didn't supply them, i.e. a pinned feed).
+      const chan = (xml.match(/<channel\b[^>]*>([\s\S]*?)(?:<item\b|<\/channel>)/i) || [, ''])[1];
+      if (!show.title) show.title = un((chan.match(/<title>([\s\S]*?)<\/title>/i) || [, ''])[1]).trim();
+      if (!show.image) show.image = attr((chan.match(/<itunes:image\b[^>]*>/i) || [''])[0], 'href') || un((chan.match(/<image>[\s\S]*?<url>([^<]+)<\/url>/i) || [, ''])[1]).trim();
+      if (!show.creator) show.creator = un((chan.match(/<itunes:author>([\s\S]*?)<\/itunes:author>/i) || [, ''])[1]).trim();
+      const episodes = [];
+      for (const m of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+        const e = m[1];
+        const encTag = (e.match(/<enclosure\b[^>]*>/i) || [''])[0];
+        const audio = attr(encTag, 'url');
+        if (!audio || !/^https?:\/\//i.test(audio)) continue; // episodes with no playable audio are skipped
+        const type = attr(encTag, 'type') || 'audio/mpeg';
+        if (!/audio|mpeg|mp3|m4a|aac|ogg|opus|wav/i.test(type) && !/\.(mp3|m4a|aac|ogg|opus|wav)(\?|$)/i.test(audio)) continue;
+        const title = un((e.match(/<title>([\s\S]*?)<\/title>/i) || [, ''])[1]).trim();
+        const pub = un((e.match(/<pubDate>([^<]+)<\/pubDate>/i) || [, ''])[1]).trim();
+        const dur = durSecs(un((e.match(/<itunes:duration>([^<]+)<\/itunes:duration>/i) || [, ''])[1]));
+        const img = attr((e.match(/<itunes:image\b[^>]*>/i) || [''])[0], 'href');
+        const link = un((e.match(/<link>([^<]+)<\/link>/i) || [, ''])[1]).trim();
+        let desc = un((e.match(/<(?:itunes:summary|description)>([\s\S]*?)<\/(?:itunes:summary|description)>/i) || [, ''])[1]);
+        desc = desc.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        episodes.push({ title: title || 'Untitled episode', date: pub, duration: dur, audio: audio.replace(/^http:/, 'https:'), type, image: img, link, desc: clip(desc, 600) });
+        if (episodes.length >= max) break;
+      }
+      const out = { show, episodes, count: episodes.length, provenance: 'iTunes Search (keyless) + podcast RSS' };
+      ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } })));
+      return out;
+    } catch (e) { return { error: String(e && e.name === 'TimeoutError' ? 'The podcast feed did not answer in time' : (e?.message || e)).slice(0, 140), episodes: [] }; }
   }
 
   // auth

@@ -408,6 +408,51 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .sp-mini.sp-collapsed .sp-embed-target, .sp-mini.sp-collapsed iframe { display: none; }
 .sp-mini.sp-collapsed .sp-mini-min { transform: rotate(180deg); }
 @media (max-width: 560px) { .sp-mini { right: 8px; left: 8px; width: auto; max-width: none; bottom: calc(70px + var(--player-h)); } }
+
+/* In-site podcast episodes: "Episodes" button, the episode-list overlay, and the docked HTML5 audio player. */
+.ch-epbtn { display: inline-flex; align-items: center; gap: 5px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ch-epbtn:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.ch-epbtn svg { width: 14px; height: 14px; }
+.ch-feed { width: 100%; font-size: 12px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); }
+
+.pod-eps-overlay { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); display: grid; place-items: center; padding: 20px; animation: podfade .18s ease; }
+@keyframes podfade { from { opacity: 0; } }
+.pod-eps-card { width: min(560px, 100%); max-height: min(78vh, 720px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 70px rgba(0,0,0,.5); overflow: hidden; }
+.pod-eps-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.pod-eps-art, .pod-audio-art { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 10px; background: linear-gradient(160deg, var(--accent-3, var(--accent)), var(--deep, var(--accent))); background-size: cover; background-position: center; }
+.pod-eps-htext { min-width: 0; }
+.pod-eps-title { font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-eps-sub { font-size: 12px; color: var(--muted); }
+.pod-eps-x { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 6px 8px; border-radius: 8px; }
+.pod-eps-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.pod-eps-toolbar:not(:empty) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.pod-eps-picklab { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.pod-eps-pick { max-width: 320px; font-size: 12px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.pod-eps-pin { font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+.pod-eps-pin:hover { border-color: var(--accent); color: var(--accent); }
+.pod-eps-list { overflow: auto; padding: 6px; display: grid; gap: 2px; scrollbar-width: thin; }
+.pod-ep { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 12px; padding: 10px 12px; cursor: pointer; color: var(--text); }
+.pod-ep:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.pod-ep-play { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; }
+.pod-ep-play svg { width: 15px; height: 15px; }
+.pod-ep-body { min-width: 0; display: grid; gap: 2px; }
+.pod-ep-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-ep-meta { font-size: 12px; color: var(--muted); }
+
+.pod-audio { position: fixed; right: 16px; bottom: calc(16px + var(--player-h)); z-index: 73; width: 380px; max-width: calc(100vw - 32px); background: color-mix(in srgb, var(--bg) 92%, #000); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0,0,0,.4); backdrop-filter: blur(16px); overflow: hidden; transform: translateY(14px); opacity: 0; pointer-events: none; transition: transform .2s cubic-bezier(.2,.7,.2,1), opacity .2s; }
+.pod-audio.on { transform: none; opacity: 1; pointer-events: auto; }
+.pod-audio-head { display: flex; align-items: center; gap: 10px; padding: 9px 11px; }
+.pod-audio-head .pod-audio-art { width: 34px; height: 34px; border-radius: 8px; }
+.pod-audio-meta { min-width: 0; }
+.pod-audio-title { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-audio-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-audio-grow { flex: 1; }
+.pod-audio-open, .pod-audio-min, .pod-audio-x { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 4px 6px; border-radius: 8px; text-decoration: none; }
+.pod-audio-open:hover, .pod-audio-min:hover, .pod-audio-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.pod-audio-el { width: 100%; display: block; padding: 0 8px 10px; }
+.pod-audio.pod-collapsed .pod-audio-el { display: none; }
+.pod-audio.pod-collapsed .pod-audio-min { transform: rotate(180deg); }
+@media (max-width: 560px) { .pod-audio { right: 8px; left: 8px; width: auto; max-width: none; bottom: calc(70px + var(--player-h)); } .pod-eps-card { max-height: 86vh; } }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .ep:hover .ep-play, .ep:focus-within .ep-play { opacity: 1; transform: none; }

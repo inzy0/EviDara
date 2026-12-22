@@ -85,6 +85,17 @@ The Podcasts page "Channels" section (channels split into admin-defined **divisi
 
 Divisions are fully admin-controlled from the page: the four seeded ones (Sports, Physiotherapy, Healthcare, More) can be renamed, reordered and removed, and new ones added — so Spotify shows can be split into any domains the owner wants.
 
+A Spotify **show** channel may also carry an optional `feed` (a public podcast RSS URL). It pins the feed used by the in-site episode list (see below); leave it empty for auto-matching.
+
+### In-site podcast episodes — `GET /media/podrss` (keyless)
+
+Spotify's embed only shows a show's *latest* episode. To browse and play the **whole back catalogue in-site**, we match a show to its public podcast RSS feed and play each episode's own audio enclosure (full length, no login, no ads injected by us). Keyless end to end:
+
+- `GET /media/podrss?feed=<rss-url>` — fetches + parses that RSS feed (feeds usually lack CORS, so the Worker proxies) and returns `{ show: {title,image,feedUrl,itunesId}, episodes: [{title,date,duration,audio,type,image,link,desc}], count }`. Rate-limited per network, edge-cached an hour. Only episodes with a playable audio enclosure are returned.
+- `GET /media/podrss?q=<show-name>` — same, but first resolves the feed via Apple's free iTunes Search API server-side. **Apple rate-limits (429) the shared Cloudflare egress IP**, so this is a *fallback*: the browser normally resolves the feed itself (iTunes sends `Access-Control-Allow-Origin: *`, and the visitor's own IP isn't throttled) and calls `?feed=` here. An admin can also pin an exact feed per show (the channel `feed` field above) to correct a wrong name-match.
+
+No key, no secret — ships with `wrangler deploy`.
+
 The frontend already uses it: on load it reads the shared list (falling back to the local/seed list if the route or server isn't reachable), an admin's add/remove/re-badge/re-order/drag/division change saves back automatically, and if the shared list is still empty the admin's own device seeds it once. **It needs only a `wrangler deploy`** (no key, no secret, no schema step — the table is created on first write):
 ```
 cd worker
