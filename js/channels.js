@@ -25,11 +25,32 @@ const setChannels = l => store.set(KEY, l);
 function parseSpotify(u) { const m = u.match(/open\.spotify\.com\/(show|episode|playlist)\/([A-Za-z0-9]+)/); return m ? { type: 'spotify', kind: m[1], id: m[2] } : null; }
 function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/.test(u) || /^UC[\w-]{20,24}$/.test(u); }
 
+// A platform group: all of one provider's channels together, under their own badge. Spotify shows sit in a
+// horizontal rail of fixed-width tiles (fit and aligned, scroll sideways); YouTube channels stack, each with its
+// own horizontal rail of videos.
+function platformGroup(label, cls, items, canManage, redraw) {
+  const noun = cls === 'sp' ? 'show' : 'channel';
+  const body = cls === 'sp'
+    ? h('div', { class: 'ch-rail ch-sp-rail' }, ...items.map(c => channelCard(c, canManage, redraw)))
+    : h('div', { class: 'ch-list' }, ...items.map(c => channelCard(c, canManage, redraw)));
+  return h('div', { class: 'ch-group ch-group-' + cls },
+    h('div', { class: 'ch-grouphead' }, h('span', { class: 'ch-badge ' + cls }, label),
+      h('span', { class: 'meta' }, `${items.length} ${noun}${items.length === 1 ? '' : 's'}`)),
+    body);
+}
+
 export function channelsSection() {
   const canManage = !online() || !!(user() && (user().owner || user().admin));
   const wrap = h('div', {});
-  const list = h('div', { class: 'ch-list' });
-  const draw = () => { const chans = getChannels(); list.replaceChildren(...(chans.length ? chans.map(c => channelCard(c, canManage, draw)) : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')])); };
+  const groups = h('div', { class: 'ch-groups' });
+  const draw = () => {
+    const chans = getChannels();
+    const sp = chans.filter(c => c.type === 'spotify'), yt = chans.filter(c => c.type === 'youtube');
+    const kids = [];
+    if (sp.length) kids.push(platformGroup('Spotify', 'sp', sp, canManage, draw));
+    if (yt.length) kids.push(platformGroup('YouTube', 'yt', yt, canManage, draw));
+    groups.replaceChildren(...(kids.length ? kids : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')]));
+  };
   const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show or YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:220px' });
   const add = async () => {
     const v = input.value.trim(); if (!v) return;
@@ -53,7 +74,7 @@ export function channelsSection() {
   wrap.append(h('section', { class: 'podrow ch-section' },
     h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows & YouTube channels — playable here')),
     canManage ? h('div', { class: 'row ch-add' }, input, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel')) : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
-    list));
+    groups));
   draw();
   return wrap;
 }
