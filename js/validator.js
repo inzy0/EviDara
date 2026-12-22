@@ -1310,9 +1310,10 @@ function proofCard(doc, rep, RV) {
   const afterFactor = RV.Q, factor = RV.L.factor;
   const caps = RV.gates.filter(g => typeof g.cap === 'number' && g.cap > 0);
   const sent = doc.sections.reduce((n, s) => n + s.sentences.length, 0);
+  const hasBody = doc.sections.some(s => !/^abstract/i.test(s.title || ''));
   const iv = domains[0].score, hard = RV.levelKey === 'hard';
   const flow = proofFlowSVG([
-    ['Full text', `${sent.toLocaleString()}`, 'sentences read'],
+    ['Full text', `${sent.toLocaleString()}`, hasBody ? `sentences · ${doc.sections.length} sections` : 'sentences · abstract only'],
     ['8 domains', 'scored 0–100', 'design-specific'],
     ['Weighted mean', `${raw}`, 'by §23.2 weights'],
     ['Level factor', `×${factor}`, `${RV.L.name} → ${afterFactor}`],
@@ -2670,6 +2671,20 @@ async function openAlexDoc(key) {
   } catch { return null; }
 }
 
+// Flatten a JATS section into its complete paragraph list: the section's own paragraphs PLUS every nested
+// sub-section's paragraphs (with the sub-section heading kept as a short lead-in). Europe PMC's full-text XML puts
+// most of a review/meta-analysis's Methods and Results inside sub-sections (e.g. "Search strategy", "Risk of bias"),
+// so reading only the top-level paragraphs silently dropped the bulk of the article. This reads the whole thing.
+function flattenSectionParas(s) {
+  const out = [...((s.paras) || [])];
+  for (const ss of (s.subs || [])) {
+    if (ss.title && ss.title.trim()) out.push(ss.title.replace(/[:.\s]+$/, '') + ':');
+    out.push(...((ss.paras) || []));
+  }
+  const paras = out.filter(Boolean);
+  return paras.length ? paras : (s.text ? [s.text] : []);
+}
+
 async function fromEvidara(rawKey) {
   const key = normalizeKey(rawKey);
   const { getArticle, getFullText, abstractSections } = await import('./api.js');
@@ -2691,7 +2706,7 @@ async function fromEvidara(rawKey) {
   const abs = abstractSections(a.abstractHtml);
   const sections = [
     ...(abs.length ? [{ title: 'Abstract', paras: abs.map(s => (s.title && s.title !== 'Abstract' ? s.title + ': ' : '') + s.text) }] : []),
-    ...((full?.sections) || []).map(s => ({ title: s.title, paras: s.paras && s.paras.length ? s.paras : (s.text ? [s.text] : []) })),
+    ...((full?.sections) || []).map(s => ({ title: s.title, paras: flattenSectionParas(s) })),
   ];
   if (!sections.length) { const oa = await openAlexDoc(key); if (oa && oa.sections.length) return oa; throw new Error('This record has no readable abstract or full text to validate. Upload the manuscript PDF/Word, or paste its text.'); }
   // Pull the reference list from OpenAlex (free). Europe PMC's full text often omits the bibliography (and 500s on
