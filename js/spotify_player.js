@@ -6,8 +6,7 @@
 // ad-free only when the viewer is signed into their own Spotify (Premium = no ads). We never strip ads or bypass that.
 import { h } from './util.js';
 
-let el = null, titleEl = null, openEl = null, frame = null, expBtn = null;
-let expanded = false, userSetExpand = false;   // show/playlist default to the episode list; the user's toggle then sticks
+let el = null, titleEl = null, openEl = null, frame = null;
 const normKind = k => (k === 'episode' ? 'episode' : k === 'playlist' ? 'playlist' : k === 'track' ? 'track' : 'show');
 const embedUrl = (kind, id) => `https://open.spotify.com/embed/${normKind(kind)}/${id}?utm_source=evidara`;
 const pageUrl = (kind, id) => `https://open.spotify.com/${normKind(kind)}/${id}`;
@@ -16,33 +15,20 @@ function ensure() {
   if (el) return;
   frame = h('iframe', { class: 'sp-embed-frame', title: 'Spotify player', frameborder: '0', loading: 'eager', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true });
   titleEl = h('div', { class: 'sp-mini-title' }, 'Spotify');
-  openEl = h('a', { class: 'sp-mini-open', target: '_blank', rel: 'noopener noreferrer', title: 'Open in Spotify' }, '↗');
-  expBtn = h('button', { class: 'sp-mini-exp', type: 'button', title: 'Episodes', 'aria-label': 'Show the episode list', onclick: toggleExpand }, '☰');
+  openEl = h('a', { class: 'sp-mini-open', target: '_blank', rel: 'noopener noreferrer', title: 'See all episodes on Spotify' }, '↗');
   const min = h('button', { class: 'sp-mini-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => el.classList.toggle('sp-collapsed') }, '▾');
   const close = h('button', { class: 'sp-mini-x', type: 'button', 'aria-label': 'Close the player', onclick: hide }, '✕');
   el = h('div', { class: 'sp-mini', role: 'region', 'aria-label': 'Spotify mini player' },
-    h('div', { class: 'sp-mini-head' }, h('span', { class: 'sp-mini-dot' }), titleEl, h('span', { class: 'sp-mini-grow' }), expBtn, openEl, min, close),
+    h('div', { class: 'sp-mini-head' }, h('span', { class: 'sp-mini-dot' }), titleEl, h('span', { class: 'sp-mini-grow' }), openEl, min, close),
     frame);
   document.body.appendChild(el);
 }
-
-// Expand the player to reveal the show's episode list (so you can see and pick other episodes), or collapse it to the
-// compact now-playing bar. Spotify renders the scrollable episode list itself once the embed is tall enough.
-function applyExpand() {
-  if (!el) return;
-  el.classList.toggle('sp-expanded', expanded);
-  if (expBtn) { expBtn.textContent = expanded ? '▭' : '☰'; expBtn.title = expanded ? 'Compact player' : 'Episodes'; expBtn.setAttribute('aria-label', expanded ? 'Collapse to the compact player' : 'Show the episode list'); }
-}
-function toggleExpand() { expanded = !expanded; userSetExpand = true; el && el.classList.remove('sp-collapsed'); applyExpand(); }
 
 // Play a Spotify show / episode / playlist / track inside the docked mini-player.
 export function playSpotify({ kind, id, title }) {
   if (!id) return;
   ensure();
   el.classList.add('on'); el.classList.remove('sp-collapsed');
-  // A show/playlist opens on its episode list; a single episode/track opens compact — until the user toggles, then keep their choice.
-  if (!userSetExpand) { expanded = (normKind(kind) === 'show' || normKind(kind) === 'playlist'); }
-  applyExpand();
   frame.src = embedUrl(kind, id);
   openEl.href = pageUrl(kind, id);
   titleEl.textContent = title || 'Loading…';
