@@ -2694,6 +2694,37 @@ const BRIEF_TOPICS = [
   { div: 'Individual sports', slug: 'gymnastics', title: 'Gymnastics performance & injury', q: '(gymnastics AND (performance OR injury OR biomechanics OR training))', kw: ['gymnast'] },
   { div: 'Individual sports', slug: 'rowing', title: 'Rowing performance & biomechanics', q: '(rowing AND (performance OR biomechanics OR ergometer OR technique OR physiology))', kw: ['rowing'] },
   { div: 'Individual sports', slug: 'climbing', title: 'Sport climbing performance', q: '(("sport climbing" OR bouldering OR "rock climbing") AND (performance OR finger OR injury OR training))', kw: ['climbing', 'bouldering'] },
+  // --- extreme & action sports (incl. high-risk) ---
+  { div: 'Extreme & action sports', slug: 'surfing', title: 'Surfing performance & injury', q: '(surfing AND (performance OR injury OR biomechanics OR paddling))', kw: ['surf'] },
+  { div: 'Extreme & action sports', slug: 'skateboarding', title: 'Skateboarding injury & biomechanics', q: '(skateboarding AND (injury OR biomechanics OR performance OR epidemiology))', kw: ['skateboard'] },
+  { div: 'Extreme & action sports', slug: 'mountain-biking', title: 'Mountain biking performance & injury', q: '(("mountain biking" OR "mountain bike") AND (injury OR performance OR physiology OR downhill))', kw: ['mountain bik'] },
+  { div: 'Extreme & action sports', slug: 'bmx', title: 'BMX cycling performance', q: '(BMX AND (performance OR start OR sprint OR injury OR biomechanics))', kw: ['bmx'] },
+  { div: 'Extreme & action sports', slug: 'parkour', title: 'Parkour & freerunning biomechanics', q: '((parkour OR freerunning OR "free running") AND (biomechanics OR landing OR injury OR performance))', kw: ['parkour', 'freerunning', 'free running'] },
+  { div: 'Extreme & action sports', slug: 'freediving', title: 'Freediving & breath-hold physiology', q: '(("freediving" OR "breath-hold diving" OR "apnea diving") AND (physiology OR performance OR hypoxia OR safety))', kw: ['freediving', 'breath-hold', 'apnea'] },
+  { div: 'Extreme & action sports', slug: 'equestrian', title: 'Equestrian performance & injury', q: '(equestrian AND (performance OR injury OR rider OR biomechanics))', kw: ['equestrian'] },
+  { div: 'Extreme & action sports', slug: 'motorsport', title: 'Motorsport driver demands', q: '((motorsport OR "motor racing" OR "race driver" OR "formula one") AND (physiology OR neck OR performance OR injury))', kw: ['motorsport', 'motor racing', 'race driver', 'formula'] },
+  // --- winter sports ---
+  { div: 'Winter sports', slug: 'alpine-skiing', title: 'Alpine skiing performance & injury', q: '(("alpine skiing" OR "downhill skiing") AND (performance OR injury OR biomechanics OR knee))', kw: ['alpine ski', 'downhill ski'] },
+  { div: 'Winter sports', slug: 'snowboarding', title: 'Snowboarding injury & performance', q: '(snowboarding AND (injury OR performance OR biomechanics OR epidemiology))', kw: ['snowboard'] },
+  { div: 'Winter sports', slug: 'cross-country-skiing', title: 'Cross-country skiing physiology', q: '(("cross-country skiing" OR "nordic skiing") AND (performance OR physiology OR VO2 OR technique))', kw: ['cross-country ski', 'nordic ski', 'cross country ski'] },
+  { div: 'Winter sports', slug: 'ice-hockey', title: 'Ice hockey performance & injury', q: '("ice hockey" AND (performance OR injury OR skating OR concussion))', kw: ['ice hockey'] },
+  { div: 'Winter sports', slug: 'figure-skating', title: 'Figure skating biomechanics & injury', q: '("figure skating" AND (injury OR biomechanics OR jump OR performance))', kw: ['figure skating'] },
+  { div: 'Winter sports', slug: 'speed-skating', title: 'Speed skating performance', q: '("speed skating" AND (performance OR biomechanics OR physiology OR technique))', kw: ['speed skating'] },
+  // --- team & field sports ---
+  { div: 'Team & field sports', slug: 'rugby', title: 'Rugby collisions, performance & injury', q: '(rugby AND (performance OR injury OR collision OR concussion OR tackling))', kw: ['rugby'] },
+  { div: 'Team & field sports', slug: 'volleyball', title: 'Volleyball performance & injury', q: '(volleyball AND (performance OR injury OR jump OR spike OR shoulder))', kw: ['volleyball'] },
+  { div: 'Team & field sports', slug: 'cricket', title: 'Cricket: fast bowling & injury', q: '(cricket AND (bowling OR "fast bowler" OR batting OR injury OR biomechanics))', kw: ['cricket'] },
+  { div: 'Team & field sports', slug: 'field-hockey', title: 'Field hockey performance & injury', q: '("field hockey" AND (performance OR injury OR physical OR demands))', kw: ['field hockey'] },
+  { div: 'Team & field sports', slug: 'baseball', title: 'Baseball pitching & arm injury', q: '(baseball AND (pitching OR elbow OR shoulder OR injury OR biomechanics))', kw: ['baseball'] },
+  { div: 'Team & field sports', slug: 'handball', title: 'Handball performance & injury', q: '(handball AND (performance OR injury OR throwing OR shoulder))', kw: ['handball'] },
+  // --- racquet & precision sports ---
+  { div: 'Racquet & precision sports', slug: 'badminton', title: 'Badminton performance & injury', q: '(badminton AND (performance OR injury OR biomechanics OR lunge))', kw: ['badminton'] },
+  { div: 'Racquet & precision sports', slug: 'squash', title: 'Squash performance & injury', q: '(squash AND (performance OR injury OR physiology OR demands))', kw: ['squash'] },
+  { div: 'Racquet & precision sports', slug: 'table-tennis', title: 'Table tennis performance', q: '(("table tennis" OR "ping pong") AND (performance OR biomechanics OR training OR skill))', kw: ['table tennis', 'ping pong'] },
+  { div: 'Racquet & precision sports', slug: 'archery-shooting', title: 'Archery & shooting steadiness', q: '((archery OR "rifle shooting" OR "pistol shooting") AND (performance OR steadiness OR technique OR postural))', kw: ['archery', 'shooting'] },
+  // --- endurance & multisport ---
+  { div: 'Endurance & multisport', slug: 'triathlon', title: 'Triathlon performance & demands', q: '(triathlon AND (performance OR training OR physiology OR transition))', kw: ['triathlon'] },
+  { div: 'Endurance & multisport', slug: 'ultra-endurance', title: 'Ultra-endurance physiology', q: '(("ultra-endurance" OR ultramarathon OR "ultra running" OR "ultra-marathon") AND (performance OR physiology OR fatigue OR nutrition))', kw: ['ultra'] },
 ];
 
 // Deterministic PRNG + Fisher-Yates so the topic order is stable for a given cycle
