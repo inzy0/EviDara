@@ -447,7 +447,9 @@ const briefNums = a => [...new Set((String(a).match(/\b\d+(?:\.\d+)?\s?%?/g) || 
 const numsNotIn = (answer, text) => { const tn = text.replace(/\s/g, ''); return briefNums(answer).filter(x => !tn.includes(x.replace(/\s/g, ''))); };
 const plainText = t => String(t || '').replace(/\[[^\]]*\]/g, '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
 async function freeAnswer(question, text, title) {
-  const src = [{ title: title || 'Study', text: String(text).slice(0, 6000) }];
+  // Send the whole text — the worker (study mode, single source) now accepts the full article, so no client-side cap.
+  // Keep a very generous ceiling only as a safety rail against a pathological input, never a normal full paper.
+  const src = [{ title: title || 'Study', text: String(text).slice(0, 120000) }];
   try { const { online, user } = await import('./backend.js'); if (online() && user()) { const A = await import('./api.js'); const r = await A.askAI(question, src, 'standard', 'intermediate', { mode: 'study', engine: 'free' }); return { answer: r.answer, model: r.model || 'Evidara AI' }; } throw new Error('cloud needs sign-in'); }
   catch { const L = await import('./localai.js'); const r = await L.ask({ question, sources: src, mode: 'study', level: 'intermediate' }); return { answer: r.answer, model: (r.model || 'open-source model') + ' (on device)' }; }
 }
@@ -455,8 +457,8 @@ function aiBriefsCard(doc) {
   const card = h('div', { class: 'card' });
   const body = h('div', { class: 'valbriefs' });
   const status = h('div', { class: 'meta' });
-  // Every substantive section, through to the conclusion (cap generous so Results/Discussion/Conclusion are included).
-  const secs = doc.sections.filter(s => s.text.length > 100).slice(0, 24);
+  // Every substantive section of the paper, with no cap — the validator reads the whole article.
+  const secs = doc.sections.filter(s => s.text.length > 100);
   let done = false;
   const gen = async (btn) => {
     if (done) return; done = true; btn.disabled = true; body.replaceChildren();
