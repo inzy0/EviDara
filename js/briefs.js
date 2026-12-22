@@ -65,8 +65,9 @@ function srcChips(papers) {
   return h('div', { class: 'brf-srcs' }, h('span', { class: 'brf-srcs-l' }, 'Grounded in:'),
     ...papers.map((p, i) => h('a', { class: 'brf-src', href: p.url || '#', target: '_blank', rel: 'noopener', title: p.title || '' }, '[' + (i + 1) + ']')));
 }
+// Each lens has its own voice. Post = emerging evidence; Thought = a quiet reflection; Idea = a bold "what if".
 function typeTag(kind) {
-  const map = { post: ['book', 'Post'], thought: ['chat', 'Thought'], idea: ['search', 'Idea'] };
+  const map = { post: ['book', 'Emerging evidence'], thought: ['chat', 'A thought'], idea: ['studio', 'What if\u2026'] };
   const [ic, label] = map[kind];
   return h('span', { class: 'brf-type brf-type-' + kind }, icon(ic, 12), ' ', label);
 }
@@ -81,10 +82,30 @@ function media(b, kind) {
   return h('a', { class: 'brf-media', href: apiBase() ? briefUrl(b) : '#feed?q=' + topicQuery(b), target: apiBase() ? '_blank' : null, rel: 'noopener', 'aria-label': 'Open the brief', style: `background-image:url('${b.image}')` },
     h('span', { class: 'brf-media-tag' }, typeTag(kind)));
 }
+const ctxLink = (b, lead) => h('div', { class: 'brf-ctx' }, lead, ' \u201c',
+  h('a', { href: apiBase() ? briefUrl(b) : '#feed?q=' + topicQuery(b), target: apiBase() ? '_blank' : null, rel: 'noopener' }, b.title), '\u201d');
+function angleCallout(b) {
+  if (!b.angle) return null;
+  return h('div', { class: 'brf-angle' }, h('span', { class: 'brf-angle-l' }, icon('profile', 12), ' Editor\u2019s angle'), h('p', {}, b.angle));
+}
+// Switch Explore to a community domain (Posts / Thoughts & ideas) — used by the "promote the domain" CTAs.
+const goDomain = tab => async e => {
+  e.preventDefault();
+  const { store } = await import('./util.js');
+  const st = store.get('explore', {}); st.tab = tab; store.set('explore', st);
+  if (location.hash !== '#feed') location.hash = '#feed'; else { const F = await import('./feed.js'); F.explore(); }
+};
+function promoteRow(b) {
+  return h('div', { class: 'brf-promote' },
+    h('span', { class: 'brf-promote-t' }, 'Working in ', h('b', {}, b.div || 'this field'), '? Put your evidence next to this.'),
+    h('a', { class: 'brf-promote-cta', href: '#feed', onclick: goDomain('c-post') }, '+ Add a post'));
+}
 
 // ---- lens cards (also exported so Explore's Posts / Thoughts & ideas domains can show brief content) ----
 export function briefPostCard(b) { return postCard(b); }
 export function briefOpinionCard(b, kind) { return opinionCard(b, kind); }
+
+// POST — the evidence, forward-facing, made to promote work in its domain. Editable by the owner.
 function postCard(b) {
   return h('article', { class: 'brf-card brf-post' },
     media(b, 'post'),
@@ -92,60 +113,72 @@ function postCard(b) {
       cardTop(b, 'post'),
       h('h3', { class: 'brf-title' }, b.title),
       b.dek ? h('p', { class: 'brf-dek' }, b.dek) : null,
+      angleCallout(b),
       h('div', { class: 'brf-sec-l' }, 'What the recent studies report'),
       refList(b.papers),
+      promoteRow(b),
       moreRow(b)),
-    ownerTools(b));
+    ownerTools(b, 'post'));
 }
-function opinionCard(b, kind) {
-  const text = kind === 'thought' ? b.take : b.idea;
-  if (!text) return null;
-  const label = kind === 'thought'
-    ? 'Evidara\u2019s take \u2014 opinion, not a research finding'
-    : 'Evidara\u2019s idea \u2014 an open question for the field, not a finding';
-  return h('article', { class: 'brf-card brf-' + kind },
+// THOUGHT — a quiet reflection. No image, a pull-quote, understated. Just a thought.
+function thoughtCard(b) {
+  if (!b.take) return null;
+  return h('article', { class: 'brf-card brf-thought' },
     h('div', { class: 'brf-body' },
-      cardTop(b, kind),
-      h('div', { class: 'brf-lab' }, icon(kind === 'thought' ? 'chat' : 'search', 13), ' ', label),
-      h('p', { class: 'brf-op-text' }, text),
-      h('div', { class: 'brf-ctx' }, 'On \u201c', h('a', { href: apiBase() ? briefUrl(b) : '#feed?q=' + topicQuery(b), target: apiBase() ? '_blank' : null, rel: 'noopener' }, b.title), '\u201d'),
-      srcChips(b.papers),
-      kind === 'idea' ? h('div', { class: 'brf-more' }, h('a', { class: 'brf-more-link', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, icon('studio', 14), ' Explore this question with Evidara AI')) : null),
-    ownerTools(b));
+      h('div', { class: 'brf-th-top' }, typeTag('thought'), h('span', { class: 'brf-badge ghost' }, b.div || ''), h('span', { class: 'brf-date' }, fmtDate(b.date))),
+      h('div', { class: 'brf-quote' }, '\u201C'),
+      h('p', { class: 'brf-th-text' }, b.take),
+      h('div', { class: 'brf-th-foot' },
+        h('span', { class: 'brf-lab brf-lab-th' }, 'Evidara\u2019s take \u00b7 opinion, not a finding'),
+        ctxLink(b, 'on'), srcChips(b.papers))),
+    ownerTools(b, 'thought'));
 }
-// "All" lens: one brief, all three lenses together — the Post, then the Thought and Idea panels.
+// IDEA — bold, aspirational, confident. The spark the evidence throws off. "What if…"
+function ideaCard(b) {
+  if (!b.idea) return null;
+  return h('article', { class: 'brf-card brf-idea' },
+    h('span', { class: 'brf-idea-glow', 'aria-hidden': 'true' }),
+    h('div', { class: 'brf-body' },
+      h('div', { class: 'brf-idea-kicker' }, icon('studio', 16), h('span', {}, 'WHAT IF\u2026'), h('span', { class: 'brf-badge ghost' }, b.div || '')),
+      h('p', { class: 'brf-idea-text' }, b.idea),
+      h('div', { class: 'brf-idea-foot' },
+        h('span', { class: 'brf-lab brf-lab-idea' }, 'Evidara\u2019s idea \u00b7 an open question, not a finding'),
+        ctxLink(b, 'sparked by'), srcChips(b.papers),
+        h('a', { class: 'brf-chase', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 14)))),
+    ownerTools(b, 'idea'));
+}
+function opinionCard(b, kind) { return kind === 'idea' ? ideaCard(b) : thoughtCard(b); }
+
+// "All" lens: one brief, all three voices together — the Post, then a Thought panel and an Idea panel.
 function bundle(b) {
   const panels = [];
-  const panel = (kind) => {
-    const text = kind === 'thought' ? b.take : b.idea;
-    if (!text) return null;
-    const label = kind === 'thought'
-      ? 'Evidara\u2019s take \u2014 opinion, not a research finding'
-      : 'Evidara\u2019s idea \u2014 an open question for the field, not a finding';
-    return h('div', { class: 'brf-panel brf-panel-' + kind },
-      h('div', { class: 'brf-lab' }, icon(kind === 'thought' ? 'chat' : 'search', 13), ' ', label),
-      h('p', { class: 'brf-op-text' }, text));
-  };
-  if (b.take) panels.push(panel('thought'));
-  if (b.idea) panels.push(panel('idea'));
+  if (b.take) panels.push(h('div', { class: 'brf-panel brf-panel-thought' },
+    h('div', { class: 'brf-panel-l' }, icon('chat', 13), ' A thought \u00b7 opinion, not a finding'),
+    h('p', { class: 'brf-op-text' }, b.take)));
+  if (b.idea) panels.push(h('div', { class: 'brf-panel brf-panel-idea' },
+    h('div', { class: 'brf-panel-l' }, icon('studio', 13), ' What if\u2026 \u00b7 an open question, not a finding'),
+    h('p', { class: 'brf-op-text' }, b.idea),
+    h('a', { class: 'brf-chase sm', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 12))));
   return h('article', { class: 'brf-card brf-bundle' },
     media(b, 'post'),
     h('div', { class: 'brf-body' },
       cardTop(b, 'post'),
       h('h3', { class: 'brf-title' }, b.title),
       b.dek ? h('p', { class: 'brf-dek' }, b.dek) : null,
+      angleCallout(b),
       h('div', { class: 'brf-sec-l' }, 'What the recent studies report'),
       refList(b.papers),
       panels.length ? h('div', { class: 'brf-panels' }, ...panels) : null,
-      srcChips(b.papers),
+      promoteRow(b),
       moreRow(b)),
-    ownerTools(b));
+    ownerTools(b, 'post'));
 }
 
-// Owner-only: remove a brief (per card). The generate/refresh control sits in the header bar.
-function ownerTools(b) {
+// Owner-only per-card tools: edit the brief's framing (Post lens) and remove it.
+function ownerTools(b, kind) {
   if (!canManage()) return null;
   return h('div', { class: 'brf-admin' },
+    (kind === 'post') ? h('button', { class: 'btn small ghost', type: 'button', title: 'Edit this post\u2019s framing', onclick: e => { e.preventDefault(); openBriefEdit(b); } }, '\u270E Edit') : null,
     h('button', {
       class: 'btn small ghost', type: 'button', title: 'Remove this brief',
       onclick: async e => {
@@ -155,6 +188,31 @@ function ownerTools(b) {
         catch (err) { toast(err.message || 'Could not remove the brief'); }
       },
     }, icon('close', 14), ' Delete'));
+}
+// Owner edit: title, summary and an editorial "angle" note. The quoted findings stay locked (no-fabrication rule).
+function openBriefEdit(b) {
+  const titleI = h('input', { type: 'text', value: b.title || '', maxlength: 300 });
+  const dekI = h('textarea', { rows: 2, maxlength: 600 }, b.dek || '');
+  const angleI = h('textarea', { rows: 4, maxlength: 1200, placeholder: 'Your editorial angle on this brief (optional) \u2014 the voice and framing. The quoted studies, take and idea stay exactly as they are.' }, b.angle || '');
+  const pop = h('div', { class: 'savepop' });
+  const close = () => pop.remove();
+  const saveBtn = h('button', { class: 'btn small', type: 'button' }, 'Save changes');
+  saveBtn.onclick = async () => {
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving\u2026';
+    try {
+      await api('/brief/' + encodeURIComponent(b.slug), { method: 'PUT', body: { title: titleI.value.trim(), dek: dekI.value.trim(), angle: angleI.value.trim() } });
+      toast('Post updated'); resetBriefs(); window.dispatchEvent(new CustomEvent('evd:briefs-changed')); close();
+    } catch (err) { toast(err.message || 'Could not save'); saveBtn.disabled = false; saveBtn.textContent = 'Save changes'; }
+  };
+  pop.append(h('div', { class: 'savepop-card glass brf-editcard' },
+    h('div', { class: 'rhead' }, h('b', {}, 'Edit this post'), h('button', { class: 'iconbtn sm', type: 'button', onclick: close }, '\u2715')),
+    h('p', { class: 'meta' }, 'Framing only \u2014 the quoted study findings, the take and the idea are locked and never change.'),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Title'), titleI),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Summary'), dekI),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Editor\u2019s angle (shown on the post)'), angleI),
+    h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' }, h('button', { class: 'btn small ghost', type: 'button', onclick: close }, 'Cancel'), saveBtn)));
+  pop.addEventListener('click', e => { if (e.target === pop) close(); });
+  document.body.append(pop);
 }
 
 // ---- the Explore surface ----

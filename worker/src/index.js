@@ -124,7 +124,7 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
-function corsHeaders(origin) { return { 'Access-Control-Allow-Origin': origin || 'null', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Evidara-Client', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin' }; }
+function corsHeaders(origin) { return { 'Access-Control-Allow-Origin': origin || 'null', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Evidara-Client', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin' }; }
 
 async function bump(db, day, who, limit) {
   await db.prepare('INSERT INTO quota (day, who, n) VALUES (?1, ?2, 0) ON CONFLICT(day, who) DO NOTHING').bind(day, who).run();
@@ -977,7 +977,7 @@ async function route(req, env, url, u, ctx) {
     const limit = Math.max(1, Math.min(60, Number(url.searchParams.get('limit')) || 30));
     // Return the full fields (take, idea, papers) so the in-site Explore surface can render each brief's
     // Post / Thought / Idea lenses from one request instead of fetching every brief separately.
-    const rows = (await env.DB.prepare('SELECT slug, date, div, topic, title, dek, intro, papers, take, idea, image, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
+    const rows = (await env.DB.prepare('SELECT slug, date, div, topic, title, dek, intro, papers, take, idea, angle, image, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
     const briefs = rows.map(r => ({ ...r, papers: JSON.parse(r.papers || '[]') }));
     const out = JSON.stringify({ briefs, count: briefs.length });
     return new Response(out, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
@@ -995,6 +995,20 @@ async function route(req, env, url, u, ctx) {
   if (seg[0] === 'brief' && seg[1] && !seg[2]) {
     const slug = clip(seg[1], 160);
     if (M === 'DELETE') { needPerm(u, 'moderate'); await ensureBriefs(env); await env.DB.prepare('UPDATE briefs SET deleted = 1 WHERE slug = ?1').bind(slug).run(); return { ok: true }; }
+    // Owner edits a brief's editorial layer only — title, summary (dek) and an "angle" note. The quoted
+    // findings (papers), take and idea are never touched here, so the no-invented-facts rule holds.
+    if (M === 'PATCH' || M === 'PUT') {
+      needPerm(u, 'moderate'); await ensureBriefs(env);
+      const existing = await getBrief(env, slug);
+      if (!existing) fail(404, 'Brief not found');
+      const b = await body(8000);
+      const title = b.title != null ? clip(String(b.title), 300).trim() : existing.title;
+      const dek = b.dek != null ? clip(String(b.dek), 600).trim() : existing.dek;
+      const angle = b.angle != null ? clip(String(b.angle), 1200).trim() : (existing.angle || '');
+      if (screenText(title) || screenText(dek) || screenText(angle)) fail(400, 'Remove patient-identifying details');
+      await env.DB.prepare('UPDATE briefs SET title = ?1, dek = ?2, angle = ?3 WHERE slug = ?4').bind(title || existing.title, dek, angle, slug).run();
+      return { ok: true, slug, title: title || existing.title, dek, angle };
+    }
     if (M === 'GET') {
       await ensureBriefs(env);
       const b = await getBrief(env, slug);
@@ -2097,6 +2111,17 @@ async function route(req, env, url, u, ctx) {
       .bind(id, u.id, kind, caption, JSON.stringify(media), clip(b.paperKey, 200) || null, clip(b.paperTitle, 400) || null, rating, music ? JSON.stringify(music) : null, tags, at).run();
     return { id, scheduled: at > now(), at };
   }
+  // A member edits their own post's text (caption + tags). Media/kind are not changed here; moderators may fix text too.
+  if (seg[0] === 'mposts' && seg[1] && (M === 'PATCH' || M === 'PUT')) {
+    need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
+    if (r.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
+    const b = await body(12000);
+    const caption = clip(b.caption, 2200).trim();
+    if (screenText(caption)) fail(400, 'Possible patient identifiers found. Remove them before saving.');
+    const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));
+    await env.DB.prepare('UPDATE mposts SET caption = ?1, tags = ?2 WHERE id = ?3').bind(caption, tags, seg[1]).run();
+    return { ok: true, id: seg[1], caption, tags: JSON.parse(tags) };
+  }
   if (seg[0] === 'mposts' && seg[1] && M === 'DELETE') {
     need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
     if (r.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
@@ -2903,9 +2928,10 @@ async function ensureBriefs(env) {
     slug TEXT PRIMARY KEY, date TEXT, div TEXT, topic TEXT, title TEXT, dek TEXT,
     intro TEXT, papers TEXT, take TEXT, image TEXT, created_at TEXT, deleted INTEGER DEFAULT 0
   )`).run();
-  // "Evidara's idea" — a forward-looking, grounded research question — was added after the table shipped.
-  // ADD COLUMN throws if it already exists, so swallow that one case.
-  try { await env.DB.prepare('ALTER TABLE briefs ADD COLUMN idea TEXT').run(); } catch { /* column already present */ }
+  // Columns added after the table shipped. ADD COLUMN throws if it already exists, so swallow that one case.
+  try { await env.DB.prepare('ALTER TABLE briefs ADD COLUMN idea TEXT').run(); } catch { /* present */ }
+  // "angle" = the owner's optional editorial note/framing on a brief (editable; quoted findings stay locked).
+  try { await env.DB.prepare('ALTER TABLE briefs ADD COLUMN angle TEXT').run(); } catch { /* present */ }
 }
 
 async function getBrief(env, slug) {
@@ -2990,6 +3016,8 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
   .dek{color:var(--mut);font-size:17px;margin:0 0 18px}
   .hero{width:100%;border-radius:16px;border:1px solid var(--line);margin:8px 0 22px;display:block}
   .intro{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;color:var(--mut);font-size:14.5px}
+  .angle{background:linear-gradient(180deg,rgba(58,123,213,.1),transparent);border:1px solid var(--line);border-left:3px solid var(--accent2);border-radius:12px;padding:14px 16px;margin-top:12px}
+  .angle .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent2);font-weight:700}
   h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:34px 0 14px}
   ul.bps{list-style:none;padding:0;margin:0;display:grid;gap:14px}
   .bp{display:flex;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
@@ -3014,6 +3042,7 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
   <p class="dek">${briefEsc(b.dek)}</p>
   ${img ? `<img class="hero" src="${briefEsc(img)}" alt="Illustration for ${briefEsc(b.title)}" loading="lazy">` : ''}
   <div class="intro">${briefEsc(b.intro)}</div>
+  ${b.angle ? `<div class="angle"><span class="lab">Editor\u2019s angle</span><p style="margin:.4em 0 0">${briefEsc(b.angle)}</p></div>` : ''}
   <h2>What the recent studies report</h2>
   <ul class="bps">${papersHTML}
   </ul>

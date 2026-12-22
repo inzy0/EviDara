@@ -196,8 +196,34 @@ function postView(x, onClose) {
       h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')),
         u?.perms?.includes('ev') ? h('button', { class: 'act' + (x.ev ? ' on' : ''), type: 'button', title: 'EV mark: verified & liked by Evidara', onclick: async e => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; e.currentTarget.classList.toggle('on', r.on); toast(r.on ? 'EV mark added' : 'EV mark removed'); } catch (er) { toast(er.message); } } }, h('span', { class: 'evmark inline' }, 'EV'), h('span', {}, 'Star')) : null,
         u && a.id !== u.profile?.member_id ? h('button', { class: 'act', type: 'button', onclick: () => import('./help.js').then(m => m.openReport({ kind: 'content', target: `post mp:${x.id} by ${a.name || ''} (${a.id || ''})` })) }, icon('info', 16), h('span', {}, 'Report')) : null,
+        (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => { const root = stage.parentElement || document; const cap = root.querySelector('.pv-cap'); if (cap) cap.replaceChildren(linkify(x.caption)); const chips = root.querySelector('.chips'); if (chips) chips.replaceChildren(...(x.tags || []).map(t => h('span', { class: 'chip' }, '#' + t))); }) }, '✎', h('span', {}, 'Edit')) : null,
         (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: async () => { const own = a.id === u.profile?.member_id; let reason = ''; if (own) { if (!confirm('Delete this post?')) return; } else { reason = prompt('Reason sent to the member for removing this post:', 'It did not follow the Evidara community rules.'); if (reason === null) return; } try { await api('/mposts/' + x.id + (reason ? '?reason=' + encodeURIComponent(reason) : ''), { method: 'DELETE' }); toast('Deleted'); onClose?.(); if (location.hash.startsWith('#u/') || location.hash.startsWith('#profile')) dispatchEvent(new HashChangeEvent('hashchange')); } catch (er) { toast(er.message); } } }, icon('close', 16), h('span', {}, 'Delete')) : null),
       comments, h('div', { class: 'row pv-cin' }, cin, h('button', { class: 'btn small', type: 'button', onclick: sendC }, 'Post'))));
+}
+
+// Author (or a moderator) edits their own post's words: caption + #tags. Media and the paper it reviews stay locked.
+export function canEditPost(x) { const u = user(); const a = x.author || {}; return !!u && (a.id === u.profile?.member_id || u.perms?.includes('moderate')); }
+export function openPostEdit(x, onDone) {
+  if (!canEditPost(x)) { toast('You can only edit your own posts'); return; }
+  const cap = h('textarea', { rows: 5, maxlength: 2200, placeholder: 'Your caption. Add #tags.' }); cap.value = x.caption || '';
+  const tagsIn = h('input', { type: 'text', placeholder: 'extra tags, comma or space separated' }); tagsIn.value = (x.tags || []).join(' ');
+  const err = h('div', { class: 'meta', style: 'color:var(--danger,#d4453b)' });
+  const save = h('button', { class: 'btn', type: 'button' }, 'Save changes');
+  const close = sheet('Edit post', h('p', { class: 'meta' }, 'Edit your words and tags. Attached media and any linked study stay as they are.'),
+    h('label', { class: 'field' }, h('span', {}, 'Caption'), cap),
+    h('label', { class: 'field' }, h('span', {}, 'Tags'), tagsIn), err,
+    h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:8px' }, save));
+  save.onclick = async () => {
+    const caption = cap.value.trim();
+    if (PATIENT.some(re => re.test(caption))) { err.textContent = 'Remove patient details first.'; return; }
+    const tags = [...new Set([...(caption.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)), ...tagsIn.value.split(/[\s,]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean)])].slice(0, 12);
+    save.disabled = true; save.textContent = 'Saving…';
+    try {
+      const r = await api('/mposts/' + encodeURIComponent(x.id), { method: 'PUT', body: { caption, tags } });
+      x.caption = (r.post && r.post.caption) ?? caption; x.tags = (r.post && r.post.tags) ?? tags;
+      toast('Post updated'); close(); onDone?.(x);
+    } catch (e) { err.textContent = e.message || 'Could not save'; save.disabled = false; save.textContent = 'Save changes'; }
+  };
 }
 
 // ---------- create post ----------
@@ -560,13 +586,15 @@ export async function editProfileCards() {
 export function memberPostCard(x) {
   const a = x.author || {};
   const likeB = h('button', { class: 'act', type: 'button', dataset: { like: 'mp:' + x.id }, onclick: () => toggleLike('mp:' + x.id, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
+  const capEl = h('p', { class: 'pblurb' }, x.caption ? linkify(x.caption.slice(0, 400)) : '');
+  const editB = canEditPost(x) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => capEl.replaceChildren(x.caption ? linkify(x.caption.slice(0, 400)) : '')) }, '✎', h('span', {}, 'Edit')) : null;
   return h('article', { class: 'pcard mpcard' },
     h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}` }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null, h('div', { class: 'meta' }, `${KIND[x.kind]} · ${new Date(x.at).toLocaleDateString()}`)),
       x.ev ? h('span', { class: 'evmark inline', title: 'Verified & liked by Evidara' }, 'EV') : null),
     (() => { const vis = x.media.filter(m => m.type !== 'file'); return vis.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(vis[0], { thumb: vis[0].type !== 'image' })) : null; })(),
     (() => { const docs = x.media.filter(m => m.type === 'file'); return docs.length ? h('div', { class: 'mp-docs' }, ...docs.slice(0, 4).map(docCard), docs.length > 4 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openPost(x.id) }, `+${docs.length - 4} more files`) : null) : null; })(),
     x.kind === 'review' ? h('div', { class: 'pv-review' }, h('span', { class: 'stars' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), ' ', x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}` }, x.paperTitle || x.paperKey) : null) : null,
-    x.caption ? h('p', { class: 'pblurb' }, linkify(x.caption.slice(0, 400))) : null,
+    x.caption ? capEl : null,
     x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
-    h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Open')), h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share'))));
+    h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Open')), h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')), editB));
 }
