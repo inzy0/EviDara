@@ -49,9 +49,27 @@ const badgeName = id => (BADGES.find(b => b.id === id) || {}).name || id;
 // Default channels, seeded so the section is never empty. Each is removable, and more can be added. The YouTube ids
 // were resolved from each channel's own page and verified against its feed (free medical-education channels). The seed
 // Spotify show (033daz9…) is "Spacodidact", a general-science podcast — categorised accordingly, not medical.
+// The seed podcasts are reputable, evidence/education-focused shows; each `feed` is the show's own public RSS feed,
+// resolved from Apple's directory and verified to return real episodes (played from source, nothing re-hosted). Images
+// are Apple's public cover art. Remove or re-badge any from the admin panel.
+const POD = (title, feed, image, cat, badges = []) => ({ type: 'podcast', id: feed, feed, title, image, source: 'apple', cat, badges });
 const SEED = [
   { type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: 'general', badges: ['unique'] },
   { type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '', cat: 'general', badges: [] },
+  // Sports & performance
+  POD('BJSM Podcast', 'https://feed.podbean.com/bjsmbmj/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/cd/91/2f/cd912f15-062e-83f0-b537-c2231aec1333/mza_5210872038498185007.jpg/600x600bb.jpg', 'sports', ['recommended']),
+  POD('Pacey Performance Podcast', 'https://feed.podbean.com/paceyperformancepodcast/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/c4/21/2f/c4212fa2-853a-3a98-927d-ebe04dc03715/mza_6282234358656511154.jpg/600x600bb.jpg', 'sports', ['essentials']),
+  POD('Sigma Nutrition Radio', 'https://rss.libsyn.com/shows/53224/destinations/192888.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7d/ed/21/7ded21c8-f97e-982f-dcae-cff69d126da2/mza_7834073134319015021.png/600x600bb.jpg', 'sports', []),
+  // Physiotherapy & rehab
+  POD('JOSPT Insights', 'https://feeds.resonaterecordings.com/jospt', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/8f/4e/d6/8f4ed62c-1738-5d7c-4706-d83b4bce1d03/mza_9917775407812767881.png/600x600bb.jpg', 'physio', ['essentials']),
+  POD('Physio Edge podcast with David Pope', 'https://rss.libsyn.com/shows/32718/destinations/72110.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/1c/5d/3e/1c5d3ed9-ee60-9014-1938-79d39b8950ca/mza_9310986860155658048.jpg/600x600bb.jpg', 'physio', ['recommended']),
+  POD('The Physio Matters Podcast', 'https://anchor.fm/s/809cf38/podcast/rss', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/c9/ba/1a/c9ba1a89-c4b9-c718-85ef-867d557b19b4/mza_13078924403146765983.jpg/600x600bb.jpg', 'physio', []),
+  // Healthcare & medicine
+  POD('Medicine and Science from The BMJ', 'https://feed.podbean.com/thebmjpodcast/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/cc/67/f9/cc67f99c-671a-2873-f66b-3521a65fcf8a/mza_1423856671720485380.jpg/600x600bb.jpg', 'healthcare', ['recommended']),
+  POD('JAMA Clinical Reviews', 'https://rss.libsyn.com/shows/67329/destinations/274040.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/79/b6/85/79b68546-564f-d6d9-93e6-d9574daaec0f/mza_10829031461214547384.png/600x600bb.jpg', 'healthcare', ['essentials']),
+  POD('NEJM This Week', 'https://feeds.feedburner.com/nejm-this-week-audio-summaries', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/97/4d/3d/974d3d41-a31f-0f5b-9a76-628009310cda/mza_7057191623385073970.jpg/600x600bb.jpg', 'healthcare', []),
+  POD('The Lancet Voice', 'https://feed.podbean.com/lancetvoice/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/85/9f/14/859f1498-2eb2-3b31-6089-2031ded5b02a/mza_10712083407189444506.jpg/600x600bb.jpg', 'healthcare', []),
+  // Medical-education video channels (YouTube ids resolved from each channel's own page)
   { type: 'youtube', id: 'UCNI0qOojpkhsUtaQ4_2NUhQ', title: 'Osmosis from Elsevier', cat: 'healthcare', badges: ['essentials'] },
   { type: 'youtube', id: 'UC6QYFutt9cluQ3uSM963_KQ', title: 'Ninja Nerd', cat: 'healthcare', badges: ['essentials'] },
   { type: 'youtube', id: 'UCesNt4_Z-Pm41RzpAClfVcg', title: 'Armando Hasudungan', cat: 'healthcare', badges: [] },
