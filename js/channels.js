@@ -12,6 +12,7 @@ import { h, store, toast } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { bloomSVG } from './core.js';
+import { playSpotify, oembed } from './spotify_player.js';
 
 const KEY = 'podChannels';
 const CKEY = 'podCats';
@@ -356,17 +357,47 @@ function channelCard(c, canManage, redraw) {
   return youtubeCard(c, canManage, redraw);
 }
 
+// Lightweight Spotify poster — cover art + title + a play button that loads the show/episode into the ONE docked
+// mini-player (spotify_player.js), instead of a heavy per-card iframe. This keeps playback in-site, lets it keep
+// playing while you browse, and renders the whole rail fast (one iframe total, not one per card). Cover + title are
+// pulled lazily from Spotify's keyless oEmbed when the card scrolls into view; it degrades to a styled placeholder.
 function spotifyCard(c, canManage, redraw) {
-  const path = (c.kind === 'episode' ? 'episode' : c.kind === 'playlist' ? 'playlist' : 'show') + '/' + c.id;
-  const kindLabel = c.kind === 'episode' ? 'Episode' : c.kind === 'playlist' ? 'Playlist' : 'Show';
+  const kind = c.kind === 'episode' ? 'episode' : c.kind === 'playlist' ? 'playlist' : c.kind === 'track' ? 'track' : 'show';
+  const path = kind + '/' + c.id;
+  const kindLabel = kind === 'episode' ? 'Episode' : kind === 'playlist' ? 'Playlist' : kind === 'track' ? 'Track' : 'Show';
   const card = h('div', { class: 'ch-card ch-spotify' });
+  const bg = h('div', { class: 'sp-poster-bg' }, bloomSVG());
+  const art = h('div', { class: 'sp-poster-art' }, bg, h('span', { class: 'sp-poster-play' }, icon('play', 24)));
+  const titleEl = h('b', { class: 'sp-poster-title' }, c.title || ('Spotify ' + kindLabel));
+  const poster = h('button', { class: 'sp-poster', type: 'button', 'aria-label': 'Play ' + (c.title || 'Spotify ' + kindLabel) + ' in the mini player',
+    onclick: () => playSpotify({ kind, id: c.id, title: c.title || '' }) },
+    art, h('span', { class: 'sp-poster-meta' }, titleEl, h('span', { class: 'meta sp-poster-sub' }, 'Play here · stays in Evidara')));
+  lazyArt(card, bg, kind, c.id, c.title, titleEl);
   card.append(
     h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
       h('a', { class: 'meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')),
-    h('iframe', { class: 'spotify-embed', src: `https://open.spotify.com/embed/${path}?utm_source=evidara`, width: '100%', height: c.kind === 'episode' ? '232' : '352', frameborder: '0', loading: 'lazy', title: 'Spotify player', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true, style: 'border:0;border-radius:14px;display:block' }),
+    poster,
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
   return card;
+}
+
+// Pull the real cover + title from Spotify's keyless oEmbed when the poster is first near the viewport (so an off-screen
+// rail costs nothing). Silent fallback (keeps the placeholder) if oEmbed is blocked by CORS or offline.
+function lazyArt(card, bg, kind, id, adminTitle, titleEl) {
+  let done = false;
+  const go = () => {
+    if (done) return; done = true;
+    oembed(kind, id).then(j => {
+      if (!j) return;
+      if (j.thumbnail_url) bg.replaceChildren(h('img', { src: j.thumbnail_url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' }));
+      if (j.title && !adminTitle) titleEl.textContent = j.title;
+    }).catch(() => {});
+  };
+  if (window.IntersectionObserver) {
+    const io = new IntersectionObserver((ents) => { ents.forEach(e => { if (e.isIntersecting) { io.disconnect(); go(); } }); }, { rootMargin: '300px' });
+    io.observe(card);
+  } else go();
 }
 
 // Evidara's own podcast, styled as a tile. Plays the Daily Evidence hero on this page; when the server is connected

@@ -380,6 +380,34 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-div-add { flex: 1; min-width: 180px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; color: inherit; font-size: 13.5px; }
 .ch-div-add:focus { border-color: var(--accent); outline: none; }
 .ch-kind { font-size: 11px; opacity: .7; }
+/* Lightweight Spotify poster (replaces the heavy per-card iframe): cover + title + play → loads into the mini-player. */
+.sp-poster { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: transparent; border: 0; padding: 6px; border-radius: 14px; cursor: pointer; color: inherit; }
+.sp-poster:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sp-poster:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-poster-art { position: relative; flex: 0 0 92px; width: 92px; height: 92px; border-radius: 12px; overflow: hidden; background: linear-gradient(135deg, #1db954, #0e6b30); }
+.sp-poster-bg { position: absolute; inset: 0; display: grid; place-items: center; }
+.sp-poster-bg svg { width: 100%; height: 100%; }
+.sp-poster-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sp-poster-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; opacity: .94; transition: transform .12s, opacity .12s, background .12s; }
+.sp-poster:hover .sp-poster-play { transform: translate(-50%, -50%) scale(1.08); opacity: 1; background: #1db954; }
+.sp-poster-meta { display: grid; gap: 3px; min-width: 0; }
+.sp-poster-title { font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sp-poster-sub { font-size: 11.5px; }
+@media (prefers-reduced-motion: reduce) { .sp-poster-play { transition: none; } }
+/* Persistent docked Spotify mini-player: one embed for the whole site, plays in-place, survives navigation. */
+.sp-mini { position: fixed; right: 16px; bottom: calc(16px + var(--player-h)); z-index: 72; width: 360px; max-width: calc(100vw - 32px); background: color-mix(in srgb, var(--bg) 92%, #000); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 48px rgba(0,0,0,.4); backdrop-filter: blur(16px); overflow: hidden; transform: translateY(14px); opacity: 0; pointer-events: none; transition: transform .2s cubic-bezier(.2,.7,.2,1), opacity .2s; }
+.sp-mini.on { transform: none; opacity: 1; pointer-events: auto; }
+.sp-mini-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.sp-mini-dot { width: 9px; height: 9px; border-radius: 50%; background: #1db954; flex: 0 0 auto; box-shadow: 0 0 0 3px color-mix(in srgb, #1db954 25%, transparent); }
+.sp-mini-title { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-mini-grow { flex: 1; }
+.sp-mini-open, .sp-mini-min, .sp-mini-x { background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 4px 6px; border-radius: 8px; text-decoration: none; }
+.sp-mini-open:hover, .sp-mini-min:hover, .sp-mini-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sp-embed-target, .sp-mini iframe { width: 100%; display: block; border: 0; }
+.sp-embed-frame { height: 152px; }
+.sp-mini.sp-collapsed .sp-embed-target, .sp-mini.sp-collapsed iframe { display: none; }
+.sp-mini.sp-collapsed .sp-mini-min { transform: rotate(180deg); }
+@media (max-width: 560px) { .sp-mini { right: 8px; left: 8px; width: auto; bottom: calc(70px + var(--player-h)); } }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .ep:hover .ep-play, .ep:focus-within .ep-play { opacity: 1; transform: none; }
