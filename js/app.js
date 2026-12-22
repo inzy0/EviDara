@@ -25,7 +25,7 @@ import { syncLibrary } from './library.js';
 
 const view = document.getElementById('view');
 const NAV = [
-  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['map', 'Map', 'globe'],
+  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Research builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['map', 'Map', 'globe'],
   ['publish-with-us', 'Publish with us', 'pdf'], ['people', 'People', 'people'], ['trees', 'Mind trees', 'studio'], ['guide', 'Study guide', 'book'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'chat'], ['about', 'About', 'info'], ['credits', 'Credits', 'check'], ['attribution', 'Sources & credits', 'book'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
@@ -40,6 +40,7 @@ import('./palette.js').then(P => {
 const routes = { feed: explore, home: explore, paper, reels, podcasts, people, join: joinPage, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   // Daily briefs now live inside Explore as Posts / Thoughts / Ideas; #briefs (and any old link) opens that door.
   briefs: async r => (await import('./briefs.js')).briefsPage(r),
+  builder: async r => (await import('./builder.js')).builder(r),
   profile: async ([sub]) => {
     const me = user();
     if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return dashboard(me.profile.member_id);

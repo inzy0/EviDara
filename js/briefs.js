@@ -7,7 +7,7 @@
 // The briefs themselves are generated and stored by the worker (one per day via a Cron Trigger),
 // which also serves each as a static, SEO-indexable page at {apiUrl}/brief/<slug> (+ a sitemap).
 // renderBriefsInto() is called by the Explore feed (feed.js) for the Briefs door.
-import { h, toast } from './util.js';
+import { h, toast, store } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { CONFIG } from './config.js';
@@ -100,6 +100,12 @@ function promoteRow(b) {
     h('span', { class: 'brf-promote-t' }, 'Working in ', h('b', {}, b.div || 'this field'), '? Put your evidence next to this.'),
     h('a', { class: 'brf-promote-cta', href: '#feed', onclick: goDomain('c-post') }, '+ Add a post'));
 }
+// "Build into research": seeds the Research builder with this brief's idea + its real studies, then opens it.
+function buildBtn(b, cls) {
+  return h('button', { class: cls || 'brf-build', type: 'button', title: 'Turn this idea into research questions and a study plan',
+    onclick: async () => { try { (await import('./builder.js')).seedBuilder(b); } catch { store.set('builderSeed', { slug: b.slug || 'idea', seed: b.idea || b.title || '', title: b.title || '', div: b.div || '', papers: b.papers || [] }); location.hash = '#builder/' + encodeURIComponent(b.slug || 'idea'); } } },
+    icon('studio', 13), ' Build into research');
+}
 
 // ---- lens cards (also exported so Explore's Posts / Thoughts & ideas domains can show brief content) ----
 export function briefPostCard(b) { return postCard(b); }
@@ -144,7 +150,9 @@ function ideaCard(b) {
       h('div', { class: 'brf-idea-foot' },
         h('span', { class: 'brf-lab brf-lab-idea' }, 'Evidara\u2019s idea \u00b7 an open question, not a finding'),
         ctxLink(b, 'sparked by'), srcChips(b.papers),
-        h('a', { class: 'brf-chase', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 14)))),
+        h('div', { class: 'brf-idea-cta' },
+          buildBtn(b),
+          h('a', { class: 'brf-chase', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 14))))),
     ownerTools(b, 'idea'));
 }
 function opinionCard(b, kind) { return kind === 'idea' ? ideaCard(b) : thoughtCard(b); }
@@ -158,7 +166,8 @@ function bundle(b) {
   if (b.idea) panels.push(h('div', { class: 'brf-panel brf-panel-idea' },
     h('div', { class: 'brf-panel-l' }, icon('studio', 13), ' What if\u2026 \u00b7 an open question, not a finding'),
     h('p', { class: 'brf-op-text' }, b.idea),
-    h('a', { class: 'brf-chase sm', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 12))));
+    h('div', { class: 'brf-idea-cta' }, buildBtn(b, 'brf-build sm'),
+      h('a', { class: 'brf-chase sm', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 12)))));
   return h('article', { class: 'brf-card brf-bundle' },
     media(b, 'post'),
     h('div', { class: 'brf-body' },

@@ -2271,6 +2271,61 @@ async function route(req, env, url, u, ctx) {
     return { answer: sp.answer, followups: sp.followups, mode, model: AI_PUBLIC, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
+  // ---- Idea -> research builder. Turns an open question into research-design variations, justifications,
+  // gap analysis and a PICOS plan. EVERYTHING here is a clearly-labelled PROPOSAL/idea, never a finding and
+  // never training data; it is grounded only in the REAL studies the caller supplies (cited by [n]), and the
+  // model is told to invent no statistics or results. Free open-weight Workers AI, shared daily budget, so it
+  // never bills the owner. Three actions: /builder/variations, /builder/section (regenerate one block), /builder/picos.
+  if (p.startsWith('/builder/') && M === 'POST') {
+    need(u); allowed(u, 'post');
+    if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
+    const b = await body(200000);
+    const seed = clip(String(b.seed || '').trim(), 1200);
+    if (seed.length < 8) fail(400, 'Give the idea or question to build from');
+    if (screenText(seed)) fail(400, 'Remove patient-identifying details');
+    const studies = (Array.isArray(b.studies) ? b.studies : []).slice(0, 24).map((x, i) => ({
+      n: i + 1, title: clip(String(x.title || ''), 300), finding: clip(String(x.finding || ''), 600),
+      authors: clip(String(x.authors || ''), 120), year: clip(String(x.year || ''), 8),
+      role: ['support', 'gap'].includes(x.role) ? x.role : 'neutral' }));
+    if (studies.some(s => screenText(s.title) || screenText(s.finding))) fail(400, 'Remove patient-identifying details from the studies');
+    const evidence = studies.length
+      ? studies.map(s => `[${s.n}] ${s.title} (${s.authors}, ${s.year}). Finding: ${s.finding}${s.role !== 'neutral' ? ` (tagged by the researcher: ${s.role === 'support' ? 'SUPPORTS the premise' : 'shows a GAP/limitation'})` : ''}`).join('\n')
+      : '(no studies attached — reason from the seed alone and say where evidence is needed)';
+    const day = now().slice(0, 10);
+    if (!u.admin && await bump(env.DB, day, 'builder:u:' + u.id, Number(env.BUILDER_PER_USER || 40)) === null) fail(429, "You've used today's research-builder generations. They refresh at 05:30 IST.");
+    if (await bump(env.DB, day, 'builder:global', Number(env.BUILDER_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's free budget. It refreshes at 05:30 IST.");
+    const GROUND = 'You help a researcher turn an open question into research designs. Ground everything ONLY in the real study findings provided and cite them by their [n] number where relevant. NEVER invent statistics, numbers, effect sizes, sample sizes or results, and NEVER claim anything is already proven. Everything you produce is a PROPOSAL and a clearly-labelled idea — not a finding, not advice. Frame gaps as open questions. Be concrete and specific to this topic, not generic.';
+
+    if (p === '/builder/variations') {
+      const n = Math.min(6, Math.max(3, Number(b.count) || 5));
+      const sys = GROUND + ` Produce ${n} DISTINCT research-question variations on the seed — each a different angle AND, where it fits, a different study design (mix across: randomised controlled trial, prospective cohort, case-control, cross-sectional, systematic review/meta-analysis, qualitative study, pilot/feasibility study, mechanistic/lab study). Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nTYPE: <study design>\nQ: <one specific research question, PICO-shaped where possible>\nWHY: <why it is essential / what it would change>\nGAP: <the specific evidence gap it addresses>\nCOVER: <how this design would cover that gap>\nADD: <the expected contribution>\nNo preamble, no numbering, no commentary.`;
+      const { response } = await runLlama(env, { max_tokens: 1900, temperature: 0.6, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed idea/question:\n${seed}\n\nReal studies:\n${evidence}\n\nGenerate the ${n} variations now, strictly in the format.` }] });
+      const variations = parseVariations(response);
+      if (!variations.length) fail(502, 'The AI did not return usable variations — try again.');
+      return { variations, label: 'Evidara research ideas — AI-generated proposals, not findings' };
+    }
+    if (p === '/builder/section') {
+      const section = ['question', 'essential', 'gap', 'coverage', 'contribution'].includes(b.section) ? b.section : 'question';
+      const type = clip(String(b.type || ''), 80);
+      const q = clip(String(b.question || ''), 600);
+      const ask = { question: 'Write ONE alternative research question on the same seed (a different wording or angle), PICO-shaped where possible.', essential: 'Write 1–2 sentences on why this research is essential and what it would change.', gap: 'Write 1–2 sentences naming the specific evidence gap it addresses.', coverage: 'Write 1–2 sentences on how this study design would cover that gap.', contribution: 'Write 1 sentence on the expected contribution.' }[section];
+      const sys = GROUND + ' Output ONLY the requested text — plain prose, no label, no quotes, no preamble.';
+      const { response } = await runLlama(env, { max_tokens: 240, temperature: 0.75, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nStudy design: ${type || '(any)'}\nCurrent research question: ${q}\n\nReal studies:\n${evidence}\n\n${ask}` }] });
+      let t = String(response || '').replace(/^[\s\-\u2013\u2014*\u2022\u00b7"']+/, '').trim();
+      if (!t) fail(502, 'No text generated — try again.');
+      return { text: clip(t, 700), section };
+    }
+    if (p === '/builder/picos') {
+      const q = clip(String(b.question || ''), 600);
+      const type = clip(String(b.type || ''), 80);
+      const sys = GROUND + ' Draft a PICOS study outline for the chosen question. Output ONLY labelled lines, one label per line, EXACTLY these labels:\nPOP: <population / participants>\nINT: <intervention or exposure>\nCOMP: <comparison / control>\nOUT: <primary outcome(s)>\nDESIGN: <study design and brief method>\nTIME: <timeframe / follow-up>\nMEASURES: <key outcome measures or instruments>\nRATIONALE: <1–2 sentences grounding the design in the attached studies and the gap, citing [n]>\nNo preamble, no extra lines.';
+      const { response } = await runLlama(env, { max_tokens: 760, temperature: 0.4, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nChosen design: ${type || '(you choose)'}\nResearch question: ${q}\n\nReal studies:\n${evidence}\n\nDraft the PICOS outline now, strictly in the labelled format.` }] });
+      const picos = parseLabelled(response, { POP: 'population', INT: 'intervention', COMP: 'comparison', OUT: 'outcome', DESIGN: 'design', TIME: 'timeframe', MEASURES: 'measures', RATIONALE: 'rationale' });
+      if (!picos.population && !picos.design) fail(502, 'The AI did not return a usable outline — try again.');
+      return { picos, label: 'Evidara research proposal — AI-drafted scaffold, not peer-reviewed' };
+    }
+    fail(404, 'Unknown builder action');
+  }
   // Notebook AI: one route, many tasks (source guide, paragraph explanations, chat, audio overview chapters, joining
   // the conversation, mind map, reports, flashcards, quiz, related-study stance). The site sends numbered passages
   // [P1]..[Pn] taken word for word from the member's sources; the model may use only those, must cite them, and the
@@ -2863,6 +2918,24 @@ function sanitizeBriefPapers(arr) {
     out.push(p);
   }
   return out;
+}
+
+// Parse the research-builder model output (robust to the free model's formatting). parseLabelled reads
+// "LABEL: value" lines (values may wrap onto following lines) into a flat object by a label->key map.
+function parseLabelled(text, map) {
+  const out = {}; let curKey = null;
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(/^\s*([A-Z]{2,10}):\s*(.*)$/);
+    if (m && map[m[1]]) { curKey = map[m[1]]; out[curKey] = (m[2] || '').trim(); }
+    else if (curKey && line.trim()) out[curKey] += ' ' + line.trim();
+  }
+  for (const k of Object.values(map)) if (out[k]) out[k] = clip(out[k].replace(/\s+/g, ' ').trim(), 600);
+  return out;
+}
+function parseVariations(text) {
+  const blocks = String(text || '').split(/^\s*={3,}\s*$/m).map(s => s.trim()).filter(Boolean);
+  const map = { TYPE: 'type', Q: 'question', WHY: 'essential', GAP: 'gap', COVER: 'coverage', ADD: 'contribution' };
+  return blocks.map(blk => parseLabelled(blk, map)).filter(v => v.question).slice(0, 6);
 }
 
 async function briefPickPapers(topic, dayInBlock) {
