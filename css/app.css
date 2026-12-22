@@ -407,7 +407,7 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .sp-embed-frame { height: 152px; }
 .sp-mini.sp-collapsed .sp-embed-target, .sp-mini.sp-collapsed iframe { display: none; }
 .sp-mini.sp-collapsed .sp-mini-min { transform: rotate(180deg); }
-@media (max-width: 560px) { .sp-mini { right: 8px; left: 8px; width: auto; bottom: calc(70px + var(--player-h)); } }
+@media (max-width: 560px) { .sp-mini { right: 8px; left: 8px; width: auto; max-width: none; bottom: calc(70px + var(--player-h)); } }
 .ep { scroll-snap-align: start; display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .ep-play { position: absolute; right: 10px; bottom: 10px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; opacity: 0; transform: translateY(6px); transition: .2s; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .ep:hover .ep-play, .ep:focus-within .ep-play { opacity: 1; transform: none; }
