@@ -229,7 +229,7 @@ export async function explore() {
   const st = store.get('explore', {});
   { const qp = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (qp) st.q = qp; }
   Object.assign(st, { tab: st.tab || 'foryou', design: st.design || 'any', preprints: st.preprints ?? true, days: st.days ?? 30, feeds: st.feeds?.length ? st.feeds : [pr.domain] });
-  if (!FEEDS.some(f => f.id === st.tab)) st.tab = 'foryou';
+  if (!FEEDS.some(f => f.id === st.tab) && !st.tab.startsWith('b-')) st.tab = 'foryou';
   const save = () => store.set('explore', st);
   const center = h('div', { class: 'center' }), rail = h('aside', { class: 'rail' });
   view.replaceChildren(h('div', { class: 'cols' }, center, rail));
@@ -259,7 +259,8 @@ export async function explore() {
     }));
   const drawTabs = () => {
     tabs.replaceChildren(...FEEDS.map(f => h('button', { type: 'button', role: 'tab', class: f.id === st.tab ? 'on' : '', onclick: () => { st.tab = f.id; save(); drawTabs(); drawStories(); load(true); } }, f.name)));
-    how.textContent = FEEDS.find(f => f.id === st.tab).how + (st.design !== 'any' && !['mustread', 'gems', 'liked', 'community'].includes(st.tab) ? ' · design filter on' : '');
+    const cur = FEEDS.find(f => f.id === st.tab);
+    how.textContent = cur ? cur.how + (st.design !== 'any' && !['mustread', 'gems', 'liked', 'community'].includes(st.tab) ? ' · design filter on' : '') : '';
   };
   const filt = h('div', { class: 'filterbox', hidden: true });
   const design = h('select', { 'aria-label': 'Study design' }, ...[['any', 'Any design'], ['rct', 'Randomised trials'], ['sr', 'Systematic reviews / meta-analyses'], ['review', 'Reviews'], ['case', 'Case reports'], ['guide', 'Guidelines']].map(([v, l]) => h('option', { value: v, selected: v === st.design }, l)));
@@ -318,10 +319,13 @@ export async function explore() {
     });
   };
   addEventListener('evd:feedtab', e => { if (!document.body.contains(list)) return; st.tab = e.detail; save(); drawTabs(); drawStories(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-  // Four doors: research papers (every database) and the three community areas.
-  let lastPaperTab = st.tab.startsWith('c-') ? 'foryou' : st.tab;
-  const commStrip = h('div', { class: 'comm-strip', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
-    h('button', { type: 'button', class: 'comm-tile comm-' + k + ((k === 'papers' ? !st.tab.startsWith('c-') : st.tab === 'c-' + k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!st.tab.startsWith('c-')) lastPaperTab = st.tab; st.tab = k === 'papers' ? (lastPaperTab || 'foryou') : 'c-' + k; save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+  // Doors: research papers (every database), the daily Briefs surface, and the three community areas.
+  const isSpecial = t => t.startsWith('c-') || t.startsWith('b-');
+  const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : 'c-' + k;
+  const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : st.tab === 'c-' + k;
+  let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
+  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['brief', '🗞️', 'Daily briefs', 'Posts, thoughts & ideas'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
+    h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
   drawFoundIn();
@@ -341,8 +345,13 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      { const comm = st.tab.startsWith('c-'); hero.el.hidden = comm; potd.hidden = comm; foundIn.hidden = comm || !st.q;
-        commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
+      { const comm = st.tab.startsWith('c-'); const brief = st.tab.startsWith('b-'); const special = comm || brief;
+        // Briefs get a full-window surface: hide the paper search/stories/tabs and the rail, keep the doors.
+        hero.el.hidden = special; potd.hidden = special; foundIn.hidden = special || !st.q;
+        stories.hidden = brief; toolbar.hidden = brief; how.hidden = brief; searchRow.hidden = brief; filt.hidden = filt.hidden || brief; newPill.hidden = newPill.hidden || brief;
+        document.querySelector('.cols')?.classList.toggle('briefs-full', brief);
+        commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
+      if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
@@ -451,6 +460,16 @@ export async function explore() {
     done = kind === 'media' ? !r.more : (page * (kind === 'books' ? 30 : 20) >= r.total || !r.items.length);
     if (kind === 'pubmed') refreshLikeCounts(list);
   }
+  // Daily briefs surface inside Explore: Post / Thought / Idea lenses, rendered full-window.
+  async function loadBriefs(which, my) {
+    done = true; status.textContent = '';
+    const { renderBriefsInto } = await import('./briefs.js');
+    if (my !== gen) return;
+    await renderBriefsInto(list, which, next => { st.tab = 'b-' + next; save(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  }
+  // The owner's generate/delete actions bust the brief cache and fire this so the surface refreshes.
+  const onBriefsChanged = () => { if (document.body.contains(list) && st.tab.startsWith('b-')) load(true); };
+  addEventListener('evd:briefs-changed', onBriefsChanged);
   // Community areas: one for posts (photos + documents), one for reels, one for thoughts & ideas.
   const COMM = {
     post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },

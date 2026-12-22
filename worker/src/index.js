@@ -975,8 +975,11 @@ async function route(req, env, url, u, ctx) {
   if (p === '/briefs' && M === 'GET') {
     await ensureBriefs(env);
     const limit = Math.max(1, Math.min(60, Number(url.searchParams.get('limit')) || 30));
-    const rows = (await env.DB.prepare('SELECT slug, date, div, topic, title, dek, image, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
-    const out = JSON.stringify({ briefs: rows, count: rows.length });
+    // Return the full fields (take, idea, papers) so the in-site Explore surface can render each brief's
+    // Post / Thought / Idea lenses from one request instead of fetching every brief separately.
+    const rows = (await env.DB.prepare('SELECT slug, date, div, topic, title, dek, intro, papers, take, idea, image, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
+    const briefs = rows.map(r => ({ ...r, papers: JSON.parse(r.papers || '[]') }));
+    const out = JSON.stringify({ briefs, count: briefs.length });
     return new Response(out, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
   }
   // Generate (or regenerate) a brief. Admin (moderate) OR a shared key for the Cron/manual trigger.
@@ -2853,6 +2856,27 @@ async function briefTake(env, topic, papers) {
   } catch { return null; }
 }
 
+// Labelled, forward-looking "Evidara's idea": one concrete research question or testable
+// hypothesis the quoted findings point to next — strictly grounded in them, never a claim of
+// fact. Made the same way as the take (free open-weight AI, best-effort, null on any failure).
+async function briefIdea(env, topic, papers) {
+  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return null;
+  const evidence = papers.map((p, i) => `[${i + 1}] ${p.title} (${p.authors}, ${p.year}). Finding: ${p.finding}`).join('\n');
+  try {
+    const { response } = await runLlama(env, {
+      light: true, max_tokens: 300, temperature: 0.5,
+      messages: [
+        { role: 'system', content: 'You propose ONE forward-looking research idea for a sports-science audience, titled "Evidara\u2019s idea". It must be a question, hypothesis or study the provided findings point to NEXT \u2014 an open gap, not a restatement of what is already known. Ground it ONLY in the findings given; do NOT invent statistics, numbers or results, and do NOT claim anything is already proven. Frame it as a question or a proposed study. 2\u20133 sentences, plain prose, no headings, no lists.' },
+        { role: 'user', content: `Topic: ${topic.title}\n\nFindings from recent studies:\n${evidence}\n\nWrite "Evidara\u2019s idea": the single most interesting open question or testable hypothesis these findings raise for the future \u2014 what should be studied next, and why it matters. Stay strictly within the findings above; this is a question for the field, not a finding.` },
+      ],
+    });
+    let t = String(response || '').replace(/^["'\s]*Evidara['\u2019]?s idea[:\-\s]*/i, '').trim();
+    t = t.replace(/^[\s\-\u2013\u2014*\u2022\u00b7]+/, '').replace(/\n[ \t]*[-\u2013\u2014*\u2022\u00b7]+[ \t]*/g, '\n').trim();
+    if (t.length < 80 || !/[.!?]/.test(t)) return null;
+    return clip(t, 900);
+  } catch { return null; }
+}
+
 // One small hero image via free Workers AI (FLUX.1 schnell). Monthly-byte budget
 // guard keeps briefs well under the owner's 500 MB/month ceiling; skips (returns
 // '') rather than failing the brief when the budget or the model is unavailable.
@@ -2879,6 +2903,9 @@ async function ensureBriefs(env) {
     slug TEXT PRIMARY KEY, date TEXT, div TEXT, topic TEXT, title TEXT, dek TEXT,
     intro TEXT, papers TEXT, take TEXT, image TEXT, created_at TEXT, deleted INTEGER DEFAULT 0
   )`).run();
+  // "Evidara's idea" — a forward-looking, grounded research question — was added after the table shipped.
+  // ADD COLUMN throws if it already exists, so swallow that one case.
+  try { await env.DB.prepare('ALTER TABLE briefs ADD COLUMN idea TEXT').run(); } catch { /* column already present */ }
 }
 
 async function getBrief(env, slug) {
@@ -2901,15 +2928,16 @@ async function generateBrief(env, dateStr, force, pubBase) {
   const dek = `${papers.length} recent peer-reviewed studies on ${topic.title.toLowerCase()}, each quoted and linked to its source.`;
   const intro = `Today's brief pulls the ${papers.length} most recent indexed studies on ${topic.title.toLowerCase()} from Europe PMC. Every point below is quoted from a study's own abstract and links to the source${open ? `; ${open} ${open === 1 ? 'is' : 'are'} open access` : ''}. Nothing here is generated or paraphrased by AI \u2014 only the clearly-labelled "Evidara's take" at the end is editorial opinion.`;
   const take = await briefTake(env, topic, papers);
+  const idea = await briefIdea(env, topic, papers);
   const image = await briefImage(env, topic, slug, pubBase);
   const row = {
     slug, date: dateStr, div: topic.div, topic: topic.title,
     title: topic.title, dek, intro, papers: JSON.stringify(papers),
-    take: take || '', image: image || '', created_at: now(),
+    take: take || '', idea: idea || '', image: image || '', created_at: now(),
   };
-  await env.DB.prepare(`INSERT OR REPLACE INTO briefs (slug, date, div, topic, title, dek, intro, papers, take, image, created_at, deleted)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0)`)
-    .bind(row.slug, row.date, row.div, row.topic, row.title, row.dek, row.intro, row.papers, row.take, row.image, row.created_at).run();
+  await env.DB.prepare(`INSERT OR REPLACE INTO briefs (slug, date, div, topic, title, dek, intro, papers, take, idea, image, created_at, deleted)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0)`)
+    .bind(row.slug, row.date, row.div, row.topic, row.title, row.dek, row.intro, row.papers, row.take, row.idea, row.image, row.created_at).run();
   return { ...row, papers };
 }
 
@@ -2974,6 +3002,8 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
   .take{background:linear-gradient(180deg,rgba(46,196,182,.08),transparent);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;padding:16px 18px;margin-top:14px}
   .take h3{margin:0 0 8px;font-size:15px}
   .take .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .take.idea{background:linear-gradient(180deg,rgba(58,123,213,.1),transparent);border-left-color:var(--accent2)}
+  .take.idea .lab{color:var(--accent2)}
   .foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
   .foot a{font-weight:600}
 </style>
@@ -2987,7 +3017,9 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
   <h2>What the recent studies report</h2>
   <ul class="bps">${papersHTML}
   </ul>
-  ${b.take ? `<h2>Editorial</h2><div class="take"><span class="lab">Evidara\u2019s take \u2014 opinion, not a research finding</span><h3 style="display:none">Evidara's take</h3><p style="margin:.4em 0 0">${briefEsc(b.take)}</p></div>` : ''}
+  ${(b.take || b.idea) ? '<h2>Editorial</h2>' : ''}
+  ${b.take ? `<div class="take"><span class="lab">Evidara\u2019s take \u2014 opinion, not a research finding</span><h3 style="display:none">Evidara's take</h3><p style="margin:.4em 0 0">${briefEsc(b.take)}</p></div>` : ''}
+  ${b.idea ? `<div class="take idea"><span class="lab">Evidara\u2019s idea \u2014 an open question for the field, not a finding</span><h3 style="display:none">Evidara's idea</h3><p style="margin:.4em 0 0">${briefEsc(b.idea)}</p></div>` : ''}
   <div class="foot">
     <p>Every finding above is quoted from the study's own abstract and links to its source on Europe PMC or the publisher. Findings are not paraphrased or generated by AI. \u201cEvidara\u2019s take\u201d, when present, is editorial opinion written by a free open-weight AI model from those abstracts \u2014 it is labelled as opinion and is not itself a research finding. This brief is for education and is not medical advice.</p>
     <p><a href="${briefEsc(siteUrl)}">\u2190 Evidara</a> \u00b7 <a href="${pubBase}/briefs">All briefs</a> \u00b7 <a href="${pubBase}/sitemap.xml">Sitemap</a></p>
