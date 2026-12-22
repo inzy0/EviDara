@@ -41,6 +41,12 @@ async function fetchEpisodes(feedUrl, term) {
   return r.json();
 }
 
+// Cheap show-level probe (title, cover, episode count) for painting a generic podcast card. Cached by the worker.
+export async function podcastInfo(feed) {
+  try { const r = await fetch(apiBase() + '/media/podrss?max=1&feed=' + encodeURIComponent(feed)); if (!r.ok) return null; const j = await r.json(); return j.show ? { ...j.show, count: j.count } : null; }
+  catch { return null; }
+}
+
 // ---- Docked HTML5 audio player ---------------------------------------------------------------------------------
 let aEl = null, aAudio = null, aTitle = null, aSub = null, aLink = null, aArt = null;
 function ensureAudio() {
@@ -59,6 +65,17 @@ function ensureAudio() {
   document.body.appendChild(aEl);
   // Only one in-site audio source at a time: if the Spotify embed (or any other) starts, stop + hide this.
   window.addEventListener('evd:media-play', e => { if (e.detail !== 'audio') stopAudio(); });
+}
+
+// Play a podcast's newest episode straight away (used by a generic podcast card's play button).
+export function playLatest(feed, title) {
+  if (!feed) return;
+  toast('Loading latest episode…');
+  fetchEpisodes(feed, title || '').then(d => {
+    const e = (d.episodes || [])[0];
+    if (e) playEpisode(e, d.show || { title });
+    else toast(d.error || 'No episodes found for this podcast');
+  }).catch(() => toast('Could not load this podcast'));
 }
 
 export function playEpisode(ep, show) {

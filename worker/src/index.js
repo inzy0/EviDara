@@ -698,17 +698,24 @@ async function route(req, env, url, u, ctx) {
       if (!categories.some(c => c.id === 'general')) categories.push({ id: 'general', name: 'More channels' });
       const catIds = new Set(categories.map(c => c.id));
       const clean = (Array.isArray(b.channels) ? b.channels : []).slice(0, 300).map(c => {
-        const type = ['spotify', 'youtube', 'evidara'].includes(c?.type) ? c.type : null; if (!type) return null;
+        const type = ['spotify', 'youtube', 'evidara', 'podcast'].includes(c?.type) ? c.type : null; if (!type) return null;
         let id = String(c.id || '').trim();
+        const feed = String(c.feed || '').trim();
+        const feedOk = /^https:\/\/\S{5,590}$/.test(feed);
         if (type === 'spotify') { if (!/^[A-Za-z0-9]{1,40}$/.test(id)) return null; }
         else if (type === 'youtube') { if (!/^UC[\w-]{20,24}$/.test(id)) return null; }
+        else if (type === 'podcast') { if (!feedOk) return null; id = (id || feed).slice(0, 160); }  // a generic podcast IS its RSS feed (Apple/RSS/any app)
         else { id = (id || 'daily').slice(0, 40); }
         const o = { type, id, title: clip(c.title, 160) || '', cat: catIds.has(c.cat) ? c.cat : 'general', badges: Array.isArray(c.badges) ? [...new Set(c.badges.filter(x => BDG.includes(x)))].slice(0, 4) : [] };
         if (type === 'spotify') {
           o.kind = ['show', 'episode', 'playlist'].includes(c.kind) ? c.kind : 'show';
           // Optional admin-pinned podcast RSS feed, so the in-site episode list uses the exact feed (corrects a wrong auto-match).
-          const f = String(c.feed || '').trim();
-          if (/^https:\/\/\S{5,590}$/.test(f)) o.feed = f.slice(0, 600);
+          if (feedOk) o.feed = feed.slice(0, 600);
+        }
+        if (type === 'podcast') {
+          o.feed = feed.slice(0, 600);
+          const img = String(c.image || '').trim(); if (/^https:\/\//.test(img)) o.image = img.slice(0, 600);
+          o.source = clip(c.source, 20) || 'rss';
         }
         return o;
       }).filter(Boolean);
@@ -908,6 +915,53 @@ async function route(req, env, url, u, ctx) {
       ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } })));
       return out;
     } catch (e) { return { error: String(e && e.name === 'TimeoutError' ? 'The podcast feed did not answer in time' : (e?.message || e)).slice(0, 140), episodes: [] }; }
+  }
+
+  // Resolve any podcast link to its public RSS feed. KEYLESS. Covers "Apple Podcasts and all the others": an Apple/
+  // iTunes link (→ id → iTunes lookup), or any other podcast-app / show page (Pocket Casts, Overcast, Castbox, Amazon
+  // Music, Google Podcasts, a show's own site) whose HTML we scrape for an RSS <link>, an Apple id, or a feed URL.
+  // The browser resolves Apple + plain names itself (iTunes sends CORS and isn't IP-throttled for the visitor); this
+  // route is for pages that lack CORS so the browser can't read them. Returns { feed, title, image, source }.
+  if (seg[0] === 'media' && seg[1] === 'podresolve' && !seg[2] && M === 'GET') {
+    const raw = clip(url.searchParams.get('url') || '', 600).trim();
+    if (!raw || !/^https?:\/\//i.test(raw)) return { error: 'A podcast link (https://…) is required' };
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/podresolve?v=1&u=' + encodeURIComponent(raw));
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Evidara-Cache': 'hit' } });
+    const ua = { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', 'Accept-Language': 'en', Accept: 'text/html,application/xhtml+xml' };
+    const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\\u0026/g, '&').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+    const save = out => { ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } }))); return out; };
+    try {
+      // Apple / iTunes link → extract the numeric id → iTunes lookup (returns the real feedUrl).
+      const appleId = (raw.match(/\/id(\d{3,12})/) || [])[1] || (/(?:podcasts|itunes)\.apple\.com/.test(raw) && (raw.match(/(\d{6,12})/) || [])[1]);
+      if (appleId) {
+        const lr = await fetch('https://itunes.apple.com/lookup?id=' + appleId, { headers: ua, signal: AbortSignal.timeout(15000) });
+        const lt = await lr.text(); let lj = {}; try { lj = JSON.parse(lt); } catch {}
+        const r0 = (lj.results || [])[0];
+        if (r0 && r0.feedUrl) return save({ feed: r0.feedUrl, title: r0.collectionName || '', image: r0.artworkUrl600 || r0.artworkUrl100 || '', source: 'apple' });
+        if (lr.status === 429) return { error: 'Apple is rate-limiting right now — paste the show’s RSS feed URL instead', rateLimited: true };
+      }
+      // Any other page: scrape for an RSS/Atom <link>, an Apple id, or a visible feed URL.
+      const r = await fetch(raw, { headers: ua, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return { error: 'That page returned ' + r.status };
+      const html = await r.text();
+      let feed = (html.match(/<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*href=["']([^"']+)["']/i) || [])[1]
+        || (html.match(/<link[^>]+href=["']([^"']+)["'][^>]*type=["']application\/(?:rss|atom)\+xml["']/i) || [])[1]
+        || (html.match(/https?:\/\/[^"'<>\s]+?\/(?:feed|rss)(?:\/[^"'<>\s]*)?\.xml/i) || [])[0]
+        || (html.match(/https?:\/\/feeds?\.[^"'<>\s]+/i) || [])[0];
+      if (feed) { feed = un(feed); if (feed.startsWith('/')) { try { feed = new URL(feed, raw).href; } catch {} } }
+      // A page that embeds an Apple id but wasn't an Apple URL (e.g. a show site linking to Apple Podcasts).
+      if (!feed) {
+        const aid = (html.match(/(?:podcasts|itunes)\.apple\.com\/[^"'<>\s]*\/id(\d{3,12})/i) || [])[1];
+        if (aid) { const lr = await fetch('https://itunes.apple.com/lookup?id=' + aid, { headers: ua, signal: AbortSignal.timeout(12000) }); const lj = await lr.json().catch(() => ({})); const r0 = (lj.results || [])[0]; if (r0 && r0.feedUrl) return save({ feed: r0.feedUrl, title: r0.collectionName || '', image: r0.artworkUrl600 || '', source: 'apple' }); }
+      }
+      if (!feed || !/^https?:\/\//i.test(feed)) return { error: 'Could not find a podcast RSS feed on that page — paste the show’s RSS feed URL directly' };
+      const title = un((html.match(/<meta property="og:title" content="([^"]+)"/i) || [])[1] || (html.match(/<title>([^<]+)<\/title>/i) || [, ''])[1] || '').slice(0, 160);
+      const image = (html.match(/<meta property="og:image" content="([^"]+)"/i) || [])[1] || '';
+      return save({ feed: feed.replace(/^http:/, 'https:'), title, image, source: 'rss' });
+    } catch (e) { return { error: String(e && e.name === 'TimeoutError' ? 'That page did not answer in time' : (e?.message || e)).slice(0, 140) }; }
   }
 
   // auth

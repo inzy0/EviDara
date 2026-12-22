@@ -343,6 +343,7 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
 .ch-badge.sp { background: color-mix(in srgb, #1db954 24%, transparent); color: #1db954; }
 .ch-badge.yt { background: color-mix(in srgb, #ff0033 22%, transparent); color: #ff4d4d; }
+.ch-badge.pod { background: color-mix(in srgb, #a855f7 24%, transparent); color: #c084fc; }
 .ch-vids .hscroll { margin: 0; }
 .ch-vid .yt-embed { width: 100%; aspect-ratio: 16/9; height: auto; }
 .ch-filter { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: inherit; font-size: 13px; width: 200px; max-width: 46vw; }

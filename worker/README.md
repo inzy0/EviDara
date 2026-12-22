@@ -96,6 +96,15 @@ Spotify's embed only shows a show's *latest* episode. To browse and play the **w
 
 No key, no secret — ships with `wrangler deploy`.
 
+### Add any podcast — Apple Podcasts, RSS, or another app — `GET /media/podresolve` (keyless)
+
+A channel can now be a **generic `podcast`** (type `podcast`, identified by its RSS `feed`), not just a Spotify embed. The owner pastes an **Apple Podcasts link**, a **direct RSS feed URL**, **another app's share link** (Pocket Casts, Overcast, Castbox, Amazon/Google), or just the **show name**, and it becomes a card that plays the episode's own audio in-site (via `/media/podrss`). Resolution is keyless:
+
+- Apple links and plain names resolve in the **browser** via Apple's iTunes Search/Lookup (CORS, un-throttled visitor IP).
+- `GET /media/podresolve?url=<page>` is the fallback for pages the browser can't read (no CORS): the Worker fetches the page server-side and returns `{ feed, title, image, source }` by extracting an RSS `<link>`, an Apple id (→ iTunes lookup), or a visible feed URL. Rate-limited, edge-cached a day.
+
+The `PUT /media/channels` validator accepts the `podcast` type (requires an `https` `feed`; stores `image` + `source`).
+
 The frontend already uses it: on load it reads the shared list (falling back to the local/seed list if the route or server isn't reachable), an admin's add/remove/re-badge/re-order/drag/division change saves back automatically, and if the shared list is still empty the admin's own device seeds it once. **It needs only a `wrangler deploy`** (no key, no secret, no schema step — the table is created on first write):
 ```
 cd worker

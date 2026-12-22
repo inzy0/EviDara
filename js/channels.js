@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { bloomSVG } from './core.js';
 import { playSpotify, oembed } from './spotify_player.js';
-import { openEpisodes } from './podcast_episodes.js';
+import { openEpisodes, playLatest, podcastInfo } from './podcast_episodes.js';
 
 const KEY = 'podChannels';
 const CKEY = 'podCats';
@@ -113,6 +113,30 @@ const gkey = c => (c.type === 'youtube' ? 'yt' : 'tile');   // render group with
 
 function parseSpotify(u) { const m = u.match(/open\.spotify\.com\/(show|episode|playlist)\/([A-Za-z0-9]+)/); return m ? { type: 'spotify', kind: m[1], id: m[2] } : null; }
 function isYouTube(u) { return /youtube\.com|youtu\.be/.test(u) || /^@[\w.\-]+$/.test(u) || /^UC[\w-]{20,24}$/.test(u); }
+const appleId = u => (u.match(/(?:podcasts|itunes)\.apple\.com\/[^\s]*?\/id(\d{3,12})/i) || [])[1];
+const looksFeed = u => /^https?:\/\//i.test(u) && (/\.(xml|rss)(\?|#|$)/i.test(u) || /\/(feed|rss)(\/|\?|#|$)/i.test(u) || /^https?:\/\/feeds?\./i.test(u));
+const isUrl = u => /^https?:\/\//i.test(u);
+
+// Browser-side keyless resolvers (iTunes sends CORS and isn't IP-throttled for a real visitor, unlike our worker).
+async function itunesLookup(id) { try { const r = await fetch('https://itunes.apple.com/lookup?id=' + encodeURIComponent(id)); const j = await r.json(); return (j.results || [])[0] || null; } catch { return null; } }
+async function itunesSearch(term) { try { const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '1', term })); const j = await r.json(); return (j.results || [])[0] || null; } catch { return null; } }
+
+// Turn any podcast input (Apple link, RSS feed URL, another app's share link, or a plain show name) into a generic
+// podcast channel backed by its public RSS feed. Returns { channel } or { error }. KEYLESS throughout.
+async function resolvePodcast(v) {
+  const mk = (feed, title, image, source) => ({ channel: { type: 'podcast', id: feed, feed, title: title || '', image: image || '', source: source || 'rss' } });
+  const aId = appleId(v);
+  if (aId) { const r = await itunesLookup(aId); if (r && r.feedUrl) return mk(r.feedUrl, r.collectionName, r.artworkUrl600 || r.artworkUrl100, 'apple'); /* fall through to worker */ }
+  if (looksFeed(v)) { const info = online() ? await podcastInfo(v).catch(() => null) : null; return mk(v, info && info.title, info && info.image, 'rss'); }
+  if (isUrl(v)) {   // another podcast app / show page — let the worker scrape it for a feed (handles no-CORS pages)
+    if (!online()) return { error: 'That link needs the Evidara server connected.' };
+    try { const r = await api('/media/podresolve?url=' + encodeURIComponent(v)); if (r && r.feed) return mk(r.feed, r.title, r.image, r.source); return { error: (r && r.error) || 'Could not find a podcast feed on that link.' }; }
+    catch (e) { return { error: 'Could not reach the server: ' + e.message }; }
+  }
+  // Plain text → treat as a show name and match it on Apple's directory.
+  const r = await itunesSearch(v); if (r && r.feedUrl) return mk(r.feedUrl, r.collectionName, r.artworkUrl600 || r.artworkUrl100, 'apple');
+  return { error: 'No podcast matched “' + v + '”. Paste an Apple Podcasts link or the show’s RSS feed URL.' };
+}
 
 // ---- mutations (all persist, then the caller redraws)
 function removeChannel(c) { setChannels(getChannels().filter(x => keyOf(x) !== keyOf(c))); }
@@ -258,7 +282,7 @@ export function channelsSection() {
     cats.replaceChildren(...(kids.length ? kids : [h('div', { class: 'meta' }, 'No channels yet — add a Spotify show or YouTube channel above.')]));
     if (canManage) { catSel.replaceChildren(...getCats().map(x => h('option', { value: x.id }, x.name))); toolbar.replaceChildren(divisionsManager(draw)); }
   };
-  const input = h('input', { type: 'text', placeholder: 'Paste a Spotify show / playlist / episode or a YouTube channel / @handle / video link', 'aria-label': 'Channel link', style: 'flex:1;min-width:200px' });
+  const input = h('input', { type: 'text', placeholder: 'Paste a Spotify / Apple Podcasts / RSS link, a YouTube channel, or a podcast name', 'aria-label': 'Channel link, podcast feed, or name', style: 'flex:1;min-width:200px' });
   const catSel = h('select', { class: 'ch-addcat', 'aria-label': 'Division for the new channel', title: 'Division for the new channel' }, ...getCats().map(x => h('option', { value: x.id }, x.name)));
   const add = async () => {
     const v = input.value.trim(); if (!v) return;
@@ -276,7 +300,18 @@ export function channelsSection() {
       finally { input.disabled = false; }
       return;
     }
-    toast('Paste a Spotify show / playlist / episode link, or a YouTube channel / @handle / video link.');
+    // Everything else → a generic podcast (Apple Podcasts link, an RSS feed URL, another app's share link, or a show
+    // name). Resolved to its public RSS feed and played in-site like the Spotify shows.
+    input.disabled = true; toast('Finding that podcast…');
+    try {
+      const res = await resolvePodcast(v);
+      if (res.error) { toast(res.error); return; }
+      const ch = res.channel;
+      const l = getChannels(); if (l.some(x => x.type === 'podcast' && x.feed === ch.feed)) { toast('Already added.'); return; }
+      l.unshift({ ...ch, cat: catSel.value, badges: [] }); setChannels(l); input.value = ''; draw();
+      toast((ch.source === 'apple' ? 'Apple Podcast' : 'Podcast') + ' added to ' + catName(catSel.value) + '.');
+    } catch (e) { toast('Could not add that: ' + (e.message || e)); }
+    finally { input.disabled = false; }
   };
   const addEvidara = () => { const l = getChannels(); if (l.some(x => x.type === 'evidara' && x.id === 'daily')) { toast('The Evidara podcast is already in your channels.'); return; } l.unshift({ type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: catSel.value, badges: ['unique'] }); setChannels(l); draw(); toast('Evidara podcast added to ' + catName(catSel.value) + '.'); };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
@@ -284,7 +319,7 @@ export function channelsSection() {
   shareMode = online() ? 'checking' : 'local';
   if (shareEl) renderShare();
   wrap.append(h('section', { class: 'podrow ch-section' },
-    h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows, YouTube channels & the Evidara podcast — split into your own divisions, playable here')),
+    h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify, Apple Podcasts & any RSS podcast, YouTube channels & the Evidara podcast — split into your own divisions, played here')),
     canManage
       ? h('div', { class: 'row ch-add' }, input, catSel, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel'), h('button', { class: 'btn small ghost', type: 'button', onclick: addEvidara }, '+ Evidara podcast'), shareEl)
       : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
@@ -363,8 +398,40 @@ function enableSwipe(rail) {
 
 function channelCard(c, canManage, redraw) {
   if (c.type === 'spotify') return spotifyCard(c, canManage, redraw);
+  if (c.type === 'podcast') return podcastCard(c, canManage, redraw);
   if (c.type === 'evidara') return evidaraCard(c, canManage, redraw);
   return youtubeCard(c, canManage, redraw);
+}
+
+// Generic podcast poster (Apple Podcasts / any RSS feed / another app's share link — all backed by the public RSS
+// feed). Same lightweight tile as a Spotify show, but it plays the episode's OWN audio in the docked HTML5 player:
+// the big play button starts the latest episode, "Episodes" opens the full in-site list. Keyless, full length, no ads
+// from us. Cover + title come from the stored feed metadata, or a cheap one-time probe when they're missing.
+function podcastCard(c, canManage, redraw) {
+  const srcName = c.source === 'apple' ? 'Apple Podcasts' : 'Podcast';
+  const card = h('div', { class: 'ch-card ch-podcast' });
+  const bg = h('div', { class: 'sp-poster-bg' }, c.image ? h('img', { src: c.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' }) : bloomSVG());
+  const art = h('div', { class: 'sp-poster-art' }, bg, h('span', { class: 'sp-poster-play' }, icon('play', 24)));
+  const titleEl = h('b', { class: 'sp-poster-title' }, c.title || 'Podcast');
+  const poster = h('button', { class: 'sp-poster', type: 'button', 'aria-label': 'Play the latest episode of ' + (c.title || 'this podcast'),
+    onclick: () => playLatest(c.feed, c.title) },
+    art, h('span', { class: 'sp-poster-meta' }, titleEl, h('span', { class: 'meta sp-poster-sub' }, 'Latest episode · plays here')));
+  // Fill a missing cover/title once, when the card scrolls into view (cheap probe, worker-cached).
+  if ((!c.image || !c.title) && online() && window.IntersectionObserver) {
+    const io = new IntersectionObserver(ents => { ents.forEach(e => { if (e.isIntersecting) { io.disconnect(); podcastInfo(c.feed).then(info => { if (!info) return; if (info.image && !c.image) bg.replaceChildren(h('img', { src: info.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' })); if (info.title && !c.title) titleEl.textContent = info.title; }); } }); }, { rootMargin: '300px' });
+    io.observe(card);
+  }
+  const epBtn = h('button', { class: 'ch-epbtn', type: 'button', title: 'Browse and play all episodes in Evidara',
+    onclick: () => openEpisodes({ term: c.title || '', feed: c.feed, onPinFeed: canManage ? (url => { setFeed(c, url); persist(); }) : null }) },
+    icon('headphones', 14), ' Episodes');
+  card.append(
+    h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge pod' }, srcName), badgeChips(c), h('span', { class: 'ch-grow' }),
+      epBtn,
+      h('a', { class: 'meta', href: c.feed, target: '_blank', rel: 'noopener noreferrer', title: 'Open the RSS feed' }, 'Feed ↗')),
+    poster,
+    adminPanel(c, canManage, redraw));
+  if (canManage) makeDrop(card, c, redraw);
+  return card;
 }
 
 // Lightweight Spotify poster — cover art + title + a play button that loads the show/episode into the ONE docked
