@@ -970,6 +970,48 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { error: String(e && e.name === 'TimeoutError' ? 'That page did not answer in time' : (e?.message || e)).slice(0, 140) }; }
   }
 
+  // ---- Daily research brief -------------------------------------------------
+  // Public list of briefs (newest first), for the site surface.
+  if (p === '/briefs' && M === 'GET') {
+    await ensureBriefs(env);
+    const limit = Math.max(1, Math.min(60, Number(url.searchParams.get('limit')) || 30));
+    const rows = (await env.DB.prepare('SELECT slug, date, div, topic, title, dek, image, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
+    const out = JSON.stringify({ briefs: rows, count: rows.length });
+    return new Response(out, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+  }
+  // Generate (or regenerate) a brief. Admin (moderate) OR a shared key for the Cron/manual trigger.
+  if (p === '/brief/run' && M === 'POST') {
+    const key = url.searchParams.get('key') || '';
+    if (!(env.BRIEF_KEY && key && key === env.BRIEF_KEY)) needPerm(u, 'moderate');
+    const b = await body(4000);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : now().slice(0, 10);
+    const res = await generateBrief(env, date, !!b.force, pubBase);
+    return res;
+  }
+  // SSR article page (SEO) or ?format=json. Soft-delete via DELETE (admin moderate).
+  if (seg[0] === 'brief' && seg[1] && !seg[2]) {
+    const slug = clip(seg[1], 160);
+    if (M === 'DELETE') { needPerm(u, 'moderate'); await ensureBriefs(env); await env.DB.prepare('UPDATE briefs SET deleted = 1 WHERE slug = ?1').bind(slug).run(); return { ok: true }; }
+    if (M === 'GET') {
+      await ensureBriefs(env);
+      const b = await getBrief(env, slug);
+      if (!b) return new Response(JSON.stringify({ error: 'Brief not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      if (url.searchParams.get('format') === 'json') return new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+      const site = (env.SITE_URL || 'https://inzy0.github.io/EviDara/');
+      return new Response(renderBriefHTML(b, pubBase, site), { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=1800' } });
+    }
+  }
+  // Sitemap for the briefs (static, indexable URLs).
+  if (p === '/sitemap.xml' && M === 'GET') {
+    await ensureBriefs(env);
+    const rows = (await env.DB.prepare('SELECT slug, date, created_at FROM briefs WHERE deleted = 0 ORDER BY date DESC LIMIT 2000').all()).results || [];
+    const site = (env.SITE_URL || 'https://inzy0.github.io/EviDara/');
+    const urls = [`<url><loc>${site}</loc></url>`, `<url><loc>${pubBase}/briefs</loc></url>`]
+      .concat(rows.map(r => `<url><loc>${pubBase}/brief/${r.slug}</loc><lastmod>${(r.created_at || r.date || '').slice(0, 10)}</lastmod></url>`));
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`;
+    return new Response(xml, { status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=1800' } });
+  }
+
   // auth
   if (p === '/auth/google' && M === 'POST') {
     const { credential, acceptTerms } = await body();
@@ -2545,7 +2587,314 @@ async function route(req, env, url, u, ctx) {
   fail(404, 'Not found');
 }
 
+/* ===========================================================================
+   DAILY RESEARCH BRIEF  — a cited, auto-generated sports-science digest.
+   Truth rules (hard): every finding is quoted from a REAL Europe PMC study
+   abstract and links to its source; no fact is invented. "Evidara's take" is
+   clearly labelled editorial opinion from a free open-weight AI, based only on
+   those abstracts, never presented as a research finding. Runs fully on free
+   Cloudflare (D1 + Workers AI + R2), scheduled by a Cron Trigger. No owner
+   machine, no paid keys, no Meridian/PARALLED model.
+   =========================================================================== */
+
+// ~4 days per topic, then the whole set is reshuffled. 24 topics across the
+// three divisions: sports physiotherapy, sports performance, technique/learning.
+// Each topic: a focused Europe PMC query (ranked by relevance, recent window) and a
+// `kw` guard — a paper is only used if its title/abstract contains one of these terms,
+// so a loosely-matching but off-topic study never lands in the digest.
+const BRIEF_TOPICS = [
+  { div: 'Sports physiotherapy', slug: 'acl-rehab', title: 'ACL reconstruction rehabilitation & return to sport', q: '("anterior cruciate ligament" AND (rehabilitation OR "return to sport" OR reconstruction))', kw: ['anterior cruciate', 'acl'] },
+  { div: 'Sports physiotherapy', slug: 'hamstring-injury', title: 'Hamstring strain injury: prevention & rehab', q: '(hamstring AND (injury OR strain) AND (prevention OR rehabilitation OR "return to"))', kw: ['hamstring'] },
+  { div: 'Sports physiotherapy', slug: 'ankle-sprain', title: 'Lateral ankle sprain management', q: '("ankle sprain" OR "ankle instability")', kw: ['ankle sprain', 'ankle instability'] },
+  { div: 'Sports physiotherapy', slug: 'tendinopathy-loading', title: 'Tendinopathy & progressive loading', q: '(tendinopathy AND (loading OR exercise OR eccentric OR rehabilitation))', kw: ['tendinopathy', 'tendinopathies', 'tendinosis', 'tendon'] },
+  { div: 'Sports physiotherapy', slug: 'concussion-sport', title: 'Sport-related concussion & return to play', q: '("sport-related concussion" OR ("concussion" AND ("return to play" OR sport OR athlete)))', kw: ['concussion'] },
+  { div: 'Sports physiotherapy', slug: 'low-back-athlete', title: 'Low back pain in athletes', q: '("low back pain" AND (athlete OR sport OR exercise))', kw: ['low back', 'lumbar'] },
+  { div: 'Sports physiotherapy', slug: 'overhead-shoulder', title: 'The overhead athlete\u2019s shoulder', q: '(shoulder AND (overhead OR throwing) AND (athlete OR injury OR rehabilitation OR pain))', kw: ['shoulder'] },
+  { div: 'Sports physiotherapy', slug: 'warmup-prevention', title: 'Neuromuscular warm-up & injury prevention', q: '(("neuromuscular training" OR "warm-up" OR "warm up") AND "injury prevention")', kw: ['injury prevention', 'warm-up', 'warm up', 'neuromuscular'] },
+  { div: 'Sports performance', slug: 'resistance-training', title: 'Resistance training for athletic performance', q: '(("resistance training" OR "strength training") AND (performance OR strength) AND (athlete OR sport))', kw: ['resistance training', 'strength training'] },
+  { div: 'Sports performance', slug: 'plyometrics', title: 'Plyometric training & power', q: '("plyometric training" OR "plyometrics" OR "stretch-shortening" OR "drop jump")', kw: ['plyometric', 'stretch-shortening', 'drop jump', 'jump training'] },
+  { div: 'Sports performance', slug: 'velocity-based', title: 'Velocity-based resistance training', q: '("velocity-based training" OR ("velocity based" AND "resistance training"))', kw: ['velocity-based', 'velocity based'] },
+  { div: 'Sports performance', slug: 'sprint-mechanics', title: 'Sprint performance & acceleration', q: '(sprint AND (performance OR acceleration OR mechanics OR kinematics))', kw: ['sprint'] },
+  { div: 'Sports performance', slug: 'hiit-endurance', title: 'High-intensity interval training & endurance', q: '(("high-intensity interval training" OR HIIT) AND (endurance OR VO2 OR aerobic))', kw: ['interval training', 'hiit'] },
+  { div: 'Sports performance', slug: 'recovery', title: 'Recovery strategies for athletes', q: '((recovery AND (athlete OR sport OR exercise)) AND (sleep OR "cold water immersion" OR compression OR "active recovery"))', kw: ['recovery'] },
+  { div: 'Sports performance', slug: 'sports-nutrition', title: 'Sports nutrition & performance', q: '("sports nutrition" OR ((nutrition OR supplementation OR "dietary") AND (athlete OR "exercise performance" OR endurance)))', kw: ['nutrition', 'supplementation', 'dietary', 'carbohydrate', 'protein'] },
+  { div: 'Sports performance', slug: 'load-monitoring', title: 'Training load monitoring & injury risk', q: '(("training load" OR workload) AND (monitoring OR injury OR performance))', kw: ['training load', 'workload', 'load monitoring'] },
+  { div: 'Sports performance', slug: 'force-development', title: 'Rate of force development', q: '("rate of force development")', kw: ['rate of force development', 'rfd'] },
+  { div: 'Technique & learning', slug: 'motor-learning', title: 'Motor learning & skill acquisition', q: '(("motor learning" OR "skill acquisition") AND (motor OR movement OR sport OR performance))', kw: ['motor learning', 'skill acquisition', 'motor skill'] },
+  { div: 'Technique & learning', slug: 'attentional-focus', title: 'Attentional focus & performance', q: '(("attentional focus" OR "external focus" OR "focus of attention") AND (motor OR performance OR learning OR movement))', kw: ['attentional focus', 'external focus', 'focus of attention'] },
+  { div: 'Technique & learning', slug: 'running-gait', title: 'Running gait retraining', q: '(running AND (gait OR biomechanics) AND (retraining OR technique OR injury OR kinematics))', kw: ['gait', 'running'] },
+  { div: 'Technique & learning', slug: 'jump-landing', title: 'Jump-landing mechanics', q: '(("jump landing" OR "landing mechanics" OR "drop landing") AND (technique OR biomechanics OR injury OR kinematics))', kw: ['landing'] },
+  { div: 'Technique & learning', slug: 'throwing-biomechanics', title: 'Throwing biomechanics', q: '((throwing OR pitching) AND (biomechanics OR kinematics OR kinetics))', kw: ['throwing', 'pitching'] },
+  { div: 'Technique & learning', slug: 'practice-design', title: 'Practice design & motor skill', q: '(("contextual interference" OR "variable practice" OR "practice schedule" OR "practice design") AND (motor OR skill OR learning))', kw: ['contextual interference', 'practice schedule', 'variable practice', 'practice design'] },
+  { div: 'Technique & learning', slug: 'feedback-coaching', title: 'Feedback & coaching for skill', q: '((feedback OR "knowledge of results") AND ("motor learning" OR "skill acquisition" OR coaching OR technique))', kw: ['feedback', 'knowledge of results'] },
+];
+
+// Deterministic PRNG + Fisher-Yates so the topic order is stable for a given cycle
+// (same input -> same plan) but reshuffles each full pass through the list.
+function briefRng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function briefOrder(n, seed) { const r = briefRng(seed >>> 0); const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const BRIEF_BLOCK = 4; // days per topic
+function briefPlan(dateStr) {
+  const EPOCH = Date.UTC(2026, 0, 1);
+  const d = Date.parse(dateStr + 'T00:00:00Z');
+  const day = Math.floor((d - EPOCH) / 86400000);
+  const n = BRIEF_TOPICS.length;
+  const blockIndex = Math.floor(day / BRIEF_BLOCK);
+  const dayInBlock = ((day % BRIEF_BLOCK) + BRIEF_BLOCK) % BRIEF_BLOCK;
+  const cycle = Math.floor(blockIndex / n);
+  const pos = ((blockIndex % n) + n) % n;
+  const order = briefOrder(n, ((cycle + 1) * 2654435761) >>> 0);
+  return { topic: BRIEF_TOPICS[order[pos]], blockIndex, dayInBlock, day };
+}
+
+function briefEsc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+// Pull the most informative real sentences out of a study abstract. Prefers the
+// results/conclusion section when the abstract is structured; never rewrites.
+function briefFinding(abstract) {
+  let a = String(abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!a) return '';
+  // Prefer the conclusion/interpretation section, then results, of a structured abstract.
+  const grab = re => { const m = a.match(re); return m ? m[1].trim() : ''; };
+  const stop = '(?=\\b(?:CONCLUSIONS?|FUNDING|TRIAL REGISTRATION|CLINICAL TRIAL|KEYWORDS|REGISTRATION|\\u00a9|COPYRIGHT|PROSPERO)\\b|$)';
+  let s = grab(new RegExp('\\b(?:CONCLUSIONS?|INTERPRETATION)\\b[\\s:.\\-]+([\\s\\S]+?)' + '(?=\\b(?:FUNDING|TRIAL REGISTRATION|KEYWORDS|REGISTRATION|\\u00a9|COPYRIGHT)\\b|$)', 'i'))
+    || grab(new RegExp('\\b(?:RESULTS?|FINDINGS?)\\b[\\s:.\\-]+([\\s\\S]+?)' + stop, 'i'))
+    || a;
+  const sentences = s.match(/[^.!?]+[.!?]+/g) || [s];
+  let out = '';
+  for (const x of sentences) { out += x; if (out.length > 300) break; }
+  return clip((out || s).replace(/\s+/g, ' ').trim(), 420);
+}
+
+// Ranked by Europe PMC relevance (default sort) so on-topic studies come first.
+async function epmcSearch(query, pageSize) {
+  const url = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({
+    query, format: 'json', resultType: 'core', pageSize: String(pageSize || 40),
+  });
+  const r = await fetch(url, { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('Europe PMC ' + r.status);
+  const j = await r.json();
+  return (j.resultList && j.resultList.result) || [];
+}
+
+// Turn a Europe PMC core record into a clean citation + a quoted finding.
+function briefPaper(rec) {
+  const abstract = rec.abstractText || '';
+  const finding = briefFinding(abstract);
+  if (!finding) return null;
+  const authorsRaw = rec.authorString || '';
+  const first = authorsRaw.split(',')[0] || '';
+  const authors = authorsRaw.includes(',') ? (first + ' et al.') : (first || 'Authors n/a');
+  const year = rec.pubYear || (rec.firstPublicationDate || '').slice(0, 4) || '';
+  const journal = (rec.journalInfo && rec.journalInfo.journal && rec.journalInfo.journal.title) || rec.bookOrReportDetails?.publisher || '';
+  const doi = rec.doi || '';
+  const pmid = rec.pmid || '';
+  const pmcid = rec.pmcid || '';
+  const url = doi ? ('https://doi.org/' + doi)
+    : pmcid ? ('https://europepmc.org/article/PMC/' + pmcid)
+    : pmid ? ('https://europepmc.org/article/MED/' + pmid)
+    : ('https://europepmc.org/article/' + (rec.source || 'MED') + '/' + (rec.id || ''));
+  return {
+    title: clip(String(rec.title || '').replace(/\s+/g, ' ').replace(/\.$/, '').trim(), 300),
+    authors: clip(authors, 120), journal: clip(journal, 160), year: String(year),
+    pmid: String(pmid), pmcid: String(pmcid), doi: String(doi), url,
+    open: !!(rec.isOpenAccess === 'Y' || pmcid), finding,
+  };
+}
+
+async function briefPickPapers(topic, dayInBlock) {
+  const yr = new Date().getUTCFullYear();
+  const from = (yr - 4) + '-01-01', to = (yr + 1) + '-01-01';
+  const q = topic.q + ` AND (HAS_ABSTRACT:Y) AND (FIRST_PDATE:[${from} TO ${to}])`;
+  const recs = await epmcSearch(q, 60);
+  // Keyword guard: only keep studies whose title/abstract actually mentions the topic.
+  const kw = (topic.kw || []).map(s => s.toLowerCase());
+  const onTopic = r => { if (!kw.length) return true; const hay = ((r.title || '') + ' ' + (r.abstractText || '')).toLowerCase(); return kw.some(k => hay.includes(k)); };
+  const pool = []; const seen = new Set();
+  for (const r of recs) {
+    if (!onTopic(r)) continue;
+    const id = r.id || r.doi || r.pmid; if (!id || seen.has(id)) continue;
+    const p = briefPaper(r); if (p) { seen.add(id); pool.push(p); }
+  }
+  if (pool.length < 2) return pool; // caller skips rather than publish a thin brief
+  // Window into the relevance-ranked pool so each of the ~4 days on this topic shows a
+  // different, on-topic slice; wrap if the pool is small, de-duplicated.
+  const start = (dayInBlock * 3) % pool.length;
+  const out = []; const s2 = new Set();
+  for (let i = 0; i < pool.length && out.length < 4; i++) {
+    const p = pool[(start + i) % pool.length]; const k = p.doi || p.title;
+    if (s2.has(k)) continue; s2.add(k); out.push(p);
+  }
+  return out;
+}
+
+// Labelled editorial reflection from a free open-weight AI, grounded ONLY in the
+// quoted findings. Best-effort: null on any failure or empty answer.
+async function briefTake(env, topic, papers) {
+  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return null;
+  const evidence = papers.map((p, i) => `[${i + 1}] ${p.title} (${p.authors}, ${p.year}). Finding: ${p.finding}`).join('\n');
+  try {
+    const { response } = await runLlama(env, {
+      light: true, max_tokens: 320, temperature: 0.4,
+      messages: [
+        { role: 'system', content: 'You write a short, clearly-labelled editorial note for a sports-science audience, titled "Evidara\u2019s take". Base every sentence ONLY on the findings provided. Do NOT invent statistics, numbers, effect sizes or claims that are not in the findings. No citations of your own. Be measured and honest about uncertainty. 2\u20134 sentences, plain prose, no headings, no lists.' },
+        { role: 'user', content: `Topic: ${topic.title}\n\nFindings from recent studies:\n${evidence}\n\nWrite "Evidara\u2019s take": what these studies, taken together, suggest for practice, and where the evidence is still thin. Stay strictly within the findings above.` },
+      ],
+    });
+    const t = String(response || '').replace(/^["'\s]*Evidara['\u2019]?s take[:\-\s]*/i, '').trim();
+    return t ? clip(t, 900) : null;
+  } catch { return null; }
+}
+
+// One small hero image via free Workers AI (FLUX.1 schnell). Monthly-byte budget
+// guard keeps briefs well under the owner's 500 MB/month ceiling; skips (returns
+// '') rather than failing the brief when the budget or the model is unavailable.
+async function briefImage(env, topic, slug, pubBase) {
+  if (!env.AI) return '';
+  const month = now().slice(0, 7);
+  const cap = Number(env.BRIEF_IMG_MONTHLY || 60e6); // ~60 MB/mo of brief images; a FLUX JPEG is ~40-90 KB
+  const usedRow = await env.DB.prepare("SELECT v FROM meta WHERE k = ?1").bind('brief:img:' + month).first().catch(() => null);
+  if (Number(usedRow?.v || 0) >= cap) return '';
+  const prompt = `Editorial hero illustration for a sports-science article about ${topic.title}. Clean modern flat vector style, abstract athletic motion and anatomy motifs, calm teal and slate colour palette, soft gradient background, no people's faces. Absolutely no text, no words, no letters, no numbers.`;
+  try {
+    const out = await env.AI.run(MODEL, { prompt, steps: Number(env.STEPS || 4) });
+    if (!out?.image) return '';
+    const bin = Uint8Array.from(atob(out.image), c => c.charCodeAt(0));
+    const key = 'pub/briefs/' + slug + '.jpg'; // /files/ only serves keys under pub/
+    await putBytes(env, key, bin, 'image/jpeg');
+    await env.DB.prepare("INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = v + ?2").bind('brief:img:' + month, bin.length).run().catch(() => {});
+    return pubBase + '/files/' + key;
+  } catch (e) { return ''; }
+}
+
+async function ensureBriefs(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS briefs (
+    slug TEXT PRIMARY KEY, date TEXT, div TEXT, topic TEXT, title TEXT, dek TEXT,
+    intro TEXT, papers TEXT, take TEXT, image TEXT, created_at TEXT, deleted INTEGER DEFAULT 0
+  )`).run();
+}
+
+async function getBrief(env, slug) {
+  const row = await env.DB.prepare('SELECT * FROM briefs WHERE slug = ?1 AND deleted = 0').bind(slug).first();
+  if (!row) return null;
+  return { ...row, papers: JSON.parse(row.papers || '[]') };
+}
+
+// Build (or return the existing) brief for a given date. Never publishes an empty
+// brief: if fewer than 2 real sourced findings are available, it reports and skips.
+async function generateBrief(env, dateStr, force, pubBase) {
+  await ensureBriefs(env);
+  const { topic, dayInBlock } = briefPlan(dateStr);
+  const slug = topic.slug + '-' + dateStr;
+  const existing = await getBrief(env, slug);
+  if (existing && !force) return { ...existing, reused: true };
+  const papers = await briefPickPapers(topic, dayInBlock);
+  if (papers.length < 2) return { error: 'Not enough recent sourced studies for "' + topic.title + '" today; brief skipped.', slug, topic: topic.title };
+  const open = papers.filter(p => p.open).length;
+  const dek = `${papers.length} recent peer-reviewed studies on ${topic.title.toLowerCase()}, each quoted and linked to its source.`;
+  const intro = `Today's brief pulls the ${papers.length} most recent indexed studies on ${topic.title.toLowerCase()} from Europe PMC. Every point below is quoted from a study's own abstract and links to the source${open ? `; ${open} ${open === 1 ? 'is' : 'are'} open access` : ''}. Nothing here is generated or paraphrased by AI \u2014 only the clearly-labelled "Evidara's take" at the end is editorial opinion.`;
+  const take = await briefTake(env, topic, papers);
+  const image = await briefImage(env, topic, slug, pubBase);
+  const row = {
+    slug, date: dateStr, div: topic.div, topic: topic.title,
+    title: topic.title, dek, intro, papers: JSON.stringify(papers),
+    take: take || '', image: image || '', created_at: now(),
+  };
+  await env.DB.prepare(`INSERT OR REPLACE INTO briefs (slug, date, div, topic, title, dek, intro, papers, take, image, created_at, deleted)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0)`)
+    .bind(row.slug, row.date, row.div, row.topic, row.title, row.dek, row.intro, row.papers, row.take, row.image, row.created_at).run();
+  return { ...row, papers };
+}
+
+// Server-side-rendered, fully indexable article page (SEO: canonical, Open Graph,
+// Twitter card, JSON-LD Article + citations). Content is static HTML so crawlers
+// read the whole brief without running JavaScript.
+function renderBriefHTML(b, pubBase, siteUrl) {
+  const canon = pubBase + '/brief/' + b.slug;
+  const img = b.image || '';
+  const papersHTML = b.papers.map((p, i) => `
+      <li class="bp">
+        <div class="bp-n">${i + 1}</div>
+        <div class="bp-main">
+          <a class="bp-title" href="${briefEsc(p.url)}" target="_blank" rel="noopener">${briefEsc(p.title)}</a>
+          <div class="bp-meta">${briefEsc(p.authors)}${p.journal ? ' \u00b7 <em>' + briefEsc(p.journal) + '</em>' : ''}${p.year ? ' \u00b7 ' + briefEsc(p.year) : ''}${p.open ? ' \u00b7 <span class="bp-oa">Open access</span>' : ''}</div>
+          <p class="bp-find">\u201c${briefEsc(p.finding)}\u201d</p>
+          <div class="bp-links">${p.doi ? `<a href="https://doi.org/${briefEsc(p.doi)}" target="_blank" rel="noopener">doi.org/${briefEsc(p.doi)}</a>` : ''}${p.pmid ? ` <a href="https://europepmc.org/article/MED/${briefEsc(p.pmid)}" target="_blank" rel="noopener">Europe PMC</a>` : ''}</div>
+        </div>
+      </li>`).join('');
+  const ld = {
+    '@context': 'https://schema.org', '@type': 'Article',
+    headline: b.title, description: b.dek, datePublished: b.date, dateModified: (b.created_at || '').slice(0, 10) || b.date,
+    author: { '@type': 'Organization', name: 'Evidara' }, publisher: { '@type': 'Organization', name: 'Evidara' },
+    mainEntityOfPage: canon, ...(img ? { image: img } : {}),
+    citation: b.papers.map(p => ({ '@type': 'CreativeWork', name: p.title, url: p.url, ...(p.doi ? { sameAs: 'https://doi.org/' + p.doi } : {}) })),
+    about: b.topic, articleSection: b.div, keywords: ['sports physiotherapy', 'sports performance', 'sports science', b.topic].join(', '),
+  };
+  return `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${briefEsc(b.title)} \u2014 Evidara Daily Brief</title>
+<meta name="description" content="${briefEsc(b.dek)}">
+<link rel="canonical" href="${canon}">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article"><meta property="og:title" content="${briefEsc(b.title)}">
+<meta property="og:description" content="${briefEsc(b.dek)}"><meta property="og:url" content="${canon}"><meta property="og:site_name" content="Evidara">
+${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
+<meta name="twitter:card" content="${img ? 'summary_large_image' : 'summary'}"><meta name="twitter:title" content="${briefEsc(b.title)}"><meta name="twitter:description" content="${briefEsc(b.dek)}">${img ? `<meta name="twitter:image" content="${briefEsc(img)}">` : ''}
+<meta property="article:published_time" content="${b.date}"><meta property="article:section" content="${briefEsc(b.div)}">
+<script type="application/ld+json">${JSON.stringify(ld)}</script>
+<style>
+  :root{--bg:#0f1720;--card:#16212e;--ink:#e8eef4;--mut:#9fb0c0;--line:#243445;--accent:#2ec4b6;--accent2:#3a7bd5}
+  @media(prefers-color-scheme:light){:root{--bg:#f3f6f9;--card:#fff;--ink:#17222e;--mut:#5a6b7a;--line:#e1e8ef}}
+  *{box-sizing:border-box}body{margin:0;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:760px;margin:0 auto;padding:28px 20px 72px}
+  a{color:var(--accent2)}a:hover{color:var(--accent)}
+  .top{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mut);margin-bottom:18px}
+  .badge{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#031018;font-weight:700;padding:3px 10px;border-radius:999px;font-size:12px}
+  h1{font-size:30px;line-height:1.2;margin:.1em 0 .3em}
+  .dek{color:var(--mut);font-size:17px;margin:0 0 18px}
+  .hero{width:100%;border-radius:16px;border:1px solid var(--line);margin:8px 0 22px;display:block}
+  .intro{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;color:var(--mut);font-size:14.5px}
+  h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:34px 0 14px}
+  ul.bps{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+  .bp{display:flex;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .bp-n{flex:0 0 28px;height:28px;border-radius:8px;background:var(--accent);color:#031018;font-weight:800;display:grid;place-items:center;font-size:14px}
+  .bp-title{font-weight:650;font-size:16.5px;text-decoration:none;display:inline-block;margin-bottom:4px}
+  .bp-meta{color:var(--mut);font-size:13px;margin-bottom:8px}
+  .bp-oa{color:var(--accent);font-weight:600}
+  .bp-find{margin:0 0 8px;font-size:15px}
+  .bp-links{font-size:12.5px;display:flex;gap:14px;flex-wrap:wrap}
+  .take{background:linear-gradient(180deg,rgba(46,196,182,.08),transparent);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;padding:16px 18px;margin-top:14px}
+  .take h3{margin:0 0 8px;font-size:15px}
+  .take .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .foot{margin-top:40px;padding-top:18px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+  .foot a{font-weight:600}
+</style>
+</head><body>
+<div class="wrap">
+  <div class="top"><span class="badge">${briefEsc(b.div)}</span><span>Daily research brief \u00b7 ${briefEsc(b.date)}</span></div>
+  <h1>${briefEsc(b.title)}</h1>
+  <p class="dek">${briefEsc(b.dek)}</p>
+  ${img ? `<img class="hero" src="${briefEsc(img)}" alt="Illustration for ${briefEsc(b.title)}" loading="lazy">` : ''}
+  <div class="intro">${briefEsc(b.intro)}</div>
+  <h2>What the recent studies report</h2>
+  <ul class="bps">${papersHTML}
+  </ul>
+  ${b.take ? `<h2>Editorial</h2><div class="take"><span class="lab">Evidara\u2019s take \u2014 opinion, not a research finding</span><h3 style="display:none">Evidara's take</h3><p style="margin:.4em 0 0">${briefEsc(b.take)}</p></div>` : ''}
+  <div class="foot">
+    <p>Every finding above is quoted from the study's own abstract and links to its source on Europe PMC or the publisher. Findings are not paraphrased or generated by AI. \u201cEvidara\u2019s take\u201d, when present, is editorial opinion written by a free open-weight AI model from those abstracts \u2014 it is labelled as opinion and is not itself a research finding. This brief is for education and is not medical advice.</p>
+    <p><a href="${briefEsc(siteUrl)}">\u2190 Evidara</a> \u00b7 <a href="${pubBase}/briefs">All briefs</a> \u00b7 <a href="${pubBase}/sitemap.xml">Sitemap</a></p>
+  </div>
+</div>
+</body></html>`;
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    // Cloud Cron Trigger: generate today's brief. No owner machine involved.
+    const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
+    ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);

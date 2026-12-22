@@ -6,6 +6,11 @@ compatibility_date = "2025-06-01"
 [ai]
 binding = "AI"
 
+# Daily research brief: fire the scheduled handler once a day (02:00 UTC = 07:30 IST)
+# to generate that day's cited sports-science digest. Fully cloud-run; no owner machine.
+[triggers]
+crons = ["0 2 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "evidara"
@@ -38,3 +43,11 @@ HD_STEPS = "22"
 # Until each is set, /media/youtube and /media/podcasts answer {items:[],disabled:true} and the hub shows
 # only the keyless sources (Wikimedia Commons + Internet Archive). MEDIA_PER_IP caps per-network daily use.
 MEDIA_PER_IP = "2000"
+# Public base URL for SSR brief pages / sitemap / stored image links (this worker).
+PUBLIC_URL = "https://evidara-api.evidara-health.workers.dev"
+# The site the briefs link back to.
+SITE_URL = "https://inzy0.github.io/EviDara/"
+# Brief hero-image monthly byte budget (free Workers AI FLUX; keeps well under 500 MB/mo).
+BRIEF_IMG_MONTHLY = "60000000"
+# BRIEF_KEY (optional secret) lets a manual/cron POST /brief/run?key=... generate without an admin session:
+#   wrangler secret put BRIEF_KEY

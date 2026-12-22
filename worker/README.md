@@ -112,6 +112,25 @@ wrangler deploy
 ```
 If the route is ever unreachable the site silently keeps the per-browser list — nothing breaks.
 
+## Daily research brief (`#briefs`) — auto-generated, cited sports-science digest
+
+One cited digest per day, grounded in **real Europe PMC studies** — never AI-invented facts. A **Cron Trigger** (`[triggers] crons = ["0 2 * * *"]` in `wrangler.toml`, 02:00 UTC / 07:30 IST) fires the Worker's `scheduled` handler, which builds that day's brief. 24 topics across sports physiotherapy, performance and technique/learning rotate ~4 days each, then reshuffle. Everything runs on the free plan (D1 + Workers AI + R2); no owner machine, no paid keys.
+
+How a brief is built (`generateBrief` → `briefs` D1 table):
+- Picks the day's topic (`briefPlan`), queries **Europe PMC** ranked by relevance within a recent window, and keeps only papers that pass a per-topic **keyword guard** (so a loosely-matching but off-topic study never lands in the digest). Each paper's "finding" is **quoted** from its own abstract (HTML stripped, conclusion/results preferred) — not paraphrased.
+- `"Evidara's take"` is a short, clearly-labelled editorial note from a **free open-weight AI** (Workers AI `gpt-oss`), grounded only in those abstracts. Best-effort; a brief publishes without it.
+- A hero image comes from free Workers AI **FLUX.1 schnell** (→ R2 under `pub/briefs/<slug>.jpg`), with a monthly-byte budget guard (`BRIEF_IMG_MONTHLY`, default 60 MB/mo — well under the owner's 500 MB ceiling). Best-effort.
+- Never publishes an empty/thin brief: fewer than 2 real sourced findings → it skips that day.
+
+Routes:
+- `GET /briefs?limit=N` — public JSON list (newest first) for the site surface.
+- `GET /brief/<slug>` — **server-side-rendered, indexable HTML** article (canonical, Open Graph, Twitter card, JSON-LD `Article` + citations). `?format=json` returns the data.
+- `GET /sitemap.xml` — the briefs' static URLs for search engines.
+- `POST /brief/run` — generate / refresh (body `{date?, force?}`). Needs an admin `moderate` session **or** `?key=<BRIEF_KEY>` (optional secret for a manual/cron trigger).
+- `DELETE /brief/<slug>` — soft-delete (admin `moderate`); the site's owner review queue uses this.
+
+Needs only `wrangler deploy` (the `briefs` table is created on first use). The cron is registered by the deploy. No schema step. Optional: `wrangler secret put BRIEF_KEY` to allow keyed manual triggers.
+
 ## Notes
 
 - `DEV_LOGIN` and `MOCK_AI` are for local testing only. Never set them in production.
