@@ -2297,20 +2297,25 @@ async function route(req, env, url, u, ctx) {
     const GROUND = 'You help a researcher turn an open question into research designs. Ground everything ONLY in the real study findings provided and cite them by their [n] number where relevant. NEVER invent statistics, numbers, effect sizes, sample sizes or results, and NEVER claim anything is already proven. Everything you produce is a PROPOSAL and a clearly-labelled idea — not a finding, not advice. Frame gaps as open questions. Be concrete and specific to this topic, not generic.';
 
     if (p === '/builder/variations') {
-      const n = Math.min(6, Math.max(3, Number(b.count) || 5));
-      const sys = GROUND + ` Produce ${n} DISTINCT research-question variations on the seed — each a different angle AND, where it fits, a different study design (mix across: randomised controlled trial, prospective cohort, case-control, cross-sectional, systematic review/meta-analysis, qualitative study, pilot/feasibility study, mechanistic/lab study). Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nTYPE: <study design>\nQ: <one specific research question, PICO-shaped where possible>\nWHY: <why it is essential / what it would change>\nGAP: <the specific evidence gap it addresses>\nCOVER: <how this design would cover that gap>\nADD: <the expected contribution>\nNo preamble, no numbering, no commentary.`;
-      const { response } = await runLlama(env, { max_tokens: 1900, temperature: 0.6, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed idea/question:\n${seed}\n\nReal studies:\n${evidence}\n\nGenerate the ${n} variations now, strictly in the format.` }] });
+      const n = Math.min(8, Math.max(4, Number(b.count) || 6));
+      // The idea builder: from one question, generate suitable research questions, EACH arising from a
+      // different angle/lens — a limitation, an evidence gap, a point needing supporting evidence, a
+      // different viewpoint, a new method, a new population/context, a mechanism, or a longer-term question.
+      const sys = GROUND + ` From the seed question, generate ${n} suitable, specific research questions, EACH arising from a DIFFERENT lens. Use these lenses (one per question, spread across them, in roughly this order): Limitation, Evidence gap, Needs supporting evidence, Different angle, New method, New population or context, Mechanism, Longer-term. Each question must be a real, answerable research question on this topic. Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nLENS: <one of the lenses above>\nQ: <the research question>\nWHY: <one line: the specific limitation, gap, support-need or angle this question comes from>\nNo preamble, no numbering, no commentary.`;
+      const { response } = await runLlama(env, { max_tokens: 1700, temperature: 0.6, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed question:\n${seed}\n\nReal studies (use their limitations/gaps where relevant):\n${evidence}\n\nGenerate the ${n} questions now, strictly in the format.` }] });
       const variations = parseVariations(response);
-      if (!variations.length) fail(502, 'The AI did not return usable variations — try again.');
-      return { variations, label: 'Evidara research ideas — AI-generated proposals, not findings' };
+      if (!variations.length) fail(502, 'The AI did not return usable questions — try again.');
+      return { variations, label: 'Evidara idea builder — AI-suggested research questions, not findings' };
     }
     if (p === '/builder/section') {
-      const section = ['question', 'essential', 'gap', 'coverage', 'contribution'].includes(b.section) ? b.section : 'question';
-      const type = clip(String(b.type || ''), 80);
+      const section = ['question', 'why'].includes(b.section) ? b.section : 'question';
+      const lens = clip(String(b.lens || b.type || ''), 80);
       const q = clip(String(b.question || ''), 600);
-      const ask = { question: 'Write ONE alternative research question on the same seed (a different wording or angle), PICO-shaped where possible.', essential: 'Write 1–2 sentences on why this research is essential and what it would change.', gap: 'Write 1–2 sentences naming the specific evidence gap it addresses.', coverage: 'Write 1–2 sentences on how this study design would cover that gap.', contribution: 'Write 1 sentence on the expected contribution.' }[section];
+      const ask = section === 'why'
+        ? `Write ONE line naming the specific limitation, gap, support-need or angle this question comes from (lens: ${lens || 'any'}).`
+        : `Write ONE alternative research question on the same seed, arising from the ${lens || 'same'} lens — a different, specific, answerable question.`;
       const sys = GROUND + ' Output ONLY the requested text — plain prose, no label, no quotes, no preamble.';
-      const { response } = await runLlama(env, { max_tokens: 240, temperature: 0.75, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nStudy design: ${type || '(any)'}\nCurrent research question: ${q}\n\nReal studies:\n${evidence}\n\n${ask}` }] });
+      const { response } = await runLlama(env, { max_tokens: 220, temperature: 0.8, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nLens: ${lens || '(any)'}\nCurrent question: ${q}\n\nReal studies:\n${evidence}\n\n${ask}` }] });
       let t = String(response || '').replace(/^[\s\-\u2013\u2014*\u2022\u00b7"']+/, '').trim();
       if (!t) fail(502, 'No text generated — try again.');
       return { text: clip(t, 700), section };
@@ -2323,6 +2328,39 @@ async function route(req, env, url, u, ctx) {
       const picos = parseLabelled(response, { POP: 'population', INT: 'intervention', COMP: 'comparison', OUT: 'outcome', DESIGN: 'design', TIME: 'timeframe', MEASURES: 'measures', RATIONALE: 'rationale' });
       if (!picos.population && !picos.design) fail(502, 'The AI did not return a usable outline — try again.');
       return { picos, label: 'Evidara research proposal — AI-drafted scaffold, not peer-reviewed' };
+    }
+    // Auto-pull real studies from Europe PMC for the seed, and suggest a support/gap tag for each
+    // (labelled AI stance over the real abstract — the owner can change any tag). Nothing is invented.
+    if (p === '/builder/studies') {
+      const topic = clip(String(b.topic || b.query || '').trim(), 200);
+      const kw = (topic || seed).toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !BUILDER_STOP.has(w));
+      const terms = topic || [...new Set(kw)].slice(0, 8).join(' ');
+      if (!terms || terms.length < 3) fail(400, 'Add a few keywords or a clearer question to search for studies');
+      const query = terms + ' AND (HAS_ABSTRACT:Y)';
+      let recs = [];
+      try { recs = await epmcSearch(query, 40); } catch (e) { fail(502, 'Could not reach Europe PMC: ' + e.message); }
+      const have = new Set((Array.isArray(b.have) ? b.have : []).map(x => String(x || '').toLowerCase()));
+      const pool = []; const seen = new Set();
+      for (const r of recs) {
+        const pp = briefPaper(r); if (!pp) continue;
+        const key = (pp.doi || pp.pmid || pp.title).toLowerCase();
+        if (seen.has(key) || have.has(key) || have.has((pp.title || '').toLowerCase())) continue;
+        seen.add(key); pool.push(pp);
+        if (pool.length >= 10) break;
+      }
+      if (!pool.length) return { studies: [], note: 'No studies with a clear quoted finding matched — refine the question or add keywords.' };
+      const list = pool.map((pp, i) => `[${i + 1}] ${pp.title} (${pp.authors}, ${pp.year}). Finding: ${pp.finding}`).join('\n');
+      const sys = 'You relate real study findings to a research premise. For EACH numbered study, judge ONLY from its finding whether it SUPPORTS the premise (evidence the idea builds on), shows a GAP/limitation the premise targets (an unanswered, conflicting or limited point), or is NEUTRAL. Invent nothing. Output one line per study, EXACTLY:\n<n> | support|gap|neutral | up to 15 words why, taken from the finding\nNo other text.';
+      const roles = {};
+      try {
+        const { response } = await runLlama(env, { light: true, max_tokens: 500, temperature: 0.2, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Premise / research question:\n${seed}\n\nStudies:\n${list}` }] });
+        for (const line of String(response || '').split('\n')) {
+          const m = line.match(/^\s*\[?(\d+)\]?\s*\|\s*(support|gap|neutral)\s*\|\s*(.*)$/i);
+          if (m) roles[+m[1]] = { role: m[2].toLowerCase(), why: clip(m[3].trim(), 200) };
+        }
+      } catch { /* classification is best-effort; default neutral */ }
+      const studies = pool.map((pp, i) => ({ ...pp, role: roles[i + 1]?.role || 'neutral', why: roles[i + 1]?.why || '' }));
+      return { studies, label: 'Studies from Europe PMC \u00b7 the support/gap tags are AI suggestions you can change' };
     }
     fail(404, 'Unknown builder action');
   }
@@ -2934,9 +2972,11 @@ function parseLabelled(text, map) {
 }
 function parseVariations(text) {
   const blocks = String(text || '').split(/^\s*={3,}\s*$/m).map(s => s.trim()).filter(Boolean);
-  const map = { TYPE: 'type', Q: 'question', WHY: 'essential', GAP: 'gap', COVER: 'coverage', ADD: 'contribution' };
-  return blocks.map(blk => parseLabelled(blk, map)).filter(v => v.question).slice(0, 6);
+  const map = { LENS: 'lens', Q: 'question', WHY: 'why' };
+  return blocks.map(blk => parseLabelled(blk, map)).filter(v => v.question).slice(0, 8);
 }
+// Stop words for turning a free-text research question into a Europe PMC keyword query.
+const BUILDER_STOP = new Set('what when where which while would could should does will there their about into with that this than then from have been being more most some such other between across over under after before during whether versus their they them your you our are was were how why the and for but not can may might using used use within also only each both into onto more less study studies research question idea effect effects impact role'.split(' '));
 
 async function briefPickPapers(topic, dayInBlock) {
   const yr = new Date().getUTCFullYear();

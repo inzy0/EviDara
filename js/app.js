@@ -25,7 +25,7 @@ import { syncLibrary } from './library.js';
 
 const view = document.getElementById('view');
 const NAV = [
-  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Research builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['map', 'Map', 'globe'],
+  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['map', 'Map', 'globe'],
   ['publish-with-us', 'Publish with us', 'pdf'], ['people', 'People', 'people'], ['trees', 'Mind trees', 'studio'], ['guide', 'Study guide', 'book'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'chat'], ['about', 'About', 'info'], ['credits', 'Credits', 'check'], ['attribution', 'Sources & credits', 'book'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>

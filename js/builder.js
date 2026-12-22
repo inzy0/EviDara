@@ -16,6 +16,20 @@ const apiBase = () => (CONFIG.apiUrl || '').replace(/\/$/, '');
 const SEED_KEY = 'builderSeed';
 const LABEL = 'AI-generated proposals \u2014 ideas to explore, not findings or advice. The studies cited are real; the designs and justifications are machine-drafted and must be verified before use.';
 const ROLES = [['support', 'Supports'], ['gap', 'Shows a gap'], ['neutral', 'Neutral']];
+// Map a free-text lens label to a stable key (for colour) and a clean display label.
+function lensKey(l) {
+  const s = String(l || '').toLowerCase();
+  if (/limit/.test(s)) return 'limitation';
+  if (/gap/.test(s)) return 'gap';
+  if (/support/.test(s)) return 'support';
+  if (/angle|view|perspective/.test(s)) return 'angle';
+  if (/method|design|measur/.test(s)) return 'method';
+  if (/popul|context|setting/.test(s)) return 'population';
+  if (/mechan/.test(s)) return 'mechanism';
+  if (/long|term|follow/.test(s)) return 'longterm';
+  return 'other';
+}
+const lensLabel = l => String(l || 'Question').replace(/\s+/g, ' ').trim();
 
 // Called by the Idea card ("Build into research") to seed the builder with a brief, then navigate.
 export function seedBuilder(b) {
@@ -43,9 +57,10 @@ export async function builder(rest) {
     if (!state.studies.length) { studyBox.replaceChildren(h('p', { class: 'meta' }, 'No studies attached. Add the real studies this idea rests on \u2014 tag each as supporting the premise or showing a gap.')); return; }
     studyBox.replaceChildren(...state.studies.map(s => h('div', { class: 'rb-study' },
       h('div', { class: 'rb-study-main' },
-        h('b', {}, s.title || 'Untitled study'),
+        h('b', {}, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title || 'Untitled study') : (s.title || 'Untitled study')),
         s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null,
-        h('div', { class: 'meta' }, [s.authors, s.year].filter(Boolean).join(' \u00b7 '))),
+        h('div', { class: 'meta' }, [s.authors, s.year].filter(Boolean).join(' \u00b7 ')),
+        s.why ? h('div', { class: 'rb-why' }, icon('studio', 11), ' ', h('b', {}, s.role === 'support' ? 'Supports' : s.role === 'gap' ? 'Gap' : 'Suggested'), ': ', s.why) : null),
       h('div', { class: 'rb-roles' }, ...ROLES.map(([v, l]) => h('button', { type: 'button', class: 'rb-role' + (s.role === v ? ' on role-' + v : ''), onclick: () => { s.role = v; drawStudies(); } }, l)),
         h('button', { class: 'rb-study-x', type: 'button', title: 'Remove', onclick: () => { state.studies = state.studies.filter(x => x !== s); drawStudies(); } }, '\u2715')))));
   }
@@ -60,10 +75,36 @@ export async function builder(rest) {
       h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' }, h('button', { class: 'btn small', type: 'button', onclick: () => { if (!tI.value.trim() && !fI.value.trim()) { toast('Add a title or finding'); return; } state.studies.push({ title: tI.value.trim(), finding: fI.value.trim(), authors: aI.value.trim(), year: yI.value.trim(), role: 'neutral', _id: 'p' + Date.now() }); drawStudies(); close(); } }, 'Add')));
   };
 
+  // ---------- auto-pull real studies from Europe PMC and tag them support/gap ----------
+  const pullStatus = h('span', { class: 'rb-pullstatus meta' });
+  const pullBtn = h('button', { class: 'btn small', type: 'button' }, icon('search', 14), ' Auto-pull supporting & gap studies');
+  async function autoPull(manual) {
+    const seed = (seedI.value.trim() || state.seed);
+    if (seed.length < 8) { if (manual) toast('Write the idea or question first'); return; }
+    if (!online()) { if (manual) toast('Auto-pull needs Evidara AI (sign in).'); return; }
+    state.seed = seed;
+    pullBtn.disabled = true; pullBtn.replaceChildren(h('span', { class: 'spinner' }), ' Searching Europe PMC\u2026'); pullStatus.textContent = '';
+    try {
+      const have = state.studies.map(s => (s.doi || s.pmid || s.title || '').toLowerCase()).filter(Boolean);
+      const r = await api('/builder/studies', { method: 'POST', body: { seed, topic: state.title || state.div || '', have } });
+      const got = r.studies || []; let added = 0;
+      for (const s of got) {
+        const key = (s.doi || s.pmid || s.title || '').toLowerCase();
+        if (state.studies.some(x => (x.doi || x.pmid || x.title || '').toLowerCase() === key)) continue;
+        state.studies.push({ ...s, _id: 'p' + Date.now() + (added++) });
+      }
+      drawStudies();
+      const sup = got.filter(s => s.role === 'support').length, gap = got.filter(s => s.role === 'gap').length;
+      pullStatus.textContent = added ? `Added ${added} \u00b7 ${sup} supporting, ${gap} gap (tags are AI suggestions \u2014 change any)` : (r.note || 'No new studies matched \u2014 refine the question.');
+    } catch (e) { pullStatus.textContent = e.message || 'Could not pull studies'; }
+    finally { pullBtn.disabled = false; pullBtn.replaceChildren(icon('search', 14), ' Auto-pull supporting & gap studies'); }
+  }
+  pullBtn.onclick = () => autoPull(true);
+
   // ---------- seed ----------
   const seedI = h('textarea', { class: 'rb-seed', rows: 3, maxlength: 1200, placeholder: 'The open question to build from \u2014 e.g. an Idea from a daily brief, or your own research question.' }, state.seed || '');
-  const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Generate variations');
-  const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[3, 4, 5, 6].map(n => h('option', { value: String(n), selected: n === 5 }, n + ' variations')));
+  const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Suggest questions');
+  const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[4, 5, 6, 7, 8].map(n => h('option', { value: String(n), selected: n === 6 }, n + ' questions')));
 
   // ---------- variations ----------
   const varBox = h('div', { class: 'rb-vars' });
@@ -73,7 +114,7 @@ export async function builder(rest) {
     if (state.seed.length < 8) { toast('Write the idea or question first'); return; }
     if (!online()) { toast('The research builder needs Evidara AI (sign in).'); return; }
     genBtn.disabled = true; const old = genBtn.textContent; genBtn.replaceChildren(h('span', { class: 'spinner' }), ' Thinking\u2026');
-    varBox.replaceChildren(h('div', { class: 'rb-loading' }, h('span', { class: 'spinner' }), ' Drafting research angles from your idea and the studies\u2026'));
+    varBox.replaceChildren(h('div', { class: 'rb-loading' }, h('span', { class: 'spinner' }), ' Suggesting questions from limitations, gaps, support needs and angles\u2026'));
     try {
       const r = await api('/builder/variations', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), count: Number(countSel.value) } });
       state.variations = (r.variations || []).map((v, i) => ({ ...v, _id: 'v' + i }));
@@ -83,41 +124,42 @@ export async function builder(rest) {
   }
   genBtn.onclick = generate;
 
-  const SECTIONS = [['question', 'Research question'], ['essential', 'Why it\u2019s essential'], ['gap', 'The gap it fills'], ['coverage', 'How this study covers it'], ['contribution', 'Expected contribution']];
   function drawVariations() {
     if (!state.variations.length) { varBox.replaceChildren(); return; }
-    varBox.replaceChildren(h('div', { class: 'rb-vars-head' }, h('b', {}, state.variations.length + ' research angles'), h('span', { class: 'rb-lab' }, icon('info', 12), ' ', LABEL)),
+    varBox.replaceChildren(h('div', { class: 'rb-vars-head' }, h('b', {}, state.variations.length + ' suggested questions'), h('span', { class: 'rb-lab' }, icon('info', 12), ' ', LABEL)),
       ...state.variations.map(v => variationCard(v)));
   }
   function variationCard(v) {
-    const card = h('article', { class: 'rb-var' });
-    const field = (key, label) => {
-      const txt = h('div', { class: 'rb-field-t' }, v[key] || '\u2014');
-      const regen = h('button', { class: 'rb-regen', type: 'button', title: 'Regenerate this', 'aria-label': 'Regenerate ' + label, onclick: async () => {
+    const field = (key, cls) => {
+      const txt = h('div', { class: 'rb-field-t ' + cls }, v[key] || '\u2014');
+      const regen = h('button', { class: 'rb-regen', type: 'button', title: 'Regenerate', 'aria-label': 'Regenerate', onclick: async () => {
         regen.disabled = true; regen.textContent = '\u2026';
-        try { const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), type: v.type, question: v.question, section: key } }); v[key] = r.text; txt.textContent = r.text; }
+        try { const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), lens: v.lens, question: v.question, section: key } }); v[key] = r.text; txt.textContent = r.text; }
         catch (e) { toast(e.message || 'Could not regenerate'); }
         finally { regen.disabled = false; regen.textContent = '\u21BB'; }
       } }, '\u21BB');
       txt.contentEditable = 'true'; txt.spellcheck = false;
       txt.addEventListener('blur', () => { v[key] = txt.textContent.trim(); });
-      return h('div', { class: 'rb-field rb-field-' + key }, h('div', { class: 'rb-field-h' }, h('span', { class: 'rb-field-l' }, label), regen), txt);
+      return { txt, regen };
     };
-    card.append(
-      h('div', { class: 'rb-var-top' }, h('span', { class: 'rb-type' }, icon('search', 12), ' ', v.type || 'Study'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => buildPlan(v) }, 'Build a study plan \u2192')),
-      ...SECTIONS.map(([k, l]) => field(k, l)));
-    return card;
+    const qf = field('question', 'rb-q'); const wf = field('why', 'rb-wline');
+    return h('article', { class: 'rb-var' },
+      h('div', { class: 'rb-var-top' }, h('span', { class: 'rb-lens rb-lens-' + lensKey(v.lens) }, lensLabel(v.lens)),
+        h('div', { class: 'row', style: 'gap:6px' }, qf.regen,
+          h('button', { class: 'rb-mini', type: 'button', title: 'Turn this question into a study plan', onclick: () => buildPlan(v) }, 'Make a plan \u2192'))),
+      qf.txt,
+      h('div', { class: 'rb-why-row' }, h('span', { class: 'rb-why-l' }, 'comes from'), wf.txt, wf.regen));
   }
 
   // ---------- PICOS plan ----------
   const planBox = h('div', { class: 'rb-plan' });
   async function buildPlan(v) {
     state.chosen = v;
+    const det = planBox.closest('details'); if (det) det.open = true;
     planBox.replaceChildren(h('div', { class: 'rb-loading' }, h('span', { class: 'spinner' }), ' Drafting a PICOS study plan\u2026'));
     planBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
-      const r = await api('/builder/picos', { method: 'POST', body: { seed: state.seed, question: v.question, type: v.type, studies: studiesPayload() } });
+      const r = await api('/builder/picos', { method: 'POST', body: { seed: state.seed, question: v.question, type: v.lens, studies: studiesPayload() } });
       state.picos = r.picos; drawPlan();
     } catch (e) { planBox.replaceChildren(h('div', { class: 'empty' }, (e.message || 'Could not draft the plan') + ' ', h('button', { class: 'btn small', type: 'button', onclick: () => buildPlan(v) }, 'Try again'))); }
   }
@@ -128,7 +170,7 @@ export async function builder(rest) {
     const gaps = state.studies.filter(s => s.role === 'gap');
     const fields = PICOS.map(([k, l]) => { const ta = h('textarea', { class: 'rb-pf', rows: 2 }, pc[k] || ''); ta.addEventListener('blur', () => { pc[k] = ta.value.trim(); }); return h('label', { class: 'rb-f' }, h('span', {}, l), ta); });
     planBox.replaceChildren(h('div', { class: 'rb-plan-card' },
-      h('div', { class: 'rb-plan-head' }, h('div', {}, h('span', { class: 'rb-type' }, v.type || 'Study'), h('h3', {}, v.question || 'Study plan')),
+      h('div', { class: 'rb-plan-head' }, h('div', {}, h('span', { class: 'rb-lens rb-lens-' + lensKey(v.lens) }, lensLabel(v.lens)), h('h3', {}, v.question || 'Study plan')),
         h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
           h('button', { class: 'btn small', type: 'button', onclick: exportDocx }, 'Word'),
           h('button', { class: 'btn small ghost', type: 'button', onclick: exportMd }, 'Markdown'),
@@ -146,9 +188,8 @@ export async function builder(rest) {
   const planBlocks = () => {
     const v = state.chosen, pc = state.picos || {};
     const support = state.studies.filter(s => s.role === 'support'), gaps = state.studies.filter(s => s.role === 'gap');
-    const bl = [{ t: 'h1', text: v.question || 'Research proposal' }, { t: 'p', text: 'Study design: ' + (v.type || '\u2014') }, { t: 'sp' }];
-    bl.push({ t: 'h2', text: 'Why & gap' });
-    for (const [k, l] of SECTIONS) if (k !== 'question' && v[k]) bl.push({ t: 'p', text: l + ': ' + v[k] });
+    const bl = [{ t: 'h1', text: v.question || 'Research proposal' }, { t: 'p', text: 'Lens: ' + lensLabel(v.lens) }];
+    if (v.why) bl.push({ t: 'p', text: 'Comes from: ' + v.why });
     bl.push({ t: 'sp' }, { t: 'h2', text: 'PICOS plan' });
     for (const [k, l] of PICOS) if (pc[k]) bl.push({ t: 'p', text: l + ': ' + pc[k] });
     if (support.length) { bl.push({ t: 'sp' }, { t: 'h2', text: 'Supporting studies' }); support.forEach(s => bl.push({ t: 'li', text: [s.title, s.authors, s.year].filter(Boolean).join(' \u00b7 ') + (s.finding ? ' \u2014 \u201c' + s.finding + '\u201d' : '') + (s.url ? ' (' + s.url + ')' : '') })); }
@@ -161,9 +202,7 @@ export async function builder(rest) {
   function exportMd() {
     const v = state.chosen, pc = state.picos || {};
     const support = state.studies.filter(s => s.role === 'support'), gaps = state.studies.filter(s => s.role === 'gap');
-    let md = `# ${v.question || 'Research proposal'}\n\n**Study design:** ${v.type || '\u2014'}\n\n## Why & gap\n`;
-    for (const [k, l] of SECTIONS) if (k !== 'question' && v[k]) md += `- **${l}:** ${v[k]}\n`;
-    md += `\n## PICOS plan\n`;
+    let md = `# ${v.question || 'Research proposal'}\n\n**Lens:** ${lensLabel(v.lens)}\n${v.why ? '**Comes from:** ' + v.why + '\n' : ''}\n## PICOS plan\n`;
     for (const [k, l] of PICOS) if (pc[k]) md += `- **${l}:** ${pc[k]}\n`;
     if (support.length) { md += `\n## Supporting studies\n`; support.forEach(s => md += `- ${[s.title, s.authors, s.year].filter(Boolean).join(' \u00b7 ')}${s.finding ? ' \u2014 \u201c' + s.finding + '\u201d' : ''}${s.url ? ' (' + s.url + ')' : ''}\n`); }
     if (gaps.length) { md += `\n## Gaps & limitations\n`; gaps.forEach(s => md += `- ${[s.title, s.authors, s.year].filter(Boolean).join(' \u00b7 ')}${s.finding ? ' \u2014 \u201c' + s.finding + '\u201d' : ''}${s.url ? ' (' + s.url + ')' : ''}\n`); }
@@ -175,27 +214,36 @@ export async function builder(rest) {
   }
 
   // ---------- page ----------
-  const seededNote = seedData ? h('p', { class: 'rb-seeded' }, icon('info', 13), ' Seeded from the brief \u201c', h('b', {}, state.title || 'Idea'), '\u201d. Edit the question or the studies, then generate.') : null;
+  const seededNote = seedData ? h('p', { class: 'rb-seeded' }, icon('info', 13), ' Seeded from the brief \u201c', h('b', {}, state.title || 'Idea'), '\u201d \u2014 edit the question, then generate.') : null;
   view.replaceChildren(h('div', { class: 'section rb-wrap' },
     h('div', { class: 'rb-head' },
-      h('span', { class: 'rb-kicker' }, icon('studio', 15), ' Idea \u2192 research'),
-      h('h1', {}, 'Research builder'),
-      h('p', { class: 'rb-sub' }, 'Turn an open question into real research: multiple question variations by study design, each justified \u2014 why it matters, the gap it fills, how a study would cover it \u2014 then combine your chosen question with the studies into a PICOS plan you can export.'),
+      h('span', { class: 'rb-kicker' }, icon('studio', 15), ' Idea builder'),
+      h('h1', {}, 'Idea builder'),
+      h('p', { class: 'rb-sub' }, 'Push a question and it suggests sharper, answerable research questions \u2014 each from a different angle: a limitation, an evidence gap, a point that needs supporting evidence, a different viewpoint, a new method, population or mechanism, and more. Edit or regenerate any one.'),
       h('p', { class: 'rb-disclaimer' }, icon('info', 13), ' ', LABEL)),
     seededNote,
     h('div', { class: 'rb-seedbox' },
-      h('div', { class: 'rb-seg-h' }, h('b', {}, '1 \u00b7 The idea or question'), h('span', { class: 'meta' }, 'the seed')),
+      h('div', { class: 'rb-seg-h' }, h('b', {}, '1 \u00b7 Your question'), h('span', { class: 'meta' }, 'push the idea here')),
       seedI,
       h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, genBtn, countSel)),
-    h('div', { class: 'rb-seedbox' },
-      h('div', { class: 'rb-seg-h' }, h('b', {}, '2 \u00b7 Supporting & gap studies'), h('span', { class: 'meta' }, 'these become the filters for the plan')),
-      h('p', { class: 'rb-note' }, icon('info', 12), ' Tag each real study as supporting the premise or showing a gap/limitation. The plan pulls supporting studies as evidence and gap studies as what the research must address.'),
-      studyBox,
-      h('button', { class: 'btn small ghost', type: 'button', onclick: addStudy }, '+ Add a study')),
-    h('div', { class: 'rb-seg' }, h('div', { class: 'rb-seg-h' }, h('b', {}, '3 \u00b7 Research angles'), h('span', { class: 'meta' }, 'edit any text \u00b7 \u21BB regenerates one part')), varBox),
-    h('div', { class: 'rb-seg' }, h('div', { class: 'rb-seg-h' }, h('b', {}, '4 \u00b7 Study plan'), h('span', { class: 'meta' }, 'PICOS + export')), planBox)));
+    h('div', { class: 'rb-seg' }, h('div', { class: 'rb-seg-h' }, h('b', {}, '2 \u00b7 Suggested questions'), h('span', { class: 'meta' }, 'from limitations, gaps, support needs & angles \u00b7 edit or \u21BB regenerate')), varBox),
+    h('details', { class: 'rb-seg rb-optional' },
+      h('summary', {}, h('b', {}, '3 \u00b7 Supporting & gap studies'), h('span', { class: 'meta' }, ' optional \u2014 real evidence behind the questions')),
+      h('p', { class: 'rb-note' }, icon('info', 12), ' Auto-pull real studies and tag them supporting vs gap (AI-suggested, editable), or add your own. They sharpen the questions and feed the plan.'),
+      h('div', { class: 'rb-pullrow' }, pullBtn, h('button', { class: 'btn small ghost', type: 'button', onclick: addStudy }, '+ Add a study'), pullStatus),
+      studyBox),
+    h('details', { class: 'rb-seg rb-optional' },
+      h('summary', {}, h('b', {}, '4 \u00b7 Turn a question into a study plan'), h('span', { class: 'meta' }, ' optional \u2014 PICOS + export')),
+      planBox)));
 
   if (!apiBase()) varBox.replaceChildren(h('div', { class: 'empty' }, 'The research builder needs the Evidara backend, which isn\u2019t connected in this local/offline view.'));
+
+  // Seeded from an Idea: auto-pull supporting & gap studies once per seed (so it feels automatic),
+  // guarded by a session flag so navigating in and out doesn't repeatedly spend the free AI budget.
+  if (seedData && state.seed && online()) {
+    const flag = 'evd:pulled:' + (slug || 'idea');
+    if (!sessionStorage.getItem(flag)) { sessionStorage.setItem(flag, '1'); autoPull(false); }
+  }
 }
 
 // tiny modal (self-contained so builder doesn't depend on profiledash)
