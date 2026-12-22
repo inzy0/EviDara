@@ -1206,6 +1206,9 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .acctrow .acct { flex: 1; min-width: 0; }
 .adminbtn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--glass-border); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .adminbtn:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.snav-item.signout { width: 100%; font-size: 13px; font-weight: 600; color: var(--muted); border: 1px solid transparent; }
+.snav-item.signout .ico { opacity: .8; }
+.snav-item.signout:hover { color: var(--danger, #d4453b); background: color-mix(in srgb, var(--danger, #d4453b) 12%, transparent); border-color: color-mix(in srgb, var(--danger, #d4453b) 30%, transparent); }
 
 /* Face check */
 .facecheck, .facecompare { margin: 12px 0; }
@@ -3213,12 +3216,14 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .cols.briefs-full > .center { max-width: none; width: 100%; }
 
 .brf-surface { width: 100%; }
-.brf-head { margin: 6px 0 14px; }
-.brf-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .09em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
-.brf-h1 { margin: 8px 0 8px; font-size: clamp(22px, 3vw, 34px); line-height: 1.18; font-family: var(--font-display, inherit); max-width: 24ch; }
-.brf-sub { margin: 0; color: var(--muted); max-width: 90ch; font-size: 15px; line-height: 1.6; }
+/* Hero header fills the width: kicker across the top, then the title (left) and the intro (right),
+   so there's no lopsided empty zone next to a narrow left column. Collapses to one column on small screens. */
+.brf-head { margin: 6px 0 16px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); column-gap: clamp(28px, 4vw, 72px); row-gap: 10px; align-items: start; }
+.brf-kicker { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .09em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
+.brf-h1 { grid-column: 1; align-self: start; margin: 2px 0 0; font-size: clamp(24px, 3.2vw, 42px); line-height: 1.14; font-family: var(--font-display, inherit); max-width: none; }
+.brf-sub { grid-column: 2; align-self: end; margin: 0; color: var(--muted); max-width: 62ch; font-size: 15px; line-height: 1.62; }
 .brf-sub b { color: var(--text); font-weight: 650; }
-.brf-disclaimer { color: var(--muted); font-size: 12.5px; line-height: 1.55; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; margin: 12px 0 14px; max-width: 110ch; }
+.brf-disclaimer { color: var(--muted); font-size: 12.5px; line-height: 1.55; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 16px; margin: 4px 0 14px; max-width: none; }
 .brf-ownerbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .brf-admin-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 
@@ -3334,6 +3339,11 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .brf-admin .btn { backdrop-filter: blur(6px); background: color-mix(in srgb, var(--surface) 80%, transparent); }
 
 @media (max-width: 1100px) { .cols.briefs-full > .rail { display: none; } }
+@media (max-width: 860px) {
+  .brf-head { grid-template-columns: 1fr; row-gap: 8px; }
+  .brf-h1 { grid-column: 1; max-width: 26ch; }
+  .brf-sub { grid-column: 1; align-self: start; max-width: 70ch; }
+}
 @media (max-width: 680px) {
   .brf-grid-all, .brf-grid-post, .brf-grid-thought, .brf-grid-idea { grid-template-columns: 1fr; }
   .brf-filter { display: flex; width: 100%; }

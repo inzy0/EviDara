@@ -164,7 +164,9 @@ export function mountAccount(slot) {
     slot.replaceChildren(h('div', { class: 'acctrow' }, h('a', { class: 'snav-item acct on-acct', href: '#profile', title: me.email },
       h('span', { class: 'ico' }, me.picture ? h('img', { class: 'acct-pic', src: me.picture, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'av' }, initials)),
       h('span', { class: 'lbl' }, h('b', {}, me.name || me.email), h('small', {}, me.admin ? 'Admin' : me.verified ? `Verified · ${me.profile?.member_id || ''}` : (me.profile?.member_id || 'Member')))),
-      me.admin ? h('a', { class: 'adminbtn', href: '#admin', title: 'Admin portal', 'aria-label': 'Admin portal', dataset: { nav: 'admin' } }, icon('check', 18), h('span', {}, 'Admin')) : null));
+      me.admin ? h('a', { class: 'adminbtn', href: '#admin', title: 'Admin portal', 'aria-label': 'Admin portal', dataset: { nav: 'admin' } }, icon('check', 18), h('span', {}, 'Admin')) : null),
+      h('button', { class: 'snav-item signout', type: 'button', title: 'Sign out of Evidara on this device', onclick: async () => { if (!confirm('Sign out of Evidara on this device?')) return; await signOut(); if (location.hash.startsWith('#admin') || location.hash.startsWith('#profile')) location.hash = '#feed'; } },
+        h('span', { class: 'ico' }, icon('external', 20)), h('span', { class: 'lbl' }, 'Sign out')));
   };
   onAuth(draw); draw();
 }
