@@ -2121,7 +2121,7 @@ async function route(req, env, url, u, ctx) {
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
     if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
-    const b = await body(90000);
+    const b = await body(200000);
     const question = clip(b.question, 800).trim();
     if (question.length < 8) fail(400, 'Ask a full question');
     if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
@@ -2130,7 +2130,10 @@ async function route(req, env, url, u, ctx) {
     // may include full text), 'review' (systematic-review style discussion over several articles, multi-turn).
     const mode = ['study', 'review'].includes(b.mode) ? b.mode : 'answer';
     const rawSrcs = (Array.isArray(b.sources) ? b.sources : []).slice(0, 12);
-    const perSource = mode === 'study' && rawSrcs.length === 1 ? 14000 : 1800;
+    // Study mode over a single paper (the Validator and the study chat) sends the WHOLE article so the AI reads it all;
+    // 120k chars (~30k tokens) comfortably holds a full paper within the open-weight models' context. Other modes keep a
+    // small per-source budget because they span many articles.
+    const perSource = mode === 'study' && rawSrcs.length === 1 ? 120000 : 1800;
     const srcs = rawSrcs.map((x, i) => ({
       n: i + 1, title: clip(x.title, 300), journal: clip(x.journal, 120), year: clip(x.year, 8), doi: clip(x.doi, 120),
       text: clip(String(x.text || '').replace(/[ \t]+/g, ' '), perSource) }));
@@ -2839,7 +2842,10 @@ async function briefTake(env, topic, papers) {
         { role: 'user', content: `Topic: ${topic.title}\n\nFindings from recent studies:\n${evidence}\n\nWrite "Evidara\u2019s take": what these studies, taken together, suggest for practice, and where the evidence is still thin. Stay strictly within the findings above.` },
       ],
     });
-    const t = String(response || '').replace(/^["'\s]*Evidara['\u2019]?s take[:\-\s]*/i, '').trim();
+    let t = String(response || '').replace(/^["'\s]*Evidara['\u2019]?s take[:\-\s]*/i, '').trim();
+    // Strip any leading bullet/dash the model emitted, and turn line-leading dashes into clean breaks,
+    // so the take reads as plain prose.
+    t = t.replace(/^[\s\-\u2013\u2014*\u2022\u00b7]+/, '').replace(/\n[ \t]*[-\u2013\u2014*\u2022\u00b7]+[ \t]*/g, '\n').trim();
     // The free model under load occasionally returns a fragment (e.g. echoes a title). Require a
     // real sentence or two; otherwise drop the take so the page omits the editorial block cleanly.
     if (t.length < 80 || !/[.!?]/.test(t)) return null;
