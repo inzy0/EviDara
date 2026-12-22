@@ -51,9 +51,37 @@ const getChannels = () => { const c = store.get(KEY, null); return (Array.isArra
 // visitor sees the same curated domains/order/badges. localStorage mirrors it for offline + instant paint, and is the
 // fallback when the server (or this route) isn't reachable yet — nothing breaks before the worker is redeployed.
 let canPush = false;
+// 'checking' | 'shared' (worker route live → saved for all visitors) | 'local' (fallback → this browser only).
+let shareMode = 'checking', shareEl = null;
 const setChannels = l => { store.set(KEY, l); if (canPush && online()) pushRemote(l); };
-async function pushRemote(l) { try { await api('/media/channels', { method: 'PUT', body: { channels: l } }); } catch (e) { /* kept locally; server optional/not deployed yet */ } }
-async function loadRemote() { if (!online()) return false; try { const r = await api('/media/channels'); if (r && Array.isArray(r.channels)) { store.set(KEY, r.channels); return true; } } catch (e) { /* fall back to local/SEED */ } return false; }
+async function pushRemote(l) {
+  try { await api('/media/channels', { method: 'PUT', body: { channels: l } }); shareMode = 'shared'; flashSaved(); }
+  catch (e) { shareMode = 'local'; renderShare(); }   // kept locally; server optional / route not deployed yet
+}
+async function loadRemote() {
+  if (!online()) { shareMode = 'local'; renderShare(); return false; }
+  try { const r = await api('/media/channels'); shareMode = 'shared'; renderShare(); if (r && Array.isArray(r.channels)) { store.set(KEY, r.channels); return true; } }
+  catch (e) { shareMode = 'local'; renderShare(); }   // route 404 / unreachable → fall back to local/SEED
+  return false;
+}
+// Admin indicator: are edits saved for everyone (worker /media/channels live) or just this device?
+function renderShare() {
+  if (!shareEl) return;
+  const M = {
+    checking: ['', 'Checking shared list…', 'Looking for the shared curation on the Evidara server.'],
+    shared: ['ok', 'Saved for all visitors', 'Changes are stored on the Evidara server — every visitor sees this curation.'],
+    local: ['warn', 'Saved on this device', 'The shared server list isn\'t connected yet (deploy the worker /media/channels route). Changes are saved in this browser only.'],
+  };
+  const [cls, label, tip] = M[shareMode] || M.checking;
+  shareEl.className = 'ch-share ' + cls; shareEl.title = tip;
+  shareEl.replaceChildren(h('span', { class: 'ch-dot' }), label);
+}
+function flashSaved() {
+  if (!shareEl) { return; }
+  shareEl.className = 'ch-share ok ch-saved-flash';
+  shareEl.replaceChildren(h('span', { class: 'ch-dot' }), 'Saved for all visitors ✓');
+  setTimeout(renderShare, 1700);
+}
 const keyOf = c => c.type + ':' + c.id;
 const gkey = c => (c.type === 'youtube' ? 'yt' : 'tile');   // render group within a domain (tiles vs. the YouTube list)
 
@@ -164,10 +192,13 @@ export function channelsSection() {
   };
   const addEvidara = () => { const l = getChannels(); if (l.some(x => x.type === 'evidara' && x.id === 'daily')) { toast('The Evidara podcast is already in your channels.'); return; } l.unshift({ type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: catSel.value, badges: ['unique'] }); setChannels(l); draw(); toast('Evidara podcast added to ' + catName(catSel.value) + '.'); };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+  shareEl = canManage ? h('span', { class: 'ch-share' }) : null;
+  shareMode = online() ? 'checking' : 'local';
+  if (shareEl) renderShare();
   wrap.append(h('section', { class: 'podrow ch-section' },
     h('div', { class: 'rhead' }, h('h2', {}, 'Channels'), h('span', { class: 'meta' }, 'Spotify shows, YouTube channels & the Evidara podcast — by domain, playable here')),
     canManage
-      ? h('div', { class: 'row ch-add' }, input, catSel, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel'), h('button', { class: 'btn small ghost', type: 'button', onclick: addEvidara }, '+ Evidara podcast'))
+      ? h('div', { class: 'row ch-add' }, input, catSel, h('button', { class: 'btn small', type: 'button', onclick: add }, '+ Add channel'), h('button', { class: 'btn small ghost', type: 'button', onclick: addEvidara }, '+ Evidara podcast'), shareEl)
       : h('p', { class: 'meta' }, 'Curated by the Evidara team.'),
     cats));
   draw();

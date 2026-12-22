@@ -271,6 +271,13 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-list { display: grid; gap: 16px; }
 .ch-add select.ch-addcat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; color: inherit; }
 .ch-add .btn.ghost { background: transparent; }
+/* Admin indicator: are edits shared to all visitors (worker route live) or saved on this device only? */
+.ch-share { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: default; }
+.ch-share .ch-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 8px; transition: background .2s, box-shadow .2s; }
+.ch-share.ok { color: #0f9e78; } .ch-share.ok .ch-dot { background: #12b886; box-shadow: 0 0 0 3px color-mix(in srgb, #12b886 22%, transparent); }
+.ch-share.warn { color: #d98a0f; } .ch-share.warn .ch-dot { background: #f5a623; }
+.ch-share.ch-saved-flash { font-weight: 700; animation: ch-savedpop .4s ease; }
+@keyframes ch-savedpop { 0% { transform: scale(.9); } 50% { transform: scale(1.06); } }
 /* Divided by domain: Sports, Physiotherapy, Healthcare, More — each a section with its own tiles + YouTube list. */
 .ch-cats { display: grid; gap: 26px; margin-top: 4px; }
 .ch-cat { display: grid; gap: 10px; min-width: 0; border-radius: 16px; padding: 2px; transition: background .15s, box-shadow .15s; }
