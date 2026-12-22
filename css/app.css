@@ -3279,3 +3279,27 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
   .brf-filter { display: flex; width: 100%; }
   .brf-fbtn { flex: 1; justify-content: center; padding: 8px 6px; }
 }
+
+/* Daily-brief content flowing into the Posts / Thoughts & ideas community domains */
+.comm-briefstrip { margin: 4px 0 20px; }
+.cbs-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 2px 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cbs-h b { display: block; font-size: clamp(17px, 2vw, 21px); font-family: var(--font-display, inherit); line-height: 1.25; letter-spacing: -.01em; }
+.cbs-h p { margin: 5px 0 0; max-width: 78ch; font-size: 13px; line-height: 1.55; }
+.cbs-all { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 650; color: var(--accent); text-decoration: none; white-space: nowrap; padding-bottom: 2px; }
+.cbs-all:hover { text-decoration: underline; }
+.comm-members { margin-top: 26px; }
+.comm-memhead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; padding-top: 18px; border-top: 1px dashed var(--line); }
+.comm-memhead b { font-size: 14px; letter-spacing: .02em; }
+.comm-memhead .meta { font-size: 12.5px; }
+
+/* Subtle, staggered entrance so the briefs feel alive without being busy */
+@keyframes brfIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .brf-grid > .brf-card { animation: brfIn .5s var(--spring, cubic-bezier(.22,.61,.36,1)) both; }
+  .brf-grid > .brf-card:nth-child(1) { animation-delay: .02s; }
+  .brf-grid > .brf-card:nth-child(2) { animation-delay: .08s; }
+  .brf-grid > .brf-card:nth-child(3) { animation-delay: .14s; }
+  .brf-grid > .brf-card:nth-child(4) { animation-delay: .20s; }
+  .brf-grid > .brf-card:nth-child(5) { animation-delay: .26s; }
+  .brf-grid > .brf-card:nth-child(n+6) { animation-delay: .30s; }
+}

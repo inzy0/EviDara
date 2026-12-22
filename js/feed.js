@@ -470,25 +470,54 @@ export async function explore() {
   // The owner's generate/delete actions bust the brief cache and fire this so the surface refreshes.
   const onBriefsChanged = () => { if (document.body.contains(list) && st.tab.startsWith('b-')) load(true); };
   addEventListener('evd:briefs-changed', onBriefsChanged);
-  // Community areas: one for posts (photos + documents), one for reels, one for thoughts & ideas.
+  // Community areas. Posts and Thoughts & ideas are living domains: Evidara's daily briefs flow in
+  // (digests -> Posts, takes & open questions -> Thoughts & ideas), with member uploads beneath.
   const COMM = {
-    post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
+    post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Today\u2019s evidence, quoted \u2014 plus photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
     reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reels' },
-    thought: { kind: 'thought', icon: '💡', title: 'Thoughts & ideas', sub: 'Questions, hypotheses, reflections and research ideas', cta: '+ Share a thought or idea', layout: 'text' },
+    thought: { kind: 'thought', icon: '💡', title: 'Thoughts & ideas', sub: 'Where the evidence stops and the thinking begins \u2014 Evidara\u2019s takes & open questions, plus members\u2019 hypotheses and reflections', cta: '+ Share a thought or idea', layout: 'text' },
   };
+  // The strip of daily-brief content that opens the Posts / Thoughts & ideas domains.
+  function briefStrip(which, cards) {
+    const copy = which === 'post'
+      ? ['Today\u2019s evidence, quoted', 'Fresh digests from Evidara\u2019s daily briefs \u2014 every claim pulled straight from a real study and linked to its source. Not opinion. Start here.']
+      : ['Where the evidence stops and the thinking begins', 'Evidara\u2019s take on each day\u2019s studies, and the open question it leaves behind. Labelled opinion \u2014 made to make you think, not to tell you what to conclude.'];
+    const allLink = h('a', { class: 'cbs-all', href: '#feed', onclick: e => { e.preventDefault(); st.tab = 'b-all'; save(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, 'Open the daily briefs ', icon('external', 13));
+    return h('section', { class: 'comm-briefstrip reveal-on' },
+      h('div', { class: 'cbs-head' }, h('div', { class: 'cbs-h' }, h('b', {}, copy[0]), h('p', { class: 'meta' }, copy[1])), allLink),
+      h('div', { class: 'brf-grid brf-grid-' + (which === 'post' ? 'post' : 'thought') }, ...cards));
+  }
+  const memberHead = (which, meta) => h('div', { class: 'comm-memhead' },
+    h('b', {}, 'From the community'), meta ? h('span', { class: 'meta' }, meta) : null);
   async function loadCommunity(which, my) {
-    done = true;
+    done = true; status.textContent = '';
     const c = COMM[which];
     const { createPost, memberPostCard } = await import('./profiledash.js');
     const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, c.icon), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
       h('button', { class: 'btn', type: 'button', onclick: () => { if (!online()) { toast('Posting needs Evidara accounts'); return; } createPost(() => load(true), c.kind); } }, c.cta));
-    if (!online()) { list.replaceChildren(head, h('div', { class: 'empty' }, 'Community posts appear when Evidara accounts are connected.')); status.textContent = ''; return; }
+    const sections = [head];
+    // Daily-brief content flows into its home domain.
+    if (which === 'post' || which === 'thought') {
+      try {
+        const B = await import('./briefs.js');
+        const briefs = await B.fetchBriefs();
+        if (my !== gen) return;
+        let cards = [];
+        if (which === 'post') cards = briefs.map(B.briefPostCard);
+        else for (const b of briefs) { if (b.take) cards.push(B.briefOpinionCard(b, 'thought')); if (b.idea) cards.push(B.briefOpinionCard(b, 'idea')); }
+        cards = cards.filter(Boolean);
+        if (cards.length) sections.push(briefStrip(which, cards));
+      } catch { /* briefs are optional here */ }
+    }
+    const memberWrap = h('div', { class: 'comm-members' });
+    sections.push(memberWrap);
+    list.replaceChildren(...sections);
+    if (!online()) { memberWrap.replaceChildren(memberHead(which, 'sign in to add yours'), h('div', { class: 'empty' }, `Member ${c.title.toLowerCase()} appear here when you sign in to Evidara.`)); return; }
     let ps = [];
-    try { ps = (await api(`/mposts/feed?limit=48&kind=${c.kind}`)).posts || []; } catch (e) { if (my !== gen) return; list.replaceChildren(head, h('div', { class: 'empty' }, `Could not load: ${e.message}`)); return; }
+    try { ps = (await api(`/mposts/feed?limit=48&kind=${c.kind}`)).posts || []; } catch (e) { if (my !== gen) return; memberWrap.replaceChildren(memberHead(which, ''), h('div', { class: 'empty' }, `Could not load member posts: ${e.message}`)); return; }
     if (my !== gen) return;
-    status.textContent = '';
-    head.querySelector('p').textContent = `${c.sub} · ${ps.length} recent`;
-    list.replaceChildren(head, ps.length ? h('div', { class: 'comm-list comm-' + c.layout }, ...ps.map(memberPostCard)) : h('div', { class: 'empty' }, `No ${c.title.toLowerCase()} yet. Be the first: ${c.cta.replace('+ ', '')}.`));
+    memberWrap.replaceChildren(memberHead(which, `${ps.length} recent`),
+      ps.length ? h('div', { class: 'comm-list comm-' + c.layout }, ...ps.map(memberPostCard)) : h('div', { class: 'empty' }, `No member ${c.title.toLowerCase()} yet. Be the first: ${c.cta.replace('+ ', '')}.`));
     refreshLikeCounts(list);
   }
   async function loadLocal(kind, my) {

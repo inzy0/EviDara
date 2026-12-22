@@ -29,7 +29,7 @@ export const BRIEF_LENSES = [
 // ---- data (cached for the session; a manual refresh busts it) ----
 let briefsCache = null;
 export function resetBriefs() { briefsCache = null; }
-async function fetchBriefs() {
+export async function fetchBriefs() {
   if (briefsCache) return briefsCache;
   if (!apiBase()) return (briefsCache = []);
   try {
@@ -82,7 +82,9 @@ function media(b, kind) {
     h('span', { class: 'brf-media-tag' }, typeTag(kind)));
 }
 
-// ---- lens cards ----
+// ---- lens cards (also exported so Explore's Posts / Thoughts & ideas domains can show brief content) ----
+export function briefPostCard(b) { return postCard(b); }
+export function briefOpinionCard(b, kind) { return opinionCard(b, kind); }
 function postCard(b) {
   return h('article', { class: 'brf-card brf-post' },
     media(b, 'post'),
@@ -160,10 +162,10 @@ function ownerTools(b) {
 export async function renderBriefsInto(host, which, go) {
   which = BRIEF_LENSES.some(l => l[0] === which) ? which : 'all';
   const head = h('div', { class: 'brf-head' },
-    h('span', { class: 'brf-kicker' }, icon('book', 15), ' Daily research briefs'),
-    h('h1', { class: 'brf-h1' }, 'Posts, thoughts & ideas from the newest sports-science studies'),
-    h('p', { class: 'brf-sub' }, 'A fresh, cited digest every day \u2014 the most recent peer-reviewed studies on one topic, quoted and linked to their source. Each brief gives you a ',
-      h('b', {}, 'Post'), ' (the evidence), a ', h('b', {}, 'Thought'), ' (Evidara\u2019s take) and an ', h('b', {}, 'Idea'), ' (an open question for the field). Updated automatically.'));
+    h('span', { class: 'brf-kicker' }, icon('book', 15), ' Daily research briefs \u00b7 new every morning'),
+    h('h1', { class: 'brf-h1' }, 'The evidence, the take, and the question no one\u2019s asking yet'),
+    h('p', { class: 'brf-sub' }, 'One topic a day, read for you from the newest peer-reviewed science \u2014 every claim quoted and linked to its source. Each brief hands you three things: a ',
+      h('b', {}, 'Post'), ' (what the studies actually found), a ', h('b', {}, 'Thought'), ' (where that leaves us), and an ', h('b', {}, 'Idea'), ' \u2014 the open question worth chasing next. Read it. Then push back.'));
   const note = h('p', { class: 'brf-disclaimer' },
     'Every finding is quoted from a study\u2019s own abstract on Europe PMC and links to the source \u2014 nothing is paraphrased or invented by AI. ',
     h('b', {}, '\u201cEvidara\u2019s take\u201d'), ' and ', h('b', {}, '\u201cEvidara\u2019s idea\u201d'), ' are clearly-labelled editorial opinion from a free open-weight model, not research findings. For education; not medical advice.');
