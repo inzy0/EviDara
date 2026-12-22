@@ -2840,7 +2840,10 @@ async function briefTake(env, topic, papers) {
       ],
     });
     const t = String(response || '').replace(/^["'\s]*Evidara['\u2019]?s take[:\-\s]*/i, '').trim();
-    return t ? clip(t, 900) : null;
+    // The free model under load occasionally returns a fragment (e.g. echoes a title). Require a
+    // real sentence or two; otherwise drop the take so the page omits the editorial block cleanly.
+    if (t.length < 80 || !/[.!?]/.test(t)) return null;
+    return clip(t, 900);
   } catch { return null; }
 }
 
