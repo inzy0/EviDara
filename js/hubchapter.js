@@ -14,6 +14,70 @@ import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspect
 
 const cleanTopic = t => String(t || '').replace(/[()"]/g, ' ').replace(/\bAND\b|\bOR\b/g, ' ').replace(/\s+/g, ' ').trim();
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const slug = t => String(t || 'chapter').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'chapter';
+
+// ---- Word (.doc) export. A Word-compatible HTML document: headings, tables, lists, figures and (rasterised) charts.
+// No library — Word, LibreOffice and Google Docs all open HTML saved with the msword MIME type. Inline SVG charts are
+// turned into PNGs (Word's SVG support is poor); the open-access figure images stay as remote <img> (same as on the
+// page). In-app links are made absolute so they work from the saved file.
+const WORD_CSS = `
+body{font-family:Georgia,'Times New Roman',serif;font-size:11pt;color:#1b1424;line-height:1.5;margin:0}
+h1{font-size:22pt;margin:0 0 6px}h2{font-size:15pt;border-bottom:1px solid #999;padding-bottom:3px;margin:22px 0 6px}
+h3{font-size:12.5pt;margin:12px 0 4px}h4{font-size:11.5pt;margin:10px 0 3px}p{margin:6px 0}
+.ch-kicker{letter-spacing:2px;color:#777;font-size:8pt;margin:0}
+.ch-byline,.ch-disclaimer,.meta{color:#666;font-size:9pt}
+.ch-disclaimer,.ch-abstract{border:1px solid #ccc;padding:8px 10px;margin:8px 0}
+table{border-collapse:collapse;width:100%;font-size:9.5pt;margin:8px 0}
+th,td{border:1px solid #bbb;padding:3px 6px;text-align:left}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:4px 0}
+img{max-width:100%}
+.ch-n{background:#E0563F;color:#fff;padding:0 6px;margin-right:6px;font-weight:bold}
+.flip-card{height:auto!important}.flip-inner{transform:none!important}
+.flip-front,.flip-back{position:static!important;transform:none!important;border:1px solid #ccc;padding:6px;margin:3px 0;display:block}
+.adv-card,.adv-banner,.adv-idea{border:1px solid #ccc;padding:8px 10px;margin:8px 0}
+.adv-pico span{display:inline-block;margin-right:12px}
+.chip,.adv-fig-aspect{border:1px solid #bbb;padding:1px 6px;font-size:8.5pt}
+a{color:#1d5db0}`;
+
+function rasterize(svg) {
+  return new Promise(resolve => {
+    try {
+      const clone = svg.cloneNode(true);
+      clone.setAttribute('style', (clone.getAttribute('style') || '') + ';color:#1b1424');
+      const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      const w = Math.round(vb[2] || svg.clientWidth || 560), ht = Math.round(vb[3] || svg.clientHeight || 220);
+      clone.setAttribute('width', w); clone.setAttribute('height', ht);
+      const xml = new XMLSerializer().serializeToString(clone);
+      const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+      const img = new Image();
+      img.onload = () => { try { const c = document.createElement('canvas'); c.width = w * 2; c.height = ht * 2; const g = c.getContext('2d'); g.scale(2, 2); g.fillStyle = '#fff'; g.fillRect(0, 0, w, ht); g.drawImage(img, 0, 0, w, ht); resolve({ url: c.toDataURL('image/png'), w }); } catch { resolve(null); } };
+      img.onerror = () => resolve(null);
+      img.src = uri;
+    } catch { resolve(null); }
+  });
+}
+
+async function downloadWord(docEl, title) {
+  const clone = docEl.cloneNode(true);
+  // rasterise each inline chart (same-origin SVG → PNG, so Word shows it reliably)
+  const liveSvgs = [...docEl.querySelectorAll('.ch-chart svg')];
+  const cloneCharts = [...clone.querySelectorAll('.ch-chart')];
+  await Promise.all(cloneCharts.map(async (ch, i) => {
+    const live = liveSvgs[i]; if (!live) return;
+    const r = await rasterize(live);
+    if (r) { const im = document.createElement('img'); im.src = r.url; im.setAttribute('style', `width:100%;max-width:${r.w}px`); ch.replaceChildren(im); }
+  }));
+  clone.querySelectorAll('button').forEach(b => b.remove());
+  // make in-app (#…) links absolute so they resolve from the saved file
+  const baseHref = location.origin + location.pathname;
+  clone.querySelectorAll('a[href^="#"]').forEach(a => a.setAttribute('href', baseHref + a.getAttribute('href')));
+  const head = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]--><style>${WORD_CSS}</style></head><body>`;
+  const html = head + clone.innerHTML + '</body></html>';
+  const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: slug(title) + '.doc' });
+  document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 1000);
+}
 const chartEl = (str, title) => { const d = h('div', { class: 'ch-chart', role: 'img', 'aria-label': title || 'chart' }); d.innerHTML = str; return d; };
 const TIERS = [
   ['Systematic reviews & meta-analyses', /meta-?analysis|systematic/i],
@@ -133,8 +197,10 @@ export function studyChapter(ctx) {
   });
 
   const printIt = () => { document.body.classList.add('printing-chapter'); const after = () => { document.body.classList.remove('printing-chapter'); window.removeEventListener('afterprint', after); }; window.addEventListener('afterprint', after); setTimeout(() => window.print(), 60); };
+  const wordBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const old = wordBtn.textContent; wordBtn.disabled = true; wordBtn.textContent = 'Preparing…'; try { await downloadWord(doc, title); } catch (e) { alert('Could not build the Word file: ' + e.message); } wordBtn.textContent = old; wordBtn.disabled = false; } }, '📝 Download as Word');
   const actions = h('div', { class: 'ch-actions' },
     h('button', { class: 'btn small', type: 'button', onclick: printIt }, '🖨 Print / Save as PDF'),
+    wordBtn,
     typeof ctx.onClose === 'function' ? h('button', { class: 'btn small ghost', type: 'button', onclick: ctx.onClose }, '✕ Close chapter') : null);
 
   const toc = h('nav', { class: 'ch-toc' }, h('div', { class: 'ch-toc-h' }, 'Chapters'), h('ol', {}, ...tocItems), actions);
