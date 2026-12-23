@@ -223,8 +223,20 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .chip.kind-issue { border-color: var(--bad); color: var(--bad); background: transparent; }
 .chip.kind-gap { border-color: var(--warn); color: var(--warn); background: transparent; }
 .chip.kind-question { border-color: var(--accent-2); color: var(--accent-2); background: transparent; }
+.chip.kind-suggestion { border-color: var(--ok); color: var(--ok); background: transparent; }
+.chip.kind-doubt { border-color: var(--warn); color: var(--warn); background: transparent; }
+.chip.kind-insight { border-color: var(--accent); color: var(--accent); background: transparent; }
 .composer { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .replybar { font-size: 13px; color: var(--muted); }
+/* threaded comment section (Discuss tab + bottom of every article) */
+.cthread { display: grid; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cthread:first-child { border-top: 0; }
+.brow { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.brow .linkbtn { font-size: 12.5px; }
+.bubble.answered { box-shadow: inset 3px 0 0 var(--ok); }
+.btext .mention { font-weight: 700; color: var(--accent-2); text-decoration: none; }
+.btext .mention:hover { text-decoration: underline; }
+.comments .thread { max-height: 70vh; }
 
 /* ================= podcast covers + player ================= */
 .cover { position: relative; border-radius: 14px; overflow: hidden; background: linear-gradient(140deg, var(--accent-3), var(--deep) 60%, var(--accent)); aspect-ratio: 1; flex: none; display: grid; place-items: center; }

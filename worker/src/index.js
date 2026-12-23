@@ -373,6 +373,17 @@ function buildQuizSet({ key, title, design, sentences }, n = 5, salt = 0) {
   return qs.slice(0, n);
 }
 
+// Lazily add columns the comment threads need on an existing database (fresh DBs get them from schema.sql). Runs once
+// per isolate; a duplicate-column error just means it is already there.
+let cmtMig = false;
+async function ensureCommentCols(env) {
+  if (cmtMig) return;
+  try { await env.DB.prepare('ALTER TABLE comments ADD COLUMN answered INTEGER NOT NULL DEFAULT 0').run(); } catch { /* column already exists */ }
+  cmtMig = true;
+}
+// Comment kinds a member can file (shown as chips). Keep in step with KINDS in js/paper.js.
+const CMT_KINDS = ['comment', 'suggestion', 'doubt', 'question', 'insight', 'issue', 'gap'];
+
 // ---------- handlers ----------
 async function route(req, env, url, u, ctx) {
   const p = url.pathname, M = req.method;
@@ -1550,10 +1561,11 @@ async function route(req, env, url, u, ctx) {
   // discussion
   if (seg[0] === 'threads' && seg[1]) {
     const thread = clip(seg[1], 200);
+    await ensureCommentCols(env);
     if (M === 'GET') {
-      const rows = (await env.DB.prepare(`SELECT c.id, c.parent, c.kind, c.to_authors AS toAuthors, c.text, c.created_at AS at, c.user_id, p.name, p.member_id AS memberId, p.verified
+      const rows = (await env.DB.prepare(`SELECT c.id, c.parent, c.kind, c.to_authors AS toAuthors, c.answered, c.text, c.created_at AS at, c.user_id, p.name, p.member_id AS memberId, p.verified
         FROM comments c LEFT JOIN profiles p ON p.user_id = c.user_id WHERE c.thread = ?1 AND c.deleted = 0 ORDER BY c.created_at LIMIT 500`).bind(thread).all()).results;
-      return { comments: rows.map(r => ({ ...r, mine: !!u && r.user_id === u.id, user_id: undefined })) };
+      return { comments: rows.map(r => ({ ...r, answered: !!r.answered, mine: !!u && r.user_id === u.id, user_id: undefined })) };
     }
     if (M === 'POST') {
       need(u, 'verified'); allowed(u, 'comment');
@@ -1564,9 +1576,32 @@ async function route(req, env, url, u, ctx) {
       if (screenText(text)) fail(400, 'Looks like patient details (ID, phone, date of birth). Remove them before posting.');
       const id = uid();
       await env.DB.prepare('INSERT INTO comments (id, thread, user_id, parent, kind, to_authors, text, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
-        .bind(id, thread, u.id, b.parent ? clip(b.parent, 40) : null, ['question', 'issue', 'gap', 'comment'].includes(b.kind) ? b.kind : 'comment', b.toAuthors ? 1 : 0, text, now()).run();
+        .bind(id, thread, u.id, b.parent ? clip(b.parent, 40) : null, CMT_KINDS.includes(b.kind) ? b.kind : 'comment', b.toAuthors ? 1 : 0, text, now()).run();
+      // @mention: notify any member whose public id is named (best-effort, capped, never self).
+      try {
+        const ids = [...new Set((text.match(/@([A-Z]{2,5}-[0-9A-Z]{4,10})/g) || []).map(s => s.slice(1)))].slice(0, 5);
+        for (const mid of ids) {
+          const prof = await env.DB.prepare('SELECT u.email FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.member_id = ?1').bind(mid).first();
+          if (prof?.email && prof.email !== u.email) {
+            await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)')
+              .bind(uid(), prof.email, 'mention', clip(`${u.profile?.name || 'A member'} mentioned you in a discussion.`, 1500), now()).run();
+          }
+        }
+      } catch { /* mentions are best-effort */ }
       return { id };
     }
+  }
+  // Mark (or unmark) a reply as the accepted answer to its question. Only the person who started that thread, or a
+  // moderator, can set it — so an "answered" badge means the asker was satisfied, not that anyone self-declared it.
+  if (seg[0] === 'comments' && seg[1] && seg[2] === 'answer' && M === 'POST') {
+    need(u); await ensureCommentCols(env);
+    const c = await env.DB.prepare('SELECT id, parent, answered FROM comments WHERE id = ?1 AND deleted = 0').bind(seg[1]).first();
+    if (!c) fail(404, 'Not found');
+    const root = await env.DB.prepare('SELECT user_id FROM comments WHERE id = ?1').bind(c.parent || c.id).first();
+    if (!root || (root.user_id !== u.id && !can(u, 'moderate'))) fail(403, 'Only the person who asked, or a moderator, can mark the answer');
+    const next = c.answered ? 0 : 1;
+    await env.DB.prepare('UPDATE comments SET answered = ?2 WHERE id = ?1').bind(c.id, next).run();
+    return { answered: !!next };
   }
   if (seg[0] === 'comments' && seg[1] && M === 'DELETE') {
     need(u);

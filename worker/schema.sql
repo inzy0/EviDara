@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS posts (
 CREATE INDEX IF NOT EXISTS posts_status ON posts (status, published_at);
 CREATE TABLE IF NOT EXISTS comments (
   id TEXT PRIMARY KEY, thread TEXT NOT NULL, user_id TEXT NOT NULL, parent TEXT, kind TEXT, to_authors INTEGER NOT NULL DEFAULT 0,
-  text TEXT NOT NULL, created_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+  text TEXT NOT NULL, created_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS comments_thread ON comments (thread, created_at);
 CREATE TABLE IF NOT EXISTS likes (

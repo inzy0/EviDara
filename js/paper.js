@@ -295,6 +295,9 @@ function overview(box, ctx) {
       return h('div', { class: 'relrow' }, key ? h('a', { href: `#paper/${encodeURIComponent(key)}` }, w.title) : h('span', {}, w.title), h('div', { class: 'meta' }, `${w.venue} · ${w.year} · cited ${w.cites}`));
     }) : [h('div', { class: 'meta' }, 'No related papers listed by OpenAlex.')]), h('div', { class: 'meta' }, 'Source: OpenAlex related works'));
   }).catch(e => rel.replaceChildren(h('h3', {}, 'Related papers'), h('div', { class: 'meta' }, `Could not load: ${e.message}`)));
+  // Comment section at the end of every article: suggestions, learning thoughts, doubts — threaded, with @mentions and
+  // mark-as-answered. Same shared thread as the Discuss tab.
+  box.append(commentSection(ctx, { heading: 'Comments', intro: 'Suggestions, learning thoughts and doubts from the community — reply to others, @mention a member, and mark the reply that answers a question. The same thread appears under “Discuss”.' }));
 }
 
 function podcastCard(ctx) {
@@ -510,88 +513,117 @@ function authors(box, ctx) {
   if (full.keywords.length) box.append(h('div', { class: 'card' }, h('h3', {}, 'Keywords'), h('div', { class: 'chips' }, ...full.keywords.map(k => h('span', { class: 'chip' }, k)))));
 }
 
-// ---------- Discuss (chat style) ----------
+// ---------- Comments & discussion (threaded) ----------
+// One comment section used by the Discuss tab AND pinned at the bottom of every article. Online = shared with all
+// members (server, verified members post); offline/signed-out = kept on this device until sign-in. Threaded one level,
+// with comment kinds, @mentions (linked and notified), and mark-as-answered set only by the person who asked.
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/, /\b(mr|mrs|ms)\.?\s+[A-Z][a-z]+\s+(aged|age)\b/i];
-const KINDS = { question: 'Question', issue: 'Issue', gap: 'Unresolved gap', comment: 'Comment' };
-function discuss(box, ctx) {
-  if (online()) return discussOnline(box, ctx);
-  const k = 'thread:' + keyOf(ctx.a);
-  const me = profile();
-  const thread = h('div', { class: 'thread', 'aria-live': 'polite' });
-  let replyTo = null;
-  const replyBar = h('div', { class: 'replybar', hidden: true });
-  const draw = () => {
-    const msgs = store.get(k, []);
-    if (!msgs.length) { thread.replaceChildren(h('div', { class: 'empty' }, 'No discussion yet. Ask the authors a question, flag an issue, or name a gap you found.')); return; }
-    const top = msgs.filter(m => !m.parent);
-    thread.replaceChildren(...top.map(m => [bubble(m), ...msgs.filter(r => r.parent === m.id).map(r => bubble(r, true))]).flat());
-  };
-  const bubble = (m, isReply = false) => h('div', { class: 'bubble' + (isReply ? ' reply' : '') + (m.mine ? ' mine' : '') },
-    h('div', { class: 'bhead' }, h('span', { class: 'av' }, (m.name || 'Me').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()),
-      h('b', {}, m.name || 'You'), m.memberId ? h('span', { class: 'idbadge sm' }, m.memberId) : null,
-      h('span', { class: `chip kind-${m.kind}` }, KINDS[m.kind] || 'Comment'), m.toAuthors ? h('span', { class: 'chip' }, '→ authors') : null,
-      h('span', { class: 'meta' }, new Date(m.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))),
-    h('div', { class: 'btext' }, m.text),
-    h('div', { class: 'row' }, !isReply ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { replyTo = m.id; replyBar.hidden = false; replyBar.replaceChildren('Replying to ', h('b', {}, m.name || 'You'), ' ', h('button', { class: 'linkbtn', type: 'button', onclick: () => { replyTo = null; replyBar.hidden = true; } }, 'cancel')); ta.focus(); } }, 'Reply') : null,
-      m.mine ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { store.set(k, store.get(k, []).filter(x => x.id !== m.id && x.parent !== m.id)); draw(); } }, 'Delete') : null));
-  const kind = h('select', { 'aria-label': 'Type' }, ...Object.entries(KINDS).map(([v, l]) => h('option', { value: v }, l)));
-  const toA = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Address to the authors' });
-  const ta = h('textarea', { placeholder: 'Write to the authors and other professionals… (no patient details)', 'aria-label': 'Message', maxlength: 4000 });
-  const send = () => {
-    const text = ta.value.trim(); if (!text) return;
-    if (PATIENT.some(re => re.test(text))) { toast('Looks like patient details (ID, phone, date of birth). Remove them before posting.'); return; }
-    const msgs = store.get(k, []);
-    msgs.push({ id: uid(), parent: replyTo, kind: kind.value, toAuthors: toA.checked, text, at: new Date().toISOString(), name: me.name || 'You', memberId: me.id || '', mine: true });
-    store.set(k, msgs); ta.value = ''; replyTo = null; replyBar.hidden = true; draw();
-    thread.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  };
-  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); });
-  box.append(h('div', { class: 'card chat' },
-    h('div', { class: 'rhead' }, h('h3', {}, 'Discuss with the authors'), h('span', { class: 'chip warn' }, 'Saved on this device for now')),
-    h('p', { class: 'meta' }, 'Shared, live discussion with verified professionals and claiming authors opens with sign-in (next release). Your messages here are kept and will move with you when it does. Never post patient-identifiable information.'),
-    thread, replyBar,
-    h('div', { class: 'composer' }, ta, h('div', { class: 'row' }, kind, h('label', { class: 'row', style: 'gap:6px' }, toA, 'To the authors'),
-      h('span', { class: 'meta' }, 'Ctrl+Enter to send'), h('button', { class: 'btn', type: 'button', onclick: send }, 'Send')))));
-  draw();
+const KINDS = { comment: 'Comment', suggestion: 'Suggestion', doubt: 'Doubt', question: 'Question', insight: 'Learning thought', issue: 'Issue', gap: 'Unresolved gap' };
+const MENTION_RE = /@([A-Z]{2,5}-[0-9A-Z]{4,10})/g;
+// Turn plain comment text into nodes, linking any @MEMBER-ID mention to that member's page.
+function renderText(text) {
+  const out = []; let last = 0, m; MENTION_RE.lastIndex = 0;
+  while ((m = MENTION_RE.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(h('a', { class: 'mention', href: `#member/${encodeURIComponent(m[1])}` }, '@' + m[1]));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out.length ? out : [text];
 }
 
-// Shared discussion (server). Anyone can read; verified healthcare members can post.
-function discussOnline(box, ctx) {
+export function commentSection(ctx, { heading = 'Discuss with the authors & community', intro } = {}) {
+  const live = online();
+  const key = keyOf(ctx.a);
+  const lk = 'thread:' + key;
+  const me = profile();
+  const card = h('div', { class: 'card chat comments' });
   const thread = h('div', { class: 'thread', 'aria-live': 'polite' });
-  let replyTo = null;
   const replyBar = h('div', { class: 'replybar', hidden: true });
-  const draw = async () => {
-    try {
-      const cs = (await api('/threads/' + encodeURIComponent(keyOf(ctx.a)))).comments || [];
-      if (!cs.length) { thread.replaceChildren(h('div', { class: 'empty' }, 'No discussion yet. Ask the authors a question, flag an issue, or name a gap you found.')); return; }
-      const bubble = (m, isReply) => h('div', { class: 'bubble' + (isReply ? ' reply' : '') + (m.mine ? ' mine' : '') },
-        h('div', { class: 'bhead' }, h('span', { class: 'av' }, (m.name || '?').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()), m.memberId ? h('a', { href: `#member/${encodeURIComponent(m.memberId)}` }, h('b', {}, m.name || 'Member')) : h('b', {}, m.name || 'Member'),
-          m.memberId ? h('span', { class: 'idbadge sm' }, m.memberId) : null, m.verified ? h('span', { class: 'chip ok' }, 'Verified') : null,
-          h('span', { class: `chip kind-${m.kind}` }, KINDS[m.kind] || 'Comment'), m.toAuthors ? h('span', { class: 'chip' }, '→ authors') : null,
-          h('span', { class: 'meta' }, new Date(m.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))),
-        h('div', { class: 'btext' }, m.text),
-        h('div', { class: 'row' }, !isReply ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { replyTo = m.id; replyBar.hidden = false; replyBar.replaceChildren('Replying to ', h('b', {}, m.name || 'Member'), ' ', h('button', { class: 'linkbtn', type: 'button', onclick: () => { replyTo = null; replyBar.hidden = true; } }, 'cancel')); ta.focus(); } }, 'Reply') : null,
-          m.mine || user()?.admin ? h('button', { class: 'linkbtn', type: 'button', onclick: async () => { try { await api('/comments/' + m.id, { method: 'DELETE' }); draw(); } catch (e) { toast(e.message); } } }, 'Delete') : null));
-      thread.replaceChildren(...cs.filter(c => !c.parent).map(c => [bubble(c, false), ...cs.filter(r => r.parent === c.id).map(r => bubble(r, true))]).flat());
-    } catch (e) { thread.replaceChildren(h('div', { class: 'empty' }, `Could not load the discussion: ${e.message}`)); }
-  };
+  const ta = h('textarea', { placeholder: 'Share a thought, a suggestion or a doubt… (no patient details)', 'aria-label': 'Comment', maxlength: 4000 });
   const kind = h('select', { 'aria-label': 'Type' }, ...Object.entries(KINDS).map(([v, l]) => h('option', { value: v }, l)));
-  const toA = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Address to the authors' });
-  const ta = h('textarea', { placeholder: 'Write to the authors and other professionals… (no patient details)', 'aria-label': 'Message', maxlength: 4000 });
-  const send = async () => {
-    const text = ta.value.trim(); if (!text) return;
-    if (!requireVerified('join the discussion')) return;
-    if (PATIENT.some(re => re.test(text))) { toast('Looks like patient details (ID, phone, date of birth). Remove them before posting.'); return; }
-    try { await api('/threads/' + encodeURIComponent(keyOf(ctx.a)), { method: 'POST', body: { text, kind: kind.value, toAuthors: toA.checked, parent: replyTo } }); ta.value = ''; replyTo = null; replyBar.hidden = true; draw(); } catch (e) { toast(e.message); }
+  const toA = h('input', { type: 'checkbox', 'aria-label': 'Address to the authors' });
+  let replyTo = null;
+
+  const setReply = (id, name) => {
+    replyTo = id; replyBar.hidden = !id;
+    if (id) { replyBar.replaceChildren('Replying to ', h('b', {}, name || 'comment'), ' ', h('button', { class: 'linkbtn', type: 'button', onclick: () => setReply(null) }, 'cancel')); ta.focus(); }
   };
+  const mention = mid => { if (!mid) return; ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + '@' + mid + ' '; ta.focus(); };
+  const localMsgs = () => store.get(lk, []);
+
+  const bubble = (m, isReply, root) => h('div', { class: 'bubble' + (isReply ? ' reply' : '') + (m.mine ? ' mine' : '') + (m.answered ? ' answered' : '') },
+    h('div', { class: 'bhead' },
+      h('span', { class: 'av' }, (m.name || (m.mine ? 'Me' : '?')).split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()),
+      m.memberId ? h('a', { href: `#member/${encodeURIComponent(m.memberId)}` }, h('b', {}, m.name || 'Member')) : h('b', {}, m.name || (m.mine ? 'You' : 'Member')),
+      m.memberId ? h('span', { class: 'idbadge sm' }, m.memberId) : null,
+      m.verified ? h('span', { class: 'chip ok sm' }, 'Verified') : null,
+      h('span', { class: `chip kind-${m.kind}` }, KINDS[m.kind] || 'Comment'),
+      m.toAuthors ? h('span', { class: 'chip sm' }, '→ authors') : null,
+      m.answered ? h('span', { class: 'chip ok sm' }, isReply ? '✓ Answer' : '✓ Answered') : null,
+      h('span', { class: 'meta' }, new Date(m.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))),
+    h('div', { class: 'btext' }, ...renderText(m.text)),
+    h('div', { class: 'brow' },
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => setReply(isReply ? root.id : m.id, m.name) }, 'Reply'),
+      m.memberId ? h('button', { class: 'linkbtn', type: 'button', onclick: () => mention(m.memberId) }, 'Mention') : null,
+      (isReply && root && root.mine) ? h('button', { class: 'linkbtn', type: 'button', onclick: () => toggleAnswer(m) }, m.answered ? 'Unmark answer' : 'Mark as answer') : null,
+      (m.mine || (live && user()?.admin)) ? h('button', { class: 'linkbtn', type: 'button', onclick: () => del(m) }, 'Delete') : null));
+
+  const renderThread = all => {
+    if (!all.length) { thread.replaceChildren(h('div', { class: 'empty' }, 'No comments yet. Share a thought, a suggestion or a doubt — or ask the authors a question.')); return; }
+    const roots = all.filter(c => !c.parent);
+    thread.replaceChildren(...roots.map(r => {
+      const replies = all.filter(x => x.parent === r.id).sort((a, b) => ((b.answered ? 1 : 0) - (a.answered ? 1 : 0)) || (new Date(a.at) - new Date(b.at)));
+      const rootView = { ...r, answered: r.answered || replies.some(x => x.answered) };
+      return h('div', { class: 'cthread' }, bubble(rootView, false, r), ...replies.map(x => bubble(x, true, r)));
+    }));
+  };
+
+  async function load() {
+    if (!live) { renderThread(localMsgs()); return; }
+    try { renderThread((await api('/threads/' + encodeURIComponent(key))).comments || []); }
+    catch (e) { thread.replaceChildren(h('div', { class: 'empty' }, `Could not load the discussion: ${e.message}`)); }
+  }
+  async function toggleAnswer(m) {
+    if (!live) { const msgs = localMsgs().map(x => x.id === m.id ? { ...x, answered: x.answered ? 0 : 1 } : x); store.set(lk, msgs); renderThread(msgs); return; }
+    try { await api('/comments/' + m.id + '/answer', { method: 'POST' }); load(); } catch (e) { toast(e.message); }
+  }
+  async function del(m) {
+    if (!live) { store.set(lk, localMsgs().filter(x => x.id !== m.id && x.parent !== m.id)); renderThread(localMsgs()); return; }
+    try { await api('/comments/' + m.id, { method: 'DELETE' }); load(); } catch (e) { toast(e.message); }
+  }
+  async function send() {
+    const text = ta.value.trim(); if (!text) return;
+    if (PATIENT.some(re => re.test(text))) { toast('Looks like patient details (ID, phone, date of birth). Remove them before posting.'); return; }
+    if (live) {
+      if (!requireVerified('join the discussion')) return;
+      try { await api('/threads/' + encodeURIComponent(key), { method: 'POST', body: { text, kind: kind.value, toAuthors: toA.checked, parent: replyTo } }); }
+      catch (e) { toast(e.message); return; }
+    } else {
+      const msgs = localMsgs(); msgs.push({ id: uid(), parent: replyTo, kind: kind.value, toAuthors: toA.checked, text, at: new Date().toISOString(), name: me.name || 'You', memberId: me.id || '', mine: true, answered: 0 });
+      store.set(lk, msgs);
+    }
+    ta.value = ''; setReply(null); await load();
+    thread.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); });
-  box.append(h('div', { class: 'card chat' },
-    h('div', { class: 'rhead' }, h('h3', {}, 'Discuss with the authors'), h('span', { class: 'chip ok' }, 'Live · shared with all members')),
-    h('p', { class: 'meta' }, user()?.verified || user()?.admin ? 'You are posting as a verified member. Never post patient-identifiable information.' : 'Anyone can read. Verified healthcare members can post. Never post patient-identifiable information.'),
+
+  const canPost = !live || user()?.verified || user()?.admin;
+  card.append(
+    h('div', { class: 'rhead' }, h('h3', {}, heading), live ? h('span', { class: 'chip ok' }, 'Live · shared') : h('span', { class: 'chip warn' }, 'On this device')),
+    h('p', { class: 'meta' }, intro || (live
+      ? (canPost ? 'Post a comment, suggestion or doubt; reply to others; @mention a member; and mark the reply that answers a question. Never post patient-identifiable information.'
+        : 'Anyone can read. Verified healthcare members can post. Never post patient-identifiable information.')
+      : 'Kept on this device until you sign in — then your comments move with you. Never post patient-identifiable information.')),
     thread, replyBar,
-    h('div', { class: 'composer' }, ta, h('div', { class: 'row' }, kind, h('label', { class: 'row', style: 'gap:6px' }, toA, 'To the authors'), h('span', { class: 'meta' }, 'Ctrl+Enter to send'), h('button', { class: 'btn', type: 'button', onclick: send }, 'Send')))));
-  draw();
+    h('div', { class: 'composer' }, ta, h('div', { class: 'row' }, kind,
+      h('label', { class: 'row', style: 'gap:6px' }, toA, 'To the authors'),
+      h('span', { class: 'meta' }, 'Ctrl+Enter'), h('button', { class: 'btn', type: 'button', onclick: send }, 'Post'))));
+  load();
+  return card;
 }
+
+function discuss(box, ctx) { box.append(commentSection(ctx)); }
 
 // Shared videos for an article (server, verified uploaders) shown above the private ones.
 export function sharedVideos(ctx) {

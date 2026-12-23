@@ -16,6 +16,7 @@ import { pdfUrl } from './figures.js';
 import * as V from './visuals.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
 import { reflectionCard } from './reflect.js';
+import { commentSection } from './paper.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
 const MEM = new Map();
@@ -361,7 +362,7 @@ export async function articlePage([id]) {
 
   // ---- tabbed body (same shell as #paper) ----
   const TABS = [['overview', 'Overview'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['reflect', 'Reflect & earn'], ['next', 'Read next']];
-  let tab = 'overview', analysisEl = null, reflectEl = null;
+  let tab = 'overview', analysisEl = null, reflectEl = null, commentsEl = null;
   const tabBody = h('div', { class: 'ptab' });
   const overviewHead = h('div', {},
     h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
@@ -370,7 +371,10 @@ export async function articlePage([id]) {
   const tabsEl = h('div', { class: 'seg wide', role: 'tablist' }, ...TABS.map(([id, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: id }, class: id === tab ? 'on' : '', onclick: () => showTab(id) }, l)));
   function showTab(t) {
     tab = t; tabsEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    if (t === 'overview') tabBody.replaceChildren(overviewHead, readModes || '', body);
+    if (t === 'overview') {
+      if (!commentsEl) commentsEl = commentSection({ a: it }, { heading: 'Comments', intro: 'Suggestions, learning thoughts and doubts from the community — reply to others, @mention a member, and mark the reply that answers a question.' });
+      tabBody.replaceChildren(overviewHead, readModes || '', body, commentsEl);
+    }
     else if (t === 'talk') tabBody.replaceChildren(talk);
     else if (t === 'analysis') {
       if (!analysisEl) { analysisEl = h('div', {}, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
