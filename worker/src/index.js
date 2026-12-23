@@ -2299,6 +2299,15 @@ async function route(req, env, url, u, ctx) {
     const evidence = studies.length
       ? studies.map(s => `[${s.n}] ${s.title} (${s.authors}, ${s.year}). Finding: ${s.finding}${s.role !== 'neutral' ? ` (tagged by the researcher: ${s.role === 'support' ? 'SUPPORTS the premise' : 'shows a GAP/limitation'})` : ''}`).join('\n')
       : '(no studies attached — reason from the seed alone and say where evidence is needed)';
+    // Scope: up to 2 specialties (combine = intersection), plus a country of implementation with REAL,
+    // live facts the client pulled from World Bank + REST Countries (used only as context, never invented).
+    const specialties = (Array.isArray(b.specialties) ? b.specialties : []).slice(0, 2).map(s => clip(String(s || '').trim(), 80)).filter(Boolean);
+    const country = b.country && typeof b.country === 'object' ? { name: clip(String(b.country.name || '').trim(), 80), facts: clip(String(b.country.facts || '').trim(), 1400) } : null;
+    if (specialties.some(screenText) || (country && screenText(country.name + ' ' + country.facts))) fail(400, 'Remove patient-identifying details');
+    let scope = '';
+    if (specialties.length === 1) scope += ` Scope every question to the field of ${specialties[0]}.`;
+    else if (specialties.length === 2) scope += ` Every question must sit at the genuine intersection of ${specialties[0]} and ${specialties[1]} — truly cross-disciplinary, not one field with the other merely bolted on.`;
+    if (country && country.name) scope += ` Frame the feasibility and implementation for ${country.name}.${country.facts ? ` Use ONLY these real, current country facts as context, and never invent any others: ${country.facts}. Weigh how the health workforce, spending, geography and rural access shown there shape whether and how the study could actually be run in ${country.name}.` : ''}`;
     const day = now().slice(0, 10);
     if (!u.admin && await bump(env.DB, day, 'builder:u:' + u.id, Number(env.BUILDER_PER_USER || 40)) === null) fail(429, "You've used today's research-builder generations. They refresh at 05:30 IST.");
     if (await bump(env.DB, day, 'builder:global', Number(env.BUILDER_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's free budget. It refreshes at 05:30 IST.");
@@ -2309,7 +2318,7 @@ async function route(req, env, url, u, ctx) {
       // The idea builder: from one question, generate suitable research questions, EACH arising from a
       // different angle/lens — a limitation, an evidence gap, a point needing supporting evidence, a
       // different viewpoint, a new method, a new population/context, a mechanism, or a longer-term question.
-      const sys = GROUND + ` From the seed question, generate ${n} suitable, specific research questions, EACH arising from a DIFFERENT lens. Use these lenses (one per question, spread across them, in roughly this order): Limitation, Evidence gap, Needs supporting evidence, Different angle, New method, New population or context, Mechanism, Longer-term. Each question must be a real, answerable research question on this topic. Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nLENS: <one of the lenses above>\nQUESTION: <the research question>\nWHY: <one line: the specific limitation, gap, support-need or angle this question comes from>\nNo preamble, no numbering, no commentary.`;
+      const sys = GROUND + ` From the seed question, generate ${n} suitable, specific research questions, EACH arising from a DIFFERENT lens. Use these lenses (one per question, spread across them, in roughly this order): Limitation, Evidence gap, Needs supporting evidence, Different angle, New method, New population or context, Mechanism, Longer-term. Each question must be a real, answerable research question on this topic. Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nLENS: <one of the lenses above>\nQUESTION: <the research question>\nWHY: <one line: the specific limitation, gap, support-need or angle this question comes from>\nNo preamble, no numbering, no commentary.` + scope;
       const { response } = await runLlama(env, { max_tokens: 1700, temperature: 0.6, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed question:\n${seed}\n\nReal studies (use their limitations/gaps where relevant):\n${evidence}\n\nGenerate the ${n} questions now, strictly in the format.` }] });
       const variations = parseVariations(response);
       if (!variations.length) fail(502, 'The AI did not return usable questions — try again.');
@@ -2322,7 +2331,7 @@ async function route(req, env, url, u, ctx) {
       const ask = section === 'why'
         ? `Write ONE line naming the specific limitation, gap, support-need or angle this question comes from (lens: ${lens || 'any'}).`
         : `Write ONE alternative research question on the same seed, arising from the ${lens || 'same'} lens — a different, specific, answerable question.`;
-      const sys = GROUND + ' Output ONLY the requested text — plain prose, no label, no quotes, no preamble.';
+      const sys = GROUND + ' Output ONLY the requested text — plain prose, no label, no quotes, no preamble.' + scope;
       const { response } = await runLlama(env, { max_tokens: 220, temperature: 0.8, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nLens: ${lens || '(any)'}\nCurrent question: ${q}\n\nReal studies:\n${evidence}\n\n${ask}` }] });
       let t = String(response || '').replace(/^[\s\-\u2013\u2014*\u2022\u00b7"']+/, '').trim();
       if (!t) fail(502, 'No text generated — try again.');
@@ -2331,7 +2340,7 @@ async function route(req, env, url, u, ctx) {
     if (p === '/builder/picos') {
       const q = clip(String(b.question || ''), 600);
       const type = clip(String(b.type || ''), 80);
-      const sys = GROUND + ' Draft a PICOS study outline for the chosen question. Output ONLY labelled lines, one label per line, EXACTLY these labels:\nPOP: <population / participants>\nINT: <intervention or exposure>\nCOMP: <comparison / control>\nOUT: <primary outcome(s)>\nDESIGN: <study design and brief method>\nTIME: <timeframe / follow-up>\nMEASURES: <key outcome measures or instruments>\nRATIONALE: <1–2 sentences grounding the design in the attached studies and the gap, citing [n]>\nNo preamble, no extra lines.';
+      const sys = GROUND + ' Draft a PICOS study outline for the chosen question. Output ONLY labelled lines, one label per line, EXACTLY these labels:\nPOP: <population / participants>\nINT: <intervention or exposure>\nCOMP: <comparison / control>\nOUT: <primary outcome(s)>\nDESIGN: <study design and brief method>\nTIME: <timeframe / follow-up>\nMEASURES: <key outcome measures or instruments>\nRATIONALE: <1–2 sentences grounding the design in the attached studies and the gap, citing [n]>\nNo preamble, no extra lines.' + scope;
       const { response } = await runLlama(env, { max_tokens: 760, temperature: 0.4, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed:\n${seed}\n\nChosen design: ${type || '(you choose)'}\nResearch question: ${q}\n\nReal studies:\n${evidence}\n\nDraft the PICOS outline now, strictly in the labelled format.` }] });
       const picos = parseLabelled(response, { POP: 'population', INT: 'intervention', COMP: 'comparison', OUT: 'outcome', DESIGN: 'design', TIME: 'timeframe', MEASURES: 'measures', RATIONALE: 'rationale' });
       if (!picos.population && !picos.design) fail(502, 'The AI did not return a usable outline — try again.');

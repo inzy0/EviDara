@@ -10,6 +10,8 @@ import { h, store, toast, copyText, download } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { CONFIG } from './config.js';
+import { DOMAINS } from './ids.js';
+import { loadCountryList, fetchCountryContext } from './countrydata.js';
 
 const view = document.getElementById('view');
 const apiBase = () => (CONFIG.apiUrl || '').replace(/\/$/, '');
@@ -49,6 +51,7 @@ export async function builder(rest) {
     seed: seedData?.seed || '', title: seedData?.title || '', div: seedData?.div || '',
     studies: (seedData?.papers || []).map((p, i) => ({ ...p, role: 'neutral', _id: 'p' + Date.now() + i })),
     variations: [], chosen: null, picos: null,
+    specialties: [], country: null, // scope: up to 2 specialties (combine = intersection) + a country of implementation
   };
 
   // ---------- study rows (the supporting-vs-gap filters) ----------
@@ -106,9 +109,66 @@ export async function builder(rest) {
   const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Suggest questions');
   const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[4, 5, 6, 7, 8, 9, 10].map(n => h('option', { value: String(n), selected: n === 6 }, n + ' questions')));
 
+  // ---------- scope: specialty filter (combine up to 2) + country of implementation + random ----------
+  const specChips = h('div', { class: 'rb-specchips' });
+  const specSel = h('select', { class: 'rb-specsel', 'aria-label': 'Add a specialty' },
+    h('option', { value: '' }, '+ Add a specialty\u2026'),
+    ...DOMAINS.map(([c, l]) => h('option', { value: c }, l)));
+  function drawSpecChips() {
+    specChips.replaceChildren(...state.specialties.map(s => h('span', { class: 'rb-specchip' }, s.label,
+      h('button', { type: 'button', 'aria-label': 'Remove', title: 'Remove', onclick: () => { state.specialties = state.specialties.filter(x => x !== s); drawSpecChips(); } }, '\u2715'))),
+      state.specialties.length === 2 ? h('span', { class: 'rb-combine' }, icon('info', 11), ' combined \u2014 questions at the intersection') : null);
+    specSel.disabled = state.specialties.length >= 2;
+    specSel.querySelector('option').textContent = state.specialties.length >= 2 ? 'Two specialties (max)' : (state.specialties.length === 1 ? '+ Combine with another\u2026' : '+ Add a specialty\u2026');
+  }
+  specSel.onchange = () => {
+    const code = specSel.value; specSel.value = '';
+    if (!code || state.specialties.length >= 2 || state.specialties.some(s => s.code === code)) return;
+    const d = DOMAINS.find(x => x[0] === code); if (d) { state.specialties.push({ code: d[0], label: d[1] }); drawSpecChips(); }
+  };
+  drawSpecChips();
+
+  const countrySel = h('select', { class: 'rb-countrysel', 'aria-label': 'Country of implementation' }, h('option', { value: '' }, '\uD83C\uDF0D Any country'));
+  const countryFacts = h('div', { class: 'rb-countryfacts' });
+  loadCountryList().then(list => { for (const c of list) countrySel.append(h('option', { value: c.code, 'data-region': c.region || '' }, c.name)); }).catch(() => {});
+  countrySel.onchange = async () => {
+    const code = countrySel.value;
+    if (!code) { state.country = null; countryFacts.replaceChildren(); return; }
+    const c = { code, name: countrySel.selectedOptions[0]?.textContent || code, region: countrySel.selectedOptions[0]?.dataset.region || '' };
+    countryFacts.replaceChildren(h('span', { class: 'meta' }, h('span', { class: 'spinner' }), ' Pulling live data for ', c.name, '\u2026'));
+    try {
+      const ctx = await fetchCountryContext(c);
+      state.country = ctx;
+      countryFacts.replaceChildren(h('div', { class: 'rb-cfacts' },
+        h('div', { class: 'rb-cfacts-h' }, icon('globe', 12), ' Live context for ', h('b', {}, ctx.name), ' \u00b7 World Bank + REST Countries'),
+        ...(ctx.rows.length ? ctx.rows.map(r => h('span', { class: 'rb-cfact' }, h('b', {}, r.label + ': '), r.value)) : [h('span', { class: 'meta' }, 'No open indicators returned \u2014 the question will still be scoped to the country.')])));
+    } catch { state.country = { name: c.name, code, facts: '', rows: [] }; countryFacts.replaceChildren(h('span', { class: 'meta' }, 'Could not pull live data \u2014 scoping to ' + c.name + ' by name only.')); }
+  };
+
+  const randomBtn = h('button', { class: 'btn small ghost', type: 'button', title: 'Pick a random specialty (sometimes two) and generate', onclick: () => randomScope() }, '\uD83C\uDFB2 Random');
+  async function randomScope() {
+    // Pick 1 specialty, ~40% of the time a 2nd to combine. Seed a short prompt and generate.
+    const pool = [...DOMAINS];
+    const pick = () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    const a = pick(); const two = Math.random() < 0.4;
+    state.specialties = [{ code: a[0], label: a[1] }, ...(two ? [(() => { const b = pick(); return { code: b[0], label: b[1] }; })()] : [])];
+    drawSpecChips();
+    if (!seedI.value.trim()) { const s = state.specialties.map(x => x.label).join(' and '); seedI.value = state.seed = `What is an important open research question in ${s}${state.country ? ' for ' + state.country.name : ''}?`; seedI.dispatchEvent(new Event('input')); }
+    toast('Random scope: ' + state.specialties.map(s => s.label).join(' + '));
+    await generate();
+  }
+  const scopeBox = h('div', { class: 'rb-scope' },
+    h('div', { class: 'rb-scope-h' }, icon('filter', 13), ' Scope ', h('span', { class: 'meta' }, 'optional \u2014 focus the questions on a specialty (combine two), and on a country\u2019s real conditions')),
+    h('div', { class: 'rb-scope-row' },
+      h('label', { class: 'rb-scope-f' }, h('span', {}, 'Specialty'), specSel),
+      h('label', { class: 'rb-scope-f' }, h('span', {}, 'Country of implementation'), countrySel),
+      randomBtn),
+    specChips, countryFacts);
+
   // ---------- variations ----------
   const varBox = h('div', { class: 'rb-vars' });
   const studiesPayload = () => state.studies.map(s => ({ title: s.title, finding: s.finding, authors: s.authors, year: s.year, role: s.role }));
+  const scopePayload = () => ({ specialties: state.specialties.map(s => s.label), country: state.country ? { name: state.country.name, facts: state.country.facts } : null });
   async function generate() {
     state.seed = seedI.value.trim();
     if (state.seed.length < 8) { toast('Write the idea or question first'); return; }
@@ -116,7 +176,7 @@ export async function builder(rest) {
     genBtn.disabled = true; const old = genBtn.textContent; genBtn.replaceChildren(h('span', { class: 'spinner' }), ' Thinking\u2026');
     varBox.replaceChildren(h('div', { class: 'rb-loading' }, h('span', { class: 'spinner' }), ' Suggesting questions from limitations, gaps, support needs and angles\u2026'));
     try {
-      const r = await api('/builder/variations', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), count: Number(countSel.value) } });
+      const r = await api('/builder/variations', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), count: Number(countSel.value), ...scopePayload() } });
       state.variations = (r.variations || []).map((v, i) => ({ ...v, _id: 'v' + i }));
       drawVariations();
     } catch (e) { varBox.replaceChildren(h('div', { class: 'empty' }, (e.message || 'Could not generate') + ' ', h('button', { class: 'btn small', type: 'button', onclick: generate }, 'Try again'))); }
@@ -140,7 +200,7 @@ export async function builder(rest) {
         if (regen.dataset.used) return;
         regen.disabled = true; regen.textContent = '\u2026';
         try {
-          const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), lens: v.lens, question: v.question, section: key } });
+          const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), lens: v.lens, question: v.question, section: key, ...scopePayload() } });
           v[key] = r.text; txt.textContent = r.text;
           if (once) { regen.dataset.used = '1'; regen.classList.add('rb-regen-used'); regen.title = 'Already refreshed once'; regen.textContent = '\u21BB'; return; } // stays disabled
         } catch (e) { toast(e.message || 'Could not regenerate'); }
@@ -179,7 +239,7 @@ export async function builder(rest) {
     planBox.replaceChildren(h('div', { class: 'rb-loading' }, h('span', { class: 'spinner' }), ' Drafting a PICOS study plan\u2026'));
     planBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
-      const r = await api('/builder/picos', { method: 'POST', body: { seed: state.seed, question: v.question, type: v.lens, studies: studiesPayload() } });
+      const r = await api('/builder/picos', { method: 'POST', body: { seed: state.seed, question: v.question, type: v.lens, studies: studiesPayload(), ...scopePayload() } });
       state.picos = r.picos; drawPlan();
     } catch (e) { planBox.replaceChildren(h('div', { class: 'empty' }, (e.message || 'Could not draft the plan') + ' ', h('button', { class: 'btn small', type: 'button', onclick: () => buildPlan(v) }, 'Try again'))); }
   }
@@ -245,6 +305,7 @@ export async function builder(rest) {
     h('div', { class: 'rb-seedbox' },
       h('div', { class: 'rb-seg-h' }, h('b', {}, '1 \u00b7 Your question'), h('span', { class: 'meta' }, 'push the idea here')),
       seedI,
+      scopeBox,
       h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, genBtn, countSel)),
     h('div', { class: 'rb-seg' }, h('div', { class: 'rb-seg-h' }, h('b', {}, '2 \u00b7 Suggested questions'), h('span', { class: 'meta' }, 'from limitations, gaps, support needs & angles \u00b7 edit or \u21BB regenerate')), varBox),
     h('details', { class: 'rb-seg rb-optional' },
