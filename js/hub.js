@@ -349,6 +349,17 @@ export async function hubPage() {
           } catch (e) { chapterHost.replaceChildren(h('p', { class: 'warn' }, 'Could not build the chapter: ' + e.message)); }
         };
         content.push(...advancedSynthesis({ ...chapCtx, onChapter: buildChapter }));
+        // The Advanced extras (deep synthesis + the combined study chapter) render far below the shared
+        // Intermediate content, so switching to Advanced looked like "nothing changed". Put a prominent banner at
+        // the very TOP of the analysis — announcing what Advanced adds, with the chapter button and a jump link —
+        // so it is visible the moment Advanced is selected. unshift places it first inside the analysis card.
+        content.unshift(h('div', { class: 'adv-top' },
+          h('div', { class: 'adv-top-txt' },
+            h('b', {}, '🔬 Advanced view'),
+            h('span', {}, ' adds a deep synthesis layer below — executive summary, strengths & limitations, evidence gaps, research ideas, a fresh angle, open-access figures and a learning layer — plus a full, chaptered combined study you can read, print to PDF or download as Word.')),
+          h('div', { class: 'adv-top-actions' },
+            h('button', { class: 'btn', type: 'button', onclick: buildChapter }, '📖 Build the combined study chapter'),
+            h('button', { class: 'btn ghost', type: 'button', onclick: () => { const t = analysis.querySelector('.adv-banner, .adv-synth'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Jump to the deep synthesis ↓'))));
       }
     }
     let workbench = null;

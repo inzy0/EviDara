@@ -2142,6 +2142,13 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 @media (max-width: 760px) { .statgrid { grid-template-columns: 1fr; } }
 
 /* Research hub — Advanced synthesis layer */
+/* Prominent banner at the top of the Advanced analysis, so the deep synthesis + chapter are discoverable without
+   scrolling past all the shared Intermediate content. */
+.adv-top { margin: 4px 0 18px; padding: 16px 18px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--glass-border)); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 6%, transparent)); box-shadow: 0 2px 14px color-mix(in srgb, var(--accent) 14%, transparent); }
+.adv-top-txt { margin: 0 0 12px; max-width: 86ch; line-height: 1.5; }
+.adv-top-txt b { font-family: var(--font-display); font-size: 17px; }
+.adv-top-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.adv-top-actions .btn { font-size: 14px; }
 .adv-banner { margin: 22px 0 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent); }
 .adv-banner h3 { font-family: var(--font-display); font-size: 20px; margin: 0 0 2px; }
 .adv-banner .meta { margin: 0; max-width: 80ch; }
