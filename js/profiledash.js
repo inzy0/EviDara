@@ -7,6 +7,7 @@ import { getArticle, keyOf } from './api.js';
 import { online, user, api, loadMe, openSignIn, requireVerified, requireSignedIn, uploadMedia } from './backend.js';
 import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen, prewarmDrive } from './gdrive.js';
 import { toggleLike, refreshLikeCounts } from './feed.js';
+import { studyRow, refList, angleCallout, opinionPanel } from './briefs.js';
 
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
@@ -191,6 +192,7 @@ function postView(x, onClose) {
       x.ev ? h('div', { class: 'evbanner' }, h('span', { class: 'evmark inline' }, 'EV'), ' Verified & liked by Evidara') : null,
       x.kind === 'review' ? h('div', { class: 'pv-review' }, h('div', { class: 'stars big' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}`, onclick: () => onClose?.() }, x.paperTitle || x.paperKey) : null, h('div', { class: 'meta' }, 'Personal opinion of the author')) : null,
       h('p', { class: 'pv-cap' }, linkify(x.caption)),
+      postExtra(x),
       x.tags?.length ? h('div', { class: 'chips' }, ...x.tags.map(t => h('span', { class: 'chip' }, '#' + t))) : null,
       musicEl(x.music),
       h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')),
@@ -201,26 +203,31 @@ function postView(x, onClose) {
       comments, h('div', { class: 'row pv-cin' }, cin, h('button', { class: 'btn small', type: 'button', onclick: sendC }, 'Post'))));
 }
 
-// Author (or a moderator) edits their own post's words: caption + #tags. Media and the paper it reviews stay locked.
+// Author (or a moderator) edits their own post: caption + #tags, plus the brief-style framing
+// (title, summary, angle, references, take, idea). Attached media and any linked study stay locked.
 export function canEditPost(x) { const u = user(); const a = x.author || {}; return !!u && (a.id === u.profile?.member_id || u.perms?.includes('moderate')); }
 export function openPostEdit(x, onDone) {
   if (!canEditPost(x)) { toast('You can only edit your own posts'); return; }
   const cap = h('textarea', { rows: 5, maxlength: 2200, placeholder: 'Your caption. Add #tags.' }); cap.value = x.caption || '';
   const tagsIn = h('input', { type: 'text', placeholder: 'extra tags, comma or space separated' }); tagsIn.value = (x.tags || []).join(' ');
+  const framing = framingEditor(x.extra || {});
   const err = h('div', { class: 'meta', style: 'color:var(--danger,#d4453b)' });
   const save = h('button', { class: 'btn', type: 'button' }, 'Save changes');
   const close = sheet('Edit post', h('p', { class: 'meta' }, 'Edit your words and tags. Attached media and any linked study stay as they are.'),
     h('label', { class: 'field' }, h('span', {}, 'Caption'), cap),
-    h('label', { class: 'field' }, h('span', {}, 'Tags'), tagsIn), err,
+    h('label', { class: 'field' }, h('span', {}, 'Tags'), tagsIn),
+    h('details', { class: 'cp-more cp-framing-d', open: !framing.isEmpty(framing.read()) }, h('summary', {}, 'Title, summary, references & framing'), framing.node), err,
     h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:8px' }, save));
   save.onclick = async () => {
     const caption = cap.value.trim();
     if (PATIENT.some(re => re.test(caption))) { err.textContent = 'Remove patient details first.'; return; }
     const tags = [...new Set([...(caption.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)), ...tagsIn.value.split(/[\s,]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean)])].slice(0, 12);
+    const fr = framing.read();
     save.disabled = true; save.textContent = 'Saving…';
     try {
-      const r = await api('/mposts/' + encodeURIComponent(x.id), { method: 'PUT', body: { caption, tags } });
+      const r = await api('/mposts/' + encodeURIComponent(x.id), { method: 'PUT', body: { caption, tags, title: fr.title, summary: fr.summary, angle: fr.angle, take: fr.take, idea: fr.idea, papers: fr.papers } });
       x.caption = (r.post && r.post.caption) ?? caption; x.tags = (r.post && r.post.tags) ?? tags;
+      x.extra = (r.post && r.post.extra !== undefined) ? r.post.extra : (framing.isEmpty(fr) ? null : fr);
       toast('Post updated'); close(); onDone?.(x);
     } catch (e) { err.textContent = e.message || 'Could not save'; save.disabled = false; save.textContent = 'Save changes'; }
   };
@@ -238,6 +245,52 @@ async function compress(file, max = 1600, q = 0.85) {
     return d;
   } finally { URL.revokeObjectURL(url); }
 }
+// A brief-style framing editor reused by the composer and the post editor: a title, a summary,
+// an editor's angle, a references list (real quoted studies — same rows as a daily brief), plus a
+// labelled take (a thought) and an open question (an idea). Everything here is optional; a plain
+// post needs none of it. Nothing is AI-generated — the member curates and quotes each study.
+export function framingEditor(initial = {}) {
+  const titleI = h('input', { type: 'text', maxlength: 300, placeholder: 'A headline for your post (optional)' }); titleI.value = initial.title || '';
+  const summaryI = h('textarea', { rows: 2, maxlength: 600, placeholder: 'One or two lines summing it up (optional)' }); summaryI.value = initial.summary || '';
+  const angleI = h('textarea', { rows: 3, maxlength: 1200, placeholder: 'Your angle on this \u2014 the voice and framing (optional)' }); angleI.value = initial.angle || '';
+  const takeI = h('textarea', { rows: 3, maxlength: 1500, placeholder: 'Your take \u2014 clearly your opinion, not a finding (optional)' }); takeI.value = initial.take || '';
+  const ideaI = h('textarea', { rows: 3, maxlength: 1500, placeholder: 'An open question the evidence points to next \u2014 what if\u2026 (optional)' }); ideaI.value = initial.idea || '';
+  const studyList = h('div', { class: 'brf-studies' }, ...((initial.papers || []).map(studyRow)));
+  const addBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => { const r = studyRow({}); studyList.append(r); r.querySelector('.brf-sf-title').focus(); } }, '+ Add a study');
+  const node = h('div', { class: 'cp-framing' },
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Title'), titleI),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Summary'), summaryI),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Your angle (shown on the post)'), angleI),
+    h('div', { class: 'brf-edit-sec' },
+      h('div', { class: 'brf-edit-h' }, h('b', {}, 'References \u2014 the studies'), h('span', { class: 'meta' }, 'add as many as you like')),
+      h('p', { class: 'brf-edit-note' }, icon('info', 13), ' Add only real studies, and ', h('b', {}, 'quote the finding from the study\u2019s own abstract'), ' \u2014 word for word, not a paraphrase. Nothing here is AI-generated; this is your curation.'),
+      studyList, addBtn),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'Your take (a thought \u2014 labelled opinion)'), takeI),
+    h('label', { class: 'brf-edit-f' }, h('span', {}, 'An open question (what if\u2026)'), ideaI));
+  const read = () => ({
+    title: titleI.value.trim(), summary: summaryI.value.trim(), angle: angleI.value.trim(),
+    take: takeI.value.trim(), idea: ideaI.value.trim(),
+    papers: [...studyList.querySelectorAll('.brf-study')].map(r => r._read()).filter(p => p.title || p.finding),
+  });
+  const isEmpty = e => !e.title && !e.summary && !e.angle && !e.take && !e.idea && !e.papers.length;
+  return { node, read, isEmpty };
+}
+// Render a post's structured framing (title / summary / references / take / idea) on a card or in the viewer.
+function postExtra(x, { compact = false } = {}) {
+  const e = x.extra; if (!e || typeof e !== 'object') return null;
+  const papers = Array.isArray(e.papers) ? e.papers : [];
+  if (!e.title && !e.summary && !e.angle && !e.take && !e.idea && !papers.length) return null;
+  return h('div', { class: 'mp-extra' + (compact ? ' compact' : '') },
+    e.title ? h('h3', { class: 'mp-extra-t' }, e.title) : null,
+    e.summary ? h('p', { class: 'mp-extra-sum' }, e.summary) : null,
+    angleCallout(e),
+    papers.length ? h('div', { class: 'mp-extra-refs' },
+      h('div', { class: 'mp-extra-h' }, icon('book', 13), ' References \u00b7 ', String(papers.length), papers.length === 1 ? ' study, quoted' : ' studies, quoted'),
+      compact ? null : refList(papers)) : null,
+    compact ? null : opinionPanel('thought', e.take),
+    compact ? null : opinionPanel('idea', e.idea));
+}
+
 export function createPost(onDone, preset = 'image') {
   if (!requireVerified('post')) return;
   let kind = KIND[preset] ? preset : 'image', rating = 0, paper = null;
@@ -363,6 +416,7 @@ export function createPost(onDone, preset = 'image') {
   const stars = h('div', { class: 'stars big pick' });
   const drawStars = () => stars.replaceChildren(...[1, 2, 3, 4, 5].map(n => h('button', { type: 'button', 'aria-label': `${n} stars`, class: n <= rating ? 'on' : '', onclick: () => { rating = n; drawStars(); } }, '★')));
   drawStars();
+  const framing = framingEditor();
   function drawBody() {
     seg.replaceChildren(...Object.entries(KIND).map(([k, l]) => h('button', { type: 'button', class: k === kind ? 'on' : '', onclick: () => { kind = k; drawBody(); } }, l)));
     const driveBtn = driveReady() ? h('button', { class: 'btn small ghost', type: 'button', onclick: openDrivePicker }, icon('external', 14), kind === 'reel' ? ' Upload video to my Google Drive' : ' Upload originals / videos to my Google Drive') : null;
@@ -390,12 +444,17 @@ export function createPost(onDone, preset = 'image') {
     if (kind === 'podcast' && !media.some(m => m.type === 'audio' || /^audio\//.test(m.mime || ''))) { toast('Add your audio file first'); return; }
     submit.disabled = true; submit.textContent = 'Posting…';
     try {
+      const fr = framing.read();
       await api('/mposts', { method: 'POST', body: { kind, caption: cap, media: media.map(({ preview, ...m }) => m), paperKey: paper?.key, paperTitle: paper?.title, rating, tags: (cap.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)),
-        music: music.value.trim() ? { url: music.value.trim(), title: musicTitle.value.trim() } : null, publishAt: when.value ? new Date(when.value).toISOString() : undefined, noPatients: true } });
+        music: music.value.trim() ? { url: music.value.trim(), title: musicTitle.value.trim() } : null, publishAt: when.value ? new Date(when.value).toISOString() : undefined, noPatients: true,
+        title: fr.title, summary: fr.summary, angle: fr.angle, take: fr.take, idea: fr.idea, papers: fr.papers } });
       toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
   const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, mediaIn, driveIn, docIn, audioIn, status,
+    h('details', { class: 'cp-more cp-framing-d' }, h('summary', {}, '+ Add a title, summary, references & framing'),
+      h('p', { class: 'meta' }, 'Turn this into a brief-style post: a headline, a summary, your angle, the real studies behind it (each quoted), your take and an open question. All optional.'),
+      framing.node),
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
 }
@@ -595,6 +654,7 @@ export function memberPostCard(x) {
     (() => { const docs = x.media.filter(m => m.type === 'file'); return docs.length ? h('div', { class: 'mp-docs' }, ...docs.slice(0, 4).map(docCard), docs.length > 4 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openPost(x.id) }, `+${docs.length - 4} more files`) : null) : null; })(),
     x.kind === 'review' ? h('div', { class: 'pv-review' }, h('span', { class: 'stars' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), ' ', x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}` }, x.paperTitle || x.paperKey) : null) : null,
     x.caption ? capEl : null,
+    postExtra(x, { compact: true }),
     x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
     h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Open')), h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')), editB));
 }

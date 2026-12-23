@@ -41,7 +41,7 @@ export async function fetchBriefs() {
 }
 
 // ---- shared pieces ----
-function refList(papers) {
+export function refList(papers) {
   return h('ol', { class: 'brf-refs' }, ...(papers || []).map((p, i) => h('li', { class: 'brf-ref' },
     h('span', { class: 'brf-ref-n' }, String(i + 1)),
     h('div', { class: 'brf-ref-main' },
@@ -84,9 +84,17 @@ function media(b, kind) {
 }
 const ctxLink = (b, lead) => h('div', { class: 'brf-ctx' }, lead, ' \u201c',
   h('a', { href: apiBase() ? briefUrl(b) : '#feed?q=' + topicQuery(b), target: apiBase() ? '_blank' : null, rel: 'noopener' }, b.title), '\u201d');
-function angleCallout(b) {
+export function angleCallout(b) {
   if (!b.angle) return null;
   return h('div', { class: 'brf-angle' }, h('span', { class: 'brf-angle-l' }, icon('profile', 12), ' Editor\u2019s angle'), h('p', {}, b.angle));
+}
+// A labelled opinion panel (a thought) or an open-question panel (an idea) — reused by member posts.
+export function opinionPanel(kind, text, lead) {
+  if (!text) return null;
+  const isIdea = kind === 'idea';
+  return h('div', { class: 'brf-panel brf-panel-' + (isIdea ? 'idea' : 'thought') },
+    h('div', { class: 'brf-panel-l' }, icon(isIdea ? 'studio' : 'chat', 13), ' ', lead || (isIdea ? 'What if\u2026 \u00b7 an open question, not a finding' : 'A thought \u00b7 opinion, not a finding')),
+    h('p', {}, text));
 }
 // Switch Explore to a community domain (Posts / Thoughts & ideas) — used by the "promote the domain" CTAs.
 const goDomain = tab => async e => {
@@ -193,7 +201,7 @@ function ownerTools(b, kind) {
 // the owner can add as many real studies as they like. Nothing is AI-generated here; each study is
 // one the owner supplies and quotes from its own abstract (human-curated, the allowed path). The take
 // and idea stay clearly-labelled opinion.
-function studyRow(p = {}) {
+export function studyRow(p = {}) {
   const f = (ph, key, val) => h('input', { type: 'text', class: 'brf-sf brf-sf-' + key, placeholder: ph, value: val || '' });
   const findingI = h('textarea', { class: 'brf-sf-finding', rows: 2, maxlength: 900, placeholder: 'Quoted finding \u2014 copy a sentence from the study\u2019s own abstract (not your paraphrase)' }, p.finding || '');
   const row = h('div', { class: 'brf-study' },

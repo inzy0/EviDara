@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS profile_history (
 CREATE INDEX IF NOT EXISTS ph_user ON profile_history (user_id, at);
 CREATE TABLE IF NOT EXISTS mposts (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, caption TEXT, media TEXT NOT NULL DEFAULT '[]',
-  paper_key TEXT, paper_title TEXT, rating INTEGER, music TEXT, tags TEXT, created_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+  paper_key TEXT, paper_title TEXT, rating INTEGER, music TEXT, tags TEXT, created_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  extra TEXT -- optional brief-style framing: {title, summary, angle, papers[], take, idea}; added lazily on existing DBs
 );
 CREATE INDEX IF NOT EXISTS mposts_user ON mposts (user_id, created_at);
 CREATE INDEX IF NOT EXISTS mposts_time ON mposts (created_at);

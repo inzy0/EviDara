@@ -383,6 +383,7 @@ async function route(req, env, url, u, ctx) {
   };
   const postOut = (r, ev) => ({ id: r.id, scheduled: r.created_at > now(), kind: r.kind, caption: r.caption, media: JSON.parse(r.media || '[]'), paperKey: r.paper_key, paperTitle: r.paper_title, rating: r.rating,
     music: r.music ? JSON.parse(r.music) : null, tags: r.tags ? JSON.parse(r.tags) : [], at: r.created_at, ev: ev.has('mp:' + r.id),
+    extra: (() => { try { return r.extra ? JSON.parse(r.extra) : null; } catch { return null; } })(),
     author: r.member_id ? { id: r.member_id, name: r.pname || r.uname, avatar: r.avatar || null, verified: !!r.verified } : undefined });
   const POST_COLS = `m.*, p.member_id, p.name AS pname, u.name AS uname, p.verified, x.avatar`;
   const POST_JOIN = `FROM mposts m JOIN users u ON u.id = m.user_id LEFT JOIN profiles p ON p.user_id = m.user_id LEFT JOIN profile_ext x ON x.user_id = m.user_id`;
@@ -2110,22 +2111,29 @@ async function route(req, env, url, u, ctx) {
     const rating = kind === 'review' ? Math.max(1, Math.min(5, Number(b.rating) || 0)) || null : null;
     const music = normMusic(b.music);
     const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));
+    const extra = buildPostExtra(b);
     let at = now();
     if (b.publishAt) { const t = new Date(b.publishAt); if (isNaN(t) || t.getTime() > Date.now() + 60 * 864e5) fail(400, 'Schedule within the next 60 days'); if (t.getTime() > Date.now()) at = t.toISOString(); }
-    await env.DB.prepare('INSERT INTO mposts (id, user_id, kind, caption, media, paper_key, paper_title, rating, music, tags, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)')
-      .bind(id, u.id, kind, caption, JSON.stringify(media), clip(b.paperKey, 200) || null, clip(b.paperTitle, 400) || null, rating, music ? JSON.stringify(music) : null, tags, at).run();
+    await ensureMpostExtra(env);
+    await env.DB.prepare('INSERT INTO mposts (id, user_id, kind, caption, media, paper_key, paper_title, rating, music, tags, created_at, extra) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)')
+      .bind(id, u.id, kind, caption, JSON.stringify(media), clip(b.paperKey, 200) || null, clip(b.paperTitle, 400) || null, rating, music ? JSON.stringify(music) : null, tags, at, extra).run();
     return { id, scheduled: at > now(), at };
   }
   // A member edits their own post's text (caption + tags). Media/kind are not changed here; moderators may fix text too.
   if (seg[0] === 'mposts' && seg[1] && (M === 'PATCH' || M === 'PUT')) {
     need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
     if (r.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
-    const b = await body(12000);
+    const b = await body(200000);
     const caption = clip(b.caption, 2200).trim();
     if (screenText(caption)) fail(400, 'Possible patient identifiers found. Remove them before saving.');
     const tags = JSON.stringify((b.tags || []).slice(0, 10).map(t => clip(String(t).replace(/^#/, ''), 40)).filter(Boolean));
-    await env.DB.prepare('UPDATE mposts SET caption = ?1, tags = ?2 WHERE id = ?3').bind(caption, tags, seg[1]).run();
-    return { ok: true, id: seg[1], caption, tags: JSON.parse(tags) };
+    // The framing (title/summary/angle/references/take/idea) is updated only when any of those fields is sent,
+    // so a plain caption-only edit from an older client never wipes it.
+    const hasFraming = ['title', 'summary', 'angle', 'take', 'idea', 'papers'].some(k => b[k] !== undefined);
+    const extra = hasFraming ? buildPostExtra(b) : undefined;
+    if (hasFraming) { await ensureMpostExtra(env); await env.DB.prepare('UPDATE mposts SET caption = ?1, tags = ?2, extra = ?3 WHERE id = ?4').bind(caption, tags, extra, seg[1]).run(); }
+    else await env.DB.prepare('UPDATE mposts SET caption = ?1, tags = ?2 WHERE id = ?3').bind(caption, tags, seg[1]).run();
+    return { ok: true, id: seg[1], caption, tags: JSON.parse(tags), ...(hasFraming ? { post: { caption, tags: JSON.parse(tags), extra: extra ? JSON.parse(extra) : null } } : {}) };
   }
   if (seg[0] === 'mposts' && seg[1] && M === 'DELETE') {
     need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
@@ -2933,6 +2941,23 @@ function briefPaper(rec) {
 // length-capped and screened for patient identifiers, and a source URL is derived from the DOI/PMID/
 // PMCID when one isn't given. Nothing is generated here — the owner supplies the study and quotes the
 // finding from its own abstract (kept as data, clearly an editorial reference, never an AI invention).
+// The member-post "extra" column is added lazily (the table shipped before it). Guarded ALTER.
+async function ensureMpostExtra(env) {
+  try { await env.DB.prepare('ALTER TABLE mposts ADD COLUMN extra TEXT').run(); } catch { /* already present */ }
+}
+// Optional brief-style framing a member attaches to a post: a title, summary, editor's angle, curated
+// references (real quoted studies — same sanitiser as a daily brief), a labelled take and an open
+// question. Returns a JSON string, or null when nothing was filled in. Nothing here is AI-generated.
+function buildPostExtra(b) {
+  const e = {
+    title: clip(b.title, 300).trim(), summary: clip(b.summary, 600).trim(), angle: clip(b.angle, 1200).trim(),
+    take: clip(b.take, 1500).trim(), idea: clip(b.idea, 1500).trim(),
+    papers: b.papers != null ? (sanitizeBriefPapers(b.papers) || []) : [],
+  };
+  for (const t of [e.title, e.summary, e.angle, e.take, e.idea]) if (t && screenText(t)) fail(400, 'Remove patient-identifying details from the title, summary or framing');
+  if (!e.title && !e.summary && !e.angle && !e.take && !e.idea && !e.papers.length) return null;
+  return JSON.stringify(e);
+}
 function sanitizeBriefPapers(arr) {
   if (!Array.isArray(arr)) return null;
   const out = [];

@@ -3354,6 +3354,17 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .brf-study-x:hover { color: var(--danger, #d4453b); border-color: color-mix(in srgb, var(--danger, #d4453b) 40%, var(--line)); }
 @media (max-width: 560px) { .brf-study-meta { grid-template-columns: 1fr; } }
 
+/* Member-post framing: the editor section inside the composer, and the read view on a card/post. */
+.cp-framing { display: grid; gap: 12px; margin-top: 4px; }
+.cp-framing-d > summary { color: var(--accent2); }
+.mp-extra { display: grid; gap: 12px; margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.mp-extra-t { margin: 0; font-size: 16px; line-height: 1.3; }
+.mp-extra-sum { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.mp-extra-h { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.mp-extra-refs { display: grid; gap: 6px; }
+.mp-extra.compact { gap: 6px; padding: 10px 12px; }
+.mp-extra.compact .mp-extra-t { font-size: 14.5px; }
+
 .brf-admin { position: absolute; top: 10px; right: 10px; }
 .brf-admin .btn { backdrop-filter: blur(6px); background: color-mix(in srgb, var(--surface) 80%, transparent); }
 
