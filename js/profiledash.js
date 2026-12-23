@@ -96,7 +96,7 @@ export async function dashboard(memberId) {
       h('div', { class: 'pmain' },
         h('div', { class: 'prow1' }, h('h1', {}, p.name), p.verified ? h('span', { class: 'vtick', title: 'Verified member' }, icon('check', 14)) : null, p.admin ? h('span', { class: 'chip ok' }, 'Admin') : null,
           d.stats.evStars ? h('span', { class: 'evmark inline', title: `${d.stats.evStars} post(s) verified & liked by Evidara` }, `EV ×${d.stats.evStars}`) : null),
-        h('div', { class: 'meta' }, [p.id !== 'admin' ? p.id : '', p.headline].filter(Boolean).join(' · ')),
+        h('div', { class: 'meta pmeta' }, p.id !== 'admin' ? idChip(p.id) : null, (p.id !== 'admin' && p.headline) ? h('span', { class: 'pmeta-sep' }, ' · ') : null, p.headline ? h('span', {}, p.headline) : null),
         statsEl,
         h('div', { class: 'pbio' }, p.role ? h('div', { class: 'meta' }, [p.role, p.institution].filter(Boolean).join(' · ')) : null, p.bio ? h('p', {}, linkify(p.bio)) : null,
           p.niche?.length ? h('div', { class: 'chips' }, ...p.niche.map(n => h('span', { class: 'chip' }, n))) : null,
@@ -108,6 +108,22 @@ export async function dashboard(memberId) {
           !me && p.id !== 'admin' ? h('a', { class: 'btn ghost', href: `#member/${encodeURIComponent(p.id)}` }, 'Contact') : null))),
     hl, tabs, grid));
   drawTabs(); drawGrid();
+}
+
+// The member's Evidara ID, as a bold, highlighted chip: one click copies it and opens quick-search pre-filled with it.
+function idChip(id) {
+  return h('button', { class: 'idchip', type: 'button', title: 'Copy this Evidara ID and search it', 'aria-label': `Evidara ID ${id} — copy and search` },
+    h('span', { class: 'idchip-t' }, id), h('span', { class: 'idchip-ico', 'aria-hidden': 'true' }, icon('search', 13)));
+}
+// Delegated handler (survives re-renders): click an .idchip → copy + open the palette with the ID.
+if (!window.__evIdChip) {
+  window.__evIdChip = true;
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('.idchip'); if (!b) return;
+    const id = b.querySelector('.idchip-t')?.textContent?.trim(); if (!id) return;
+    copyText(id);
+    import('./palette.js').then(P => P.openPalette(id)).catch(() => { location.hash = `#id/${encodeURIComponent(id)}`; });
+  });
 }
 
 function researchCard(p) {

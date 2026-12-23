@@ -283,13 +283,28 @@ export function profilePage() {
   const aud = h('select', { 'aria-label': 'Audience' }, ...Object.entries(P.AUDIENCES).map(([k, l]) => h('option', { value: k, selected: k === pr.audience }, l)));
   const tone = h('select', { 'aria-label': 'Tone' }, ...Object.entries(P.TONES).map(([k, l]) => h('option', { value: k, selected: k === pr.tone }, l)));
   const idBox = h('div', {});
-  const showId = () => {
+  const dname = code => domainByCode(code)?.[1] || code;
+  // showId() with a preview domain live-reflects the domain you pick: the ID prefix changes to match it before you
+  // even save. Online the server keeps the random suffix unique, so the preview shows the new prefix with a masked
+  // suffix that is issued on Save; offline the full new ID is generated locally.
+  const showId = (preview) => {
     const cur = profile();
+    const curCode = cur.id ? cur.id.slice(0, 4) : '';
+    if (preview && preview !== curCode) {
+      const isOnline = online() && user();
+      const previewId = isOnline ? `${preview}-••••••` : newId(preview);
+      idBox.replaceChildren(h('div', {},
+        h('span', { class: 'idbadge preview', style: 'font-size:22px' }, previewId),
+        h('p', { class: 'meta' }, `New domain ${preview}: ${dname(preview)}. ${isOnline ? 'Your new ID is issued the moment you press Save — the server keeps the suffix unique.' : 'Press Save to issue this new ID.'}`),
+        cur.id ? h('p', { class: 'meta' }, `Current ID: ${cur.id}`) : null));
+      return;
+    }
     idBox.replaceChildren(cur.id ? h('div', {}, h('span', { class: 'idbadge', style: 'font-size:22px' }, cur.id),
-      h('p', { class: 'meta' }, `Domain ${cur.id.slice(0, 4)}: ${domainByCode(cur.id.slice(0, 4))?.[1]}. The last character is a check character that catches typos.`),
+      h('p', { class: 'meta' }, `Domain ${cur.id.slice(0, 4)}: ${dname(cur.id.slice(0, 4))}. The last character is a check character that catches typos.`),
       h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => copyText(cur.id) }, 'Copy ID')))
       : h('p', { class: 'meta' }, 'No ID yet. Choose your domain and save.'));
   };
+  dom.addEventListener('change', () => showId(dom.value));
   const save = async () => {
     if (online() && user()) {
       try {

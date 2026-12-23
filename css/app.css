@@ -76,7 +76,15 @@ main#view { min-width: 0; padding: 22px 28px calc(40px + var(--player-h)); outli
 .achip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .achip.more { color: var(--muted); }
 .orcid { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff; }
-.pmeta { font-size: 13px; color: var(--muted); }
+.pmeta { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.pmeta-sep { color: var(--muted); margin: 0 4px; }
+/* Evidara ID chip: bold, highlighted, click to copy + search */
+.idchip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-weight: 800; letter-spacing: .07em; font-size: 12.5px; line-height: 1; color: var(--accent-2); padding: 4px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent-2) 55%, var(--line)); background: color-mix(in srgb, var(--accent-2) 14%, transparent); cursor: pointer; transition: background .15s, border-color .15s, transform .1s, box-shadow .15s; }
+.idchip:hover { background: color-mix(in srgb, var(--accent-2) 24%, transparent); border-color: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 18%, transparent); }
+.idchip:active { transform: translateY(1px); }
+.idchip:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.idchip .idchip-ico { display: inline-flex; opacity: .75; }
+.idchip:hover .idchip-ico { opacity: 1; }
 .pblurb { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .src-tag, .src { font-size: 12px; color: var(--muted); }
 .media-link { display: block; text-decoration: none; }
@@ -148,6 +156,8 @@ label.f { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .mono { font-family: var(--font-mono); font-size: 13px; }
 .idbadge { font-family: var(--font-mono); font-weight: 600; letter-spacing: .08em; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--surface-2); }
 .idbadge.sm { font-size: 11px; padding: 1px 6px; }
+.idbadge.preview { border-style: dashed; background: color-mix(in srgb, var(--accent-2) 12%, transparent); animation: idpreview .35s ease; }
+@keyframes idpreview { from { transform: scale(.96); opacity: .5; } to { transform: none; opacity: 1; } }
 .note { font-size: 13px; color: var(--muted); border-left: 3px solid var(--accent-2); padding: 4px 10px; margin: 10px 0; }
 .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
 .split { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }

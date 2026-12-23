@@ -12,6 +12,13 @@ async function items(q) {
   const t = q.trim(), low = t.toLowerCase();
   const match = s => !low || s.toLowerCase().includes(low);
   const out = [];
+  // A typed/pasted Evidara member ID (e.g. CARD-J0XSG6): jump straight to that member or verify the ID.
+  if (/^[A-Za-z]{3,5}-?[0-9A-Za-z]{4,8}$/.test(t)) {
+    try { const P = await import('./ids.js'); const r = P.parseId(t); if (r.ok) out.push(
+      { group: 'Evidara ID', label: `Open member ${r.id}`, hint: r.domain, href: `#u/${encodeURIComponent(r.id)}` },
+      { group: 'Evidara ID', label: `Verify ID ${r.id}`, hint: 'format & check character', href: `#id/${encodeURIComponent(r.id)}` }); }
+    catch { /* ids.js unavailable — skip */ }
+  }
   const pages = PAGES.filter(([, l]) => match(l)).map(([r, l]) => r === 'shortcuts' ? { group: 'Go to', label: l, hint: '?', run: () => shortcutSheet() } : r === 'tour' ? { group: 'Go to', label: l, run: () => import('./about.js').then(A => A.welcomeTour()) } : { group: 'Go to', label: l, href: '#' + r });
   if (low && pages.length) out.push(...pages); // a page name typed: jump there first
   if (t.length >= 2) out.push(
