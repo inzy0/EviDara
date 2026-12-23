@@ -2305,7 +2305,7 @@ async function route(req, env, url, u, ctx) {
     const GROUND = 'You help a researcher turn an open question into research designs. Ground everything ONLY in the real study findings provided and cite them by their [n] number where relevant. NEVER invent statistics, numbers, effect sizes, sample sizes or results, and NEVER claim anything is already proven. Everything you produce is a PROPOSAL and a clearly-labelled idea — not a finding, not advice. Frame gaps as open questions. Be concrete and specific to this topic, not generic.';
 
     if (p === '/builder/variations') {
-      const n = Math.min(8, Math.max(4, Number(b.count) || 6));
+      const n = Math.min(10, Math.max(4, Number(b.count) || 6));
       // The idea builder: from one question, generate suitable research questions, EACH arising from a
       // different angle/lens — a limitation, an evidence gap, a point needing supporting evidence, a
       // different viewpoint, a new method, a new population/context, a mechanism, or a longer-term question.

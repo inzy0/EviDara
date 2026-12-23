@@ -104,7 +104,7 @@ export async function builder(rest) {
   // ---------- seed ----------
   const seedI = h('textarea', { class: 'rb-seed', rows: 3, maxlength: 1200, placeholder: 'The open question to build from \u2014 e.g. an Idea from a daily brief, or your own research question.' }, state.seed || '');
   const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Suggest questions');
-  const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[4, 5, 6, 7, 8].map(n => h('option', { value: String(n), selected: n === 6 }, n + ' questions')));
+  const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[4, 5, 6, 7, 8, 9, 10].map(n => h('option', { value: String(n), selected: n === 6 }, n + ' questions')));
 
   // ---------- variations ----------
   const varBox = h('div', { class: 'rb-vars' });
@@ -126,23 +126,31 @@ export async function builder(rest) {
 
   function drawVariations() {
     if (!state.variations.length) { varBox.replaceChildren(); return; }
-    varBox.replaceChildren(h('div', { class: 'rb-vars-head' }, h('b', {}, state.variations.length + ' suggested questions'), h('span', { class: 'rb-lab' }, icon('info', 12), ' ', LABEL)),
+    const newSet = h('button', { class: 'btn small ghost', type: 'button', title: 'Suggest a fresh set of questions', onclick: generate }, '\u21BB New set');
+    varBox.replaceChildren(h('div', { class: 'rb-vars-head' }, h('b', {}, state.variations.length + ' suggested questions'),
+      h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, newSet, h('span', { class: 'rb-lab' }, icon('info', 12), ' ', LABEL))),
       ...state.variations.map(v => variationCard(v)));
+    drawPlanIdle();
   }
   function variationCard(v) {
-    const field = (key, cls) => {
+    // `once`: the question can be refreshed a single time (owner request); the "comes from" line is unlimited.
+    const field = (key, cls, once) => {
       const txt = h('div', { class: 'rb-field-t ' + cls }, v[key] || '\u2014');
-      const regen = h('button', { class: 'rb-regen', type: 'button', title: 'Regenerate', 'aria-label': 'Regenerate', onclick: async () => {
+      const regen = h('button', { class: 'rb-regen', type: 'button', title: once ? 'Refresh this question once' : 'Regenerate', 'aria-label': 'Regenerate', onclick: async () => {
+        if (regen.dataset.used) return;
         regen.disabled = true; regen.textContent = '\u2026';
-        try { const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), lens: v.lens, question: v.question, section: key } }); v[key] = r.text; txt.textContent = r.text; }
-        catch (e) { toast(e.message || 'Could not regenerate'); }
-        finally { regen.disabled = false; regen.textContent = '\u21BB'; }
+        try {
+          const r = await api('/builder/section', { method: 'POST', body: { seed: state.seed, studies: studiesPayload(), lens: v.lens, question: v.question, section: key } });
+          v[key] = r.text; txt.textContent = r.text;
+          if (once) { regen.dataset.used = '1'; regen.classList.add('rb-regen-used'); regen.title = 'Already refreshed once'; regen.textContent = '\u21BB'; return; } // stays disabled
+        } catch (e) { toast(e.message || 'Could not regenerate'); }
+        regen.disabled = false; regen.textContent = '\u21BB';
       } }, '\u21BB');
       txt.contentEditable = 'true'; txt.spellcheck = false;
       txt.addEventListener('blur', () => { v[key] = txt.textContent.trim(); });
       return { txt, regen };
     };
-    const qf = field('question', 'rb-q'); const wf = field('why', 'rb-wline');
+    const qf = field('question', 'rb-q', true); const wf = field('why', 'rb-wline', false);
     return h('article', { class: 'rb-var' },
       h('div', { class: 'rb-var-top' }, h('span', { class: 'rb-lens rb-lens-' + lensKey(v.lens) }, lensLabel(v.lens)),
         h('div', { class: 'row', style: 'gap:6px' }, qf.regen,
@@ -153,6 +161,18 @@ export async function builder(rest) {
 
   // ---------- PICOS plan ----------
   const planBox = h('div', { class: 'rb-plan' });
+  // Idle state for section 4 so it never looks empty/broken: if no plan is built yet, let the user pick
+  // one of the suggested questions right here (as well as via each card's "Make a plan").
+  function drawPlanIdle() {
+    if (state.chosen && state.picos) { drawPlan(); return; }
+    if (!state.variations.length) { planBox.replaceChildren(h('p', { class: 'meta' }, 'Suggest some questions in step 2 first, then pick one here to turn it into a PICOS study plan.')); return; }
+    planBox.replaceChildren(
+      h('p', { class: 'rb-note' }, icon('info', 12), ' Pick a question to draft a PICOS plan (population, intervention, comparison, outcome, design, timeframe, measures) with your supporting & gap studies \u2014 then export to Word, Markdown or JSON.'),
+      h('div', { class: 'rb-planpick' }, ...state.variations.map(v => h('button', { class: 'rb-pickq', type: 'button', onclick: () => buildPlan(v) },
+        h('span', { class: 'rb-lens rb-lens-' + lensKey(v.lens) }, lensLabel(v.lens)),
+        h('span', { class: 'rb-pickq-t' }, v.question || 'Question'),
+        h('span', { class: 'rb-pickq-go' }, 'Make a plan \u2192')))));
+  }
   async function buildPlan(v) {
     state.chosen = v;
     const det = planBox.closest('details'); if (det) det.open = true;
@@ -236,6 +256,7 @@ export async function builder(rest) {
       h('summary', {}, h('b', {}, '4 \u00b7 Turn a question into a study plan'), h('span', { class: 'meta' }, ' optional \u2014 PICOS + export')),
       planBox)));
 
+  drawPlanIdle();
   if (!apiBase()) varBox.replaceChildren(h('div', { class: 'empty' }, 'The research builder needs the Evidara backend, which isn\u2019t connected in this local/offline view.'));
 
   // Seeded from an Idea: auto-pull supporting & gap studies once per seed (so it feels automatic),

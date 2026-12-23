@@ -3485,6 +3485,14 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .rb-regen { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
 .rb-regen:hover { color: var(--accent); border-color: var(--accent); }
 .rb-regen:disabled { opacity: .5; cursor: default; }
+.rb-regen.rb-regen-used { opacity: .35; }
+/* section 4 idle: pick one of the suggested questions to build a plan */
+.rb-planpick { display: grid; gap: 8px; }
+.rb-pickq { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; padding: 11px 13px; cursor: pointer; }
+.rb-pickq:hover { border-color: var(--accent); background: var(--surface); }
+.rb-pickq-t { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; line-height: 1.4; }
+.rb-pickq-go { flex: none; color: var(--accent); font-weight: 650; font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 560px) { .rb-pickq { flex-wrap: wrap; } .rb-pickq-go { width: 100%; } }
 .rb-field-t { font-size: 14px; line-height: 1.5; color: var(--text); padding: 7px 10px; border: 1px solid transparent; border-radius: 9px; background: var(--surface-2); outline: none; }
 .rb-field-t:focus { border-color: var(--accent); background: var(--surface); }
 .rb-field-question .rb-field-t { font-weight: 600; font-size: 15px; }
