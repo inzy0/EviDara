@@ -3089,9 +3089,9 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .mt-guidehub .mt-gh-scan .chips { margin: 10px 0 6px; }
 .mt-guidehub .mt-gh-h { display: block; margin: 18px 0 8px; font-size: 16px; }
 /* ---- Study guide: a readable scratch→advanced document ---- */
-.mt-guide { display: flex; height: 100%; overflow: hidden; position: relative; }
+.mt-guide { flex: 1 1 auto; width: 100%; min-width: 0; display: flex; height: 100%; overflow: hidden; position: relative; }
 .mt-guide-main { flex: 1 1 auto; min-width: 0; overflow: auto; }
-.mt-guide-doc { max-width: 1000px; margin: 0 auto; padding: 8px 32px 80px; line-height: 1.62; }
+.mt-guide-doc { max-width: 1040px; margin: 0 auto; padding: 8px clamp(20px, 3vw, 44px) 80px; line-height: 1.62; }
 /* AI talking area — grounded Q&A over this scan, filling the side of the window */
 .mt-guide-ask { flex: 0 0 min(440px, 40vw); display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--surface); overflow: hidden; }
 .mt-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
