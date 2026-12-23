@@ -26,8 +26,24 @@ const advCard = (icon, title, lead, ...kids) => h('section', { class: 'adv-card'
   h('h4', { class: 'adv-h' }, h('span', { class: 'adv-ic' }, icon), title),
   lead ? h('p', { class: 'adv-lead' }, lead) : null, ...kids);
 
+// Derived metrics shared by the advanced layer and the combined-study chapter (so nothing is counted twice).
+export function computeAdvCtx({ sel, cons }) {
+  const pre = sel.filter(x => x.preprint).length;
+  const withAbs = sel.filter(x => x.abstract).length;
+  const samples = sel.map(sampleOf).filter(n => n && n >= 3 && n <= 5e6);
+  const samplesStat = samples.length ? (() => { const s = [...samples].sort((a, b) => a - b); const mean = samples.reduce((x, y) => x + y, 0) / samples.length; const med = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; return { n: samples.length, mean, med, min: s[0], max: s.at(-1) }; })() : null;
+  const recentShare = sel.filter(x => +x.year >= new Date().getFullYear() - 5).length / sel.length;
+  const dbSpread = new Set(sel.flatMap(x => x.dbs || [])).size;
+  const concentration = cons[0] && cons[0][1] >= Math.max(3, sel.length * 0.5) ? cons[0][0] : null;
+  const qsignalGaps = {
+    registered: sel.filter(x => !/regist/i.test(`${x.title}. ${x.abstract || ''}`)).length,
+    blinded: sel.filter(x => !/blind|mask/i.test(`${x.title}. ${x.abstract || ''}`) && /randomi/i.test(x.design || '')).length,
+  };
+  return { pre, withAbs, samples, samplesStat, recentShare, dbSpread, concentration, qsignalGaps };
+}
+
 // ---- Executive synthesis: a readable paragraph assembled from the counts (restating, not interpreting) ----
-function synthesis({ sel, designs, years, journals, strong, cons, interv, outc, pre, withAbs }) {
+export function synthesis({ sel, designs, years, journals, strong, cons, interv, outc, pre, withAbs }) {
   const span = years.length ? `${years[0][0]}–${years.at(-1)[0]}` : 'an unstated span';
   const topDesign = designs[0] ? designs[0][0] : 'mixed designs';
   const topI = interv[0] ? interv[0][0] : null, topO = outc[0] ? outc[0][0] : null;
@@ -41,7 +57,7 @@ function synthesis({ sel, designs, years, journals, strong, cons, interv, outc, 
 }
 
 // ---- Strengths: each bullet pinned to a number ----
-function strengths({ sel, designs, strong, recentShare, samplesStat, dbSpread, withAbs }) {
+export function strengths({ sel, designs, strong, recentShare, samplesStat, dbSpread, withAbs }) {
   const b = [];
   if (strong) b.push(`${strong} higher-level stud${strong === 1 ? 'y (review or randomised trial)' : 'ies (reviews or randomised trials)'} anchor the set — the strongest designs for causal questions.`);
   if (recentShare >= 0.4) b.push(`${Math.round(recentShare * 100)}% were published in the last five years, so the picture is current.`);
@@ -55,7 +71,7 @@ function strengths({ sel, designs, strong, recentShare, samplesStat, dbSpread, w
 }
 
 // ---- Limitations: honest caveats, each from a count ----
-function limitations({ sel, designs, pre, samples, samplesStat, qsignalGaps, recentShare, concentration }) {
+export function limitations({ sel, designs, pre, samples, samplesStat, qsignalGaps, recentShare, concentration }) {
   const b = [];
   if (pre) b.push(`${pre} of ${sel.length} ${pre === 1 ? 'is a preprint' : 'are preprints'} — not yet peer reviewed; weigh them cautiously.`);
   const smallN = samples.filter(n => n < 50).length;
@@ -72,7 +88,7 @@ function limitations({ sel, designs, pre, samples, samplesStat, qsignalGaps, rec
 }
 
 // ---- Evidence gaps: intervention×outcome empty cells + unpaired tags ----
-function gaps({ gridInt, gridOut, both, interv, outc }) {
+export function gaps({ gridInt, gridOut, both, interv, outc }) {
   const empties = [];
   for (const i of gridInt) for (const o of gridOut) if (both(i, o) === 0) empties.push([i, o]);
   const thinO = outc.filter(([, n]) => n === 1).map(x => x[0]);
@@ -85,7 +101,7 @@ function gaps({ gridInt, gridOut, both, interv, outc }) {
 }
 
 // ---- Research ideas: templated PICO questions from the top gaps (clearly prompts, not findings) ----
-function ideas({ gridInt, gridOut, both, topic, interv, outc, designs }) {
+export function ideas({ gridInt, gridOut, both, topic, interv, outc, designs }) {
   const pop = cleanTopic(topic) || 'the population studied here';
   const hardToRandomise = i => /surg|operat|device/i.test(i);
   const empties = [];
@@ -114,7 +130,7 @@ function ideas({ gridInt, gridOut, both, topic, interv, outc, designs }) {
 }
 
 // ---- A fresh angle: momentum + concentration + a reframe suggestion ----
-function perspective({ years, sel, designs, interv, outc, journals, concentration }) {
+export function perspective({ years, sel, designs, interv, outc, journals, concentration }) {
   const byYear = new Map(); years.forEach(([y, n]) => byYear.set(+y, n));
   const yrs = [...byYear.keys()].sort((a, b) => a - b);
   let momentum = null;
@@ -138,7 +154,7 @@ function perspective({ years, sel, designs, interv, outc, journals, concentratio
 }
 
 // ---- What's distinctive: outliers that make this set its own ----
-function uniqueness({ sel, designs, journals }) {
+export function uniqueness({ sel, designs, journals }) {
   const withN = sel.map(x => ({ x, n: sampleOf(x) })).filter(o => o.n);
   const biggest = withN.sort((a, b) => b.n - a.n)[0];
   const withYear = sel.filter(x => +x.year);
@@ -161,7 +177,7 @@ function uniqueness({ sel, designs, journals }) {
 }
 
 // ---- Figures from the open-access studies (same PMC OA pipeline the paper page uses; no web-scrape, no AI) ----
-function figuresSection(sel) {
+export function figuresSection(sel) {
   const seen = new Set(); const studies = [];
   for (const x of sel) {
     const key = /^PMC\d+$/i.test(x.inside || '') ? x.inside : null;
@@ -199,7 +215,7 @@ function figuresSection(sel) {
 }
 
 // ---- References: a formatted, numbered list of every selected study ----
-function references(sel) {
+export function references(sel) {
   const list = h('ol', { class: 'adv-refs' }, ...sel.map(x => {
     const bits = [authorsLine(x), x.year ? `(${x.year})` : '', x.title, x.journal].filter(Boolean);
     const cite = bits.join('. ').replace(/\.\./g, '.');
@@ -211,7 +227,7 @@ function references(sel) {
 }
 
 // ---- Learning layer: flip-card takeaways + a "read these first" path (the "learning" hook) ----
-function learning({ sel, findings, strong, cons, years, designs }) {
+export function learning({ sel, findings, strong, cons, years, designs }) {
   // Flip cards: front = a study's design+year prompt, back = its verbatim key finding + source. Click/Enter to flip.
   const cards = findings.slice(0, 6).map(f => {
     const front = h('div', { class: 'flip-front' }, h('span', { class: 'flip-kic' }, f.x.design || 'Study'), h('b', {}, (f.x.title || '').slice(0, 90)), h('span', { class: 'meta' }, f.x.year || ''), h('span', { class: 'flip-hint' }, 'Tap to reveal the finding'));
@@ -237,33 +253,20 @@ function learning({ sel, findings, strong, cons, years, designs }) {
 
 // Entry point: build the whole advanced layer. Expects everything already computed by the hub so nothing is recounted.
 export function advancedSynthesis(ctx) {
-  const { sel, designs, years, journals, cons, findings, strong, interv, outc, gridInt, gridOut, both, topic } = ctx;
-  const pre = sel.filter(x => x.preprint).length;
-  const withAbs = sel.filter(x => x.abstract).length;
-  const samples = sel.map(sampleOf).filter(n => n && n >= 3 && n <= 5e6);
-  const samplesStat = samples.length ? (() => { const s = [...samples].sort((a, b) => a - b); const mean = samples.reduce((x, y) => x + y, 0) / samples.length; const med = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; return { n: samples.length, mean, med, min: s[0], max: s.at(-1) }; })() : null;
-  const recentShare = sel.filter(x => +x.year >= new Date().getFullYear() - 5).length / sel.length;
-  const dbSpread = new Set(sel.flatMap(x => x.dbs || [])).size;
-  const concentration = cons[0] && cons[0][1] >= Math.max(3, sel.length * 0.5) ? cons[0][0] : null;
-  // quality-signal gaps: how many abstracts never mention registration / blinding
-  const qsignalGaps = {
-    registered: sel.filter(x => !/regist/i.test(`${x.title}. ${x.abstract || ''}`)).length,
-    blinded: sel.filter(x => !/blind|mask/i.test(`${x.title}. ${x.abstract || ''}`) && /randomi/i.test(x.design || '')).length,
-  };
+  const M = { ...ctx, ...computeAdvCtx(ctx) };
+  const openChapter = typeof ctx.onChapter === 'function' ? h('button', { class: 'btn', type: 'button', onclick: ctx.onChapter }, '📖 Build the combined study chapter →') : null;
   return [
-    h('div', { class: 'adv-banner' }, h('h3', {}, '🔬 Advanced synthesis'),
-      h('p', { class: 'meta' }, 'A deeper, complementary read of the selected studies — synthesis, strengths, limitations, gaps, research ideas, a fresh angle, figures and references. Deterministic: every line restates the studies’ own numbers or words. The AI discussion below is the only place a model speaks.')),
-    synthesis({ sel, designs, years, journals, strong, cons, interv, outc, pre, withAbs }),
-    h('div', { class: 'adv-two' },
-      strengths({ sel, designs, strong, recentShare, samplesStat, dbSpread, withAbs }),
-      limitations({ sel, designs, pre, samples, samplesStat, qsignalGaps, recentShare, concentration })),
-    gaps({ gridInt, gridOut, both, interv, outc }),
-    ideas({ gridInt, gridOut, both, topic, interv, outc, designs }),
-    h('div', { class: 'adv-two' },
-      perspective({ years, sel, designs, interv, outc, journals, concentration }),
-      uniqueness({ sel, designs, journals })),
-    figuresSection(sel),
-    learning({ sel, findings, strong, cons, years, designs }),
-    references(sel),
+    h('div', { class: 'adv-banner' }, h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap' },
+      h('div', {}, h('h3', {}, '🔬 Advanced synthesis'),
+        h('p', { class: 'meta' }, 'A deeper, complementary read of the selected studies — synthesis, strengths, limitations, gaps, research ideas, a fresh angle, figures and references. Deterministic: every line restates the studies’ own numbers or words. The AI discussion below is the only place a model speaks.')),
+      openChapter)),
+    synthesis(M),
+    h('div', { class: 'adv-two' }, strengths(M), limitations(M)),
+    gaps(M),
+    ideas(M),
+    h('div', { class: 'adv-two' }, perspective(M), uniqueness(M)),
+    figuresSection(M.sel),
+    learning(M),
+    references(M.sel),
   ].filter(Boolean);
 }

@@ -239,6 +239,7 @@ export async function hubPage() {
     const tilesEl = h('div', { class: 'hubtiles' }, ...tiles.map(([v, l]) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l))));
     const chartsEl = h('div', { class: 'hubcharts' }, svgEl(charts.years, 'Articles per year'), svgEl(charts.designs, 'Study designs'), svgEl(charts.journals, 'Top journals'), svgEl(charts.dbs, 'Found in databases'));
     let content;
+    let chapterHost = null;   // holds the full "combined study chapter" document when the reader builds it
     if (level === 'easy') {
       const topDesign = designs[0] ? designs[0][0].toLowerCase() : 'mixed';
       content = [h('div', { class: 'easysum' },
@@ -334,7 +335,21 @@ export async function hubPage() {
       // Advanced-only: the deep synthesis layer (executive summary, strengths, limitations, gaps, research ideas, a
       // fresh angle, what's distinctive, open-access figures, references, and a learning layer). Deterministic — AI only
       // speaks in the discussion box below. Pushed here so it can reuse the intervention/outcome tags and grid above.
-      if (level === 'advanced') content.push(...advancedSynthesis({ sel, designs, years, journals, cons, findings, strong, interv, outc, gridInt, gridOut, both, topic }));
+      if (level === 'advanced') {
+        chapterHost = h('div', { class: 'chapterhost' });
+        const chapCtx = { sel, designs, years, journals, dbs, cons, findings, strong, hierarchy, interv, outc, gridInt, gridOut, both, topic, charts, tiles, qValue: q.value.trim() };
+        const buildChapter = async () => {
+          chapterHost.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing the combined study chapter…'));
+          try {
+            const { studyChapter } = await import('./hubchapter.js');
+            chapCtx.onClose = () => { chapterHost.replaceChildren(); analysis.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+            chapterHost.replaceChildren(studyChapter(chapCtx));
+            chapterHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            import('./stats.js').then(S => S.track('feature', 'combined study chapter')).catch(() => {});
+          } catch (e) { chapterHost.replaceChildren(h('p', { class: 'warn' }, 'Could not build the chapter: ' + e.message)); }
+        };
+        content.push(...advancedSynthesis({ ...chapCtx, onChapter: buildChapter }));
+      }
     }
     let workbench = null;
     if (level !== 'easy') {
@@ -342,7 +357,7 @@ export async function hubPage() {
       let built = false;
       workbench.addEventListener('toggle', async () => { if (workbench.open && !built) { built = true; const slot = h('div', { class: 'meta' }, 'Building the workbench…'); workbench.append(slot); try { const { combinedLab } = await import('./statlab.js'); slot.replaceWith(combinedLab(sel)); } catch (e) { slot.textContent = 'Could not build the workbench: ' + e.message; } } });
     }
-    analysis.replaceChildren(h('div', { class: 'card' }, head, note, ...content), workbench);
+    analysis.replaceChildren(...[h('div', { class: 'card' }, head, note, ...content), workbench, chapterHost].filter(Boolean));
     drawAI(sel);
     analysis.scrollIntoView({ behavior: 'smooth', block: 'start' });
     // Credit a real research-hub analysis (once per topic).
