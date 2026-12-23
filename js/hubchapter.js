@@ -58,6 +58,30 @@ function rasterize(svg) {
   });
 }
 
+// Before printing, make every figure load now (they're lazy, and the figures chapter fetches them async). Flip lazy
+// images to eager and wait until each has either decoded, been replaced by a "not available" placeholder, or timed out
+// — and until the open-access figures fetch has finished — so the PDF reliably contains the figures instead of blanks.
+// Make the chapter's figures reliably present before printing. Figures are fetched asynchronously (figuresSection
+// runs getFullText, then injects <img loading="lazy">), so flipping lazy->eager once up front misses the images that
+// appear later — and a lazy image that is off-screen in print may never load. So on EVERY poll we re-flip any lazy
+// image to eager (kicking a load for freshly-injected figures too), and we only resolve once no fetch spinner remains
+// and every image has either loaded or been replaced by its .fig-missing fallback. A time cap backstops it so print
+// never hangs if a source is slow or offline — figures then degrade gracefully, exactly as they do on the page.
+function awaitChapterImages(root, ms = 12000) {
+  const start = Date.now();
+  return new Promise(resolve => {
+    const check = () => {
+      root.querySelectorAll('img[loading="lazy"]').forEach(im => { im.loading = 'eager'; });
+      const stillFetching = !!root.querySelector('.adv-figloading');
+      const imgs = [...root.querySelectorAll('img')];
+      const imagesSettled = imgs.every(im => im.complete); // loaded, or errored (figImg swaps failures for a fallback)
+      if ((!stillFetching && imagesSettled) || Date.now() - start > ms) resolve();
+      else setTimeout(check, 150);
+    };
+    check();
+  });
+}
+
 async function downloadWord(docEl, title) {
   const clone = docEl.cloneNode(true);
   // rasterise each inline chart (same-origin SVG → PNG, so Word shows it reliably)
@@ -196,10 +220,20 @@ export function studyChapter(ctx) {
     return h('li', {}, h('a', { href: '#' + c.id, onclick: e => { e.preventDefault(); document.getElementById(c.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label));
   });
 
-  const printIt = () => { document.body.classList.add('printing-chapter'); const after = () => { document.body.classList.remove('printing-chapter'); window.removeEventListener('afterprint', after); }; window.addEventListener('afterprint', after); setTimeout(() => window.print(), 60); };
+  const printIt = async () => {
+    if (printBtn.disabled) return;
+    const old = printBtn.textContent; printBtn.disabled = true; printBtn.textContent = 'Loading figures…';
+    await awaitChapterImages(doc, 12000);
+    printBtn.textContent = old; printBtn.disabled = false;
+    document.body.classList.add('printing-chapter');
+    const after = () => { document.body.classList.remove('printing-chapter'); window.removeEventListener('afterprint', after); };
+    window.addEventListener('afterprint', after);
+    setTimeout(() => window.print(), 120);
+  };
+  const printBtn = h('button', { class: 'btn small', type: 'button', onclick: printIt }, '🖨 Print / Save as PDF');
   const wordBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const old = wordBtn.textContent; wordBtn.disabled = true; wordBtn.textContent = 'Preparing…'; try { await downloadWord(doc, title); } catch (e) { alert('Could not build the Word file: ' + e.message); } wordBtn.textContent = old; wordBtn.disabled = false; } }, '📝 Download as Word');
   const actions = h('div', { class: 'ch-actions' },
-    h('button', { class: 'btn small', type: 'button', onclick: printIt }, '🖨 Print / Save as PDF'),
+    printBtn,
     wordBtn,
     typeof ctx.onClose === 'function' ? h('button', { class: 'btn small ghost', type: 'button', onclick: ctx.onClose }, '✕ Close chapter') : null);
 

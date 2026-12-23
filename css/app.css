@@ -2232,6 +2232,14 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
   body.printing-chapter .ch-toc, body.printing-chapter .ch-actions, body.printing-chapter .ch-idea-go, body.printing-chapter .adv-idea-go { display: none !important; }
   body.printing-chapter .flip-card { height: auto; } body.printing-chapter .flip-inner { transform: none !important; }
   body.printing-chapter .flip-back { position: static; transform: none; }
+  /* Keep figures whole and visible in the printed PDF */
+  body.printing-chapter .adv-fig, body.printing-chapter figure, body.printing-chapter .ch-chart, body.printing-chapter .adv-card { break-inside: avoid; page-break-inside: avoid; }
+  body.printing-chapter .adv-fig-img { height: auto; max-height: 320px; width: auto; max-width: 100%; }
+  body.printing-chapter .adv-figrow { display: block; }
+  body.printing-chapter .adv-fig { margin: 0 0 12px; }
+  body.printing-chapter img { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.printing-chapter .ch { page-break-inside: auto; }
+  body.printing-chapter .ch-h, body.printing-chapter h3 { page-break-after: avoid; }
 }
 
 /* v3.9 Athlete monitoring dashboard */
