@@ -3411,7 +3411,8 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .brf-build.sm { font-size: 12px; padding: 5px 12px; }
 
 /* ================= Research builder (idea -> research) ================= */
-.rb-wrap { max-width: 1100px; display: grid; gap: 20px; }
+/* Fill the content column like the rest of Explore — no abrupt left-aligned block with a big empty right side. */
+.rb-wrap { max-width: none; width: 100%; display: grid; gap: 20px; }
 .rb-head { display: grid; gap: 8px; }
 .rb-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .09em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
 .rb-head h1 { margin: 2px 0 0; font-size: clamp(24px, 3vw, 38px); line-height: 1.12; font-family: var(--font-display, inherit); }

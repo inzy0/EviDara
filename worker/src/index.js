@@ -2309,7 +2309,7 @@ async function route(req, env, url, u, ctx) {
       // The idea builder: from one question, generate suitable research questions, EACH arising from a
       // different angle/lens — a limitation, an evidence gap, a point needing supporting evidence, a
       // different viewpoint, a new method, a new population/context, a mechanism, or a longer-term question.
-      const sys = GROUND + ` From the seed question, generate ${n} suitable, specific research questions, EACH arising from a DIFFERENT lens. Use these lenses (one per question, spread across them, in roughly this order): Limitation, Evidence gap, Needs supporting evidence, Different angle, New method, New population or context, Mechanism, Longer-term. Each question must be a real, answerable research question on this topic. Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nLENS: <one of the lenses above>\nQ: <the research question>\nWHY: <one line: the specific limitation, gap, support-need or angle this question comes from>\nNo preamble, no numbering, no commentary.`;
+      const sys = GROUND + ` From the seed question, generate ${n} suitable, specific research questions, EACH arising from a DIFFERENT lens. Use these lenses (one per question, spread across them, in roughly this order): Limitation, Evidence gap, Needs supporting evidence, Different angle, New method, New population or context, Mechanism, Longer-term. Each question must be a real, answerable research question on this topic. Output ONLY blocks in EXACTLY this format, separated by a line of three equals signs (===):\nLENS: <one of the lenses above>\nQUESTION: <the research question>\nWHY: <one line: the specific limitation, gap, support-need or angle this question comes from>\nNo preamble, no numbering, no commentary.`;
       const { response } = await runLlama(env, { max_tokens: 1700, temperature: 0.6, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Seed question:\n${seed}\n\nReal studies (use their limitations/gaps where relevant):\n${evidence}\n\nGenerate the ${n} questions now, strictly in the format.` }] });
       const variations = parseVariations(response);
       if (!variations.length) fail(502, 'The AI did not return usable questions — try again.');
@@ -2988,16 +2988,26 @@ function sanitizeBriefPapers(arr) {
 function parseLabelled(text, map) {
   const out = {}; let curKey = null;
   for (const line of String(text || '').split('\n')) {
-    const m = line.match(/^\s*([A-Z]{2,10}):\s*(.*)$/);
-    if (m && map[m[1]]) { curKey = map[m[1]]; out[curKey] = (m[2] || '').trim(); }
+    // Tolerate what free models add around a label: leading bullets/markdown, **bold**, and single-letter
+    // labels (e.g. "Q:"). The previous {2,10} regex silently dropped "Q:", which broke the idea builder.
+    const probe = line.replace(/^[\s>#*_\u2013\u2014\u2022\u00b7-]+/, '');
+    const m = probe.match(/^\*{0,2}([A-Za-z][A-Za-z ]{0,14}?)\*{0,2}\s*:\s*(.*)$/);
+    const key = m ? m[1].toUpperCase().replace(/\s+/g, '') : null;
+    if (key && map[key]) { curKey = map[key]; out[curKey] = (m[2] || '').replace(/^\*+\s*/, '').replace(/\*+$/, '').trim(); }
     else if (curKey && line.trim()) out[curKey] += ' ' + line.trim();
   }
   for (const k of Object.values(map)) if (out[k]) out[k] = clip(out[k].replace(/\s+/g, ' ').trim(), 600);
   return out;
 }
 function parseVariations(text) {
-  const blocks = String(text || '').split(/^\s*={3,}\s*$/m).map(s => s.trim()).filter(Boolean);
-  const map = { LENS: 'lens', Q: 'question', WHY: 'why' };
+  const t = String(text || '');
+  let blocks = t.split(/^\s*={3,}\s*$/m).map(s => s.trim()).filter(Boolean);
+  // Fallback: the model skipped the === separators — split on each LENS: line (start of a new question).
+  if (blocks.length <= 1) {
+    const parts = t.split(/\n(?=\s*\*{0,2}lens\s*:)/i).map(s => s.trim()).filter(Boolean);
+    if (parts.length > 1) blocks = parts;
+  }
+  const map = { LENS: 'lens', QUESTION: 'question', Q: 'question', WHY: 'why' };
   return blocks.map(blk => parseLabelled(blk, map)).filter(v => v.question).slice(0, 8);
 }
 // Stop words for turning a free-text research question into a Europe PMC keyword query.
