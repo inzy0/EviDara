@@ -293,6 +293,15 @@ function mapView(nb) {
   const selectedSet = new Set(); let selectedId = null;
   let zoomLabel = null;
   const nodeEls = new Map();
+  // --- performance: cached footprints + rAF batching + viewport culling + level-of-detail ---
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const sizes = new Map();              // node id -> {w,h} rendered footprint (measured once per paint → reflow-free edges)
+  const CULL_MARGIN = 700;              // world px kept rendered beyond the viewport, so panning doesn't pop in
+  const CULL_FLOOR = 260;              // below this many visible nodes, render them all (no cull overhead / pop-in)
+  const LOD_COMPACT = 0.5, LOD_DOT = 0.22;  // zoom thresholds: full cards ≥.5, compact .22–.5, dots <.22
+  let edgeRaf = 0, cullRaf = 0, lastDot = null;
+  const scheduleEdges = () => { if (!edgeRaf) edgeRaf = requestAnimationFrame(() => { edgeRaf = 0; drawEdges(); }); };
+  const scheduleCull = () => { if (!cullRaf) cullRaf = requestAnimationFrame(() => { cullRaf = 0; recull(); }); };
   const findNode = id => nb.nodes.find(n => n.id === id);
   const childrenOf = id => nb.edges.filter(e => e.from === id).map(e => e.to);
   const neighborsOf = id => nb.edges.filter(e => e.from === id || e.to === id).map(e => e.from === id ? e.to : e.from);
@@ -310,26 +319,37 @@ function mapView(nb) {
   const applyTransform = () => { world.style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; if (zoomLabel) zoomLabel.textContent = Math.round(zoom * 100) + '%'; };
 
   // ---- edges ----
+  // Endpoints come from node coordinates + a cached footprint (measured once per paint), NOT per-edge offsetLeft/offsetTop
+  // reads — reading layout per edge forced a synchronous reflow for every one of thousands of edges on each repaint/drag.
+  const centerOf = n => { const s = sizes.get(n.id); return { x: n.x + (s ? s.w : 210) / 2, y: n.y + (s ? s.h : 92) / 2 }; };
+  const EDGE_FLOOR = 400;               // below this many edges, draw them all (no cull overhead / pop-in)
   function drawEdges() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const hid = hiddenSet();
-    let maxX = 1200, maxY = 900;
-    for (const n of nb.nodes) if (!hid.has(n.id)) { maxX = Math.max(maxX, n.x + 260); maxY = Math.max(maxY, n.y + 220); }
+    let maxX = 1200, maxY = 900; const pos = new Map();
+    for (const n of nb.nodes) if (!hid.has(n.id)) { maxX = Math.max(maxX, n.x + 260); maxY = Math.max(maxY, n.y + 220); pos.set(n.id, centerOf(n)); }
     svg.setAttribute('width', maxX); svg.setAttribute('height', maxY);
+    // Large graph: draw only edges that touch a currently-rendered node (nodeEls is already viewport-culled), so the
+    // number of SVG paths tracks what's on screen, not the whole tree. At dot LOD the labels/hit targets are too small
+    // to read or click, so skip them — that drops the per-edge element count (path + text + circle) to just the path.
+    const cull = nb.edges.length > EDGE_FLOOR;
+    const dots = lastDot;
+    const frag = document.createDocumentFragment();
     for (const e of nb.edges) {
       if (hid.has(e.from) || hid.has(e.to)) continue;
-      const a = nodeEls.get(e.from), b = nodeEls.get(e.to); if (!a || !b) continue;
-      const ax = a.offsetLeft + a.offsetWidth / 2, ay = a.offsetTop + a.offsetHeight / 2;
-      const bx = b.offsetLeft + b.offsetWidth / 2, by = b.offsetTop + b.offsetHeight / 2;
-      const mx = (ax + bx) / 2, my = (ay + by) / 2;
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      if (cull && !nodeEls.has(e.from) && !nodeEls.has(e.to)) continue;
+      const a = pos.get(e.from), b = pos.get(e.to); if (!a || !b) continue;
+      const ax = a.x, ay = a.y, bx = b.x, by = b.y, mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const path = document.createElementNS(SVGNS, 'path');
       path.setAttribute('d', `M${ax},${ay} C${mx},${ay} ${mx},${by} ${bx},${by}`);
-      path.setAttribute('class', 'mt-edge'); svg.append(path);
-      if (e.label) { const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'); t.setAttribute('x', mx); t.setAttribute('y', my - 4); t.setAttribute('class', 'mt-edge-label'); t.textContent = e.label; svg.append(t); }
-      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      path.setAttribute('class', 'mt-edge'); frag.append(path);
+      if (dots) continue;
+      if (e.label) { const t = document.createElementNS(SVGNS, 'text'); t.setAttribute('x', mx); t.setAttribute('y', my - 4); t.setAttribute('class', 'mt-edge-label'); t.textContent = e.label; frag.append(t); }
+      const hit = document.createElementNS(SVGNS, 'circle');
       hit.setAttribute('cx', mx); hit.setAttribute('cy', my); hit.setAttribute('r', 10); hit.setAttribute('class', 'mt-edge-hit');
-      hit.addEventListener('click', ev => { ev.stopPropagation(); editEdge(e); }); svg.append(hit);
+      hit.addEventListener('click', ev => { ev.stopPropagation(); editEdge(e); }); frag.append(hit);
     }
+    svg.append(frag);
   }
   function editEdge(e) {
     const v = prompt('Why are these connected? (label the link — blank to keep, type DELETE to remove)', e.label || '');
@@ -376,7 +396,7 @@ function mapView(nb) {
     if (!selectedSet.has(n.id)) { if (!(ev.shiftKey || ev.ctrlKey || ev.metaKey)) selectedSet.clear(); selectedSet.add(n.id); selectedId = n.id; nodeEls.forEach((el, id) => el.classList.toggle('sel', selectedSet.has(id))); }
     const movers = (selectedSet.size > 1 ? [...selectedSet].map(findNode).filter(Boolean) : [n]).map(m => ({ m, ox: m.x, oy: m.y }));
     const sx = ev.clientX, sy = ev.clientY;
-    const move = e => { const dx = (e.clientX - sx) / zoom, dy = (e.clientY - sy) / zoom; movers.forEach(({ m, ox, oy }) => { m.x = Math.max(0, ox + dx); m.y = Math.max(0, oy + dy); const el = nodeEls.get(m.id); if (el) { el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; } }); drawEdges(); };
+    const move = e => { const dx = (e.clientX - sx) / zoom, dy = (e.clientY - sy) / zoom; movers.forEach(({ m, ox, oy }) => { m.x = Math.max(0, ox + dx); m.y = Math.max(0, oy + dy); const el = nodeEls.get(m.id); if (el) { el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; } }); scheduleEdges(); };
     const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); saveNb(nb); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   }
@@ -388,15 +408,56 @@ function mapView(nb) {
     paint();
   }
 
+  // A dot is the lowest level-of-detail: a tiny coloured marker (no text/tools/backdrop) so a few thousand nodes stay
+  // light when zoomed right out. Click it to select and zoom back in.
+  function dotCard(n) {
+    const d = h('div', { class: 'mt-dot t-' + n.type + (selectedSet.has(n.id) ? ' sel' : ''), style: `left:${n.x}px;top:${n.y}px;--c:${n.color || tColor(n.type)}`, title: n.title || tLabel(n.type) });
+    d.dataset.id = n.id;
+    d.addEventListener('click', () => { selectedSet.clear(); selectedSet.add(n.id); selectedId = n.id; zoom = Math.max(zoom, 0.7); focusNode(n); paint(); });
+    nodeEls.set(n.id, d);
+    return d;
+  }
+  function worldBounds() {
+    const r = viewport.getBoundingClientRect();
+    return { x0: (-pan.x) / zoom - CULL_MARGIN, y0: (-pan.y) / zoom - CULL_MARGIN,
+             x1: (r.width - pan.x) / zoom + CULL_MARGIN, y1: (r.height - pan.y) / zoom + CULL_MARGIN };
+  }
+  // Only the nodes near the viewport are in the DOM. Small maps render whole (no pop-in); big ones are culled to the
+  // visible rectangle + a margin, so navigation stays smooth no matter how many nodes the tree holds.
+  function nodesToRender(vis) {
+    if (vis.length <= CULL_FLOOR) return vis;
+    const b = worldBounds();
+    return vis.filter(n => n.x <= b.x1 && n.x + 230 >= b.x0 && n.y <= b.y1 && n.y + 150 >= b.y0);
+  }
+  function measureSizes(cards) { for (const el of cards) { const id = el.dataset.id; if (id) sizes.set(id, { w: el.offsetWidth, h: el.offsetHeight }); } }
   function paint() {
     nodeEls.clear();
-    world.querySelectorAll('.mt-node').forEach(el => el.remove());
-    for (const n of visibleNodes()) world.append(nodeCard(n));
+    world.querySelectorAll('.mt-node, .mt-dot').forEach(el => el.remove());
+    const vis = visibleNodes();
+    const dot = zoom < LOD_DOT && vis.length > CULL_FLOOR; lastDot = dot;
+    world.classList.toggle('mt-world--compact', zoom < LOD_COMPACT && !dot);
+    const frag = document.createDocumentFragment(); const cards = [];
+    for (const n of nodesToRender(vis)) { const el = dot ? dotCard(n) : nodeCard(n); frag.append(el); if (!dot) cards.push(el); }
+    world.append(frag);
+    if (cards.length) measureSizes(cards);          // one batched read → cached footprints for reflow-free edges
     applyTransform(); drawEdges(); drawSide();
+  }
+  // Pan/zoom re-render: add/remove only the cards entering or leaving the viewport (no full rebuild). A change of
+  // level-of-detail tier (cards⇄dots) falls back to a full paint so every node swaps representation at once.
+  function recull() {
+    const vis = visibleNodes();
+    const dot = zoom < LOD_DOT && vis.length > CULL_FLOOR;
+    if (dot !== lastDot) { paint(); return; }
+    world.classList.toggle('mt-world--compact', zoom < LOD_COMPACT && !dot);
+    const want = new Set(nodesToRender(vis).map(n => n.id));
+    for (const [id, el] of [...nodeEls]) if (!want.has(id)) { el.remove(); nodeEls.delete(id); }
+    const frag = document.createDocumentFragment(); const cards = [];
+    for (const n of vis) if (want.has(n.id) && !nodeEls.has(n.id)) { const el = dot ? dotCard(n) : nodeCard(n); frag.append(el); if (!dot) cards.push(el); }
+    if (frag.childNodes.length) { world.append(frag); if (cards.length) measureSizes(cards); drawEdges(); }
   }
 
   // ---- zoom / pan ----
-  viewport.addEventListener('wheel', e => { e.preventDefault(); const r = viewport.getBoundingClientRect(); const cx = e.clientX - r.left, cy = e.clientY - r.top; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); }, { passive: false });
+  viewport.addEventListener('wheel', e => { e.preventDefault(); const r = viewport.getBoundingClientRect(); const cx = e.clientX - r.left, cy = e.clientY - r.top; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); scheduleCull(); }, { passive: false });
   viewport.addEventListener('pointerdown', e => {
     if (e.target.closest('.mt-node') || e.target.closest('.mt-edge-hit')) return;
     const r = viewport.getBoundingClientRect();
@@ -414,11 +475,11 @@ function mapView(nb) {
       document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); return;
     }
     const sx = e.clientX, sy = e.clientY, ox = pan.x, oy = pan.y; viewport.classList.add('panning');
-    const mv = ev => { pan.x = ox + (ev.clientX - sx); pan.y = oy + (ev.clientY - sy); applyTransform(); };
-    const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); viewport.classList.remove('panning'); };
+    const mv = ev => { pan.x = ox + (ev.clientX - sx); pan.y = oy + (ev.clientY - sy); applyTransform(); scheduleCull(); };
+    const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); viewport.classList.remove('panning'); scheduleCull(); };
     document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
   });
-  const zoomBy = f => { const r = viewport.getBoundingClientRect(); const cx = r.width / 2, cy = r.height / 2; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * f)); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); };
+  const zoomBy = f => { const r = viewport.getBoundingClientRect(); const cx = r.width / 2, cy = r.height / 2; const wx = (cx - pan.x) / zoom, wy = (cy - pan.y) / zoom; zoom = Math.min(4, Math.max(0.05, zoom * f)); pan.x = cx - wx * zoom; pan.y = cy - wy * zoom; applyTransform(); scheduleCull(); };
   function fit() {
     const vis = visibleNodes(); if (!vis.length) return;
     // loop min/max (spread overflows the call stack on very large maps)
@@ -428,9 +489,9 @@ function mapView(nb) {
     const cw = maxX - minX, ch = maxY - minY; const r = viewport.getBoundingClientRect();
     if (!r.width || !r.height) return;
     zoom = Math.min(1.6, Math.max(0.05, Math.min(r.width / cw, r.height / ch)));
-    pan.x = (r.width - cw * zoom) / 2 - minX * zoom; pan.y = (r.height - ch * zoom) / 2 - minY * zoom; applyTransform();
+    pan.x = (r.width - cw * zoom) / 2 - minX * zoom; pan.y = (r.height - ch * zoom) / 2 - minY * zoom; applyTransform(); recull();
   }
-  function focusNode(n) { const r = viewport.getBoundingClientRect(); zoom = Math.max(zoom, 0.9); pan.x = r.width / 2 - (n.x + 100) * zoom; pan.y = r.height / 2 - (n.y + 60) * zoom; applyTransform(); const el = nodeEls.get(n.id); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200); }
+  function focusNode(n) { const r = viewport.getBoundingClientRect(); zoom = Math.max(zoom, 0.9); pan.x = r.width / 2 - (n.x + 100) * zoom; pan.y = r.height / 2 - (n.y + 60) * zoom; applyTransform(); recull(); const el = nodeEls.get(n.id); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200); }
 
   // ---- add / arrange ----
   function addNode(type) { const r = viewport.getBoundingClientRect(); const cx = (r.width / 2 - pan.x) / zoom - 100, cy = (r.height / 2 - pan.y) / zoom - 60; const n = node(type, '', '', Math.round(cx), Math.round(cy)); nb.nodes.push(n); saveNb(nb); paint(); openEditor(n); }
