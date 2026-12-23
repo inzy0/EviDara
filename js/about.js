@@ -24,6 +24,8 @@ const SOURCES = [
   ['Sports science, sports medicine & physiotherapy', [
     ['17 open-access sports journals', 'BMJ Open Sport & Exercise Medicine, Sports Medicine – Open, Frontiers in Sports and Active Living, Journal of Sport and Health Science, Orthopaedic Journal of Sports Medicine, European Journal of Sport Science and more (via OpenAlex)', 'https://openalex.org'],
     ['9 open-access physiotherapy journals', 'International Journal of Sports Physical Therapy, Journal of Physiotherapy, Archives of Physiotherapy and more (via OpenAlex)', 'https://openalex.org'],
+    ['17 sports physiotherapy journals', 'IJSPT, JOSPT, Physical Therapy in Sport, Sports Health, Journal of Sport Rehabilitation, Journal of Athletic Training, BJSM, Clinical Biomechanics, Gait & Posture and more (via OpenAlex) — injury prevention, rehabilitation, return-to-sport and clinical sports biomechanics', 'https://openalex.org'],
+    ['Grey literature (sports science)', 'theses & dissertations, preprints and reports in sports medicine, sports physiotherapy, sports biomechanics and strength & conditioning + performance (via OpenAlex, CC0 metadata) — real and citable, but not peer-reviewed', 'https://openalex.org'],
     ['SportRxiv', 'sports-science preprints, CC BY (the full archive, 2017 onwards)', 'https://sportrxiv.org'],
     ['medRxiv', 'preprints in sports medicine, rehabilitation & physical therapy, and orthopedics', 'https://www.medrxiv.org'],
     ['ClinicalTrials.gov', 'registered trials, including those still recruiting (US National Library of Medicine, public domain)', 'https://clinicaltrials.gov'],
