@@ -231,7 +231,9 @@ export async function explore() {
   const st = store.get('explore', {});
   { const qp = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (qp) st.q = qp; }
   Object.assign(st, { tab: st.tab || 'foryou', design: st.design || 'any', preprints: st.preprints ?? true, days: st.days ?? 30, feeds: st.feeds?.length ? st.feeds : [pr.domain] });
-  if (!FEEDS.some(f => f.id === st.tab) && !st.tab.startsWith('b-') && !st.tab.startsWith('x-')) st.tab = 'foryou';
+  // The standalone Daily-briefs door was removed; its surface is retired from nav (briefs still flow into Posts),
+  // so any lingering b-* tab now falls back to the default feed. The Thoughts & Ideas (x-) surface stays.
+  if (!FEEDS.some(f => f.id === st.tab) && !st.tab.startsWith('x-')) st.tab = 'foryou';
   const save = () => store.set('explore', st);
   const center = h('div', { class: 'center' }), rail = h('aside', { class: 'rail' });
   view.replaceChildren(h('div', { class: 'cols' }, center, rail));
@@ -326,7 +328,7 @@ export async function explore() {
   const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : k === 'ideas' ? 'x-today' : 'c-' + k;
   const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : k === 'ideas' ? st.tab.startsWith('x-') : st.tab === 'c-' + k;
   let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
-  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['brief', '🗞️', 'Daily briefs', 'Today\u2019s cited post'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '🧠', 'Community ideas', 'Member questions & ideas']].map(([k, ic, n, d]) =>
+  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '🧠', 'Community ideas', 'Member questions & ideas']].map(([k, ic, n, d]) =>
     h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
@@ -491,13 +493,10 @@ export async function explore() {
   };
   // The strip of daily-brief content that opens the Posts / Thoughts & ideas domains.
   function briefStrip(which, cards) {
-    const copy = which === 'post'
-      ? ['Today\u2019s evidence, quoted', 'Fresh digests from Evidara\u2019s daily briefs \u2014 every claim pulled straight from a real study and linked to its source. Not opinion. Start here.']
-      : ['Where the evidence stops and the thinking begins', 'Evidara\u2019s take on each day\u2019s studies, and the open question it leaves behind. Labelled opinion \u2014 made to make you think, not to tell you what to conclude.'];
-    const allLink = h('a', { class: 'cbs-all', href: '#feed', onclick: e => { e.preventDefault(); st.tab = 'b-all'; save(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, 'Open the daily briefs ', icon('external', 13));
+    const copy = ['Today\u2019s evidence, quoted', 'Fresh digests from Evidara\u2019s daily briefs \u2014 every claim pulled straight from a real study and linked to its source. Not opinion.'];
     return h('section', { class: 'comm-briefstrip reveal-on' },
-      h('div', { class: 'cbs-head' }, h('div', { class: 'cbs-h' }, h('b', {}, copy[0]), h('p', { class: 'meta' }, copy[1])), allLink),
-      h('div', { class: 'brf-grid brf-grid-' + (which === 'post' ? 'post' : 'thought') }, ...cards));
+      h('div', { class: 'cbs-head' }, h('div', { class: 'cbs-h' }, h('b', {}, copy[0]), h('p', { class: 'meta' }, copy[1]))),
+      h('div', { class: 'brf-grid brf-grid-post' }, ...cards));
   }
   const memberHead = (which, meta) => h('div', { class: 'comm-memhead' },
     h('b', {}, 'From the community'), meta ? h('span', { class: 'meta' }, meta) : null);

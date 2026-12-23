@@ -2018,14 +2018,25 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .pm-svgwrap.pm-sun { cursor: default; }
 
 /* ================= v3.5 community: posts / reels / thoughts & ideas ================= */
-.comm-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0 6px; }
-.comm-tile { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: var(--card, rgba(255,255,255,.06)); color: inherit; cursor: pointer; text-align: left; transition: transform .15s, box-shadow .15s, border-color .15s; min-width: 0; }
-.comm-tile:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(0,0,0,.6); }
+/* Explore section doors: one horizontal card plane (scrolls when it can't fit), with a lift + sheen on hover */
+.comm-strip { display: flex; flex-wrap: nowrap; gap: 14px; margin: 12px 0 6px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scroll-behavior: smooth; padding: 8px 2px 14px; scrollbar-width: none; -ms-overflow-style: none; }
+.comm-strip::-webkit-scrollbar { display: none; }
+.comm-tile { flex: 1 1 0; min-width: 196px; scroll-snap-align: start; position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 15px 16px; border-radius: 18px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: var(--card, rgba(255,255,255,.06)); color: inherit; cursor: pointer; text-align: left; transition: transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s ease, border-color .28s ease, background .28s ease; animation: commIn .45s cubic-bezier(.2,.8,.2,1) both; }
+.comm-tile > * { position: relative; z-index: 1; }
+.comm-tile::after { content: ""; position: absolute; inset: 0; z-index: 0; background: linear-gradient(115deg, transparent 32%, rgba(255,255,255,.16) 48%, transparent 64%); transform: translateX(-130%); transition: transform .65s ease; pointer-events: none; }
+.comm-tile:hover { transform: translateY(-5px); box-shadow: 0 18px 40px -18px rgba(0,0,0,.65); border-color: color-mix(in srgb, var(--accent, #ff6a3d) 55%, var(--line, rgba(127,127,127,.25))); }
+.comm-tile:hover::after { transform: translateX(130%); }
+.comm-tile:active { transform: translateY(-2px) scale(.99); }
 .comm-tile.on { border-color: var(--accent, #ff6a3d); box-shadow: 0 0 0 2px var(--accent, #ff6a3d) inset; }
-.comm-ic { font-size: 26px; width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; background: rgba(255,255,255,.08); }
-.comm-post .comm-ic { background: rgba(122,162,247,.22); } .comm-reel .comm-ic { background: rgba(255,122,89,.22); } .comm-thought .comm-ic { background: rgba(224,175,104,.25); }
+.comm-ic { font-size: 26px; width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; background: rgba(255,255,255,.08); transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+.comm-tile:hover .comm-ic { transform: scale(1.07) rotate(-3deg); }
+.comm-post .comm-ic { background: rgba(122,162,247,.22); } .comm-reel .comm-ic { background: rgba(255,122,89,.22); } .comm-thought .comm-ic { background: rgba(224,175,104,.25); } .comm-ideas .comm-ic { background: rgba(180,120,230,.22); }
 .comm-txt { display: flex; flex-direction: column; min-width: 0; } .comm-txt b { font-size: 16px; } .comm-txt small { opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.comm-go { margin-left: auto; font-size: 22px; opacity: .6; }
+.comm-go { margin-left: auto; font-size: 22px; opacity: .55; transition: transform .28s ease, opacity .28s ease; }
+.comm-tile:hover .comm-go { opacity: 1; transform: translateX(4px); }
+@keyframes commIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.comm-tile:nth-child(1) { animation-delay: .02s; } .comm-tile:nth-child(2) { animation-delay: .08s; } .comm-tile:nth-child(3) { animation-delay: .14s; } .comm-tile:nth-child(4) { animation-delay: .2s; } .comm-tile:nth-child(5) { animation-delay: .26s; }
+@media (prefers-reduced-motion: reduce) { .comm-tile { animation: none; } .comm-tile::after { display: none; } .comm-tile, .comm-ic, .comm-go { transition: none; } }
 .comm-head { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 18px; background: var(--card, rgba(255,255,255,.06)); border: 1px solid var(--line, rgba(127,127,127,.25)); margin-bottom: 14px; flex-wrap: wrap; }
 .comm-head h2 { margin: 0; } .comm-head p { margin: 2px 0 0; } .comm-head .btn { margin-left: auto; }
 .comm-list.comm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
