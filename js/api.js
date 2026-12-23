@@ -147,7 +147,11 @@ function normalize(r) {
 const XLINK = 'http://www.w3.org/1999/xlink';
 const inflight = new Map();
 export function getFullText(pmcid) {
-  const url = `${EPMC}/${pmcid}/fullTextXML`;
+  const id = String(pmcid || '').toUpperCase().trim();
+  // Europe PMC only serves JATS full text for PMC-indexed open-access records. Guard here so a missing/invalid
+  // PMCID (closed-access MED/PMID records) rejects cleanly instead of 400-ing the endpoint.
+  if (!/^PMC\d+$/.test(id)) return Promise.reject(new Error('This record has no open-access full text in Europe PMC (abstract only).'));
+  const url = `${EPMC}/${id}/fullTextXML`;
   if (cache.has(url)) return Promise.resolve(cache.get(url));
   if (inflight.has(url)) return inflight.get(url);
   const p = (async () => {

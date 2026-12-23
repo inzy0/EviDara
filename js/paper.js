@@ -386,17 +386,43 @@ function myVideos(ctx) {
 
 // ---------- Read paper ----------
 function read(box, ctx) {
-  if (!ctx.full && ctx.fullErr && ctx.a.doi) {
+  const { a, full } = ctx;
+  if (!full && ctx.fullErr && (a.doi || a.pmid)) {
     const alt = h('div', { class: 'card' }, h('h3', {}, 'Free full text elsewhere'), h('div', { class: 'meta' }, 'Looking for a legal open-access copy (OpenAlex)…'));
     box.append(alt);
-    openAccessLink(ctx.a.doi).then(o => alt.replaceChildren(h('h3', {}, 'Free full text elsewhere'), o && (o.pdf || o.landing)
+    openAccessLink(a.doi).then(o => alt.replaceChildren(h('h3', {}, 'Free full text elsewhere'), o && (o.pdf || o.landing)
       ? h('div', { class: 'row' }, o.pdf ? h('a', { class: 'btn', href: o.pdf, target: '_blank', rel: 'noopener noreferrer' }, 'Open free PDF ↗') : null,
           o.landing ? h('a', { class: 'btn ghost', href: o.landing, target: '_blank', rel: 'noopener noreferrer' }, `Read at ${o.host || 'the publisher'} ↗`) : null,
           h('span', { class: 'meta' }, `${o.status ? 'Open access: ' + o.status : ''}${o.license ? ' · ' + o.license.toUpperCase() : ''}`))
-      : h('p', { class: 'meta' }, 'No legal free copy is listed for this paper. Evidara only links open-access versions.'))).catch(() => alt.replaceChildren(h('h3', {}, 'Free full text elsewhere'), h('p', { class: 'meta' }, 'Could not check right now.')));
+      : h('div', { class: 'row' },
+          a.pmid ? h('a', { class: 'btn ghost', href: `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`, target: '_blank', rel: 'noopener noreferrer' }, 'Open on PubMed ↗') : null,
+          a.doi ? h('a', { class: 'btn ghost', href: `https://doi.org/${a.doi}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open at publisher ↗') : null,
+          h('span', { class: 'meta' }, 'No legal open-access copy is listed. The abstract below is from the Europe PMC record.')))).catch(() => alt.replaceChildren(h('h3', {}, 'Free full text elsewhere'), h('p', { class: 'meta' }, 'Could not check right now.')));
   }
-  if (waitFull(box, ctx)) return;
-  const { a, full } = ctx;
+  // No open full text (closed-access or a transient fetch failure) — but Europe PMC still gives us the abstract.
+  // Render it as the readable content so "Read paper" always shows the authors' own words, verbatim.
+  if (!full) {
+    if (!ctx.fullErr) { // still loading an OA full text
+      box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading full text… (Europe PMC can be slow; large papers take up to a minute)'));
+      return;
+    }
+    const failedLoad = a.pmcid && a.hasFullText; // valid OA record but the fetch did not come back
+    if (ctx.abs && ctx.abs.length) {
+      const doc = h('article', { class: 'reader' });
+      doc.append(h('section', { id: 'sec-abs' }, h('h2', {}, 'Abstract'), ...ctx.abs.map(s => [s.title && s.title !== 'Abstract' ? h('h4', {}, s.title) : null, richPara(s.text, doc)])));
+      doc.append(h('p', { class: 'note' }, failedLoad
+        ? 'The open-access full text did not load this time (Europe PMC may be busy). The abstract above is verbatim from the Europe PMC record — press Retry for the full text.'
+        : 'This record has no open-access full text in Europe PMC, so the abstract above — the authors’ own words, verbatim from the Europe PMC record — is what can be shown here. Use the links above to read the rest at the publisher.'));
+      if (failedLoad && ctx.loadFull) doc.append(h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => { box.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading full text…')); ctx.loadFull(); } }, 'Retry full text')));
+      box.append(h('div', { class: 'readwrap' }, h('nav', { class: 'toc', 'aria-label': 'Sections' }, h('b', {}, 'Contents'), h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-abs')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Abstract')), doc));
+      import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: keyOf(a), title: a.title, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
+      import('./understanding.js').then(U => box.querySelector('.readwrap')?.before(U.readModeSwitch(doc, { key: keyOf(a), title: a.title, journal: a.journal, year: a.year, doi: a.doi, href: `#paper/${encodeURIComponent(keyOf(a))}/read` }))).catch(() => {});
+      try { box.append(finishReadingCard({ key: keyOf(a), title: a.title, design: studyDesign(a), href: `#paper/${encodeURIComponent(keyOf(a))}/read`, getSentences: () => ctx.abs.flatMap(s => splitSentences(s.text)) })); } catch {}
+      return;
+    }
+    box.append(h('div', { class: 'empty' }, `${ctx.fullErr} `, failedLoad && ctx.loadFull ? h('button', { class: 'btn small', type: 'button', onclick: () => { box.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading full text…')); ctx.loadFull(); } }, 'Retry') : null));
+    return;
+  }
   const toc = h('nav', { class: 'toc', 'aria-label': 'Sections' }, h('b', {}, 'Contents'));
   const doc = h('article', { class: 'reader' });
   const sid = i => `sec-${i}`;
