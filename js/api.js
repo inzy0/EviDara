@@ -886,6 +886,43 @@ export async function indiaScanAll({ type = '', max = 800, onProgress } = {}) {
   }
   return { total, list: out, scanned: out.length, budget, more: !!cursor && out.length >= max };
 }
+// Institutions OpenAlex knows, optionally limited to one country and/or one type (education, healthcare, …),
+// strongest-first, each with a real location and its real public OpenAlex metrics (CC0, no invented numbers).
+// Powers the global "Universities & academies" lens (type:education across the world, or one country).
+export async function scanInstitutions({ country = '', type = 'education', max = 500, onProgress } = {}) {
+  const sel = 'id,display_name,geo,country_code,type,homepage_url,works_count,cited_by_count,summary_stats';
+  const f = [country ? `country_code:${country}` : '', type ? `type:${encodeURIComponent(type)}` : ''].filter(Boolean).join(',') || 'type:education';
+  const out = []; let cursor = '*', total = 0, budget = false;
+  while (cursor && out.length < max) {
+    let j;
+    try { j = await getJSON(`${OA}/institutions?filter=${f}&per-page=200&cursor=${encodeURIComponent(cursor)}&sort=works_count:desc&select=${sel}`); }
+    catch (e) { if (e instanceof BudgetError) { budget = true; break; } if (out.length) break; throw e; }
+    total = j.meta?.count || total; cursor = j.meta?.next_cursor || null;
+    for (const r of j.results || []) if (r.geo?.latitude != null) out.push(instOut(r));
+    onProgress?.(out.length, total);
+    if (!(j.results || []).length) break;
+  }
+  return { total, list: out, scanned: out.length, budget, more: !!cursor && out.length >= max };
+}
+// India's deemed-to-be universities, from Wikidata (CC0). Category Q3520135 ("deemed university", India) encodes the
+// official UGC designation; this returns the ones Wikidata has tagged, with coordinates where it has them — a real,
+// verifiable set (not the full UGC list). Cached for the session; the browser can read Wikidata directly (CORS open).
+let _deemed = null;
+export async function deemedUniversitiesIndia() {
+  if (_deemed) return _deemed;
+  const q = 'SELECT ?item ?itemLabel ?lat ?lon ?cityLabel WHERE { ?item wdt:P31 wd:Q3520135. OPTIONAL { ?item p:P625/psv:P625 ?cn. ?cn wikibase:geoLatitude ?lat; wikibase:geoLongitude ?lon. } OPTIONAL { ?item wdt:P131 ?city. } SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }';
+  const r = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { headers: { Accept: 'application/sparql-results+json' } });
+  if (!r.ok) throw new Error('Wikidata ' + r.status);
+  const d = await r.json();
+  const map = new Map();
+  for (const b of (d.results?.bindings || [])) {
+    if (!b.lat) continue;
+    const id = b.item.value.split('/').pop();
+    if (!map.has(id)) map.set(id, { name: b.itemLabel?.value || 'University', lat: +b.lat.value, lng: +b.lon.value, city: b.cityLabel?.value || '', wd: id });
+  }
+  _deemed = [...map.values()];
+  return _deemed;
+}
 // Indian institutions ranked by their output in one field (real study counts from a works group-by),
 // enriched with each institution's overall public metrics for the score.
 export async function indiaFieldInstitutions(sfId, { days = 0 } = {}) {

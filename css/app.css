@@ -1300,6 +1300,7 @@ ol.terms li span { color: color-mix(in srgb, var(--text) 78%, transparent); }
 .maplegend { position: absolute; left: 10px; bottom: 10px; z-index: 500; display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--glass-bg) 85%, transparent); border: 1px solid var(--glass-border); font-size: 11px; text-transform: capitalize; }
 .maplegend .lg { display: inline-flex; align-items: center; gap: 4px; }
 .maplegend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.deemed-star { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; color: #f5c518; font-size: 17px; text-shadow: 0 0 3px rgba(0,0,0,.7), 0 0 2px rgba(0,0,0,.9); cursor: default; }
 .leafbox { position: relative; }
 .scorebar { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
 .scorebar .bignum { font-size: 34px; font-weight: 800; color: var(--accent); line-height: 1; }
