@@ -135,13 +135,37 @@ export async function researcher([id]) {
         h('div', { class: 'card', style: 'margin-top:16px' }, h('h3', {}, 'Is this you?'), h('p', { class: 'meta' }, 'Claiming opens with accounts: sign in, verify your credentials, link your ORCID, then hide or add papers. Anyone can ask for an auto-built profile to be removed.'))))));
 }
 
-export function idLookup([raw]) {
+export async function idLookup([raw]) {
   const p = parseId(raw);
+  if (!p.ok) { view.replaceChildren(h('section', { class: 'section' }, h('h2', {}, 'ID lookup'), h('div', { class: 'empty' }, p.reason))); return; }
+  // A valid ID should open that member's full profile with every option — not just a format check.
+  if (online()) {
+    view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ` Opening ${p.id}…`)));
+    try {
+      const d = await api('/u/' + encodeURIComponent(p.id));   // 404s if nobody holds this ID yet
+      if (d && d.profile) { location.hash = `#u/${encodeURIComponent(p.id)}`; return; }   // router renders the full dashboard
+    } catch (e) {
+      const me = profile();
+      const notFound = /\b404\b|not found|no such|unknown/i.test(e?.message || '');
+      const reach = /reach|network|offline/i.test(e?.message || '');
+      const note = me.id === p.id ? 'This is your ID.'
+        : notFound ? 'No member holds this ID yet — the format and check character are valid, but nobody has claimed it.'
+        : reach ? 'Couldn’t reach the member directory just now — the ID itself is valid. Check your connection and try again.'
+        : `Couldn’t open this member (${e?.message || 'unknown error'}). The ID format is valid.`;
+      view.replaceChildren(h('section', { class: 'section' }, h('h2', {}, 'ID lookup'),
+        h('div', { class: 'card' }, h('span', { class: 'idbadge' }, p.id), h('p', {}, `Valid ID format. Domain: ${p.domain} (${p.code}).`),
+          h('p', { class: 'note' }, note),
+          h('div', { class: 'row', style: 'margin-top:10px' },
+            reach ? h('button', { class: 'btn small', type: 'button', onclick: () => idLookup([p.id]) }, 'Retry') : null,
+            h('a', { class: 'btn small ghost', href: '#people' }, 'Browse people')))));
+      return;
+    }
+  }
+  // offline: can only verify the format
   const me = profile();
-  view.append(h('section', { class: 'section' }, h('h2', {}, 'ID lookup'),
-    p.ok ? h('div', { class: 'card' }, h('span', { class: 'idbadge' }, p.id), h('p', {}, `Valid ID format. Domain: ${p.domain} (${p.code}).`),
-      me.id === p.id ? h('p', { class: 'note' }, 'This is your ID.') : h('p', { class: 'note' }, 'Member directory search goes live with accounts. For now only the format and check character can be verified.'))
-      : h('div', { class: 'empty' }, p.reason)));
+  view.replaceChildren(h('section', { class: 'section' }, h('h2', {}, 'ID lookup'),
+    h('div', { class: 'card' }, h('span', { class: 'idbadge' }, p.id), h('p', {}, `Valid ID format. Domain: ${p.domain} (${p.code}).`),
+      me.id === p.id ? h('p', { class: 'note' }, 'This is your ID.') : h('p', { class: 'note' }, 'Open the full member profile by signing in — then any ID resolves to that person, their posts and every option.'))));
 }
 
 // ---------------- JOIN (invite landing) ----------------

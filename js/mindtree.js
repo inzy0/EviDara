@@ -163,7 +163,29 @@ export async function guidePage(rest = []) {
   view.replaceChildren(h('section', { class: 'section mt-guidehub' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading your scanned topics…')));
   let topics = []; try { topics = await P.listTopics(); } catch {}
   const tissues = ['tendon', 'tendinopathy', 'tendon healing', 'Achilles tendon rupture', 'rotator cuff tendinopathy', 'muscle', 'muscle hypertrophy', 'hamstring muscle injury', 'muscle atrophy', 'sarcopenia', 'ligament', 'anterior cruciate ligament', 'medial collateral ligament injury'];
-  view.replaceChildren(h('section', { class: 'section mt-guidehub' },
+  const section = h('section', { class: 'section mt-guidehub mt-hub' });
+  const gridWrap = h('div', {});
+  const paint = () => {
+    if (!topics.length) { gridWrap.replaceChildren(h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Pick one above — it opens the evidence map, scans the literature, and then one tap builds the guide.')); return; }
+    const list = sortItems(topics, hubSort(), t => t.query, t => t.at || 0, t => t.n || 0);
+    gridWrap.replaceChildren(
+      hubToolbar(`${list.length} topic${list.length === 1 ? '' : 's'}`, paint),
+      h('div', { class: 'mt-grid', 'data-view': hubView() }, ...list.map((t, i) => {
+        const nc = countUserNotesFor(t.query);
+        return h('div', { class: 'card mt-card', style: `--pc:${hubHue(t.query)};--d:${i}` },
+          h('span', { class: 'mt-tok' }, '📖'),
+          h('div', { class: 'mt-card-main' },
+            h('h3', {}, t.query),
+            h('div', { class: 'mt-stats' }, mtStat(t.n, 'studies'),
+              nc ? h('button', { class: 'mt-stat as-btn', type: 'button', title: 'Open your notes & saved clips for this topic', onclick: e => { e.preventDefault(); e.stopPropagation(); openTopicNotes(t.query); } }, '📝 ', h('b', {}, String(nc)), ` note${nc === 1 ? '' : 's'}`) : null),
+            h('div', { class: 'meta mt-when' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
+            h('div', { class: 'row mt-actions', style: 'gap:8px;margin-top:10px' },
+              h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
+              h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map'))));
+      })));
+  };
+  paint();
+  section.replaceChildren(
     h('h2', {}, '📖 Study guides'),
     h('p', { class: 'sub' }, 'A readable, start-to-finish study guide for any topic — built from a real evidence scan and ordered from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Scan a topic once in the evidence map, then open its guide here. Real studies only; quotes verbatim; nothing is AI-generated.'),
     h('div', { class: 'mt-gh-scan' },
@@ -171,36 +193,60 @@ export async function guidePage(rest = []) {
       h('div', { class: 'chips' }, ...tissues.map(x => h('a', { class: 'chip pick', href: `#map/picos/${encodeURIComponent(x)}` }, x))),
       h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “📖 Open study guide” — or come back here.')),
     h('b', { class: 'mt-gh-h' }, 'Your scanned topics'),
-    topics.length
-      ? h('div', { class: 'mt-grid' }, ...topics.map(t => { const nc = countUserNotesFor(t.query); return h('div', { class: 'card mt-card' },
-          h('div', { class: 'mt-card-emoji' }, '📖'),
-          h('h3', {}, t.query),
-          h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${t.n.toLocaleString()} studies`),
-            nc ? h('button', { class: 'chip linkchip', type: 'button', title: 'Open your notes & saved clips for this topic', onclick: e => { e.preventDefault(); e.stopPropagation(); openTopicNotes(t.query); } }, `📝 ${nc} note${nc === 1 ? '' : 's'}`) : null),
-          h('div', { class: 'meta' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
-          h('div', { class: 'row', style: 'gap:8px;margin-top:6px' },
-            h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
-            h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map'))); }))
-      : h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Pick one above — it opens the evidence map, scans the literature, and then one tap builds the guide.')));
+    gridWrap);
+  view.replaceChildren(section);
+}
+
+// ---- shared hub chrome: view toggle (grid/list) + sort, persisted across both hubs ----
+const HUB_SORTS = [['recent', 'Recent'], ['name', 'A–Z'], ['size', 'Largest']];
+const hubHue = s => { let x = 0; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+const hubView = () => store.get('mtHubView', 'grid');
+const hubSort = () => store.get('mtHubSort', 'recent');
+const mtStat = (n, l) => h('span', { class: 'mt-stat' }, h('b', {}, Number(n).toLocaleString()), ' ', l);
+function sortItems(arr, by, name, time, size) {
+  const a = [...arr];
+  if (by === 'name') a.sort((x, y) => String(name(x)).toLowerCase().localeCompare(String(name(y)).toLowerCase()));
+  else if (by === 'size') a.sort((x, y) => size(y) - size(x));
+  else a.sort((x, y) => time(y) - time(x));
+  return a;
+}
+function hubToolbar(countText, onChange) {
+  const vm = hubView(), sb = hubSort();
+  const viewSeg = h('div', { class: 'mt-view' },
+    h('button', { type: 'button', class: 'mt-vbtn' + (vm === 'grid' ? ' on' : ''), 'aria-pressed': String(vm === 'grid'), title: 'Grid view', onclick: () => { store.set('mtHubView', 'grid'); onChange(); } }, '▦'),
+    h('button', { type: 'button', class: 'mt-vbtn' + (vm === 'list' ? ' on' : ''), 'aria-pressed': String(vm === 'list'), title: 'List view', onclick: () => { store.set('mtHubView', 'list'); onChange(); } }, '☰'));
+  const sorter = h('div', { class: 'mt-sort seg small' }, ...HUB_SORTS.map(([v, l]) =>
+    h('button', { type: 'button', class: v === sb ? 'on' : '', onclick: () => { store.set('mtHubSort', v); onChange(); } }, l)));
+  return h('div', { class: 'mt-toolbar' },
+    h('span', { class: 'mt-count' }, countText),
+    h('div', { class: 'mt-toolbar-r' }, h('span', { class: 'mt-sort-lbl meta' }, 'Sort'), sorter, viewSeg));
 }
 
 function listView() {
-  const nbs = listNbs();
-  const grid = h('div', { class: 'mt-grid' },
-    ...nbs.map(nb => {
-      const q = nb.nodes.filter(n => n.type === 'question').length, s = nb.nodes.filter(n => n.type === 'study').length;
-      return h('a', { class: 'card mt-card', href: `#trees/${nb.id}` },
-        h('div', { class: 'mt-card-emoji' }, nb.emoji || '🌳'),
-        h('h3', {}, nb.title),
-        h('div', { class: 'chips' }, h('span', { class: 'chip' }, `${nb.nodes.length} nodes`), h('span', { class: 'chip' }, `${q} questions`), s ? h('span', { class: 'chip' }, `${s} studies`) : null),
-        h('div', { class: 'meta' }, 'Updated ' + new Date(nb.updated).toLocaleDateString()),
-        h('button', { class: 'linkbtn danger', type: 'button', onclick: e => { e.preventDefault(); e.stopPropagation(); if (confirm(`Delete the “${nb.title}” tree?`)) { deleteNb(nb.id); listView(); } } }, 'Delete'));
-    }),
-    h('button', { class: 'card mt-card mt-new', type: 'button', onclick: newTreePrompt }, h('div', { class: 'mt-card-emoji' }, '＋'), h('h3', {}, 'New mind tree')));
-  view.replaceChildren(h('section', { class: 'section' },
-    h('h2', {}, 'Mind trees'),
-    h('p', { class: 'sub' }, 'Build a living map of a topic — your questions, the studies that answer them, findings, gaps, theories, personal views and the connections between them. Infinite zoomable canvas, a PICOS pull from the evidence map, and a chat mode. Everything stays on this device. No AI writes study facts — real studies come from real sources.'),
-    grid));
+  const section = h('section', { class: 'section mt-hub' });
+  const paint = () => {
+    const nbs = sortItems(listNbs(), hubSort(), nb => nb.title, nb => nb.updated || 0, nb => nb.nodes.length);
+    const grid = h('div', { class: 'mt-grid', 'data-view': hubView() },
+      ...nbs.map((nb, i) => {
+        const q = nb.nodes.filter(n => n.type === 'question').length, s = nb.nodes.filter(n => n.type === 'study').length;
+        return h('a', { class: 'card mt-card', href: `#trees/${nb.id}`, style: `--pc:${hubHue(nb.title)};--d:${i}` },
+          h('span', { class: 'mt-tok' }, nb.emoji || '🌳'),
+          h('div', { class: 'mt-card-main' },
+            h('h3', {}, nb.title),
+            h('div', { class: 'mt-stats' }, mtStat(nb.nodes.length, 'nodes'), mtStat(q, 'questions'), s ? mtStat(s, 'studies') : null),
+            h('div', { class: 'meta mt-when' }, 'Updated ' + new Date(nb.updated).toLocaleDateString())),
+          h('span', { class: 'mt-go', 'aria-hidden': 'true' }, '→'),
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: e => { e.preventDefault(); e.stopPropagation(); if (confirm(`Delete the “${nb.title}” tree?`)) { deleteNb(nb.id); paint(); } } }, 'Delete'));
+      }),
+      h('button', { class: 'card mt-card mt-new', type: 'button', onclick: newTreePrompt, style: `--d:${nbs.length}` }, h('span', { class: 'mt-tok' }, '＋'), h('div', { class: 'mt-card-main' }, h('h3', {}, 'New mind tree'), h('div', { class: 'meta' }, 'Start a fresh living map'))));
+    section.replaceChildren(
+      h('h2', {}, 'Mind trees'),
+      h('p', { class: 'sub' }, 'Build a living map of a topic — your questions, the studies that answer them, findings, gaps, theories, personal views and the connections between them. Infinite zoomable canvas, a PICOS pull from the evidence map, and a chat mode. Everything stays on this device. No AI writes study facts — real studies come from real sources.'),
+      hubToolbar(`${nbs.length} tree${nbs.length === 1 ? '' : 's'}`, paint),
+      grid);
+  };
+  paint();
+  view.replaceChildren(section);
 }
 function newTreePrompt() {
   const emoji = (prompt('An emoji for this tree (optional):', '🌳') || '🌳').slice(0, 3);
