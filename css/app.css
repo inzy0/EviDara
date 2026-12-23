@@ -1153,6 +1153,8 @@ body[data-route="messages"] main#view { padding-bottom: calc(16px + var(--player
 .qopt:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); }
 .qopt.right { background: color-mix(in srgb, var(--ok) 25%, var(--surface)); border-color: var(--ok); }
 .qopt.wrong { background: color-mix(in srgb, var(--bad) 22%, var(--surface)); border-color: var(--bad); }
+.qopt.chosen { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.qopt.chosen::after { content: '●'; float: right; color: var(--accent); font-size: 11px; line-height: 1.4; }
 .qfb p { margin: 6px 0; }
 .pathlist { display: grid; gap: 10px; margin-bottom: 16px; }
 .pathitem { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 14px; border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass-bg); }

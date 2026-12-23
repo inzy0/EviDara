@@ -22,31 +22,97 @@ export function reflectionCard(a, getSentences) {
   const quizBox = h('div', { class: 'reflect-quiz' });
   const listBox = h('div', { class: 'reflect-list' });
 
-  // ---- 1 · MCQs ----
-  let quiz = [], answered = [], salt = Math.floor(Math.random() * 1e6);
-  const buildQuiz = () => {
-    const sentences = (typeof getSentences === 'function' ? getSentences() : []).filter(Boolean);
-    quiz = makeQuiz({ key, title, design, sentences }, 5, salt);
-    answered = quiz.map(() => null);
-  };
-  const scoreNow = () => answered.filter((v, i) => v != null && String(v).toLowerCase() === String(quiz[i]?.answer).toLowerCase()).length;
+  // ---- 1 · MCQs — server-authoritative: a set fixed to you, graded once, no re-roll, no retry (anti-falsification) ----
+  // Signed in + online: the SERVER builds your personal set from the study's own text, seeded from your member id so no
+  // two people get the same five, and grades it exactly once. The browser never receives the answer key until after it
+  // submits, and the score the credit uses comes only from the server — it can't be re-rolled or self-reported. Offline
+  // or signed out: a local practice quiz (reveal-on-click), clearly not graded and not credit-bearing.
+  let quiz = [], answered = [], serverMode = false, issued = false, graded = false, reveal = null, serverScore = null, busy = false;
+  const canGrade = () => online() && !!user();
+  const sentencesNow = () => (typeof getSentences === 'function' ? getSentences() : []).filter(Boolean);
+
+  function buildLocalPractice() {
+    quiz = makeQuiz({ key, title, design, sentences: sentencesNow() }, 5);
+    answered = quiz.map(() => null); serverMode = false; issued = true; graded = false; reveal = null; serverScore = null;
+  }
+  async function issueServer() {
+    busy = true; drawQuiz();
+    try {
+      const r = await api('/quiz', { method: 'POST', body: { key, title, design, sentences: sentencesNow() } });
+      serverMode = true; issued = true; graded = !!r.graded; serverScore = r.graded ? r.correct : null; reveal = r.reveal || null;
+      quiz = (r.questions || []).map(q => ({ ...q, answer: null }));   // the client never holds the answer key
+      answered = quiz.map(() => null);
+      if (graded) answered = quiz.map(() => '✓');                      // locked view: we only know the score, not past picks
+    } catch (e) { toast('Could not start the check: ' + e.message); buildLocalPractice(); }
+    busy = false; drawQuiz();
+  }
+  async function gradeServer() {
+    if (graded || busy || answered.some(v => v == null)) return;
+    busy = true; drawQuiz();
+    try {
+      const r = await api('/quiz/grade', { method: 'POST', body: { key, picks: answered } });
+      graded = true; serverScore = r.correct; reveal = r.reveal || null;
+    } catch (e) { toast(e.message); }
+    busy = false; drawQuiz();
+  }
+
+  const headRow = right => h('div', { class: 'rhead' }, h('h4', {}, '1 · Quick check (5 questions)'), right || null);
   const drawQuiz = () => {
-    if (!quiz.length) { quizBox.replaceChildren(h('div', { class: 'rhead' }, h('h4', {}, '1 · Quick check')), h('p', { class: 'meta' }, 'Not enough text in this study yet to build questions (the full text may still be loading). You can still write your reflection below.')); return; }
+    if (busy) { quizBox.replaceChildren(headRow(), h('p', { class: 'meta' }, h('span', { class: 'spinner' }), ' Working…')); return; }
+
+    // Intro — not started yet
+    if (!issued) {
+      if (canGrade()) {
+        quizBox.replaceChildren(headRow(),
+          h('p', { class: 'meta' }, 'Your five questions are built on the server from this study’s own text and are fixed to you — different from anyone else’s. They are graded once on the server: no re-rolling to an easier set, and no retry after the answers show. That’s what makes the credit real.'),
+          h('button', { class: 'btn small', type: 'button', onclick: issueServer }, 'Start my check'));
+      } else {
+        quizBox.replaceChildren(headRow(h('span', { class: 'chip sm' }, 'Practice')),
+          h('p', { class: 'meta' }, online() ? 'Sign in to take your graded check and earn credits. You can practise meanwhile — practice is not graded and earns nothing.' : 'You’re offline, so this is practice only — not graded.'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { buildLocalPractice(); drawQuiz(); } }, 'Practise with sample questions'));
+      }
+      return;
+    }
+
+    // Issued but the study text was too thin to build a set
+    if (!quiz.length) {
+      quizBox.replaceChildren(headRow(),
+        h('p', { class: 'meta' }, 'There isn’t enough readable text in this study yet to build the check (the full text may still be loading). You can still write your reflection below.'),
+        canGrade() ? h('button', { class: 'linkbtn', type: 'button', onclick: issueServer }, '↻ Try again') : null);
+      return;
+    }
+
+    const practice = !serverMode;
     const done = answered.filter(v => v != null).length;
-    quizBox.replaceChildren(
-      h('div', { class: 'rhead' }, h('h4', {}, '1 · Quick check (5 questions)'), h('span', { class: 'meta' }, done === quiz.length ? `Score ${scoreNow()}/${quiz.length}` : `${done}/${quiz.length} answered`)),
+    const right = graded ? h('span', { class: 'meta' }, `Score ${serverScore}/${quiz.length} · final`)
+      : practice ? h('span', { class: 'chip sm' }, 'Practice')
+      : h('span', { class: 'meta' }, `${done}/${quiz.length} answered`);
+
+    quizBox.replaceChildren(headRow(right),
       ...quiz.map((q, qi) => {
         const picked = answered[qi];
+        const revealed = practice ? picked != null : graded;         // practice reveals per click; server reveals only after grading
+        const ansText = practice ? q.answer : (reveal && reveal[qi] ? reveal[qi].answer : null);
+        const srcText = practice ? q.source : (reveal && reveal[qi] ? reveal[qi].source : null);
         return h('div', { class: 'reflect-q' }, h('p', { class: 'qtext' }, q.text),
           h('div', { class: 'qopts' }, ...q.options.map(o => {
             const isPicked = picked != null && String(o).toLowerCase() === String(picked).toLowerCase();
-            const isAns = String(o).toLowerCase() === String(q.answer).toLowerCase();
-            const cls = 'qopt' + (picked != null ? (isAns ? ' right' : (isPicked ? ' wrong' : '')) : '');
-            return h('button', { type: 'button', class: cls, disabled: picked != null, onclick: () => { answered[qi] = o; drawQuiz(); } }, o);
+            const isAns = revealed && ansText != null && String(o).toLowerCase() === String(ansText).toLowerCase();
+            let cls = 'qopt';
+            if (revealed) { if (isAns) cls += ' right'; else if (isPicked) cls += ' wrong'; }
+            else if (isPicked) cls += ' chosen';
+            const locked = graded || (practice && picked != null);
+            return h('button', { type: 'button', class: cls, disabled: locked, onclick: () => { answered[qi] = o; drawQuiz(); } }, o);
           })),
-          picked != null ? h('p', { class: 'meta' }, 'From the study: ', h('i', {}, q.source)) : null);
+          revealed && srcText ? h('p', { class: 'meta' }, 'From the study: ', h('i', {}, srcText)) : null);
       }),
-      h('div', { class: 'row' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => { salt = Math.floor(Math.random() * 1e6); buildQuiz(); drawQuiz(); } }, '↻ Ask different questions')));
+      graded ? h('p', { class: 'note' }, 'This check is graded and locked. The score above is what counts toward your credit — it was worked out on the server, not in your browser.')
+      : practice ? h('div', { class: 'row' },
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => { buildLocalPractice(); drawQuiz(); } }, '↻ New practice questions'),
+          canGrade() ? h('button', { class: 'btn small', type: 'button', onclick: issueServer }, 'Take the graded check') : null)
+      : h('div', { class: 'row', style: 'justify-content:space-between;align-items:center' },
+          h('span', { class: 'meta' }, done < quiz.length ? 'Answer all five, then submit — you can’t change them afterwards.' : 'Ready to submit. This is final.'),
+          h('button', { class: 'btn small', type: 'button', disabled: done < quiz.length, onclick: gradeServer }, 'Submit answers (final)')));
   };
 
   // ---- 2/3 · written answers ----
@@ -105,7 +171,7 @@ export function reflectionCard(a, getSentences) {
     const hasAudio = mode !== 'type' && !!audioBlob;
     if (!hasAudio && wc(long) < 15) { toast('Write at least 15 words, or record/upload audio for your reflection.'); return; }
     for (const t of [one, short, long]) if (screen(t)) { toast('Looks like patient details — remove them first.'); return; }
-    const mcqTotal = quiz.length, mcqCorrect = scoreNow();
+    const mcqTotal = graded ? quiz.length : 0, mcqCorrect = graded ? (serverScore || 0) : 0;
     submitBtn.disabled = true; const old = submitBtn.textContent; submitBtn.textContent = 'Publishing…';
     try {
       let audio = null;
@@ -147,10 +213,10 @@ export function reflectionCard(a, getSentences) {
       x.mine ? h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm('Remove your reflection?')) return; try { await api('/reflections/delete', { method: 'POST', body: { id: x.id } }); await loadList(); } catch (e) { toast(e.message); } } }, 'Remove') : null);
   }
 
-  buildQuiz(); drawQuiz(); drawLong();
+  drawQuiz(); drawLong();
   card.replaceChildren(
     h('div', { class: 'rhead' }, h('h3', {}, 'Reflect & earn credits'), h('a', { class: 'btn small ghost', href: '#credits' }, 'Credit race ›')),
-    h('p', { class: 'meta' }, 'Check your understanding, then publish your own reflection on this study for everyone to read. Questions are built from the study’s own text (no AI). Credits scale with your score and effort.'),
+    h('p', { class: 'meta' }, 'Check your understanding, then publish your own reflection on this study for everyone to read. Your five questions are built from the study’s own text (no AI), fixed to you and graded once on the server — so the score is earned, not gamed. Credits scale with that score and your effort.'),
     quizBox,
     h('div', { class: 'reflect-write' },
       h('h4', {}, '2 · One-sentence takeaway'), oneIn,

@@ -328,6 +328,51 @@ function splitFollowups(text) {
   return { answer: t.slice(0, m.index).trim(), followups };
 }
 
+// ---------- Comprehension quiz, server-authoritative (anti-falsification) ----------
+// Ported from js/learning.js makeQuiz so the SERVER builds and grades the set. The browser never receives the answer
+// key until after it submits; the set is fixed per (user, study) and graded exactly once — no re-rolling to an easier
+// set, no retry after the answers show, and the score the credit uses comes only from here (never a self-reported
+// number). Questions are drawn from the study's own text only (no AI, nothing invented).
+const QZ_DESIGNS = ['Randomised controlled trial', 'Systematic review / meta-analysis', 'Observational study', 'Case report', 'Guideline', 'Review', 'Clinical trial', 'Preprint'];
+const QZ_STOP = new Set('the and for with that this from were was have has had been which their there these those into over under between among after before about would could should because while where when than then them they other such more most less least also both each many much some very only same however therefore patients study studies results using used group groups significant compared total data analysis'.split(' '));
+const qzShuffle = (arr, seed) => { const a = [...arr]; let x = seed || 7; for (let i = a.length - 1; i > 0; i--) { x = (x * 9301 + 49297) % 233280; const j = x % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const qzEscRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const qzBlank = (s, w) => s.replace(new RegExp(`(^|[^\\w.])${qzEscRe(w)}(?![\\w.])`), (m, pre) => pre + '_____');
+const qzHash = s => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+function buildQuizSet({ key, title, design, sentences }, n = 5, salt = 0) {
+  const seed = qzHash(key + title) + (salt | 0) * 100003;
+  const sents = (sentences || []).filter(t => t && t.length > 50 && t.length < 320);
+  const qs = []; const usedSent = new Set();
+  const numRe = /\b\d+(?:\.\d+)?\s?%?/g;
+  const allNums = [...new Set(sents.flatMap(t => t.match(numRe) || []).map(x => x.trim()).filter(x => !/^(19|20)\d\d$/.test(x) && x.length <= 7))];
+  if (allNums.length >= 4) {
+    const withNum = qzShuffle(sents.filter(t => (t.match(numRe) || []).some(x => allNums.includes(x.trim()) && !/^(19|20)\d\d$/.test(x.trim()))), seed);
+    for (const s of withNum) {
+      if (qs.length >= n) break; if (usedSent.has(s)) continue;
+      const ans = (s.match(numRe) || []).map(x => x.trim()).find(x => allNums.includes(x)); if (!ans) continue;
+      const distract = qzShuffle(allNums.filter(x => x !== ans), seed + qs.length).slice(0, 3); if (distract.length < 3) continue;
+      usedSent.add(s);
+      qs.push({ type: 'cloze', prompt: 'Fill the blank, from the study:', text: qzBlank(s, ans), options: qzShuffle([ans, ...distract], seed + qs.length + 1), answer: ans, source: s });
+    }
+  }
+  const words = [...new Set(sents.flatMap(t => t.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).map(w => w.toLowerCase()).filter(w => !QZ_STOP.has(w)))];
+  if (words.length >= 6) {
+    const withWord = qzShuffle(sents.filter(t => (t.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).some(w => words.includes(w.toLowerCase()))), seed + 99);
+    for (const s of withWord) {
+      if (qs.length >= n) break; if (usedSent.has(s)) continue;
+      const cand = (s.match(/\b[A-Za-z][a-z-]{6,}\b/g) || []).filter(w => words.includes(w.toLowerCase())); if (!cand.length) continue;
+      const ansRaw = cand[(seed + qs.length) % cand.length]; const ans = ansRaw.toLowerCase();
+      const distract = qzShuffle(words.filter(w => w !== ans), seed + qs.length).slice(0, 3); if (distract.length < 3) continue;
+      usedSent.add(s);
+      qs.push({ type: 'cloze', prompt: 'Fill the blank, from the study:', text: qzBlank(s, ansRaw), options: qzShuffle([ans, ...distract], seed + qs.length + 2), answer: ans, source: s });
+    }
+  }
+  if (qs.length < n && design && QZ_DESIGNS.includes(design)) {
+    qs.push({ type: 'design', prompt: 'What kind of study was this?', text: title, options: qzShuffle([design, ...qzShuffle(QZ_DESIGNS.filter(d => d !== design), seed).slice(0, 3)], seed + 3), answer: design, source: `Publication type: ${design}` });
+  }
+  return qs.slice(0, n);
+}
+
 // ---------- handlers ----------
 async function route(req, env, url, u, ctx) {
   const p = url.pathname, M = req.method;
@@ -1915,6 +1960,46 @@ async function route(req, env, url, u, ctx) {
     return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })), total: rows.reduce((a, r) => a + r.points, 0) };
   }
 
+  // ---------- Comprehension quiz: a set fixed to the member, graded once on the server ----------
+  // Issue (or re-fetch) the member's personal set for a study. The set is seeded from the member's own id, so two
+  // people get different mixed questions and no one can share answers; it is stored, so re-calling returns the SAME set
+  // (no re-roll). The answer key stays on the server — only prompts/options/choices go to the browser until it grades.
+  if ((p === '/quiz' || p === '/quiz/grade') && M === 'POST') {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS quiz_sets (user_id TEXT, study_key TEXT, questions TEXT, total INTEGER, graded INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, created_at TEXT, graded_at TEXT, PRIMARY KEY (user_id, study_key))').run();
+    need(u); await rate(env, 'quiz:' + u.id, 600);
+    const strip = qs => qs.map(q => ({ type: q.type, prompt: q.prompt, text: q.text, options: q.options }));
+    if (p === '/quiz') {
+      const b = await body(240000);
+      const key = clip(b.key, 200); if (!key) fail(400, 'Missing study');
+      const row = await env.DB.prepare('SELECT questions, total, graded, correct FROM quiz_sets WHERE user_id = ?1 AND study_key = ?2').bind(u.id, key).first();
+      if (row) {
+        const qs = JSON.parse(row.questions || '[]');
+        return { questions: strip(qs), total: row.total, graded: !!row.graded, correct: row.graded ? row.correct : null, reveal: row.graded ? qs.map(q => ({ answer: q.answer, source: q.source })) : null };
+      }
+      const sentences = (Array.isArray(b.sentences) ? b.sentences : []).map(s => clip(s, 400)).filter(Boolean).slice(0, 400);
+      const qs = buildQuizSet({ key, title: clip(b.title, 300), design: clip(b.design, 80), sentences }, 5, qzHash(u.id) % 100000);
+      if (qs.length < 3) return { questions: [], total: 0, graded: false, correct: null, tooThin: true };
+      await env.DB.prepare('INSERT OR IGNORE INTO quiz_sets (user_id, study_key, questions, total, graded, correct, created_at) VALUES (?1,?2,?3,?4,0,0,?5)')
+        .bind(u.id, key, JSON.stringify(qs), qs.length, now()).run();
+      const saved = await env.DB.prepare('SELECT questions, total, graded, correct FROM quiz_sets WHERE user_id = ?1 AND study_key = ?2').bind(u.id, key).first();
+      const sq = JSON.parse(saved.questions || '[]');   // always serve the stored set (handles a lost INSERT OR IGNORE race)
+      return { questions: strip(sq), total: saved.total, graded: !!saved.graded, correct: saved.graded ? saved.correct : null, reveal: null };
+    }
+    // /quiz/grade — grade the stored set exactly once; the score is computed here from the server's own answer key.
+    const b = await body(20000);
+    const key = clip(b.key, 200); if (!key) fail(400, 'Missing study');
+    const row = await env.DB.prepare('SELECT questions, total, graded, correct FROM quiz_sets WHERE user_id = ?1 AND study_key = ?2').bind(u.id, key).first();
+    if (!row) fail(400, 'Start the check first');
+    const qs = JSON.parse(row.questions || '[]');
+    const reveal = qs.map(q => ({ answer: q.answer, source: q.source }));
+    if (row.graded) return { correct: row.correct, total: row.total, graded: true, reveal, already: true };
+    const picks = Array.isArray(b.picks) ? b.picks : [];
+    let correct = 0;
+    qs.forEach((q, i) => { if (picks[i] != null && String(picks[i]).toLowerCase() === String(q.answer).toLowerCase()) correct++; });
+    await env.DB.prepare('UPDATE quiz_sets SET graded = 1, correct = ?3, graded_at = ?4 WHERE user_id = ?1 AND study_key = ?2').bind(u.id, key, correct, now()).run();
+    return { correct, total: row.total, graded: true, reveal, already: false };
+  }
+
   // ---------- Study reflections (public long answer + private short/MCQ) ----------
   // Post or update your reflection on a study. Any signed-in member can post; it is screened for patient details and
   // tagged with your verified status so the public list can group it. Credits scale with MCQ score and effort.
@@ -1935,9 +2020,12 @@ async function route(req, env, url, u, ctx) {
       audioMime = (b.audio.match(/^data:(audio\/[\w.+-]+);base64,/) || [])[1] || 'audio/webm';
       audioKey = await putDataUrl(env, `reflect/${u.id}/${uid().slice(0, 10)}`, b.audio, env.FILES ? 5e6 : 2.6e6);
     }
-    const mcqCorrect = Math.max(0, Math.min(10, Math.round(Number(b.mcqCorrect) || 0)));
-    const mcqTotal = Math.max(0, Math.min(10, Math.round(Number(b.mcqTotal) || 0)));
-    // Credit: participation + MCQ score (self-reported, capped) + effort (short answer, length, audio).
+    // Score comes only from the server-graded quiz (quiz_sets), never from the browser, so it cannot be falsified.
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS quiz_sets (user_id TEXT, study_key TEXT, questions TEXT, total INTEGER, graded INTEGER DEFAULT 0, correct INTEGER DEFAULT 0, created_at TEXT, graded_at TEXT, PRIMARY KEY (user_id, study_key))').run();
+    const qg = await env.DB.prepare('SELECT correct, total, graded FROM quiz_sets WHERE user_id = ?1 AND study_key = ?2').bind(u.id, key).first();
+    const mcqCorrect = qg && qg.graded ? Math.max(0, Math.min(10, qg.correct)) : 0;
+    const mcqTotal = qg ? Math.max(0, Math.min(10, qg.total)) : 0;
+    // Credit: participation + MCQ score (server-graded, capped) + effort (short answer, length, audio).
     let points = 1 + Math.min(5, mcqCorrect);
     if (shortWords >= 20) points += 1;
     if (hasAudio) points += 3; else if (longWords >= 120) points += 3; else if (longWords >= 60) points += 2;
