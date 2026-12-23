@@ -55,15 +55,20 @@ async function universe(stage, hint) {
   const sun = h('button', { class: 'sun', type: 'button', title: 'All fields', onclick: () => (location.hash = '#feed') }, h('b', {}, 'EVIDARA'), h('span', {}, 'all fields'));
   const ringsBox = h('div', { class: 'rings' });
   const list = h('div', { class: 'unilist glass' });
-  const RINGS = [10, 10, 10, 10];
+  // Spread the domains over four orbits with fewer planets on the inner rings, so the system reads cleanly (no
+  // crowding) and feels zoomed-out. Each planet carries its index (--i) so the colour-drift and sheen stagger.
+  const N = DOMAINS.length;
+  const weights = [0.16, 0.22, 0.28, 0.34];
+  const RINGS = []; let assigned = 0;
+  weights.forEach((w, i) => { const n = i === weights.length - 1 ? Math.max(1, N - assigned) : Math.max(1, Math.round(N * w)); RINGS.push(n); assigned += n; });
   let idx = 0;
   const planets = [];
   RINGS.forEach((n, ri) => {
-    const ring = h('div', { class: 'orbit', style: `--r:${ri};--dur:${70 + ri * 35}s` });
+    const ring = h('div', { class: 'orbit', style: `--r:${ri};--dur:${92 + ri * 42}s` });
     for (let k = 0; k < n && idx < DOMAINS.length; k++, idx++) {
       const [code, label] = DOMAINS[idx];
-      const ang = (360 / n) * k + ri * 17;
-      const p = h('button', { class: 'planet', type: 'button', style: `--a:${ang}deg;--h:${hue(code)}`, title: label, 'aria-label': `${label}: open domain map`, onclick: e => land(e.currentTarget, code) },
+      const ang = (360 / n) * k + ri * 13;
+      const p = h('button', { class: 'planet', type: 'button', style: `--a:${ang}deg;--h:${hue(code)};--i:${idx}`, title: label, 'aria-label': `${label}: open domain map`, onclick: e => land(e.currentTarget, code) },
         h('span', { class: 'pin' }, h('span', { class: 'ball' }), h('span', { class: 'plabel' }, h('b', {}, code), h('i', {}, '…'))));
       planets.push({ el: p, code, label });
       ring.append(p);

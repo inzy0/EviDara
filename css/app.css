@@ -804,24 +804,41 @@ body[data-route="map"] main#view { padding: 16px 20px calc(20px + var(--player-h
 .maphead h2 { font-family: var(--font-display); margin: 0; font-size: 24px; }
 .maphint { flex: 1; min-width: 200px; }
 .unigrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; }
-.space { position: relative; height: calc(100vh - 150px - var(--player-h)); min-height: 520px; border-radius: 26px; overflow: hidden; perspective: 1600px;
+.space { position: relative; height: calc(100vh - 140px - var(--player-h)); min-height: 560px; border-radius: 26px; overflow: hidden; perspective: 1700px;
   background: radial-gradient(ellipse at 50% 55%, #2a1748 0%, #120a22 45%, #05040a 80%); box-shadow: inset 0 0 120px rgba(0,0,0,.6); }
-.space .stars { position: absolute; inset: 0; width: 100%; height: 100%; animation: twinkle 6s ease-in-out infinite alternate; } /* map starfield only — was global and overlapped rating stars, blocking the study-review input */
+/* slow drifting nebula behind the stars — "dynamic combinations of colours" without losing each domain's own hue */
+.space::before { content: ''; position: absolute; inset: -22%; z-index: 0; pointer-events: none; mix-blend-mode: screen; opacity: .5;
+  background:
+    radial-gradient(38% 38% at 24% 30%, hsl(275 85% 58% / .55), transparent 70%),
+    radial-gradient(44% 44% at 78% 66%, hsl(196 85% 52% / .5), transparent 70%),
+    radial-gradient(34% 34% at 62% 18%, hsl(330 85% 58% / .42), transparent 70%),
+    radial-gradient(40% 40% at 36% 82%, hsl(150 75% 48% / .38), transparent 70%);
+  animation: nebula 52s ease-in-out infinite alternate; }
+@keyframes nebula { 0% { transform: translate3d(0,0,0) scale(1); filter: hue-rotate(0deg); } 50% { transform: translate3d(2.5%, -1.8%, 0) scale(1.1); } 100% { transform: translate3d(-2.5%, 2.2%, 0) scale(1.05); filter: hue-rotate(46deg); } }
+.space .stars { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; animation: twinkle 6s ease-in-out infinite alternate; } /* map starfield only — was global and overlapped rating stars, blocking the study-review input */
 @keyframes twinkle { from { opacity: .55; } to { opacity: 1; } }
-.rings { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(62deg); transition: transform 1s var(--spring); }
-.space.zooming .rings { transform: rotateX(62deg) scale(1.8); }
+.rings { position: absolute; inset: 0; z-index: 2; transform-style: preserve-3d; transform: rotateX(60deg) scale(.9); transition: transform 1s var(--spring); }
+.space.zooming .rings { transform: rotateX(60deg) scale(1.75); }
 .space.zooming .sun { opacity: 0; transform: translate(-50%, -50%) scale(.6); }
-.orbit { --R: calc(300px + var(--r) * 185px); position: absolute; left: 50%; top: 50%; width: var(--R); height: var(--R); margin: calc(var(--R) / -2) 0 0 calc(var(--R) / -2);
-  border: 1px solid rgba(255,255,255,.12); border-radius: 50%; transform-style: preserve-3d; animation: orbit var(--dur) linear infinite; }
+.orbit { --R: calc(360px + var(--r) * 215px); position: absolute; left: 50%; top: 50%; width: var(--R); height: var(--R); margin: calc(var(--R) / -2) 0 0 calc(var(--R) / -2);
+  border: 1px solid rgba(255,255,255,.10); border-radius: 50%; transform-style: preserve-3d; animation: orbit var(--dur) linear infinite;
+  box-shadow: 0 0 40px rgba(140,110,230,.06) inset; }
 @keyframes orbit { to { transform: rotateZ(360deg); } }
 .planet { position: absolute; left: 50%; top: 50%; width: 0; height: 0; border: 0; padding: 0; background: none; cursor: pointer; transform-style: preserve-3d;
   transform: rotateZ(var(--a)) translateX(calc(var(--R) / 2)) rotateZ(calc(-1 * var(--a))); }
-.pin { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 4px; transform-style: preserve-3d; animation: counter var(--dur) linear infinite; }
-@keyframes counter { from { transform: translate(-50%, -50%) rotateZ(0deg) rotateX(-62deg); } to { transform: translate(-50%, -50%) rotateZ(-360deg) rotateX(-62deg); } }
-.ball { width: var(--s, 30px); height: var(--s, 30px); border-radius: 50%; transition: width .8s var(--spring), height .8s var(--spring), transform .6s var(--spring), filter .3s;
+.pin { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 5px; transform-style: preserve-3d; animation: counter var(--dur) linear infinite; }
+@keyframes counter { from { transform: translate(-50%, -50%) rotateZ(0deg) rotateX(-60deg); } to { transform: translate(-50%, -50%) rotateZ(-360deg) rotateX(-60deg); } }
+.ball { position: relative; width: var(--s, 30px); height: var(--s, 30px); border-radius: 50%; transition: width .8s var(--spring), height .8s var(--spring), transform .6s var(--spring), box-shadow .3s;
   background: radial-gradient(circle at 32% 28%, hsl(var(--h) 90% 82%), hsl(var(--h) 70% 52%) 45%, hsl(var(--h) 60% 22%) 100%);
-  box-shadow: 0 0 22px hsl(var(--h) 80% 55% / .55), inset -6px -8px 16px rgba(0,0,0,.45); }
-.planet:hover .ball, .planet:focus-visible .ball { transform: scale(1.25); filter: brightness(1.2); }
+  box-shadow: 0 0 22px hsl(var(--h) 80% 55% / .55), inset -6px -8px 16px rgba(0,0,0,.45);
+  animation: huedrift 26s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.7s); will-change: filter, transform; }
+/* a slow rotating sheen that sweeps complementary hues across each planet */
+.ball::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; mix-blend-mode: overlay; opacity: .6;
+  background: conic-gradient(from 0deg, hsl(var(--h) 95% 72% / 0), hsl(calc(var(--h) + 55) 95% 72% / .65), hsl(calc(var(--h) + 180) 95% 72% / .3), hsl(var(--h) 95% 72% / 0));
+  animation: sheen 14s linear infinite; animation-delay: calc(var(--i, 0) * -0.5s); }
+@keyframes huedrift { 50% { filter: hue-rotate(34deg) saturate(1.18) brightness(1.07); } }
+@keyframes sheen { to { transform: rotate(360deg); } }
+.planet:hover .ball, .planet:focus-visible .ball { transform: scale(1.28); box-shadow: 0 0 34px hsl(var(--h) 85% 60% / .8), inset -6px -8px 16px rgba(0,0,0,.4); }
 .planet.landing .ball { transform: scale(9); opacity: 0; transition: transform .7s var(--spring), opacity .7s ease; }
 .plabel { display: grid; justify-items: center; font-size: 11px; color: #fff; text-shadow: 0 1px 6px #000; white-space: nowrap; line-height: 1.2; }
 .plabel i { font-style: normal; opacity: .7; font-size: 10px; }
@@ -879,17 +896,17 @@ body[data-route="map"] main#view { padding: 16px 20px calc(20px + var(--player-h
 @media (max-width: 760px) {
   .snav-item[data-nav="publish-with-us"], .snav-item[data-nav="people"], .snav-item[data-nav="library"], .snav-item[data-nav="about"] { display: none; }
   .snav-item[data-nav="map"] { display: flex; }
-  .space { height: 70vh; min-height: 420px; }
-  .orbit { --R: calc(150px + var(--r) * 78px); }
+  .space { height: 72vh; min-height: 440px; }
+  .orbit { --R: calc(188px + var(--r) * 96px); }
   .sun { width: 84px; height: 84px; } .plabel b { font-size: 10px; } .plabel i { display: none; }
   .leafbox { height: 62vh; min-height: 380px; }
   .pwu-hero { padding: 22px; }
   .kanban { grid-template-columns: repeat(5, 240px); }
   .side, .player { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 }
-@media (prefers-reduced-motion: reduce) { .orbit, .pin, .sun, .stars, .pwu-badge .ring { animation: none !important; } .pin { transform: translate(-50%, -50%) rotateX(-62deg); } }
+@media (prefers-reduced-motion: reduce) { .orbit, .pin, .sun, .stars, .pwu-badge .ring, .ball, .ball::after, .space::before { animation: none !important; } .pin { transform: translate(-50%, -50%) rotateX(-60deg); } }
 
-@media (max-width: 1500px) and (min-width: 761px) { .orbit { --R: calc(210px + var(--r) * 125px); } }
+@media (max-width: 1500px) and (min-width: 761px) { .orbit { --R: calc(252px + var(--r) * 152px); } }
 
 /* v0.4.1 fit fixes: feed column never grows wider than its track; horizontal rows scroll inside themselves */
 .plist { grid-template-columns: minmax(0, 1fr); }
