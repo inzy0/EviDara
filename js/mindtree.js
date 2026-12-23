@@ -906,6 +906,67 @@ function guideNotes(nb) {
       ? h('div', { class: 'g-notegrid' }, ...mine.map(card))
       : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the 🕸 Map tree or 💬 Chat — they’ll appear here.'));
 }
+// Figures section — the real figures from the open-access studies already in this scan, each with its own caption
+// (the authors' figure legend — the accurate, labelled description) and a link to its source study. Images come from
+// the PMC Open Access cloud archive via figures.js, under each study's open-access licence. No new image source, no
+// web-image scraping, nothing AI-generated. Studies are quality-first (trials/reviews first) from across the learning
+// framework; loading is deferred until the section scrolls near view and bounded so it never blocks or floods the network.
+function guideFigures(c) {
+  const sec = h('section', { class: 'g-aspect g-figs', id: 'g-figs' },
+    h('h3', {}, '📷 Figures from the open-access studies'),
+    h('p', { class: 'g-desc' }, 'Figures from the open-access studies in this scan, each shown with its own caption from the paper and a link to its source. These are the authors’ own figures, under each study’s open-access licence — not web images, and not AI-generated. They illustrate the topic; they are not evidence on their own.'));
+  const grid = h('div', { class: 'g-figgrid' }, h('div', { class: 'g-fig-loading empty' }, h('span', { class: 'spinner' }), ' Finding figures in the open-access studies…'));
+  sec.append(grid);
+
+  // collect open-access study keys (PMCIDs) across the learning-framework aspects, quality-ordered, deduped
+  const seen = new Set(); const studies = [];
+  for (const a of (c.aspects || [])) for (const cat of (a.cats || [])) for (const s of (cat.studies || [])) {
+    if (!/^PMC\d+$/i.test(s.key || '') || seen.has(s.key)) continue;
+    seen.add(s.key); studies.push({ key: s.key, title: s.title, year: s.year, journal: s.journal, aspect: a.label });
+    if (studies.length >= 16) break;
+  }
+  if (!studies.length) { grid.replaceChildren(h('p', { class: 'meta' }, 'No open-access studies with figures in this scan yet — open a study from the library to see its figures.')); return sec; }
+
+  let started = false;
+  const load = async () => {
+    if (started) return; started = true;
+    let api, figmod;
+    try { [api, figmod] = await Promise.all([import('./api.js'), import('./figures.js')]); }
+    catch { grid.replaceChildren(h('p', { class: 'meta' }, 'Could not load the figure viewer.')); return; }
+    const MAX_FIGS = 12, PER_STUDY = 4, MAX_STUDIES = 8;
+    const pick = studies.slice(0, MAX_STUDIES);
+    // Fetch the studies' open-access full text in parallel, each with its own short timeout: one slow study can't
+    // stall the gallery, and the whole strip fills in about the time of the slowest responder rather than the sum.
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), ms))]);
+    const results = await Promise.all(pick.map(s =>
+      withTimeout(api.getFullText(s.key), 15000).then(full => ({ s, full })).catch(() => ({ s, full: null }))));
+    const cards = [];
+    for (const { s, full } of results) {
+      if (cards.length >= MAX_FIGS) break;
+      const figs = (full?.figures || []).filter(f => f.href).slice(0, PER_STUDY);
+      for (const f of figs) {
+        if (cards.length >= MAX_FIGS) break;
+        cards.push(h('figure', { class: 'g-fig' },
+          figmod.figImg(s.key, f, 'g-fig-img'),
+          h('figcaption', { class: 'g-fig-cap' },
+            h('span', { class: 'g-fig-aspect' }, s.aspect || ''),
+            h('b', { class: 'g-fig-label' }, f.label || 'Figure'),
+            f.caption ? h('span', { class: 'g-fig-text' }, ' ' + f.caption) : null,
+            h('span', { class: 'g-fig-src' }, ' — ',
+              h('a', { href: `#paper/${encodeURIComponent(s.key)}`, title: 'Open this study' }, (s.title || s.key).slice(0, 90)),
+              s.year ? ` (${s.year})` : '', s.journal ? ` · ${s.journal}` : ''))));
+      }
+    }
+    if (!cards.length) { grid.replaceChildren(h('p', { class: 'meta' }, 'The open-access studies in this scan don’t list figure files yet. You can still open any study to read it.')); return; }
+    grid.replaceChildren(...cards);
+  };
+
+  // Load shortly after the guide paints — bounded (few studies, a dozen figures) so the network stays polite, but not
+  // gated on scroll: the section sits near the top and figures are wanted here, so a scroll-observer only risked never
+  // firing.
+  setTimeout(load, 150);
+  return sec;
+}
 function guideDoc(c, nb) {
   const date = c.at ? new Date(c.at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const scrollTo = id => () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -935,6 +996,7 @@ function guideDoc(c, nb) {
     h('p', { class: 'meta' }, 'Superficial → deep. Click any step to jump to it.'),
     h('ol', {},
       h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-notes')(); } }, '📝 Your notes & saved clips')),
+      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-figs')(); } }, '📷 Figures from the studies')),
       ...c.aspects.map((a, i) => h('li', {},
       h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-asp-' + a.key)(); } }, `${a.emoji} ${a.label}`),
       h('span', { class: 'g-path-n' }, ` ${a.cats.length} heading${a.cats.length === 1 ? '' : 's'}`)))));
@@ -1000,7 +1062,7 @@ function guideDoc(c, nb) {
       h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, '🗺 Build it on the map →'),
       h('a', { class: 'btn ghost', href: `#map/picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
 
-  return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), ...sections, ...extra, footer);
+  return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), guideFigures(c), ...sections, ...extra, footer);
 }
 // Grounded "talking area": answers a question ONLY from the studies in this scan and cites them.
 // Online + signed in → the free askAI engine summarises the matching sources (never Meridian, never invented
