@@ -8,6 +8,7 @@ import { online, user, api, loadMe, openSignIn, requireVerified, requireSignedIn
 import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen, prewarmDrive } from './gdrive.js';
 import { toggleLike, refreshLikeCounts } from './feed.js';
 import { studyRow, refList, angleCallout, opinionPanel } from './briefs.js';
+import { captionEl, formatCaption, mdToolbar } from './richtext.js';
 
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
@@ -191,14 +192,14 @@ function postView(x, onClose) {
       h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}`, onclick: () => onClose?.() }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null, h('div', { class: 'meta' }, `${KIND[x.kind]} · ${new Date(x.at).toLocaleDateString()}`))),
       x.ev ? h('div', { class: 'evbanner' }, h('span', { class: 'evmark inline' }, 'EV'), ' Verified & liked by Evidara') : null,
       x.kind === 'review' ? h('div', { class: 'pv-review' }, h('div', { class: 'stars big' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}`, onclick: () => onClose?.() }, x.paperTitle || x.paperKey) : null, h('div', { class: 'meta' }, 'Personal opinion of the author')) : null,
-      h('p', { class: 'pv-cap' }, linkify(x.caption)),
+      x.caption ? h('div', { class: 'pv-cap cap' }, ...formatCaption(x.caption)) : null,
       postExtra(x),
       x.tags?.length ? h('div', { class: 'chips' }, ...x.tags.map(t => h('span', { class: 'chip' }, '#' + t))) : null,
       musicEl(x.music),
       h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')),
         u?.perms?.includes('ev') ? h('button', { class: 'act' + (x.ev ? ' on' : ''), type: 'button', title: 'EV mark: verified & liked by Evidara', onclick: async e => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; e.currentTarget.classList.toggle('on', r.on); toast(r.on ? 'EV mark added' : 'EV mark removed'); } catch (er) { toast(er.message); } } }, h('span', { class: 'evmark inline' }, 'EV'), h('span', {}, 'Star')) : null,
         u && a.id !== u.profile?.member_id ? h('button', { class: 'act', type: 'button', onclick: () => import('./help.js').then(m => m.openReport({ kind: 'content', target: `post mp:${x.id} by ${a.name || ''} (${a.id || ''})` })) }, icon('info', 16), h('span', {}, 'Report')) : null,
-        (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => { const root = stage.parentElement || document; const cap = root.querySelector('.pv-cap'); if (cap) cap.replaceChildren(linkify(x.caption)); const chips = root.querySelector('.chips'); if (chips) chips.replaceChildren(...(x.tags || []).map(t => h('span', { class: 'chip' }, '#' + t))); }) }, '✎', h('span', {}, 'Edit')) : null,
+        (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => { const root = stage.parentElement || document; const cap = root.querySelector('.pv-cap'); if (cap) cap.replaceChildren(...formatCaption(x.caption)); const chips = root.querySelector('.chips'); if (chips) chips.replaceChildren(...(x.tags || []).map(t => h('span', { class: 'chip' }, '#' + t))); }) }, '✎', h('span', {}, 'Edit')) : null,
         (u && (u.perms?.includes('moderate') || a.id === u.profile?.member_id)) ? h('button', { class: 'act', type: 'button', onclick: async () => { const own = a.id === u.profile?.member_id; let reason = ''; if (own) { if (!confirm('Delete this post?')) return; } else { reason = prompt('Reason sent to the member for removing this post:', 'It did not follow the Evidara community rules.'); if (reason === null) return; } try { await api('/mposts/' + x.id + (reason ? '?reason=' + encodeURIComponent(reason) : ''), { method: 'DELETE' }); toast('Deleted'); onClose?.(); if (location.hash.startsWith('#u/') || location.hash.startsWith('#profile')) dispatchEvent(new HashChangeEvent('hashchange')); } catch (er) { toast(er.message); } } }, icon('close', 16), h('span', {}, 'Delete')) : null),
       comments, h('div', { class: 'row pv-cin' }, cin, h('button', { class: 'btn small', type: 'button', onclick: sendC }, 'Post'))));
 }
@@ -214,7 +215,7 @@ export function openPostEdit(x, onDone) {
   const err = h('div', { class: 'meta', style: 'color:var(--danger,#d4453b)' });
   const save = h('button', { class: 'btn', type: 'button' }, 'Save changes');
   const close = sheet('Edit post', h('p', { class: 'meta' }, 'Edit your words and tags. Attached media and any linked study stay as they are.'),
-    h('label', { class: 'field' }, h('span', {}, 'Caption'), cap),
+    h('label', { class: 'field' }, h('span', {}, 'Caption'), mdToolbar(cap), cap, h('div', { class: 'md-hint meta' }, 'Formatting: **bold**, _italic_, __underline__, # heading, - list')),
     h('label', { class: 'field' }, h('span', {}, 'Tags'), tagsIn),
     h('details', { class: 'cp-more cp-framing-d', open: !framing.isEmpty(framing.read()) }, h('summary', {}, 'Title, summary, references & framing'), framing.node), err,
     h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:8px' }, save));
@@ -429,7 +430,7 @@ export function createPost(onDone, preset = 'image') {
       kind === 'podcast' ? h('div', { class: 'cp-pod' },
         h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => audioIn.click() }, '🎧 Upload audio from this device (up to 10 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image')),
         h('p', { class: 'meta' }, 'Pick an audio file from your device (MP3, M4A, WAV, OGG) and an optional cover image, then a title and description below. Larger files than 10 MB will be supported once Evidara file storage is switched on.')) : null,
-      preview, drop, caption, h('div', { class: 'row', style: 'justify-content:flex-end' }, count),
+      preview, drop, mdToolbar(caption), caption, h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;gap:8px' }, h('span', { class: 'md-hint meta' }, '**bold** · _italic_ · __underline__ · # heading · - list'), count),
       h('details', { class: 'cp-more' }, h('summary', {}, 'More: music and scheduling'), h('div', { class: 'grid2' }, music, musicTitle), h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when)));
     drawMedia();
   }
@@ -645,16 +646,20 @@ export async function editProfileCards() {
 export function memberPostCard(x) {
   const a = x.author || {};
   const likeB = h('button', { class: 'act', type: 'button', dataset: { like: 'mp:' + x.id }, onclick: () => toggleLike('mp:' + x.id, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
-  const capEl = h('p', { class: 'pblurb' }, x.caption ? linkify(x.caption.slice(0, 400)) : '');
-  const editB = canEditPost(x) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => capEl.replaceChildren(x.caption ? linkify(x.caption.slice(0, 400)) : '')) }, '✎', h('span', {}, 'Edit')) : null;
+  const drawCap = () => x.caption ? captionEl(x.caption, { max: 500, cls: 'pblurb cap' }) : h('span');
+  const capEl = drawCap();
+  const editB = canEditPost(x) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => capEl.replaceWith(capEl = drawCap())) }, '✎', h('span', {}, 'Edit')) : null;
+  // Written content first, then the images/videos/files it refers to.
+  const media = (() => { const vis = x.media.filter(m => m.type !== 'file'); return vis.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(vis[0], { thumb: vis[0].type !== 'image' })) : null; })();
+  const docs = (() => { const d = x.media.filter(m => m.type === 'file'); return d.length ? h('div', { class: 'mp-docs' }, ...d.slice(0, 4).map(docCard), d.length > 4 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openPost(x.id) }, `+${d.length - 4} more files`) : null) : null; })();
   return h('article', { class: 'pcard mpcard' },
     h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}` }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null, h('div', { class: 'meta' }, `${KIND[x.kind]} · ${new Date(x.at).toLocaleDateString()}`)),
       x.ev ? h('span', { class: 'evmark inline', title: 'Verified & liked by Evidara' }, 'EV') : null),
-    (() => { const vis = x.media.filter(m => m.type !== 'file'); return vis.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(vis[0], { thumb: vis[0].type !== 'image' })) : null; })(),
-    (() => { const docs = x.media.filter(m => m.type === 'file'); return docs.length ? h('div', { class: 'mp-docs' }, ...docs.slice(0, 4).map(docCard), docs.length > 4 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openPost(x.id) }, `+${docs.length - 4} more files`) : null) : null; })(),
     x.kind === 'review' ? h('div', { class: 'pv-review' }, h('span', { class: 'stars' }, '★'.repeat(x.rating || 0) + '☆'.repeat(5 - (x.rating || 0))), ' ', x.paperKey ? h('a', { href: `#paper/${encodeURIComponent(x.paperKey)}` }, x.paperTitle || x.paperKey) : null) : null,
     x.caption ? capEl : null,
     postExtra(x, { compact: true }),
+    media,
+    docs,
     x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
     h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Open')), h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')), editB));
 }
