@@ -504,13 +504,23 @@ export const SPORTS_PT_JOURNALS = [
   ['S2764939095', 'BMJ Open Sport & Exercise Medicine'], ['S4210191135', 'BMC Sports Science, Medicine and Rehabilitation'], ['S2764837154', 'Journal of Exercise Rehabilitation'],
   ['S136578784', 'British Journal of Sports Medicine'], ['S19541889', 'Clinical Journal of Sport Medicine'], ['S4210198904', 'Translational Sports Medicine'],
   ['S74384676', 'Clinical Biomechanics'], ['S156006901', 'Gait & Posture'], ['S4210185354', 'Physical Therapy (PTJ)'],
+  // More sports-physiotherapy, rehabilitation and clinical-biomechanics journals (OpenAlex IDs already verified in the lists above).
+  ['S150894996', 'Journal of Science and Medicine in Sport'], ['S199863227', 'Scand. Journal of Medicine & Science in Sports'],
+  ['S154904565', 'American Journal of Sports Medicine'], ['S51654951', 'Knee Surgery, Sports Traumatology, Arthroscopy'],
+  ['S25740861', 'Research in Sports Medicine'], ['S65425268', 'Journal of Electromyography and Kinesiology'],
+  ['S99985186', 'Journal of Bodywork and Movement Therapies'], ['S159316321', 'Manual Therapy'],
+  ['S172146955', 'Physiotherapy Research International'], ['S110924429', 'Archives of Physical Medicine and Rehabilitation'],
 ];
-// Grey literature in sports science: theses & dissertations, preprints and reports — work that is real and citable but
-// not peer-reviewed journal articles (OpenAlex, type-filtered, CC0 metadata). Default scope spans the four sports areas
-// (sports medicine, sports physiotherapy, biomechanics, strength & conditioning + performance) when no query is given.
+// Grey literature: theses & dissertations, preprints and reports — work that is real and citable but not
+// peer-reviewed journal articles (OpenAlex, type-filtered, CC0 metadata). Each scope sets the default query
+// (used when no user search is given). Scopes let one feed cover sports and another cover every physiotherapy field.
 const SPORTS_GREY_Q = '"sports medicine" OR "sports physiotherapy" OR "sports physical therapy" OR "sports biomechanics" OR "strength and conditioning" OR "athletic performance" OR "exercise rehabilitation" OR "sports injury"';
-export async function searchGreyLit(query = '', { perPage = 30, page = 1 } = {}) {
-  const q = (query && query.trim()) || SPORTS_GREY_Q;
+// Every physiotherapy sub-specialty: musculoskeletal, neurological, cardiorespiratory, paediatric, geriatric,
+// women's/pelvic health, oncology rehab, vestibular, manual therapy and sports physiotherapy.
+const PHYSIO_GREY_Q = '"physiotherapy" OR "physical therapy" OR "musculoskeletal physiotherapy" OR "neurological physiotherapy" OR "neurorehabilitation" OR "cardiorespiratory physiotherapy" OR "pulmonary rehabilitation" OR "paediatric physiotherapy" OR "pediatric physical therapy" OR "geriatric physiotherapy" OR "pelvic floor" OR "women\'s health physiotherapy" OR "vestibular rehabilitation" OR "sports physiotherapy" OR "manual therapy" OR "rehabilitation"';
+export const GREY_SCOPES = { sports: SPORTS_GREY_Q, physio: PHYSIO_GREY_Q };
+export async function searchGreyLit(query = '', { perPage = 30, page = 1, scope = 'sports' } = {}) {
+  const q = (query && query.trim()) || GREY_SCOPES[scope] || SPORTS_GREY_Q;
   return getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:dissertation|preprint|report&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // ---------- More open databases ----------
@@ -617,7 +627,7 @@ export function relevanceTest(expr) {
 export const ALL_SOURCES = [
   ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
-  ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['trials', 'ClinicalTrials.gov'],
+  ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
   ['dataverse', 'Harvard Dataverse (datasets)'], ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
@@ -628,8 +638,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'dataverse', 'figshare', 's2']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -676,9 +686,9 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
           { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
     }
-    case 'greylit': {
-      // Grey literature (theses, preprints, reports) in sports science — real, citable, not peer-reviewed.
-      const j = await searchGreyLit(q, { perPage: size, page });
+    case 'greylit': case 'greylitpt': {
+      // Grey literature (theses, preprints, reports) — real, citable, not peer-reviewed. Sports or all-physiotherapy scope.
+      const j = await searchGreyLit(q, { perPage: size, page, scope: id === 'greylitpt' ? 'physio' : 'sports' });
       const kind = { dissertation: 'Thesis / dissertation', preprint: 'Preprint', report: 'Report' };
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name || kind[w.type] || 'Grey literature',
@@ -705,7 +715,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
@@ -788,6 +798,7 @@ export const DATABASES = [
   { id: 'sportsj', name: `${SPORTS_JOURNALS.length} sports, S&C & performance journals (OpenAlex)`, feed: 'sportsj', sum: false },
   { id: 'sportspt', name: `${SPORTS_PT_JOURNALS.length} sports physiotherapy journals (OpenAlex)`, feed: 'sportspt', sum: false },
   { id: 'greylit', name: 'Grey literature · sports (theses, preprints, reports)', feed: 'greylit', sum: true },
+  { id: 'greylitpt', name: 'Grey literature · physiotherapy (all fields: theses, preprints, reports)', feed: 'greylitpt', sum: true },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
   { id: 'pharmaj', name: '14 pharmacology & medicine journals', feed: 'pharmaj', sum: false },
 ];
@@ -811,6 +822,7 @@ async function countOne(id, q) {
     case 'sportsj': return (await journalWorks(SPORTS_JOURNALS, q, { perPage: 1 })).meta.count;
     case 'sportspt': return (await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: 1, oa: false })).meta.count;
     case 'greylit': return (await searchGreyLit(q, { perPage: 1 })).meta.count;
+    case 'greylitpt': return (await searchGreyLit(q, { perPage: 1, scope: 'physio' })).meta.count;
     case 'physioj': return (await journalWorks(PHYSIO_JOURNALS, q, { perPage: 1 })).meta.count;
     case 'pharmaj': return (await journalWorks(PHARMA_JOURNALS, q, { perPage: 1, oa: false })).meta.count;
   }
