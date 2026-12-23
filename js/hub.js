@@ -8,6 +8,7 @@ import { articleHref, enlarge } from './art.js';
 import { sections as absSections, numbers as absNumbers, appraisal as absAppraisal, LEVEL_NOTE } from './study.js';
 import { directoryPanel } from './directory.js';
 import { talkPanel } from './talk.js';
+import { advancedSynthesis } from './hubadvanced.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Leading+trailing throttle so streaming results repaint smoothly without thrashing the DOM.
@@ -330,6 +331,10 @@ export async function hubPage() {
             h('div', { class: 'chips' }, ...[['abstract', withAbs2], ['DOI', withDoi], ['year', withYear], ['sample size', withN]].map(([k, v]) => h('span', { class: 'chip sm' + (v === sel.length ? ' ok' : v === 0 ? ' warn' : '') }, `${k}: ${Math.round(v / sel.length * 100)}%`)))),
           h('div', { class: 'radar-box' }, h('div', { class: 'meta' }, 'Evidence-base profile'), (() => { const d = h('div', { class: 'hubchart' }); d.innerHTML = radarSvg; return d; })(),
             h('p', { class: 'meta' }, 'Each axis 0–1: study count, share randomised, share reviews, share from the last 5 years, share reporting a sample size.')))));
+      // Advanced-only: the deep synthesis layer (executive summary, strengths, limitations, gaps, research ideas, a
+      // fresh angle, what's distinctive, open-access figures, references, and a learning layer). Deterministic — AI only
+      // speaks in the discussion box below. Pushed here so it can reuse the intervention/outcome tags and grid above.
+      if (level === 'advanced') content.push(...advancedSynthesis({ sel, designs, years, journals, cons, findings, strong, interv, outc, gridInt, gridOut, both, topic }));
     }
     let workbench = null;
     if (level !== 'easy') {
