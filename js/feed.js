@@ -893,7 +893,9 @@ function compactHero() {
         h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Previous paper', onclick: () => { if (items.length) { i = (i - 1 + items.length) % items.length; show(); } } }, '←'),
         h('button', { class: 'circle-btn', type: 'button', 'aria-label': 'Next paper', onclick: () => { if (items.length) { i = (i + 1) % items.length; show(); } } }, '→'))),
     h('div', { class: 'hero-right' }, h('div', { class: 'numeral' }, ring, ghost), copy));
-  return { el, set(list) { items = list; i = 0; if (items.length) show(); else copy.textContent = 'No papers in this window.'; } };
+  // When the current window has no papers (e.g. a niche followed topic with nothing recent), hide the hero
+  // entirely rather than showing an empty "Daily Evidence" block — the feed below shows its own state.
+  return { el, set(list) { items = list; i = 0; if (items.length) { el.hidden = false; show(); } else { el.hidden = true; } } };
 }
 
 function buildRail(rail, list) {

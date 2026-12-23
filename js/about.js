@@ -107,14 +107,16 @@ export function about() {
 // A plain-language "what it is" + where-everything-is guide, for new people. Shown on first visit and re-openable
 // any time (About page, the command palette). Keep in step with the sidebar (NAV in app.js).
 const GUIDE = [
-  ['explore', 'Explore', 'Your home feed — the newest open-access studies from every database, as plain-language cards.'],
-  ['search', 'Research hub', 'Search every database at once, pick the studies that matter, and analyse them together: charts, statistics and AI Q&A answered only from your chosen sources.'],
-  ['pdf', 'Any study', 'Open a paper to read it inside Evidara at Easy / Intermediate / Advanced, talk to the study, run its statistics workbench, and check its verification card.'],
+  ['explore', 'Explore', 'Your home feed of the newest open-access studies, plus doors to Thoughts & Ideas, Posts, Reels and the community — all as plain-language cards.', '#feed'],
+  ['search', 'Research hub', 'Search every database at once, pick the studies that matter, and analyse them together — charts, statistics and AI Q&A answered only from your chosen sources.', '#hub'],
+  ['studio', 'Idea builder', 'Push a question; get sharper, answerable research questions — each from a different angle — then turn one into a study plan (PICOS). Clearly-labelled proposals, not findings.', '#builder'],
+  ['chat', 'Thoughts & Ideas', 'A new daily exploration — one idea that starts from a real finding and takes deliberate turns. Labelled opinion, made to make you think.', '#feed'],
+  ['check', 'Validator', 'Check a study against the right reporting guideline (CONSORT, STROBE, PRISMA and more) — an honest-scope signal to read with, not a verdict.', '#validate'],
+  ['pdf', 'Any study', 'Open a paper to read it at Easy / Intermediate / Advanced, talk to the study, run its statistics workbench, and check its verification card.'],
   ['reels', 'Reels & Podcasts', 'Short videos and audio overviews built from a paper’s own words — listen, watch, and join the conversation.'],
-  ['check', 'Learn & Credits', 'Quick one-question checks and study paths. Earn credits for genuine learning and valuable contribution.'],
-  ['people', 'People & Messages', 'A verified community of healthcare and sports-science professionals.'],
-  ['globe', 'Map', 'See who researches what, and where, around the world.'],
-  ['book', 'Study guide & Mind trees', 'Scan a topic once in the Map, then read a start-to-finish study guide — from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Build your own living map of a topic in Mind trees.', '#guide'],
+  ['book', 'Study guide & Mind trees', 'Read a start-to-finish guide on a topic — settled basics to the open frontier — or build your own living knowledge map in Mind trees.', '#guide'],
+  ['globe', 'Map', 'See who researches what, and where, around the world.', '#map'],
+  ['people', 'People & Community', 'A verified community of healthcare and sports-science professionals — posts, messages and shared ideas.', '#people'],
   ['library', 'Library & History', 'Save studies, and revisit everything you’ve read, searched and discussed.'],
 ];
 export function navGuide() {
@@ -138,8 +140,39 @@ export function welcomeTour() {
   document.body.append(modal); document.addEventListener('keydown', esc);
 }
 
+const whatIsEvidara = () => h('p', { class: 'meta' }, 'A free home for healthcare and sports-science professionals: read, verify, discuss and learn from millions of open-access studies. Everything is quoted from the source — AI only helps you search and discuss, it never writes the science.');
+
+// Shown on app load. "Don't show this again" (onbHidden) hides it for good; otherwise the quick map of
+// Evidara appears every visit (signed in or not). The very first visit gets the full welcome + personalize.
 export async function onboarding() {
-  if (store.get('onboarded', false)) return;
+  if (store.get('onbHidden', false)) return;                 // user chose "Don't show this again"
+  if (store.get('onboarded', false)) return navBrief();      // after the first run: the recurring quick map
+  return firstRunOnboarding();
+}
+
+// The recurring, dismissible "what Evidara is + what each part does" brief.
+async function navBrief() {
+  const { online, user, openSignIn } = await import('./backend.js');
+  const close = () => { modal.classList.add('out'); setTimeout(() => modal.remove(), 300); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  const signedOut = online() && !user();
+  const signRow = signedOut ? h('div', { class: 'nb-signrow' },
+    h('span', { class: 'meta' }, 'Sign in to sync your library, likes and credits across devices — or keep using Evidara freely, no account needed.'),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { modal.hidden = true; openSignIn({ onClose: () => { modal.hidden = false; } }); } }, 'Sign in')) : null;
+  const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'What is Evidara', onclick: e => { if (e.target === modal) close(); } },
+    h('div', { class: 'modal-card glass tourcard' },
+      h('div', { class: 'kicker' }, 'EVIDARA · A QUICK MAP'),
+      h('h2', {}, 'What Evidara does, and where'),
+      whatIsEvidara(),
+      h('h3', { class: 'navguide-h' }, 'Find your way around'), navGuide(),
+      signRow,
+      h('div', { class: 'row tourfoot nb-foot' },
+        h('button', { class: 'btn ghost nb-dontask', type: 'button', onclick: () => { store.set('onbHidden', true); close(); } }, 'Don’t show this again'),
+        h('button', { class: 'btn', type: 'button', onclick: close }, 'Got it'))));
+  document.body.append(modal); document.addEventListener('keydown', esc);
+}
+
+async function firstRunOnboarding() {
   const pr = profile();
   let picks = [pr.domain];
   const close = () => { store.set('onboarded', true); modal.classList.add('out'); setTimeout(() => modal.remove(), 350); };
