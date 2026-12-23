@@ -231,7 +231,7 @@ export async function explore() {
   const st = store.get('explore', {});
   { const qp = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (qp) st.q = qp; }
   Object.assign(st, { tab: st.tab || 'foryou', design: st.design || 'any', preprints: st.preprints ?? true, days: st.days ?? 30, feeds: st.feeds?.length ? st.feeds : [pr.domain] });
-  if (!FEEDS.some(f => f.id === st.tab) && !st.tab.startsWith('b-')) st.tab = 'foryou';
+  if (!FEEDS.some(f => f.id === st.tab) && !st.tab.startsWith('b-') && !st.tab.startsWith('x-')) st.tab = 'foryou';
   const save = () => store.set('explore', st);
   const center = h('div', { class: 'center' }), rail = h('aside', { class: 'rail' });
   view.replaceChildren(h('div', { class: 'cols' }, center, rail));
@@ -322,11 +322,11 @@ export async function explore() {
   };
   addEventListener('evd:feedtab', e => { if (!document.body.contains(list)) return; st.tab = e.detail; save(); drawTabs(); drawStories(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
   // Doors: research papers (every database), the daily Briefs surface, and the three community areas.
-  const isSpecial = t => t.startsWith('c-') || t.startsWith('b-');
-  const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : 'c-' + k;
-  const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : st.tab === 'c-' + k;
+  const isSpecial = t => t.startsWith('c-') || t.startsWith('b-') || t.startsWith('x-');
+  const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : k === 'ideas' ? 'x-today' : 'c-' + k;
+  const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : k === 'ideas' ? st.tab.startsWith('x-') : st.tab === 'c-' + k;
   let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
-  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['brief', '🗞️', 'Daily briefs', 'Posts, thoughts & ideas'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '💡', 'Thoughts & ideas', 'Questions & research ideas']].map(([k, ic, n, d]) =>
+  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['brief', '🗞️', 'Daily briefs', 'Today\u2019s cited post'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos'], ['thought', '🧠', 'Community ideas', 'Member questions & ideas']].map(([k, ic, n, d]) =>
     h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
@@ -347,12 +347,13 @@ export async function explore() {
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
-      { const comm = st.tab.startsWith('c-'); const brief = st.tab.startsWith('b-'); const special = comm || brief;
-        // Briefs get a full-window surface: hide the paper search/stories/tabs and the rail, keep the doors.
+      { const comm = st.tab.startsWith('c-'); const brief = st.tab.startsWith('b-'); const expl = st.tab.startsWith('x-'); const full = brief || expl; const special = comm || full;
+        // Briefs and the Thoughts & Ideas exploration get a full-window surface: hide the paper search/stories/tabs and the rail, keep the doors.
         hero.el.hidden = special; potd.hidden = special; foundIn.hidden = special || !st.q;
-        stories.hidden = brief; toolbar.hidden = brief; how.hidden = brief; searchRow.hidden = brief; filt.hidden = filt.hidden || brief; newPill.hidden = newPill.hidden || brief;
-        document.querySelector('.cols')?.classList.toggle('briefs-full', brief);
-        commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
+        stories.hidden = full; toolbar.hidden = full; how.hidden = full; searchRow.hidden = full; filt.hidden = filt.hidden || full; newPill.hidden = newPill.hidden || full;
+        document.querySelector('.cols')?.classList.toggle('briefs-full', full);
+        commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', expl ? b.classList.contains('comm-ideas') : brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
+      if (st.tab.startsWith('x-')) { await loadExplorations(my); return; }
       if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
@@ -472,12 +473,21 @@ export async function explore() {
   // The owner's generate/delete actions bust the brief cache and fire this so the surface refreshes.
   const onBriefsChanged = () => { if (document.body.contains(list) && st.tab.startsWith('b-')) load(true); };
   addEventListener('evd:briefs-changed', onBriefsChanged);
+  // Thoughts & Ideas surface: Evidara's standalone daily exploration, rendered full-window.
+  async function loadExplorations(my) {
+    done = true; status.textContent = '';
+    const { renderExplorationsInto } = await import('./explore_arc.js');
+    if (my !== gen) return;
+    await renderExplorationsInto(list);
+  }
+  const onExplorationsChanged = () => { if (document.body.contains(list) && st.tab.startsWith('x-')) load(true); };
+  addEventListener('evd:explorations-changed', onExplorationsChanged);
   // Community areas. Posts and Thoughts & ideas are living domains: Evidara's daily briefs flow in
   // (digests -> Posts, takes & open questions -> Thoughts & ideas), with member uploads beneath.
   const COMM = {
     post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Today\u2019s evidence, quoted \u2014 plus photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
     reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reels' },
-    thought: { kind: 'thought', icon: '💡', title: 'Thoughts & ideas', sub: 'Where the evidence stops and the thinking begins \u2014 Evidara\u2019s takes & open questions, plus members\u2019 hypotheses and reflections', cta: '+ Share a thought or idea', layout: 'text' },
+    thought: { kind: 'thought', icon: '🧠', title: 'Community ideas', sub: 'Members\u2019 questions, hypotheses and reflections. (Evidara\u2019s own daily thinking now lives in the Thoughts & Ideas exploration.)', cta: '+ Share a thought or idea', layout: 'text' },
   };
   // The strip of daily-brief content that opens the Posts / Thoughts & ideas domains.
   function briefStrip(which, cards) {
@@ -498,18 +508,21 @@ export async function explore() {
     const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, c.icon), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
       h('button', { class: 'btn', type: 'button', onclick: () => { if (!online()) { toast('Posting needs Evidara accounts'); return; } createPost(() => load(true), c.kind); } }, c.cta));
     const sections = [head];
-    // Daily-brief content flows into its home domain.
-    if (which === 'post' || which === 'thought') {
+    // The daily cited posts flow into the Posts domain. Evidara's daily thinking is no longer mixed into
+    // the community "ideas" domain — it has its own Thoughts & Ideas exploration surface (a link sits below).
+    if (which === 'post') {
       try {
         const B = await import('./briefs.js');
         const briefs = await B.fetchBriefs();
         if (my !== gen) return;
-        let cards = [];
-        if (which === 'post') cards = briefs.map(B.briefPostCard);
-        else for (const b of briefs) { if (b.take) cards.push(B.briefOpinionCard(b, 'thought')); if (b.idea) cards.push(B.briefOpinionCard(b, 'idea')); }
-        cards = cards.filter(Boolean);
+        const cards = briefs.map(B.briefPostCard).filter(Boolean);
         if (cards.length) sections.push(briefStrip(which, cards));
       } catch { /* briefs are optional here */ }
+    } else if (which === 'thought') {
+      sections.push(h('section', { class: 'comm-briefstrip reveal-on' },
+        h('div', { class: 'cbs-head' },
+          h('div', { class: 'cbs-h' }, h('b', {}, 'Evidara\u2019s daily exploration'), h('p', { class: 'meta' }, 'A new thought-journey every day \u2014 a reality of the field, a paradigm shift, a cross-domain parallel and where it expands. Labelled opinion, made to make you think.')),
+          h('a', { class: 'cbs-all', href: '#feed', onclick: e => { e.preventDefault(); st.tab = 'x-today'; save(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, 'Open Thoughts & Ideas ', icon('external', 13)))));
     }
     const memberWrap = h('div', { class: 'comm-members' });
     sections.push(memberWrap);

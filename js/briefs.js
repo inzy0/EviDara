@@ -18,12 +18,11 @@ const fmtDate = s => { try { return new Date(s + 'T00:00:00Z').toLocaleDateStrin
 const briefUrl = b => apiBase() + '/brief/' + b.slug;
 const topicQuery = b => encodeURIComponent(b.topic || b.title || '');
 
-// The four lenses shown as a filter inside Explore's Briefs door.
+// The Briefs door is now the cited post only. Evidara's editorial voice (the old "Thoughts" and
+// "Ideas" lenses) moved to its own daily surface, "Thoughts & Ideas" (explore_arc.js) — fully
+// decoupled from any post. One lens remains so feed.js's existing b-<lens> routing still resolves.
 export const BRIEF_LENSES = [
-  ['all', 'All', 'explore'],
   ['post', 'Posts', 'book'],
-  ['thought', 'Thoughts', 'chat'],
-  ['idea', 'Ideas', 'search'],
 ];
 
 // ---- data (cached for the session; a manual refresh busts it) ----
@@ -270,18 +269,13 @@ function openBriefEdit(b) {
 // ---- the Explore surface ----
 // host: the container to render into (Explore's list element). which: lens id. go(next): switch lens.
 export async function renderBriefsInto(host, which, go) {
-  which = BRIEF_LENSES.some(l => l[0] === which) ? which : 'all';
   const head = h('div', { class: 'brf-head' },
     h('span', { class: 'brf-kicker' }, icon('book', 15), ' Daily research briefs \u00b7 new every morning'),
-    h('h1', { class: 'brf-h1' }, 'The evidence, the take, and the question no one\u2019s asking yet'),
-    h('p', { class: 'brf-sub' }, 'One topic a day, read for you from the newest peer-reviewed science \u2014 every claim quoted and linked to its source. Each brief hands you three things: a ',
-      h('b', {}, 'Post'), ' (what the studies actually found), a ', h('b', {}, 'Thought'), ' (where that leaves us), and an ', h('b', {}, 'Idea'), ' \u2014 the open question worth chasing next. Read it. Then push back.'));
+    h('h1', { class: 'brf-h1' }, 'The newest science, quoted and linked'),
+    h('p', { class: 'brf-sub' }, 'One topic a day, read for you from the newest peer-reviewed research \u2014 every claim quoted straight from a study\u2019s own abstract and linked to its source. Nothing here is paraphrased or invented. ',
+      h('a', { href: '#feed', onclick: async e => { e.preventDefault(); const { store } = await import('./util.js'); const st = store.get('explore', {}); st.tab = 'x-today'; store.set('explore', st); (await import('./feed.js')).explore(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, 'Looking for Evidara\u2019s take? It now lives in Thoughts & Ideas \u2192')));
   const note = h('p', { class: 'brf-disclaimer' },
-    'Every finding is quoted from a study\u2019s own abstract on Europe PMC and links to the source \u2014 nothing is paraphrased or invented by AI. ',
-    h('b', {}, '\u201cEvidara\u2019s take\u201d'), ' and ', h('b', {}, '\u201cEvidara\u2019s idea\u201d'), ' are clearly-labelled editorial opinion from a free open-weight model, not research findings. For education; not medical advice.');
-
-  const filter = h('div', { class: 'brf-filter', role: 'tablist', 'aria-label': 'Brief lenses' },
-    ...BRIEF_LENSES.map(([k, n, ic]) => h('button', { type: 'button', role: 'tab', class: 'brf-fbtn' + (k === which ? ' on' : ''), 'aria-selected': String(k === which), onclick: () => go(k) }, icon(ic, 15), h('span', {}, n))));
+    'Every finding is quoted from a study\u2019s own abstract on Europe PMC and links to the source \u2014 nothing is paraphrased or invented by AI. For education; not medical advice.');
 
   const ownerBar = h('div', { class: 'brf-ownerbar' });
   if (canManage()) {
@@ -295,8 +289,8 @@ export async function renderBriefsInto(host, which, go) {
     ownerBar.append(h('span', { class: 'brf-admin-tag' }, icon('check', 14), ' Auto-publishes daily'), genBtn);
   }
 
-  const grid = h('div', { class: 'brf-grid brf-grid-' + which }, h('div', { class: 'brf-loading' }, 'Loading the latest briefs\u2026'));
-  host.replaceChildren(h('div', { class: 'brf-surface' }, head, note, ownerBar, filter, grid));
+  const grid = h('div', { class: 'brf-grid brf-grid-post' }, h('div', { class: 'brf-loading' }, 'Loading the latest briefs\u2026'));
+  host.replaceChildren(h('div', { class: 'brf-surface' }, head, note, ownerBar, grid));
 
   if (!apiBase()) {
     grid.replaceChildren(h('div', { class: 'empty' }, 'The daily briefs are served by the Evidara backend, which isn\u2019t connected in this local/offline view.'));
@@ -309,13 +303,8 @@ export async function renderBriefsInto(host, which, go) {
     grid.replaceChildren(h('div', { class: 'empty' }, 'The first brief is on its way \u2014 a new one is generated automatically each day.'));
     return;
   }
-  let cards;
-  if (which === 'post') cards = briefs.map(postCard);
-  else if (which === 'thought') cards = briefs.filter(b => b.take).map(b => opinionCard(b, 'thought'));
-  else if (which === 'idea') cards = briefs.filter(b => b.idea).map(b => opinionCard(b, 'idea'));
-  else cards = briefs.map(bundle);
-  cards = cards.filter(Boolean);
-  grid.replaceChildren(...(cards.length ? cards : [h('div', { class: 'empty' }, which === 'idea' ? 'No ideas yet \u2014 they appear as new briefs are generated.' : which === 'thought' ? 'No thoughts yet \u2014 they appear as new briefs are generated.' : 'No briefs yet.')]));
+  const cards = briefs.map(postCard).filter(Boolean);
+  grid.replaceChildren(...(cards.length ? cards : [h('div', { class: 'empty' }, 'No briefs yet.')]));
 }
 
 // Back-compat entry point: the old #briefs route and any external link open Explore's Briefs door.

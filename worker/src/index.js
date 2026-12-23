@@ -1035,6 +1035,33 @@ async function route(req, env, url, u, ctx) {
     return new Response(xml, { status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=1800' } });
   }
 
+  // ---- Daily "Thoughts & Ideas" exploration (separate from the brief) -------
+  if (p === '/explorations' && M === 'GET') {
+    await ensureExplorations(env);
+    const limit = Math.max(1, Math.min(60, Number(url.searchParams.get('limit')) || 30));
+    const rows = (await env.DB.prepare('SELECT date, slug, div, topic, title, theme, cross, beats, anchor, created_at FROM explorations WHERE deleted = 0 ORDER BY date DESC, created_at DESC LIMIT ?1').bind(limit).all()).results || [];
+    const explorations = rows.map(r => ({ ...r, beats: JSON.parse(r.beats || '[]'), anchor: r.anchor ? JSON.parse(r.anchor) : null }));
+    return new Response(JSON.stringify({ explorations, count: explorations.length }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+  }
+  // Generate (or regenerate) today's exploration. Admin (moderate) OR the shared Cron/manual key.
+  if (p === '/exploration/run' && M === 'POST') {
+    const key = url.searchParams.get('key') || '';
+    if (!(env.BRIEF_KEY && key && key === env.BRIEF_KEY)) needPerm(u, 'moderate');
+    const b = await body(4000);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : now().slice(0, 10);
+    return await generateExploration(env, date, !!b.force);
+  }
+  if (seg[0] === 'exploration' && seg[1] && !seg[2]) {
+    const date = clip(seg[1], 20);
+    if (M === 'DELETE') { needPerm(u, 'moderate'); await ensureExplorations(env); await env.DB.prepare('UPDATE explorations SET deleted = 1 WHERE date = ?1').bind(date).run(); return { ok: true }; }
+    if (M === 'GET') {
+      await ensureExplorations(env);
+      const e = await getExploration(env, date);
+      if (!e) return new Response(JSON.stringify({ error: 'Exploration not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(e), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+    }
+  }
+
   // auth
   if (p === '/auth/google' && M === 'POST') {
     const { credential, acceptTerms } = await body();
@@ -3143,9 +3170,11 @@ async function generateBrief(env, dateStr, force, pubBase) {
   if (papers.length < 2) return { error: 'Not enough recent sourced studies for "' + topic.title + '" today; brief skipped.', slug, topic: topic.title };
   const open = papers.filter(p => p.open).length;
   const dek = `${papers.length} recent peer-reviewed studies on ${topic.title.toLowerCase()}, each quoted and linked to its source.`;
-  const intro = `Today's brief pulls the ${papers.length} most recent indexed studies on ${topic.title.toLowerCase()} from Europe PMC. Every point below is quoted from a study's own abstract and links to the source${open ? `; ${open} ${open === 1 ? 'is' : 'are'} open access` : ''}. Nothing here is generated or paraphrased by AI \u2014 only the clearly-labelled "Evidara's take" at the end is editorial opinion.`;
-  const take = await briefTake(env, topic, papers);
-  const idea = await briefIdea(env, topic, papers);
+  const intro = `Today's brief pulls the ${papers.length} most recent indexed studies on ${topic.title.toLowerCase()} from Europe PMC. Every point below is quoted from a study's own abstract and links to the source${open ? `; ${open} ${open === 1 ? 'is' : 'are'} open access` : ''}. Nothing here is generated or paraphrased by AI. Editorial opinion now lives separately in the daily "Thoughts & Ideas" exploration.`;
+  // The brief is the cited post only. Evidara's editorial voice (the old "take" and "idea") moved to the
+  // standalone daily "Thoughts & Ideas" exploration (generateExploration), fully decoupled from any post.
+  const take = '';
+  const idea = '';
   const image = await briefImage(env, topic, slug, pubBase);
   const row = {
     slug, date: dateStr, div: topic.div, topic: topic.title,
@@ -3156,6 +3185,113 @@ async function generateBrief(env, dateStr, force, pubBase) {
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,0)`)
     .bind(row.slug, row.date, row.div, row.topic, row.title, row.dek, row.intro, row.papers, row.take, row.idea, row.image, row.created_at).run();
   return { ...row, papers };
+}
+
+// ---- Daily "Thoughts & Ideas": one self-contained exploration arc per day --------------------------
+// Completely separate from the daily brief (which is the cited post). Each day Evidara generates ONE
+// short journey of connected "beats" that starts from a real quoted finding and takes deliberate turns:
+// a reality of the field -> a paradigm shift -> impact across another domain -> a reflective turn off the
+// path -> a planned thought that could help practice -> how it expands into a system. Every beat is clearly
+// labelled opinion / an open question, NEVER a research finding; no statistics, numbers or results are
+// invented; the only factual anchor is one real study quoted from its own abstract and linked to its source.
+const CROSS_FIELDS = [
+  'antibiotic stewardship', 'aviation safety checklists', 'machine-learning overfitting', 'supply-chain resilience',
+  'urban traffic flow', 'jazz improvisation', 'evolutionary trade-offs', 'materials fatigue', 'behavioural economics',
+  'ecosystem restoration', 'air-traffic control', 'software refactoring', 'firefighting incident command',
+  'chess opening theory', 'crop rotation', 'orchestra rehearsal', 'disaster logistics', 'immune tolerance',
+  'coral reef recovery', 'spacecraft redundancy',
+];
+const EXPLORE_BEATS = [
+  ['ground', 'Reality of the field'],
+  ['turn', 'A paradigm shift'],
+  ['cross', 'Across another domain'],
+  ['wander', 'A turn off the path'],
+  ['build', 'A thought that could help'],
+  ['system', 'Where it expands'],
+];
+// A fresh seed topic every day, on an order independent of the brief's 4-day blocks, plus a rotating
+// cross-domain field — so the exploration rarely lands on the same topic the brief shows that day.
+function explorationPlan(dateStr) {
+  const EPOCH = Date.UTC(2026, 0, 1);
+  const day = Math.floor((Date.parse(dateStr + 'T00:00:00Z') - EPOCH) / 86400000);
+  const n = BRIEF_TOPICS.length;
+  const cycle = Math.floor(day / n);
+  const order = briefOrder(n, (cycle ^ 0x9e3779b9) >>> 0);
+  const topic = BRIEF_TOPICS[order[((day % n) + n) % n]];
+  const cross = CROSS_FIELDS[(((day * 7 + 3) % CROSS_FIELDS.length) + CROSS_FIELDS.length) % CROSS_FIELDS.length];
+  return { topic, cross, day };
+}
+async function ensureExplorations(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS explorations (
+    date TEXT PRIMARY KEY, slug TEXT, div TEXT, topic TEXT, title TEXT, theme TEXT,
+    cross TEXT, beats TEXT, anchor TEXT, created_at TEXT, deleted INTEGER DEFAULT 0
+  )`).run();
+}
+async function getExploration(env, date) {
+  const row = await env.DB.prepare('SELECT * FROM explorations WHERE date = ?1 AND deleted = 0').bind(date).first();
+  if (!row) return null;
+  return { ...row, beats: JSON.parse(row.beats || '[]'), anchor: row.anchor ? JSON.parse(row.anchor) : null };
+}
+// The free open-weight model sometimes emits fancy Unicode punctuation that arrives mis-encoded
+// ("UTF-8 read as Latin-1" mojibake: smart quotes -> â€œ, non-breaking hyphen -> â€‘). Repair those
+// sequences and fold the smart punctuation to plain ASCII so beats always read cleanly.
+function tidyModelText(s) {
+  let t = String(s || '');
+  const fixes = [
+    [/\u00e2\u20ac\u2122/g, "'"], [/\u00e2\u20ac\u02dc/g, "'"], [/\u00e2\u20ac\u2018/g, '-'],
+    [/\u00e2\u20ac\u0153/g, '"'], [/\u00e2\u20ac(?:\u009d|\udc9d)/g, '"'],
+    [/\u00e2\u20ac\u201c/g, '-'], [/\u00e2\u20ac\u201d/g, '-'], [/\u00e2\u20ac\u2011/g, '-'],
+    [/\u00e2\u20ac\u00a6/g, '...'],
+  ];
+  for (const [re, ch] of fixes) t = t.replace(re, ch);
+  t = t.replace(/\u00e2\u20ac[\u0080-\uffff]?/g, '');      // drop any remaining mojibake prefix
+  t = t.replace(/[\u2018\u2019\u201a\u2032]/g, "'").replace(/[\u201c\u201d\u201e\u2033]/g, '"')
+       .replace(/[\u2010\u2011\u2012\u2013\u2014]/g, '-').replace(/\u2026/g, '...');
+  return t.replace(/\s+/g, ' ').trim();
+}
+async function generateExploration(env, dateStr, force) {
+  await ensureExplorations(env);
+  const existing = await getExploration(env, dateStr);
+  if (existing && !force) return { ...existing, reused: true };
+  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return { error: 'No AI binding for explorations', date: dateStr };
+  const { topic, cross } = explorationPlan(dateStr);
+  // One real study as the factual anchor for the GROUND beat (its finding is quoted, nothing added). Best-effort.
+  let anchor = null;
+  try { const papers = await briefPickPapers(topic, 0); anchor = papers[0] || null; } catch { anchor = null; }
+  const findingLine = anchor
+    ? `A real recent finding in this field (restate it plainly in GROUND, add nothing to it, invent no numbers): "${anchor.finding}" — ${anchor.title} (${anchor.authors}, ${anchor.year}).`
+    : `(No single study is provided; for GROUND, state one cautious, widely-accepted reality of this field in plain words, with NO numbers or statistics.)`;
+  const sys = [
+    'You write "Thoughts & Ideas" for Evidara: ONE short daily exploration for a sports-science audience - a connected journey of beats that starts concrete and takes deliberate turns, pulling the reader along a path.',
+    'Hard rules: every beat is clearly editorial opinion or an open question, NEVER a research finding. Do NOT invent statistics, numbers, effect sizes, study results or claims of fact. The ONLY factual statement allowed is a plain restatement of the one real finding provided (in GROUND). No medical advice. Do NOT invent real people, real quotes or real events; the WANDER beat must be a reflective hypothetical ("imagine", "suppose a clinician..."), never a claimed real anecdote.',
+    'Voice: thoughtful, a little bold, plain prose. Each beat 1-2 sentences. Each beat must turn from the one before it so the whole reads as a trajectory that lands on something worth chasing.',
+    'Output EXACTLY these labelled lines and nothing else:',
+    'THEME: <a 4-8 word title for today\'s exploration>',
+    'GROUND: <reality of the field, anchored only in the provided finding>',
+    'TURN: <a paradigm shift - flip the usual framing>',
+    'CROSS: <how the same logic shows up in ' + cross + ' - a cross-domain parallel, as analogy, not fact>',
+    'WANDER: <a reflective turn off the path - a clearly imagined, hypothetical moment>',
+    'BUILD: <a planned thought: how this could change or support real practice>',
+    'SYSTEM: <how it would expand into a system or protocol if it held up>',
+  ].join('\n');
+  const user = `Topic / speciality: ${topic.title} (${topic.div}).\nCross-domain field for CROSS: ${cross}.\n${findingLine}\n\nWrite today's exploration now, strictly in the labelled format.`;
+  let parsed = {};
+  try {
+    const { response } = await runLlama(env, { max_tokens: 900, temperature: 0.8, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] });
+    parsed = parseLabelled(response, { THEME: 'theme', GROUND: 'ground', TURN: 'turn', CROSS: 'cross', WANDER: 'wander', BUILD: 'build', SYSTEM: 'system' });
+  } catch (e) { return { error: 'generation failed: ' + e.message, date: dateStr }; }
+  const beats = EXPLORE_BEATS.map(([k, label]) => ({ lens: k, label, text: clip(tidyModelText(parsed[k]), 600) })).filter(b => b.text.length > 12);
+  if (beats.length < 4) return { error: 'Exploration came back too thin; skipped.', date: dateStr };
+  const theme = (clip(tidyModelText(parsed.theme).replace(/^["'\s]+|["'\s]+$/g, ''), 120) || topic.title);
+  const slug = topic.slug + '-' + dateStr;
+  const row = {
+    date: dateStr, slug, div: topic.div, topic: topic.title, title: theme, theme,
+    cross, beats: JSON.stringify(beats), anchor: anchor ? JSON.stringify(anchor) : '', created_at: now(),
+  };
+  await env.DB.prepare(`INSERT OR REPLACE INTO explorations (date, slug, div, topic, title, theme, cross, beats, anchor, created_at, deleted)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0)`)
+    .bind(row.date, row.slug, row.div, row.topic, row.title, row.theme, row.cross, row.beats, row.anchor, row.created_at).run();
+  return { ...row, beats: JSON.parse(row.beats), anchor };
 }
 
 // Server-side-rendered, fully indexable article page (SEO: canonical, Open Graph,
@@ -3253,6 +3389,8 @@ export default {
     // Cloud Cron Trigger: generate today's brief. No owner machine involved.
     const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));
+    // The daily "Thoughts & Ideas" exploration, generated independently of the brief.
+    ctx.waitUntil(generateExploration(env, now().slice(0, 10), false).catch(() => {}));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
