@@ -44,8 +44,12 @@ export function seedBuilder(b) {
 
 export async function builder(rest) {
   const slug = rest && rest[0] ? rest[0] : '';
+  // The Idea builder opens BLANK by default (no default/seeded question). A seed is used ONLY when arriving
+  // via seedBuilder() with a matching #builder/<slug> — and it is consumed (cleared) so a refresh or a plain
+  // #builder visit is always empty. This also wipes any stale seed left by an older build-from-idea button.
   const saved = store.get(SEED_KEY, null);
-  const seedData = (saved && (saved.slug === slug || slug === 'idea' || !slug)) ? saved : null;
+  const seedData = (saved && slug && saved.slug === slug) ? saved : null;
+  if (saved) store.set(SEED_KEY, null);
 
   const state = {
     seed: seedData?.seed || '', title: seedData?.title || '', div: seedData?.div || '',
