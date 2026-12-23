@@ -227,7 +227,11 @@ export function readPlain(text) {
   for (const block of String(text).replace(/\r/g, '').split(/\n\s*\n/)) {
     const lines = block.split('\n').map(l => l.trim()).filter(Boolean); if (!lines.length) continue;
     const first = lines[0].replace(/^#+\s*/, '');
-    if ((/^#/.test(lines[0]) || (lines.length === 1 && first.length < 70 && HEAD.test(first.replace(/^\d+(\.\d+)*\.?\s+/, ''))))) {
+    // A heading is a markdown heading, or a short line that IS a section name (HEAD is anchored to the whole line, so
+    // "Results" matches but "Results showed that…" does not). Accept it even when the paragraph follows on the next
+    // line of the same block (common when a study is pasted) — the rest of the block becomes the section's first para.
+    const firstIsHead = first.length < 70 && HEAD.test(first.replace(/^\d+(\.\d+)*\.?\s+/, ''));
+    if (/^#/.test(lines[0]) || firstIsHead) {
       if (sec.paras.length) sections.push(sec); sec = { title: first.replace(/[:.]$/, ''), paras: [] };
       if (lines.length > 1) sec.paras.push(clean(lines.slice(1).join(' ')));
       continue;

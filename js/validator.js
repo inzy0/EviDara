@@ -380,6 +380,14 @@ function reportBlocks(doc, rep, dims, cv, judgement, cert, dual) {
     push('sp');
   }
   const missing = rep.items.filter(i => i.applicable && !i.present);
+  // Added improvement notes — section by section, article-anchored (same as the on-page card).
+  {
+    const IN = improvementNotes(doc, rep);
+    push('h2', `Added improvement notes — section by section (${IN.total})`);
+    push('p', `The whole article read into specific, text-anchored improvement notes — ${IN.keyN ? IN.keyN + ' key point(s) to address first' : 'refinements only'}. Deterministic, not AI, not a verdict.${IN.abstractOnly ? ' Only the abstract was readable for this record.' : ''}`);
+    for (const g of IN.groups) { push('p', g.section + ':'); for (const n of g.notes) push('li', `[${n.sev === 'key' ? 'KEY' : n.sev === 'improve' ? 'IMPROVE' : 'POLISH'}] ${n.text}${n.quote ? ` — “${n.quote}”` : ''}${n.fix ? ` — How to improve: ${n.fix}` : ''}`); }
+    push('sp');
+  }
   if (missing.length) { push('h2', `Gaps to close for a top-journal submission (${missing.length})`); for (const i of missing) push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}${REF[i.id] ? ` (see ${REF[i.id][0]}: ${REF[i.id][1]})` : ''}`); push('sp'); }
   // Where to improve · pending tasks (prioritised)
   const ranked = missing.slice().sort((a, b) => PRIORITY.indexOf(a.id) - PRIORITY.indexOf(b.id));
@@ -714,6 +722,127 @@ function suggestionsCard(doc, rep, dims, cv, missing) {
   return h('div', { class: 'card' }, h('h3', {}, `Where to improve · pending tasks (${tasks.length})`),
     h('p', { class: 'meta' }, 'A prioritised to-do list toward a high-impact-journal standard — highest-impact first, with a reference to act on each.'),
     h('ol', { class: 'suglist' }, ...tasks.map(t => h('li', {}, t.text, t.ref ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: t.ref[1], target: '_blank', rel: 'noopener noreferrer' }, t.ref[0] + ' ↗')) : null))));
+}
+
+// ---------- Added improvement notes: precise, article-anchored, section by section ----------
+// Reads the whole article and turns the deterministic signals (reporting presence, over-claims, spin, numerical
+// inconsistencies, missing harms, p-without-CI, estimand, equity) into specific notes tied to the section they
+// belong in — each quoting the paper's own words where it can, with exactly how to fix it. Never AI-written,
+// never a verdict. When only the abstract was read, it says so and scopes the notes to what it could see.
+function quoteNear(doc, re, max = 200) {
+  for (const s of doc.sections) { const hit = (s.sentences || []).find(t => re.test(t)); if (hit) return hit.trim().replace(/\s+/g, ' ').slice(0, max); }
+  const m = doc.fullText.match(re); if (m) { const i = Math.max(0, doc.fullText.indexOf(m[0]) - 40); return doc.fullText.slice(i, i + max).replace(/\s+/g, ' ').trim(); }
+  return '';
+}
+const IMPROVE_SECTIONS = ['Title & abstract', 'Introduction', 'Methods', 'Results', 'Discussion & conclusions', 'Transparency & open science'];
+const ITEM_SECTION = { reg: 'Methods', ethics: 'Methods', consent: 'Methods', ssize: 'Methods', random: 'Methods', blind: 'Methods', primary: 'Methods', guideline: 'Methods', ci: 'Results', pval: 'Results', effect: 'Results', flow: 'Results', limits: 'Discussion & conclusions', funding: 'Transparency & open science', coi: 'Transparency & open science', data: 'Transparency & open science', code: 'Transparency & open science' };
+function improvementNotes(doc, rep) {
+  const byId = Object.fromEntries(rep.items.map(i => [i.id, i]));
+  const missing = id => byId[id] && byId[id].applicable && !byId[id].present;
+  const cv = crossVerify(doc), S = spinSignals(doc), H = harmsBalance(doc), EST = estimandCheck(doc), EQ = equityCheck(doc), NA = numericalAudit(doc);
+  const t = doc.fullText; const type = rep.guidelines.type;
+  const cnt = re => (t.match(re) || []).length;
+  const pN = cnt(/\bp\s*[<=>]\s*0?\.\d+/gi), ciN = cnt(/\b(?:95\s*%?\s*(?:confidence interval|CI)|credible interval)\b/gi), effN = cnt(/\b(?:hazard ratio|odds ratio|risk ratio|relative risk|mean difference|\bHR\b|\bOR\b|\bRR\b|effect size|cohen)\b/gi);
+  const hasRole = r => doc.sections.some(s => roleOf(s.title) === r);
+  const abstractOnly = !hasRole('methods') && !hasRole('results');
+  const buckets = Object.fromEntries(IMPROVE_SECTIONS.map(s => [s, []]));
+  const add = (section, sev, text, { quote = '', fix = '', ref = null } = {}) => buckets[section].push({ sev, text, quote, fix, ref });
+
+  // Missing reporting items, routed to the section they belong in (article-specific: only the ones THIS design needs).
+  for (const i of rep.items) {
+    if (!i.applicable || i.present) continue;
+    const section = ITEM_SECTION[i.id]; if (!section) continue;
+    add(section, i.id === 'reg' || i.id === 'primary' || i.id === 'ethics' ? 'key' : 'improve', `${i.label} — not found in the text.`, { fix: gapAdvice(i.id, type), ref: REF[i.id] });
+  }
+
+  // --- Title & abstract ---
+  const absSec = doc.sections.find(s => roleOf(s.title) === 'abstract');
+  if (absSec) {
+    if (absSec.text.length > 280 && !/\b(background|objectives?|methods|results|conclusions?)\b\s*[:.\u2014-]/i.test(absSec.text))
+      add('Title & abstract', 'improve', 'The abstract is unstructured — no Background / Methods / Results / Conclusions labels.', { fix: 'Use a structured abstract and put one quantified primary result (effect + 95% CI) in it; most high-impact journals require this.' });
+    const incon = cv.consistency.find(c => c.tone === 'warn' && /abstract/i.test(c.text));
+    if (incon) add('Title & abstract', 'key', incon.text, { fix: 'Every number in the abstract should appear, identically, in the Results — reconcile or correct the mismatch.' });
+    if (!/\b(\d+\s*%|\bn\s*=|95\s*%|p\s*[<=>])/i.test(absSec.text))
+      add('Title & abstract', 'improve', 'The abstract carries no key figure (no n, %, effect size or p-value).', { fix: 'State the main result numerically in the abstract so a reader can judge it without opening the paper.' });
+  }
+
+  // --- Introduction ---
+  const intro = doc.sections.filter(s => roleOf(s.title) === 'intro').map(s => s.text).join(' ');
+  if (intro) {
+    if (!/\b(aim(?:ed|s)?|objective|purpose|we (?:sought|aimed|set out|investigat|examin|tested|hypothesi)|this study (?:aim|examin|investigat|test|evaluat))\b/i.test(intro))
+      add('Introduction', 'improve', 'No explicit aim / objective sentence was found in the introduction.', { fix: 'Close the introduction with one sentence stating the specific aim or research question.' });
+    if (!/\b(gap|unclear|unknown|remains?|little is known|few studies|no (?:study|studies|data|evidence|consensus)|has not been|yet to be|under-?(?:studied|explored|reported))\b/i.test(intro))
+      add('Introduction', 'polish', 'The knowledge gap the study fills is not stated in so many words.', { fix: 'Name the specific gap in current evidence that justifies the study.' });
+    if (/Randomised controlled trial|Observational study|Diagnostic/i.test(type) && !/\b(hypothesi|we predicted|expected that|primary hypothesis)\b/i.test(intro))
+      add('Introduction', 'polish', 'No stated hypothesis for an analytical design.', { fix: 'State the a-priori hypothesis (direction and primary comparison) the study tests.' });
+  }
+
+  // --- Methods ---
+  const methods = doc.sections.filter(s => roleOf(s.title) === 'methods').map(s => s.text).join(' ');
+  if (methods) {
+    if (!/\b(inclusion|exclusion|eligib|enrolled|recruited|selection criteria|participants were)\b/i.test(methods))
+      add('Methods', 'improve', 'Eligibility (inclusion / exclusion) criteria are not clearly described.', { fix: 'List the inclusion and exclusion criteria and the setting/dates of recruitment.' });
+    if (!/\b(SPSS|\bR\b(?:\s*(?:version|v?\d|statistical|software|\(R Foundation))|\bSAS\b|Stata|Python|GraphPad|Prism|MATLAB|JASP|jamovi|statistical (?:software|package)|software version)\b/i.test(methods) && /\b(analys|statistic|model|regression|test)\b/i.test(methods))
+      add('Methods', 'polish', 'The statistical software (and version) is not named.', { fix: 'Name the software and version used for analysis — it is required for reproducibility.' });
+    if (!/\b(test|model|regression|ANOVA|t-?test|chi-?squared?|χ2|mixed[- ]effect|Cox|Kaplan|Mann[- ]Whitney|Wilcoxon|Bayesian|generalised linear|GLM|correlation)\b/i.test(methods))
+      add('Methods', 'improve', 'The statistical methods / tests used are not clearly named.', { fix: 'State which test or model answers each outcome, and the significance threshold.' });
+    if (EST && EST.n < EST.total) {
+      const miss = EST.rows.filter(r => !r[1]).map(r => r[0]);
+      add('Methods', 'improve', `Estimand not fully specified — ${EST.n}/${EST.total} ICH E9(R1) attributes found. Missing: ${miss.join(', ')}.`, { fix: 'Define the estimand explicitly, especially how intercurrent events (discontinuation, rescue, non-adherence) are handled.' });
+    }
+  }
+
+  // --- Results ---
+  const results = doc.sections.filter(s => roleOf(s.title) === 'results').map(s => s.text).join(' ') || t;
+  if (results) {
+    if (pN >= 1 && ciN === 0)
+      add('Results', 'key', `The results report ${pN} p-value${pN === 1 ? '' : 's'} but no confidence intervals.`, { quote: quoteNear(doc, /[^.]*\bp\s*[<=>]\s*0?\.\d+[^.]*\./i), fix: 'Report every effect estimate with its 95% CI — a p-value alone does not convey magnitude or precision.', ref: REF.ci });
+    else if (effN >= 1 && ciN === 0)
+      add('Results', 'improve', 'Effect sizes are reported without confidence intervals.', { quote: quoteNear(doc, /[^.]*\b(?:hazard ratio|odds ratio|risk ratio|relative risk|\bHR\b|\bOR\b|\bRR\b)\b[^.]*\./i), fix: 'Add 95% CIs to each effect estimate.', ref: REF.ci });
+    if (/\bp\s*<\s*0?\.0?5\b/i.test(results) && !/\bp\s*=\s*0?\.\d/i.test(results))
+      add('Results', 'polish', 'P-values are given as thresholds (p<0.05) rather than exact values.', { fix: 'Report exact p-values (e.g. p=0.032), not p<0.05.' });
+    if (/\b\d+(?:\.\d+)?\s*%/.test(results) && !/\bn\s*=\s*\d|\b\d+\s*(?:of|\/)\s*\d+|\b\d+\s+(?:patients|participants|cases|events|subjects)\b/i.test(results))
+      add('Results', 'improve', 'Results give percentages without the underlying counts / denominators.', { fix: 'Report absolute numbers (numerator/denominator) alongside every percentage.' });
+    // Numerical inconsistencies found by the numerical audit, surfaced here as precise, quoted fix-notes.
+    for (const c of (NA.checks || [])) if (!c.ok) add('Results', 'key', `A reported ${c.type} p-value does not match the one recomputed from its statistic (reported ${c.reported}, recomputed ${c.computed}).`, { quote: c.text, fix: 'Re-check the test statistic, degrees of freedom and p-value against each other.' });
+    for (const c of (NA.cip || [])) if (!c.ok) add('Results', 'key', `A 95% CI and its p-value disagree — the interval ${c.excl ? 'excludes' : 'includes'} no-effect but the p-value is ${c.signif ? 'significant' : 'non-significant'}.`, { quote: c.text, fix: 'Reconcile the interval and the p-value; one of them is misreported.' });
+    for (const g of (NA.grim || [])) add('Results', 'improve', `A reported mean (${g.mean}) is not achievable from n = ${g.N} integer responses (GRIM).`, { quote: g.text, fix: 'Re-check the mean and its sample size — the pairing is arithmetically impossible.' });
+    if (NA.frag && NA.frag.startSig && NA.frag.index != null && NA.frag.index < 5)
+      add('Results', 'improve', `The main 2×2 result is statistically fragile — changing just ${NA.frag.index} outcome${NA.frag.index === 1 ? '' : 's'} would flip significance.`, { quote: NA.frag.text, fix: 'Report the fragility index and interpret a borderline result cautiously.' });
+  }
+
+  // --- Discussion & conclusions ---
+  const disc = doc.sections.filter(s => roleOf(s.title) === 'discussion').map(s => s.text).join(' ');
+  for (const c of cv.claims.slice(0, 4)) add('Discussion & conclusions', 'key', 'Strongly-worded claim — check it is matched by the evidence, and soften if not.', { quote: c.slice(0, 220), fix: 'Replace causal / absolute wording (proves, causes, confirms, first to…) with calibrated language unless the design supports it.' });
+  for (const f of (S.flags || [])) add('Discussion & conclusions', f.sev === 'major' ? 'key' : 'improve', f.text, { fix: 'Align the conclusion with the pre-specified primary outcome; label secondary/subgroup findings as hypothesis-generating.' });
+  if (disc && missing('limits')) { /* already routed as a missing item */ }
+  for (const f of (H.flags || [])) if (f.sev === 'major' || f.sev === 'note') add('Discussion & conclusions', f.sev === 'major' ? 'key' : 'improve', f.text, { fix: f.sev === 'major' ? 'Report adverse events / harms per arm with severity and withdrawals — this is expected (CONSORT-Harms).' : 'Add the absolute benefit (ARR) and NNT so benefit can be weighed against harm.' });
+
+  // --- Transparency & open science (equity extras beyond the routed statements) ---
+  if (!EQ.sexReported) add('Transparency & open science', 'polish', 'Participant sex / gender breakdown is not clearly reported.', { fix: 'Report the sex/gender distribution and, where relevant, analyse by sex (SAGER guidelines).' });
+  if (!EQ.ppi && /Randomised controlled trial|Observational study/i.test(type)) add('Transparency & open science', 'polish', 'No patient / public involvement (PPI) statement.', { fix: 'State whether patients or the public were involved in design or conduct (GRIPP2), or that they were not.' });
+
+  const groups = IMPROVE_SECTIONS.map(s => ({ section: s, notes: buckets[s] })).filter(g => g.notes.length);
+  const total = groups.reduce((a, g) => a + g.notes.length, 0);
+  const keyN = groups.reduce((a, g) => a + g.notes.filter(n => n.sev === 'key').length, 0);
+  return { groups, total, keyN, abstractOnly, coverageWords: (t.match(/\S+/g) || []).length, sectionCount: doc.sections.length };
+}
+function improvementNotesCard(doc, rep) {
+  const R = improvementNotes(doc, rep);
+  const sevChip = sev => h('span', { class: 'chip ' + (sev === 'key' ? 'warn' : '') }, sev === 'key' ? 'Key' : sev === 'improve' ? 'Improve' : 'Polish');
+  const noteEl = n => h('li', { class: 'impr-note' },
+    h('div', { class: 'impr-head' }, sevChip(n.sev), ' ', h('b', {}, n.text)),
+    n.quote ? h('div', { class: 'ev' }, '“' + n.quote + (/[.!?]$/.test(n.quote) ? '' : '…') + '”') : null,
+    n.fix ? h('div', { class: 'impr-fix' }, h('span', { class: 'meta' }, 'How to improve: '), n.fix) : null,
+    n.ref ? h('a', { class: 'linkbtn', href: n.ref[1], target: '_blank', rel: 'noopener noreferrer' }, n.ref[0] + ' ↗') : null);
+  return h('div', { class: 'card imprcard' },
+    h('h3', {}, `Added improvement notes — section by section (${R.total})`),
+    h('p', { class: 'meta' }, 'The whole article, read section by section, turned into specific improvement notes — each tied to what this paper actually says, quoting its own words where possible, with exactly how to raise it toward a high-impact-journal standard. Read deterministically from the text (no AI, no verdict). ',
+      h('b', {}, R.keyN ? `${R.keyN} key point${R.keyN === 1 ? '' : 's'} to address first.` : 'No key issues flagged — notes below are refinements.')),
+    R.abstractOnly ? h('div', { class: 'note' }, 'ℹ Only the abstract was readable for this record, so these notes cover the abstract. Upload the full manuscript (PDF/Word) or paste the full text for a complete section-by-section read.') : h('div', { class: 'meta', style: 'margin-bottom:8px' }, `Read in full: ${R.sectionCount} sections · ${R.coverageWords.toLocaleString()} words.`),
+    R.groups.length ? h('div', { class: 'imprgroups' }, ...R.groups.map(g => h('details', { class: 'imprgroup', open: true },
+      h('summary', {}, h('b', {}, g.section), h('span', { class: 'meta' }, ` · ${g.notes.length} note${g.notes.length === 1 ? '' : 's'}${g.notes.some(n => n.sev === 'key') ? ' · has key points' : ''}`)),
+      h('ul', { class: 'imprlist' }, ...g.notes.map(noteEl))))) : h('p', { class: 'meta' }, 'No specific improvement notes — the expected items for this design are reported and no over-claim, spin or numerical inconsistency was detected. Verify against the paper.'));
 }
 
 function classificationCard(doc) {
@@ -2420,6 +2549,9 @@ function render(doc) {
           h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
           h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
 
+    // Added improvement notes — precise, article-anchored, section by section (the whole article read into fix-notes)
+    improvementNotesCard(doc, rep),
+
     // Full guideline item-level compliance (CONSORT/STROBE/PRISMA) — a dropdown
     guidelineItemsCard(doc, rep),
 
@@ -2625,6 +2757,7 @@ async function exportJson(doc, rep, dims, cv, judgement, dual) {
       estimand: estimandCheck(doc),
       equity: equityCheck(doc),
     },
+    improvementNotes: (() => { const IN = improvementNotes(doc, rep); return { total: IN.total, keyPoints: IN.keyN, abstractOnly: IN.abstractOnly, bySection: IN.groups.map(g => ({ section: g.section, notes: g.notes.map(n => ({ severity: n.sev, note: n.text, quote: n.quote || null, howToImprove: n.fix || null })) })) }; })(),
     claimEvidenceGraph: (() => { const g = claimEvidenceGraph(doc); return { total: g.claims.length, unsupported: g.unsupported.map(c => c.text) }; })(),
     registry: doc._registry && doc._registry.R ? doc._registry : null,
     aiJudgement: judgement || null,
