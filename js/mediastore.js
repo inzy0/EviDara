@@ -66,7 +66,7 @@ export async function postSheet(it, after = () => {}) {
   const url = URL.createObjectURL(v.blob); const k = kindOf(v.blob.type || it.mime || '');
   const stage = h('div', { class: 'mini-stage' },
     k === 'image' ? h('img', { src: url, alt: it.title }) : k === 'video' ? h('video', { src: url, controls: true, playsinline: true, autoplay: true }) : k === 'audio' ? h('audio', { src: url, controls: true, autoplay: true })
-      : k === 'pdf' ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open PDF ↗') : h('a', { class: 'btn', href: url, download: v.name }, `Download ${v.name}`));
+      : k === 'pdf' ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open PDF ↗') : /html/.test(v.blob.type) ? h('a', { class: 'btn', href: `#read/${encodeURIComponent(it.id)}`, onclick: () => document.querySelector('.modal')?.remove() }, 'Open as a page') : h('a', { class: 'btn', href: url, download: v.name }, `Download ${v.name}`));
   const caption = h('textarea', { rows: 3, maxlength: 2200, placeholder: 'Caption: your idea or what this shows. Add #tags. (No patient details.)' });
   const music = h('input', { type: 'url', placeholder: 'Audio track: Spotify, YouTube or SoundCloud link (optional)' });
   const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule time' });

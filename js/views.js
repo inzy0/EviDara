@@ -7,7 +7,6 @@ import * as Lib from './library.js';
 import { profile, theme, vars } from './core.js';
 import { mountNotebook } from './notebook.js';
 import { verificationCard } from './admin.js';
-import { libraryFileUrl } from './notebooklm.js';
 import { online, user, api, loadMe, signOut, openSignIn } from './backend.js';
 import { privacyCard } from './chat.js';
 import { creditsCard, historyCard } from './learning.js';
@@ -402,7 +401,7 @@ function itemCard(it, rerender, cfg = boardCfg()) {
       it.status !== 'posted' ? act('Push', it.fileKey ? 'Send the original file to Evidara (post now or schedule)' : 'No file stored: start an Evidara post draft from this card', async () => {
         if (it.fileKey) { const { postSheet } = await import('./mediastore.js'); return postSheet(it, rerender); }
         const id = await draftFromLibrary(it); Lib.update(it.id, { status: 'ready' }); location.hash = `#publish/${id}`; }, 'go') : null,
-      it.fileKey ? act('Open', 'Open the file', async () => { const u = await libraryFileUrl(it.fileKey); if (u) window.open(u, '_blank', 'noopener'); else toast('File not found in this browser'); }) : null,
+      it.fileKey ? act('Open', 'Open it as a page in Evidara', () => { location.hash = `#read/${encodeURIComponent(it.id)}`; }) : null,
       (it.prompt || it.script) ? act('Copy', 'Copy the prompt or script', () => copyText(it.prompt || it.script)) : null,
       st, plat, when,
       act('Delete', 'Delete this card', () => { if (confirm(`Delete “${(it.title || '').slice(0, 60)}”?`)) { Lib.remove(it.id); rerender(); } }, 'del')));

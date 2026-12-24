@@ -360,8 +360,16 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-sp-rail .spotify-embed { max-width: 100%; }
 @media (max-width: 560px) { .ch-sp-rail { grid-auto-columns: 86vw; } }
 .ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
-.ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.ch-grow { flex: 1; }
+/* One tidy header row that never wraps: source badge on the left, actions on the right, admin toolbar fades in on hover. */
+.ch-head { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; min-height: 26px; flex-wrap: nowrap; }
+.ch-head > a, .ch-head a.meta, .ch-open { white-space: nowrap; }
+.ch-grow { flex: 1 1 auto; min-width: 4px; }
+/* Admin controls (drag + gear): one subtle toolbar, quiet until you hover the card, so every card reads clean. */
+.ch-ctrls { display: inline-flex; align-items: center; gap: 2px; flex: none; opacity: .28; transition: opacity .15s; }
+.ch-card:hover .ch-ctrls, .ch-card:focus-within .ch-ctrls, .ch-card.ch-managing .ch-ctrls { opacity: 1; }
+.ch-card.ch-managing .ch-gear { color: var(--accent); }
+.ch-open { font-size: 11.5px; opacity: .72; }
+.ch-open:hover { opacity: 1; }
 .ch-title { font-size: 15px; }
 .ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
 .ch-badge.sp { background: color-mix(in srgb, #1db954 24%, transparent); color: #1db954; }
@@ -3999,3 +4007,12 @@ input.lb-pill { width: 172px; color-scheme: light dark; }
 .bq-lab, .bq-tip { color: var(--muted); }
 .bq-lab { font-size: 11px; letter-spacing: .5px; text-transform: uppercase; }
 .bq-note { color: var(--muted); font-style: italic; }
+
+/* My Library reader page (#read/<id>): saved chapters open as a page, not a download */
+.lr-page{display:flex;flex-direction:column;gap:12px}
+.lr-bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0;background:var(--frame);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.lr-title{flex:1 1 240px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-stage{display:flex;justify-content:center}
+.lr-frame{width:100%;min-height:600px;border:0;border-radius:12px;background:#fff}
+.lr-pdf{height:80vh}
+.lr-media{max-width:100%;max-height:80vh;border-radius:12px}

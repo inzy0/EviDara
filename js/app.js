@@ -40,6 +40,7 @@ import('./palette.js').then(P => {
 const routes = { feed: explore, home: explore, paper, reels, podcasts, people, join: joinPage, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   // Daily briefs now live inside Explore as Posts / Thoughts / Ideas; #briefs (and any old link) opens that door.
   briefs: async r => (await import('./briefs.js')).briefsPage(r),
+  read: async r => (await import('./libread.js')).readPage(r),
   builder: async r => (await import('./builder.js')).builder(r),
   profile: async ([sub]) => {
     const me = user();
@@ -47,7 +48,7 @@ const routes = { feed: explore, home: explore, paper, reels, podcasts, people, j
     profilePage();
     if (online() && me) { const cards = await editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
-const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed' };
+const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library' };
 let first = true;
 
 function route() {
