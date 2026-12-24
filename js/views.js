@@ -1,5 +1,5 @@
 // People, researcher profile, ID lookup, Studio, Library, Profile views.
-import { h, store, toast, copyText, download, spinner } from './util.js';
+import { h, store, toast, copyText, download, spinner, clearSiteCache } from './util.js';
 import { DOMAINS, domainByCode, newId, parseId } from './ids.js';
 import { searchResearchers, getResearcher, domainResearchers } from './api.js';
 import * as P from './prompts.js';
@@ -481,5 +481,12 @@ export function profilePage() {
   const pc = privacyCard(); if (pc) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, pc));
   view.querySelector('.section')?.append(h('div', { class: 'row', style: 'margin-top:20px' }, h('a', { class: 'btn', href: '#publish' }, 'Publish a post'), h('a', { class: 'btn ghost', href: '#people' }, 'People directory'), h('a', { class: 'btn ghost', href: '#library' }, 'My Library'), user()?.admin ? h('a', { class: 'btn ghost', href: '#admin' }, 'Admin portal') : null, h('a', { class: 'btn ghost', href: '#report' }, 'Report & help'), h('a', { class: 'btn ghost', href: '#terms' }, 'Terms'),
     online() && user() ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => { if (!confirm('Sign out of your Evidara account on this device?')) return; await signOut(); location.hash = '#feed'; } }, 'Sign out') : null), h('div', { style: 'margin-top:20px' }, verificationCard()));
+  // App & updates: Evidara refreshes itself automatically (on focus, every few minutes, and weekly), but this is the
+  // manual escape hatch if a browser is ever stuck on an old build — a feature not loading, stale styling. It clears
+  // this browser's cached copy and reloads the latest version; the library, profile and drafts are kept.
+  view.querySelector('.section')?.append(h('div', { class: 'card', style: 'margin-top:20px' },
+    h('h3', {}, 'App & updates'),
+    h('p', { class: 'meta' }, 'Evidara updates itself automatically. If a page looks out of date or a feature will not load, clear this browser\u2019s cached copy and reload the newest version. Your library, profile and drafts are kept.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => { toast('Clearing cache and reloading\u2026'); await clearSiteCache(); } }, 'Clear cache & reload'))));
   showId();
 }

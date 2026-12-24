@@ -99,3 +99,21 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   }).catch(() => { /* SW optional; site works without it */ });
 }
+
+// Weekly cache safety net: if this browser has not refreshed its cached build in over 7 days, drop the caches once
+// and reload on the latest code — so nobody is ever left stuck on a stale version, even if the update checks above
+// never fired. Runs only at page load (never mid-session), sets the timestamp before reloading to avoid any loop,
+// and leaves localStorage (library, profile, drafts) untouched. The "Clear cache & reload" button in Profile does
+// the same on demand.
+(async () => {
+  try {
+    const KEY = 'evd:cacheRefresh', WEEK = 7 * 24 * 60 * 60 * 1000, now = Date.now();
+    const last = +(localStorage.getItem(KEY) || 0);
+    if (!last) { localStorage.setItem(KEY, String(now)); return; }   // first ever load: set the baseline, do not reload
+    if (now - last > WEEK) {
+      localStorage.setItem(KEY, String(now));
+      if ('caches' in self) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
+      location.reload();
+    }
+  } catch { /* ignore */ }
+})();

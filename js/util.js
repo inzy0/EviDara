@@ -47,6 +47,16 @@ export async function copyText(text) {
   catch { toast('Copy failed: select the text and copy it by hand'); }
 }
 
+// Drop every service-worker cache and unregister the worker, then reload on the freshest code. This is the escape
+// hatch for a browser stuck on a stale build (a feature that will not load, old styling). It deliberately does NOT
+// touch localStorage, so the user's library, saved profile, drafts and settings are all kept.
+export async function clearSiteCache() {
+  try { if ('caches' in self) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch { /* ignore */ }
+  try { if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } } catch { /* ignore */ }
+  try { localStorage.setItem('evd:cacheRefresh', String(Date.now())); } catch { /* ignore */ }
+  try { location.reload(); } catch { location.href = location.pathname + location.search + location.hash; }
+}
+
 export function download(name, text, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
