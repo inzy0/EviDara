@@ -2247,6 +2247,14 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .ch-quality .checklist.inline li { font-size: 12.5px; }
 .ch-quality .checklist.inline li.yes { color: var(--ok, #2e8b57); } .ch-quality .checklist.inline li.no { color: var(--muted); }
 .ch-nums { margin: 8px 0; } .ch-nums .chip.sm { margin: 2px 4px 2px 0; }
+.ch-combos { display: grid; gap: 10px; margin: 10px 0; }
+.ch-combo { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 14px; background: var(--surface-2); }
+.ch-combo p { margin: 0; line-height: 1.6; max-width: none; }
+.ch-combo a { font-weight: 600; }
+.ch-conv { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .3px; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--surface); color: var(--muted); }
+.ch-conv.ok { color: var(--ok, #2e8b57); border-color: color-mix(in srgb, var(--ok, #2e8b57) 40%, transparent); }
+.ch-conv.warn { color: var(--warn, #b26a00); border-color: color-mix(in srgb, var(--warn, #b26a00) 40%, transparent); }
+.ch-caveat { border-left: 3px solid var(--warn, #b26a00); background: color-mix(in srgb, var(--warn, #b26a00) 8%, transparent); padding: 9px 13px; border-radius: 0 8px 8px 0; margin: 10px 0; font-size: 13.5px; }
 .ch-expand { margin: 12px 0 4px; padding: 10px 14px; border-left: 3px solid var(--accent); background: rgba(224, 86, 63, 0.05); border-radius: 0 8px 8px 0; }
 .ch-expand .ch-exp-h { font-size: 13px; letter-spacing: .4px; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
 .ch-expand p { margin: 6px 0; line-height: 1.62; }

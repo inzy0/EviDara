@@ -42,6 +42,9 @@ img{max-width:100%}
 .ch-study{border-top:1px solid #ccc;padding-top:10px;margin-top:14px;page-break-inside:avoid}
 .ch-cite{color:#555;font-size:9.5pt;margin:2px 0}
 .ch-tags,.ch-quality,.ch-nums{font-size:10pt;margin:4px 0}
+.ch-combo{border:1px solid #ccc;background:#f7f7f9;padding:7px 11px;margin:7px 0}
+.ch-conv{font-size:9pt;font-weight:bold;border:1px solid #bbb;padding:0 7px;border-radius:9px}
+.ch-caveat{border-left:3px solid #b26a00;background:#fbf3e6;padding:7px 11px;margin:9px 0;font-size:10pt}
 .ch-expand{border-left:3px solid #E0563F;background:#faf2f0;padding:8px 12px;margin:10px 0}
 .ch-exp-h{font-size:9.5pt;letter-spacing:.5px;text-transform:uppercase;color:#b23a26;margin:0 0 4px}
 .checklist{list-style:none;padding:0;margin:4px 0}
@@ -386,22 +389,27 @@ export function studyChapter(ctx) {
 
   const directionsCh = chapter('ch-directions', 'Gaps & research directions', gaps(M), ideas(M), perspective(M));
 
+  // Direction of a study's single headline sentence (verbatim keyword read; shared by the common-ground tally and the
+  // combined-effects convergence counting). 'pos' = states benefit/improvement, 'nul' = states no clear difference,
+  // 'other' = descriptive or too mixed to call. A tally aid, never a statistic.
+  const DIR_POS = /\b(improv|reduc|benefit|effective|efficac|favou?r|\bbetter\b|greater (?:improvement|gain|increase)|increase[sd]?\b[^.]{0,30}\b(?:strength|function|performance|range|mobility)|decreas[^.]{0,30}\b(?:pain|symptom|risk|disability))/i;
+  const DIR_NUL = /\b(no (?:significant |statistically )?(?:difference|effect|change|benefit|association)|not (?:statistically )?significant|did not (?:differ|improve|change|reduce)|similar (?:between|across|in both)|no clear)/i;
+  const dirOf = x => { const s = keyFinding(x.abstract) || ''; return DIR_NUL.test(s) ? 'nul' : DIR_POS.test(s) ? 'pos' : 'other'; };
+
   // ---- what the studies COMMONLY state: shared themes, the interventions/outcomes that recur, the direction their
   // headline sentences point, and the reporting gaps they share. A tally of what the abstracts say — NOT a pooled
   // statistical effect (deterministic; keyword reading of verbatim headline sentences, clearly labelled as such). ----
   const commonGroundCh = (() => {
     const total = sel.length;
-    const POS = /\b(improv|reduc|benefit|effective|efficac|favou?r|\bbetter\b|greater (?:improvement|gain|increase)|increase[sd]?\b[^.]{0,30}\b(?:strength|function|performance|range|mobility)|decreas[^.]{0,30}\b(?:pain|symptom|risk|disability))/i;
-    const NUL = /\b(no (?:significant |statistically )?(?:difference|effect|change|benefit|association)|not (?:statistically )?significant|did not (?:differ|improve|change|reduce)|similar (?:between|across|in both)|no clear)/i;
     let pos = 0, nul = 0, other = 0;
     const tierPos = {}, tierTot = {};
     let reg = 0, bl = 0, es = 0;
     for (const o of ranked) {
-      const s = keyFinding(o.x.abstract) || '';
+      const dir = dirOf(o.x);
       const t = tierOf(o.x.design);
       tierTot[t] = (tierTot[t] || 0) + 1;
-      if (NUL.test(s)) nul++;
-      else if (POS.test(s)) { pos++; tierPos[t] = (tierPos[t] || 0) + 1; }
+      if (dir === 'nul') nul++;
+      else if (dir === 'pos') { pos++; tierPos[t] = (tierPos[t] || 0) + 1; }
       else other++;
       const ap = appraisal(`${o.x.title}. ${o.x.abstract || ''}`);
       if (ap.find(a => a[0] === 'Registered or pre-registered' && a[1])) reg++;
@@ -423,6 +431,55 @@ export function studyChapter(ctx) {
       h('p', { class: 'meta' }, 'This is a keyword reading of each abstract\u2019s main sentence \u2014 a tally of the directions stated, not a meta-analysis. A study counted \u201cpositive\u201d may still carry caveats in its full text, and \u201cno clear difference\u201d is not the same as \u201cno effect\u201d.'),
       h('h3', {}, 'What they share \u2014 and what they commonly leave out'),
       h('p', {}, `Across the set, ${reg}/${total} abstracts mention a registration or pre-registration, ${bl}/${total} mention blinding, and ${es}/${total} report an effect size or confidence interval. ${es * 2 < total ? 'So the most common missing piece is a stated effect size \u2014 most abstracts give a direction without its magnitude or precision.' : 'Effect sizes are reported more often than registration or blinding across this set.'} ${M.samplesStat ? `The typical study is mid-sized: the median stated sample is ${Math.round(M.samplesStat.med).toLocaleString()} (range ${Math.round(M.samplesStat.min).toLocaleString()}\u2013${Math.round(M.samplesStat.max).toLocaleString()}).` : ''}`));
+  })();
+
+  // ---- COMBINING the studies: what subsets say together, each cited by profile number (#1, #2 …). Deterministic
+  // vote-counting across the intervention→outcome pairs and design tiers the studies share — the combined stated
+  // sample and how far they agree, NOT a pooled effect size or a meta-analysis (hard rule: no fabricated statistics). ----
+  const combinedCh = (() => {
+    const tagged = ranked.map((o, i) => ({ x: o.x, idx: i + 1, n: o.n, I: tagsFor(o.x, M.intervMap), O: tagsFor(o.x, M.outcMap), dir: dirOf(o.x) }));
+    const cite = ms => ms.map((t, k) => h('span', {}, k ? ', ' : '', h('a', { href: '#study-' + t.idx, onclick: e => { e.preventDefault(); document.getElementById('study-' + t.idx)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, '#' + t.idx)));
+    const convergence = members => {
+      const stated = members.filter(m => m.dir !== 'other');
+      const pos = stated.filter(m => m.dir === 'pos').length, nul = stated.filter(m => m.dir === 'nul').length;
+      const agree = stated.length ? Math.max(pos, nul) / stated.length : 0;
+      if (!stated.length) return { label: 'descriptive', cls: '', lead: 'the studies describe rather than state a clear direction' };
+      if (pos > nul && agree >= 0.8 && members.length >= 3) return { label: 'strong convergence \u2014 benefit', cls: 'ok', lead: `${pos} of the ${stated.length} that state a direction point to benefit` };
+      if (pos > nul && members.length >= 2) return { label: 'moderate convergence \u2014 benefit', cls: 'ok', lead: `${pos} of ${stated.length} point to benefit` };
+      if (nul > pos) return { label: 'convergence \u2014 no clear effect', cls: '', lead: `${nul} of ${stated.length} report no clear difference` };
+      return { label: 'divided', cls: 'warn', lead: `the direction is split (${pos} benefit, ${nul} no clear difference)` };
+    };
+    const combos = [];
+    for (const i of gridInt) for (const o of gridOut) {
+      const members = tagged.filter(t => t.I.includes(i) && t.O.includes(o));
+      if (members.length >= 2) combos.push({ i, o, members, strong: members.filter(m => tierRank(m.x.design) <= 1).length, conv: convergence(members) });
+    }
+    combos.sort((a, b) => b.members.length - a.members.length || b.strong - a.strong);
+    const top = combos.slice(0, 8);
+    const strongSet = tagged.filter(t => tierRank(t.x.design) <= 1);
+    const strongConv = convergence(strongSet);
+    // If almost every abstract that states a direction states a positive one, "convergence" reflects how review and
+    // trial abstracts are written (benefit is the usual framed result) at least as much as a real effect — say so.
+    const allStated = tagged.filter(t => t.dir !== 'other');
+    const allPos = allStated.filter(t => t.dir === 'pos').length;
+    const positivityCaveat = allStated.length >= 4 && allPos / allStated.length >= 0.85;
+    return chapter('ch-combined', 'Combining the studies \u2014 what they say together',
+      h('p', { class: 'meta' }, 'What the selected studies say when read together rather than one at a time: grouped by the intervention and outcome they share, then by design tier. Each grouping cites its studies by profile number (#1, #2 \u2026 \u2014 click to jump) and says how many are systematic reviews or randomised trials and how far they agree. This is convergence counting across the abstracts \u2014 not a pooled statistical effect or a meta-analysis; sample sizes are not summed, because the set mixes reviews (which report study counts) with primary studies.'),
+      positivityCaveat ? h('p', { class: 'ch-caveat' }, h('b', {}, 'Read the agreement with care. '), `Across this selection, ${allPos} of the ${allStated.length} studies that state a direction state a positive one. When nearly every headline is positive, \u201cconvergence\u201d reflects how trial and review abstracts are written \u2014 benefit is usually the framed result \u2014 at least as much as a true effect. It means the abstracts agree, not that the effect is large or certain.`) : null,
+      h('h3', {}, 'The strongest-studied combinations'),
+      top.length ? h('div', { class: 'ch-combos' }, ...top.map(c => h('div', { class: 'ch-combo' },
+        h('p', {}, h('b', {}, `${cap(c.i)} \u2192 ${c.o}. `),
+          'Combining ', h('b', {}, String(c.members.length)), ' studies (', ...cite(c.members), ')',
+          c.strong ? `, of which ${c.strong} ${c.strong === 1 ? 'is a review or randomised trial' : 'are reviews or randomised trials'}` : '',
+          ': ', c.conv.lead, ' \u2014 ', h('span', { class: 'ch-conv ' + c.conv.cls }, c.conv.label), '.'))))
+        : h('p', { class: 'meta' }, 'No intervention\u2013outcome pairing is shared by two or more studies in this selection, so there is nothing to combine beyond the whole-set reading above.'),
+      h('h3', {}, 'Combining by evidence tier'),
+      strongSet.length >= 2
+        ? h('p', {}, `Read together, the ${strongSet.length} strongest-design studies (systematic reviews and randomised trials: `, ...cite(strongSet), `) give ${strongConv.lead} \u2014 `, h('span', { class: 'ch-conv ' + strongConv.cls }, strongConv.label), '. That is the most weight-bearing combination in the set, because its studies sit highest in the evidence hierarchy.')
+        : h('p', { class: 'meta' }, 'There are fewer than two top-tier (review or randomised) studies here, so the most weight-bearing layer is thin \u2014 read the strongest single studies in the pathway below.'),
+      h('h3', {}, 'Other combinations you can read'),
+      h('p', {}, `Any subset of these ${sel.length} studies can be read together the same way \u2014 pick an intervention or outcome from the grid in \u201cWhat was studied\u201d, or a design tier, and the studies tagged with it form a combination. ${combos.length > top.length ? `${combos.length - top.length} further shared pairing${combos.length - top.length === 1 ? '' : 's'} sit below the top ${top.length} shown here.` : ''} The more studies a combination holds, the more of them are reviews or trials, and the more they agree, the more weight it carries.`),
+      h('p', { class: 'meta' }, 'How to read \u201cimpact\u201d here: it is how many studies a grouping holds, how many are higher-tier designs, and how consistently their headline sentences point the same way \u2014 not an effect size. Vote-counting can mislead when studies differ in quality or size, so weigh each combination by the designs shown, and read the primary papers before drawing a conclusion.'));
   })();
 
   // ---- distinctive: the outliers of the whole set, then a one-line "what sets it apart" for every study ----
@@ -460,7 +517,7 @@ export function studyChapter(ctx) {
   const refsCh = chapter('ch-references', 'References', references(sel));
 
   // ---- table of contents ----
-  const chapterList = [front, introduction, methods, evidenceBase, charTable, whatStudied, findingsCh, commonGroundCh, profilesCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
+  const chapterList = [front, introduction, methods, evidenceBase, charTable, whatStudied, findingsCh, commonGroundCh, combinedCh, profilesCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
   // Chapters are created in a different order than they are displayed (the table and profiles are built late because
   // they reuse the ranking), so renumber the badges to match the reading order.
   chapterList.filter(c => c.id).forEach((c, i) => { const n = c.querySelector('.ch-n'); if (n) n.textContent = String(i + 1); });
