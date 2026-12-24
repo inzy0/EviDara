@@ -146,6 +146,11 @@ const whatIsEvidara = () => h('p', { class: 'meta' }, 'A free home for healthcar
 // Evidara appears every visit (signed in or not). The very first visit gets the full welcome + personalize.
 export async function onboarding() {
   if (store.get('onbHidden', false)) return;                 // user chose "Don't show this again"
+  // Signed-in accounts have already onboarded — skip the first-run welcome and the recurring quick-map modal for
+  // them. Await loadMe() so auth is known before we decide (onboarding() runs before /me resolves at startup),
+  // which also prevents the modal flashing up and then disappearing once sign-in loads.
+  const { online, user, token, loadMe } = await import('./backend.js');
+  if (online() && token()) { try { await loadMe(); } catch { /* ignore */ } if (user()) return; }
   if (store.get('onboarded', false)) return navBrief();      // after the first run: the recurring quick map
   return firstRunOnboarding();
 }
