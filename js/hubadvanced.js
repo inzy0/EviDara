@@ -6,8 +6,17 @@
 // not an interpretation, and never the authors' conclusions. The only language model in the hub is the Talk box.
 import { h } from './util.js';
 import { articleHref } from './art.js';
+import { appraisal, numbers, keyFinding } from './study.js';
 
 const pct = (part, whole) => whole ? Math.round((part / whole) * 100) : 0;
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+// Which intervention/outcome tags a study carries (same keyword rules the hub grid uses).
+const tagsFor = (x, map) => (map || []).filter(([, re]) => re.test(`${x.title}. ${x.abstract || ''}`)).map(([l]) => l);
+// Direction of a study's single headline sentence (verbatim keyword read; identical to the chapter's tally). 'pos' =
+// states benefit/improvement, 'nul' = states no clear difference, 'other' = descriptive or too mixed to call.
+const DIR_POS = /\b(improv|reduc|benefit|effective|efficac|favou?r|\bbetter\b|greater (?:improvement|gain|increase)|increase[sd]?\b[^.]{0,30}\b(?:strength|function|performance|range|mobility)|decreas[^.]{0,30}\b(?:pain|symptom|risk|disability))/i;
+const DIR_NUL = /\b(no (?:significant |statistically )?(?:difference|effect|change|benefit|association)|not (?:statistically )?significant|did not (?:differ|improve|change|reduce)|similar (?:between|across|in both)|no clear)/i;
+const dirOf = x => { const s = keyFinding(x.abstract) || ''; return DIR_NUL.test(s) ? 'nul' : DIR_POS.test(s) ? 'pos' : 'other'; };
 const authorsLine = x => {
   const a = x.authors || [];
   if (!a.length) return '';
@@ -54,6 +63,140 @@ export function synthesis({ sel, designs, years, journals, strong, cons, interv,
   ].filter(Boolean);
   return advCard('🧭', 'Executive synthesis', 'Assembled from the figures above — a map of this evidence set, in plain words. Every number is counted from the selected studies; nothing is inferred by AI.',
     ...lines.map(l => h('p', {}, l)));
+}
+
+// ---- Reporting & rigour profile: per-signal coverage across the abstracts + statistical-reporting depth ----
+export function reportingProfile({ sel, samples, samplesStat }) {
+  const SIGNALS = ['Randomised', 'Blinded', 'Control or comparison group', 'Registered or pre-registered', 'Sample of 100 or more', 'Follow-up reported', 'Effect size or confidence interval', 'Limitations acknowledged'];
+  const counts = Object.fromEntries(SIGNALS.map(s => [s, 0]));
+  let effN = 0, pN = 0, ciN = 0, totalScore = 0;
+  for (const x of sel) {
+    const txt = `${x.title}. ${x.abstract || ''}`;
+    const ap = appraisal(txt);
+    for (const [k, v] of ap) if (v) counts[k] = (counts[k] || 0) + 1;
+    totalScore += ap.filter(a => a[1]).length;
+    const num = numbers(txt);
+    if (num.effects.length) effN++;
+    if (num.ci.length) ciN++;
+    if (num.pvalues.length) pN++;
+  }
+  const order = SIGNALS.slice().sort((a, b) => counts[b] - counts[a]);
+  const bar = label => h('div', { class: 'adv-signal' },
+    h('span', { class: 'adv-sig-l', title: label }, label),
+    h('span', { class: 'adv-sig-bar' }, h('span', { class: 'adv-sig-fill', style: `width:${pct(counts[label], sel.length)}%` })),
+    h('span', { class: 'adv-sig-n' }, `${counts[label]}/${sel.length}`));
+  const avgScore = totalScore / sel.length;
+  // Participants summed only over primary studies that state a sample (reviews excluded, so study counts aren't mixed in).
+  const primN = sel.filter(x => rankOf(x.design) !== 0).map(sampleOf).filter(n => n && n >= 3 && n <= 5e6);
+  const sumN = primN.reduce((a, b) => a + b, 0);
+  const quant = p => { if (!samples.length) return null; const s = [...samples].sort((a, b) => a - b); const idx = (s.length - 1) * p, lo = Math.floor(idx), hi = Math.ceil(idx); return s[lo] + (s[hi] - s[lo]) * (idx - lo); };
+  const q1 = quant(0.25), q3 = quant(0.75);
+  const nStating = samplesStat ? samplesStat.n : 0;
+  const stats = h('div', { class: 'adv-numline' },
+    h('span', { class: 'adv-num' }, h('b', {}, avgScore.toFixed(1) + '/8'), 'mean reporting score'),
+    (samplesStat && nStating >= 3) ? h('span', { class: 'adv-num' }, h('b', {}, Math.round(samplesStat.med).toLocaleString()), `median sample · ${nStating} studies`) : null,
+    (q1 != null && q3 != null && q3 > q1 && samples.length >= 4) ? h('span', { class: 'adv-num' }, h('b', {}, `${Math.round(q1).toLocaleString()}\u2013${Math.round(q3).toLocaleString()}`), 'sample IQR') : null,
+    (sumN && primN.length >= 3) ? h('span', { class: 'adv-num' }, h('b', {}, '\u2248' + sumN.toLocaleString()), `participants · ${primN.length} studies`) : null,
+    h('span', { class: 'adv-num' }, h('b', {}, pct(effN, sel.length) + '%'), 'give an effect size'),
+    h('span', { class: 'adv-num' }, h('b', {}, pct(pN, sel.length) + '%'), 'give a p-value'));
+  const sampleNote = samplesStat
+    ? `Sample figures cover only the ${nStating} of ${sel.length} studies that state a sample size in the abstract; participants are summed across the primary studies among them (reviews excluded, so study counts aren\u2019t double-counted) \u2014 a rough measure of reach, not a pooled sample.`
+    : 'No abstract here states a sample size in a form that can be read automatically, so no sample figures are shown.';
+  return advCard('📋', 'Reporting & rigour profile', 'How often each reporting signal appears across the abstracts, and the set\u2019s statistical-reporting depth. Counted from the abstracts \u2014 a signal is \u201cmentioned\u201d, never \u201cabsent = no\u201d \u2014 so it reads reporting completeness, not study quality.',
+    stats,
+    h('div', { class: 'adv-signals' }, ...order.map(bar)),
+    h('p', { class: 'meta' }, sampleNote));
+}
+
+// ---- Agreement: which way each headline sentence points, and the intervention×outcome pairs where studies disagree ----
+export function agreement({ sel, gridInt, gridOut, intervMap, outcMap }) {
+  let pos = 0, nul = 0, other = 0, strong = 0, strongPos = 0;
+  for (const x of sel) {
+    const d = dirOf(x);
+    if (d === 'pos') pos++; else if (d === 'nul') nul++; else other++;
+    if (rankOf(x.design) <= 1) { strong++; if (d === 'pos') strongPos++; }
+  }
+  const total = sel.length, stated = pos + nul;
+  // A genuine disagreement needs at least two studies pointing EACH way — a lone dissenter against a run of positives
+  // is near-consensus, not a contradiction. The denominator reported is the studies that STATE a direction, not every
+  // study tagged with the pair (most of which state no clear direction).
+  const contradictions = [];
+  let strongNul = 0;
+  for (const x of sel) if (rankOf(x.design) <= 1 && dirOf(x) === 'nul') strongNul++;
+  if (gridInt && gridOut && intervMap && outcMap) {
+    for (const i of gridInt) for (const o of gridOut) {
+      const members = sel.filter(x => tagsFor(x, intervMap).includes(i) && tagsFor(x, outcMap).includes(o));
+      const p = members.filter(x => dirOf(x) === 'pos').length, nn = members.filter(x => dirOf(x) === 'nul').length;
+      // Both sides substantive AND the minority a meaningful share (>=20%) — otherwise it is consensus with a dissenter,
+      // not a split. In a field where almost every abstract is positive this correctly surfaces few or none.
+      if (p >= 2 && nn >= 2 && Math.min(p, nn) / (p + nn) >= 0.2) contradictions.push({ i, o, p, nul: nn, stated: p + nn });
+    }
+    contradictions.sort((a, b) => b.stated - a.stated || Math.min(b.p, b.nul) - Math.min(a.p, a.nul));
+  }
+  const seg = (cls, n, label) => n ? h('i', { class: cls, style: `width:${pct(n, total)}%`, title: `${n} ${label}` }) : null;
+  const dirBar = h('div', { class: 'adv-dir' }, seg('pos', pos, 'point to benefit'), seg('nul', nul, 'no clear difference'), seg('mix', other, 'descriptive / mixed'));
+  const key = h('div', { class: 'adv-dir-key' },
+    h('span', {}, h('b', {}, String(pos)), ' point to benefit'),
+    h('span', {}, h('b', {}, String(nul)), ' no clear difference'),
+    h('span', {}, h('b', {}, String(other)), ' descriptive / mixed'));
+  const strongStated = strongPos + strongNul;
+  const lead = stated
+    ? `Reading each study\u2019s single headline sentence: ${pos} of ${total} point to a benefit, ${nul} report no clear difference, and ${other} are descriptive or too mixed to call. Of the ${stated} that state a direction, ${pct(pos, stated)}% lean positive${strongStated ? `; among the ${strong} strongest-design stud${strong === 1 ? 'y' : 'ies'} (reviews and randomised trials), ${strongPos} of the ${strongStated} that state a direction point to benefit` : ''}.`
+    : 'Too few headline sentences state a clear direction to tally here.';
+  const items = contradictions.slice(0, 6).map(c => h('li', {},
+    h('b', {}, `${cap(c.i)} \u00d7 ${c.o}`), `: of ${c.stated} studies that state a direction, ${c.p} report a benefit and ${c.nul} report no clear difference. Read both sides before drawing a conclusion.`));
+  return advCard('⚖️', 'Where the evidence agrees \u2014 and disagrees', 'A tally of which way each study\u2019s headline sentence points, and the intervention\u2013outcome pairs where studies disagree. A keyword reading of verbatim sentences \u2014 not a pooled effect or a meta-analysis.',
+    h('p', {}, lead), dirBar, key,
+    items.length
+      ? h('div', {}, h('h5', { class: 'adv-sub' }, '\u26A0\uFE0F Direct disagreements'), h('ul', { class: 'adv-list' }, ...items))
+      : h('p', { class: 'meta' }, 'No shared intervention\u2013outcome pair has studies pointing in opposite directions \u2014 where pairs are shared, the stated directions agree.'),
+    h('p', { class: 'meta' }, 'A study counted \u201cpositive\u201d can still carry caveats in its full text, and \u201cno clear difference\u201d is not \u201cno effect\u201d. Vote-counting ignores study size and quality \u2014 weigh each by the designs behind it.'));
+}
+
+// ---- Evidence by outcome: per-outcome study count, strongest design present, and headline lean ----
+export function outcomeProfiles({ sel, outc, outcMap }) {
+  if (!outc || !outc.length || !outcMap) return null;
+  const TIER = ['pooled (review / meta-analysis)', 'randomised', 'cohort / longitudinal', 'case-control', 'cross-sectional'];
+  const rows = outc.slice(0, 6).map(([o]) => {
+    const members = sel.filter(x => tagsFor(x, outcMap).includes(o));
+    if (!members.length) return null;
+    const bestTier = Math.min(...members.map(x => rankOf(x.design)));
+    const strongN = members.filter(x => rankOf(x.design) <= 1).length;
+    const pos = members.filter(x => dirOf(x) === 'pos').length, nul = members.filter(x => dirOf(x) === 'nul').length, stt = pos + nul;
+    const lean = !stt ? 'mostly descriptive' : pos > nul ? `${pos}/${stt} toward benefit` : nul > pos ? `${nul}/${stt} no clear effect` : 'evenly split';
+    const tierLabel = bestTier <= 4 ? TIER[bestTier] : 'other designs';
+    return h('div', { class: 'adv-outcome' },
+      h('div', {}, h('span', { class: 'adv-out-name' }, o),
+        h('div', { class: 'adv-out-meta' }, `${members.length} stud${members.length === 1 ? 'y' : 'ies'} \u00b7 strongest design: ${tierLabel}${strongN ? ` (${strongN} top-tier)` : ''} \u00b7 headline lean: ${lean}`)),
+      h('span', { class: 'chip sm' + (strongN ? ' ok' : '') }, strongN ? 'has top-tier' : bestTier <= 2 ? 'mid-tier' : 'lower-tier'));
+  }).filter(Boolean);
+  if (!rows.length) return null;
+  return advCard('🎯', 'Evidence by outcome', 'For each of the most-measured outcomes: how many studies address it, the strongest study design present, and which way their headline sentences lean. A per-outcome signal of how well-supported it is \u2014 read as a signal, not a GRADE rating.',
+    h('div', { class: 'adv-outcomes' }, ...rows));
+}
+
+// ---- Research landscape: per-year output, journal concentration, database spread ----
+export function landscape({ years, journals, dbs, sel }) {
+  const yr = (years || []).map(([y, n]) => [+y, n]).filter(y => y[0]).sort((a, b) => a[0] - b[0]);
+  const maxN = Math.max(1, ...yr.map(y => y[1]));
+  const peak = yr.slice().sort((a, b) => b[1] - a[1])[0];
+  const thisYear = new Date().getFullYear();
+  const last2 = sel.filter(x => +x.year >= thisYear - 1).length;
+  const strip = yr.length >= 2 ? h('div', {},
+    h('div', { class: 'adv-years' }, ...yr.map(([y, n]) => h('span', { class: 'adv-ybar' + (peak && y === peak[0] ? ' peak' : ''), style: `height:${Math.max(6, Math.round(n / maxN * 100))}%`, title: `${y}: ${n} stud${n === 1 ? 'y' : 'ies'}` }))),
+    h('div', { class: 'adv-ylabels' }, h('span', {}, String(yr[0][0])), h('span', {}, String(yr.at(-1)[0])))) : null;
+  const totalJ = (journals || []).reduce((a, b) => a + b[1], 0) || sel.length;
+  const top3 = (journals || []).slice(0, 3).reduce((a, b) => a + b[1], 0);
+  const solo = (journals || []).filter(([, n]) => n === 1).length;
+  const dbList = (dbs || []).slice(0, 6);
+  const b = [];
+  if (peak) b.push(`Output peaked in ${peak[0]} (${peak[1]} stud${peak[1] === 1 ? 'y' : 'ies'})${last2 ? `, and ${last2} ${last2 === 1 ? 'is' : 'are'} from the last two years` : ''}.`);
+  if ((journals || []).length) b.push(`${journals.length} journal${journals.length === 1 ? '' : 's'} are represented; the top ${Math.min(3, journals.length)} carry ${pct(top3, totalJ)}% of the set${solo ? `, and ${solo} journal${solo === 1 ? '' : 's'} contribute a single study each` : ''}.`);
+  if (dbList.length) b.push(`Indexed across ${dbList.length === 1 ? 'a single database' : dbList.length + ' databases'}: ${dbList.map(d => `${d[0]} (${d[1]})`).join(', ')}.`);
+  if (!b.length) return null;
+  return advCard('🗺️', 'Research landscape', 'The shape of the field behind this set \u2014 when it was published, in which journals, and across which databases. Counted from the records.',
+    strip,
+    h('ul', { class: 'adv-list' }, ...b.map(x => h('li', {}, x))));
 }
 
 // ---- Strengths: each bullet pinned to a number ----
@@ -258,13 +401,17 @@ export function advancedSynthesis(ctx) {
   return [
     h('div', { class: 'adv-banner' }, h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap' },
       h('div', {}, h('h3', {}, '🔬 Advanced synthesis'),
-        h('p', { class: 'meta' }, 'A deeper, complementary read of the selected studies — synthesis, strengths, limitations, gaps, research ideas, a fresh angle, figures and references. Deterministic: every line restates the studies’ own numbers or words. The AI discussion below is the only place a model speaks.')),
+        h('p', { class: 'meta' }, 'A deeper, complementary read of the selected studies — synthesis, a reporting & rigour profile, where the evidence agrees and disagrees, strengths, limitations, gaps, evidence by outcome, research ideas, a fresh angle, the research landscape, figures and references. Deterministic: every line restates the studies’ own numbers or words. The AI discussion below is the only place a model speaks.')),
       openChapter)),
     synthesis(M),
+    reportingProfile(M),
     h('div', { class: 'adv-two' }, strengths(M), limitations(M)),
+    agreement(M),
     gaps(M),
+    outcomeProfiles(M),
     ideas(M),
     h('div', { class: 'adv-two' }, perspective(M), uniqueness(M)),
+    landscape(M),
     figuresSection(M.sel),
     learning(M),
     references(M.sel),

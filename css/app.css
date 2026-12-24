@@ -2213,6 +2213,37 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .adv-path { margin: 0; padding-left: 20px; display: grid; gap: 7px; } .adv-path a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .flip-inner { transition: none; } }
 
+/* Reporting & rigour profile — per-signal coverage bars */
+.adv-signals { display: grid; gap: 7px; margin: 10px 0 4px; }
+.adv-signal { display: grid; grid-template-columns: 210px 1fr 58px; align-items: center; gap: 10px; font-size: 13px; }
+.adv-sig-l { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv-sig-bar { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.adv-sig-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); min-width: 2px; }
+.adv-sig-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+@media (max-width: 620px) { .adv-signal { grid-template-columns: 128px 1fr 48px; gap: 8px; } }
+
+/* Agreement — segmented direction bar + key */
+.adv-dir { display: flex; height: 14px; border-radius: 999px; overflow: hidden; margin: 10px 0 7px; border: 1px solid var(--glass-border); }
+.adv-dir i { display: block; height: 100%; }
+.adv-dir .pos { background: var(--ok, #2e8b57); }
+.adv-dir .nul { background: color-mix(in srgb, var(--text) 28%, transparent); }
+.adv-dir .mix { background: color-mix(in srgb, var(--warn, #b26a00) 55%, transparent); }
+.adv-dir-key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.adv-dir-key b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Research landscape — per-year output strip */
+.adv-years { display: flex; align-items: flex-end; gap: 3px; height: 54px; margin: 8px 0 3px; }
+.adv-ybar { flex: 1 1 0; min-width: 4px; background: color-mix(in srgb, var(--accent) 48%, transparent); border-radius: 3px 3px 0 0; }
+.adv-ybar.peak { background: var(--accent); }
+.adv-ylabels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+
+/* Evidence by outcome — one row per outcome */
+.adv-outcome { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.adv-outcome:first-child { border-top: none; }
+.adv-out-name { font-weight: 700; }
+.adv-out-meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.adv-outcome .chip.ok { background: color-mix(in srgb, var(--ok, #2e8b57) 18%, transparent); color: var(--ok, #2e8b57); border-color: transparent; }
+
 /* Combined study chapter */
 .chapterhost { margin-top: 18px; }
 /* The chapter is a centred, capped document column of its own (.ch-wrap below), so the hub keeps its normal 1400px
