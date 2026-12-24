@@ -496,7 +496,9 @@ export async function explore() {
   function briefStrip(which, cards) {
     const copy = ['Today\u2019s evidence, quoted', 'Fresh digests from Evidara\u2019s daily briefs \u2014 every claim pulled straight from a real study and linked to its source. Not opinion.'];
     return h('section', { class: 'comm-briefstrip reveal-on' },
-      h('div', { class: 'cbs-head' }, h('div', { class: 'cbs-h' }, h('b', {}, copy[0]), h('p', { class: 'meta' }, copy[1]))),
+      h('div', { class: 'cbs-head' },
+        h('div', { class: 'cbs-h' }, h('b', {}, copy[0]), h('p', { class: 'meta' }, copy[1])),
+        h('a', { class: 'cbs-all', href: '#feed', onclick: e => { e.preventDefault(); st.tab = 'b-post'; save(); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, 'Explore new today ', icon('external', 13))),
       h('div', { class: 'brf-grid brf-grid-post' }, ...cards));
   }
   const memberHead = (which, meta) => h('div', { class: 'comm-memhead' },
