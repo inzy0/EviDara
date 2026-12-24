@@ -8,7 +8,7 @@
 // selected studies and every quotation is verbatim; the narrative only restates and arranges them. It is a structured
 // reading aid, never a peer-reviewed study, and contains no AI-written findings or conclusions. The hub's Talk box is
 // the only place a language model speaks.
-import { h } from './util.js';
+import { h, toast } from './util.js';
 import { articleHref } from './art.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, references } from './hubadvanced.js';
@@ -91,9 +91,10 @@ function awaitChapterImages(root, ms = 12000) {
   });
 }
 
-async function downloadWord(docEl, title) {
+// Build a self-contained document from the live chapter: inline charts rasterised to PNG, buttons stripped, in-app
+// (#…) links made absolute. `forWord` picks the Word (.doc) head; otherwise a plain HTML5 document for viewing.
+async function composeChapterHTML(docEl, title, forWord) {
   const clone = docEl.cloneNode(true);
-  // rasterise each inline chart (same-origin SVG → PNG, so Word shows it reliably)
   const liveSvgs = [...docEl.querySelectorAll('.ch-chart svg')];
   const cloneCharts = [...clone.querySelectorAll('.ch-chart')];
   await Promise.all(cloneCharts.map(async (ch, i) => {
@@ -102,14 +103,32 @@ async function downloadWord(docEl, title) {
     if (r) { const im = document.createElement('img'); im.src = r.url; im.setAttribute('style', `width:100%;max-width:${r.w}px`); ch.replaceChildren(im); }
   }));
   clone.querySelectorAll('button').forEach(b => b.remove());
-  // make in-app (#…) links absolute so they resolve from the saved file
   const baseHref = location.origin + location.pathname;
   clone.querySelectorAll('a[href^="#"]').forEach(a => a.setAttribute('href', baseHref + a.getAttribute('href')));
-  const head = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]--><style>${WORD_CSS}</style></head><body>`;
-  const html = head + clone.innerHTML + '</body></html>';
+  const head = forWord
+    ? `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]--><style>${WORD_CSS}</style></head><body>`
+    : `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${WORD_CSS}\nbody{margin:28px auto;max-width:900px;padding:0 20px;background:#fff;color:#1b1424}</style></head><body>`;
+  return head + clone.innerHTML + '</body></html>';
+}
+
+async function downloadWord(docEl, title) {
+  const html = await composeChapterHTML(docEl, title, true);
   const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
   const a = h('a', { href: URL.createObjectURL(blob), download: slug(title) + '.doc' });
   document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 1000);
+}
+
+// Save the chapter into My Library: a standalone HTML copy (figures + rasterised charts) stored in IndexedDB,
+// referenced by a library item that reopens it ("Open") and links back to the hub to rebuild it. When the reader is
+// signed in, the item syncs to their account (the HTML blob itself stays in this browser, like other library files).
+async function saveChapterToLibrary(docEl, title, reopenLink) {
+  const html = await composeChapterHTML(docEl, title, false);
+  const blob = new Blob([html], { type: 'text/html' });
+  const [{ idb }, Lib] = await Promise.all([import('./idb.js'), import('./library.js')]);
+  const key = 'chap-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const stored = await idb.set(key, { name: slug(title) + '.html', blob, at: Date.now() });
+  const item = Lib.add({ kind: 'chapter', title, status: 'made', platform: 'post', storage: 'this browser', link: reopenLink || '', fileKey: stored ? key : undefined });
+  return { item, stored };
 }
 const chartEl = (str, title) => { const d = h('div', { class: 'ch-chart', role: 'img', 'aria-label': title || 'chart' }); d.innerHTML = str; return d; };
 const TIERS = [
@@ -320,9 +339,17 @@ export function studyChapter(ctx) {
   };
   const printBtn = h('button', { class: 'btn small', type: 'button', onclick: printIt }, '🖨 Print / Save as PDF');
   const wordBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const old = wordBtn.textContent; wordBtn.disabled = true; wordBtn.textContent = 'Preparing…'; try { await downloadWord(doc, title); } catch (e) { alert('Could not build the Word file: ' + e.message); } wordBtn.textContent = old; wordBtn.disabled = false; } }, '📝 Download as Word');
+  const reopenLink = '#hub?q=' + encodeURIComponent(topicName);
+  const saveIt = async () => { await awaitChapterImages(doc, 12000); return saveChapterToLibrary(doc, title, reopenLink); };
+  const libBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+    const old = libBtn.textContent; libBtn.disabled = true; libBtn.textContent = 'Saving…';
+    try { const { stored } = await saveIt(); libBtn.textContent = stored ? '✓ Saved to My Library' : '✓ Saved'; toast('Saved this chapter to My Library'); setTimeout(() => { libBtn.textContent = old; libBtn.disabled = false; }, 2600); }
+    catch (e) { alert('Could not save to Library: ' + e.message); libBtn.textContent = old; libBtn.disabled = false; }
+  } }, '⭐ Save to My Library');
   const actions = h('div', { class: 'ch-actions' },
     printBtn,
     wordBtn,
+    libBtn,
     typeof ctx.onClose === 'function' ? h('button', { class: 'btn small ghost', type: 'button', onclick: ctx.onClose }, '✕ Close chapter') : null);
 
   const toc = h('nav', { class: 'ch-toc' }, h('div', { class: 'ch-toc-h' }, 'Chapters'), h('ol', {}, ...tocItems), actions);
@@ -332,5 +359,6 @@ export function studyChapter(ctx) {
   // trigger them directly, without the reader having to find the buttons inside the chapter's table of contents.
   root.exportPDF = printIt;
   root.exportWord = async () => { await awaitChapterImages(doc, 12000); return downloadWord(doc, title); };
+  root.saveToLibrary = saveIt;
   return root;
 }

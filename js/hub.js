@@ -375,6 +375,7 @@ export async function hubPage() {
           try {
             if (action === 'pdf' && chapEl.exportPDF) await chapEl.exportPDF();
             else if (action === 'word' && chapEl.exportWord) await chapEl.exportWord();
+            else if (action === 'library' && chapEl.saveToLibrary) await chapEl.saveToLibrary();
           } catch (e) { toast('Could not export: ' + e.message); }
         };
         // A button that shows a busy label while it builds/exports, so a slow figure fetch is visible, not silent.
@@ -392,6 +393,7 @@ export async function hubPage() {
             busyBtn('📖 Build the combined study chapter', 'Composing…', 'btn', null),
             busyBtn('🖨 Save as PDF', 'Preparing PDF…', 'btn', 'pdf'),
             busyBtn('📝 Download as Word', 'Preparing Word…', 'btn', 'word'),
+            busyBtn('⭐ Save to My Library', 'Saving…', 'btn', 'library'),
             h('button', { class: 'btn ghost', type: 'button', onclick: () => { const t = analysis.querySelector('.adv-banner, .adv-synth'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Jump to the deep synthesis ↓'))));
       }
     }
