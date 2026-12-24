@@ -337,7 +337,9 @@ function itemCard(it, rerender, cfg = boardCfg()) {
     it.source ? h('a', { class: 'lb-title', href: `#paper/${encodeURIComponent(it.source)}`, title: it.title }, it.title) : h('div', { class: 'lb-title', title: it.title }, it.title),
     cfg.details && it.link ? h('div', { class: 'lb-store', title: `Stored: ${it.storage} · ${it.link}` }, `Stored: ${it.storage} · ${decodeURIComponent(it.link)}`) : null,
     h('div', { class: 'lb-row', role: 'toolbar', 'aria-label': 'Card options' },
-      it.status !== 'posted' ? act('Push', 'Push to Evidara', async () => { const id = await draftFromLibrary(it); Lib.update(it.id, { status: 'ready' }); location.hash = `#publish/${id}`; }, 'go') : null,
+      it.status !== 'posted' ? act('Push', it.fileKey ? 'Send the original file to Evidara (post now or schedule)' : 'No file stored: start an Evidara post draft from this card', async () => {
+        if (it.fileKey) { const { postSheet } = await import('./mediastore.js'); return postSheet(it, rerender); }
+        const id = await draftFromLibrary(it); Lib.update(it.id, { status: 'ready' }); location.hash = `#publish/${id}`; }, 'go') : null,
       it.fileKey ? act('Open', 'Open the file', async () => { const u = await libraryFileUrl(it.fileKey); if (u) window.open(u, '_blank', 'noopener'); else toast('File not found in this browser'); }) : null,
       (it.prompt || it.script) ? act('Copy', 'Copy the prompt or script', () => copyText(it.prompt || it.script)) : null,
       st, plat, when,

@@ -52,44 +52,50 @@ export function mediaStore() {
     return h('button', { type: 'button', class: 'mcard', onclick: () => preview(it) }, thumb, h('span', { class: 'mtag' }, it.scheduledAt ? 'scheduled' : k),
       h('div', { class: 'mmeta' }, h('b', {}, it.title), h('span', { class: 'meta' }, it.link || '')));
   }
-  async function preview(it) {
-    const v = await idb.get(it.fileKey);
-    if (!v) { toast('File not found in this browser'); return; }
-    const url = URL.createObjectURL(v.blob); const k = kindOf(v.blob.type || it.mime || '');
-    const stage = h('div', { class: 'mini-stage' },
-      k === 'image' ? h('img', { src: url, alt: it.title }) : k === 'video' ? h('video', { src: url, controls: true, playsinline: true, autoplay: true }) : k === 'audio' ? h('audio', { src: url, controls: true, autoplay: true })
-        : k === 'pdf' ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open PDF ↗') : h('a', { class: 'btn', href: url, download: v.name }, `Download ${v.name}`));
-    const caption = h('textarea', { rows: 3, maxlength: 2200, placeholder: 'Caption: your idea or what this shows. Add #tags. (No patient details.)' });
-    const music = h('input', { type: 'url', placeholder: 'Audio track: Spotify, YouTube or SoundCloud link (optional)' });
-    const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule time' });
-    const consent = h('input', { type: 'checkbox' });
-    const status = h('div', { class: 'meta' });
-    const post = async (schedule) => {
-      if (!online()) { toast('Posting needs Evidara accounts'); return; }
-      if (!requireVerified('post')) return;
-      if (!consent.checked) { toast('Confirm that no patient can be identified'); return; }
-      let media;
-      try {
-        if (k === 'image') media = [{ type: 'image', dataUrl: await compress(v.blob) }];
-        else if (driveReady()) { status.textContent = 'Uploading to your Google Drive…'; const r = await uploadToDrive(new File([v.blob], v.name, { type: v.blob.type }), p => (status.textContent = `Uploading: ${Math.round(p * 100)}%`)); media = [{ type: 'drive', id: r.id, mime: r.mime, name: r.name }]; }
-        else { toast('Videos, audio and documents are posted through your Google Drive, which is not connected here'); return; }
-        const publishAt = schedule && when.value ? new Date(when.value).toISOString() : undefined;
-        const r = await api('/mposts', { method: 'POST', body: { kind: k === 'video' ? 'reel' : k === 'image' ? 'image' : 'thought', caption: caption.value.trim() || it.title, media, music: music.value.trim() ? { url: music.value.trim() } : null, tags: (caption.value.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)), publishAt, noPatients: true } });
-        Lib.update(it.id, { status: r.scheduled ? 'scheduled' : 'posted', scheduledAt: r.scheduled ? r.at : '', postId: r.id });
-        toast(r.scheduled ? `Scheduled for ${new Date(r.at).toLocaleString()}` : 'Posted to your profile'); close(); draw();
-      } catch (e) { toast(e.message); status.textContent = ''; }
-    };
-    const close = sheet(it.title, h('div', { class: 'mini' }, stage,
-      h('div', { class: 'meta' }, `${k} · ${size(v.blob.size)} · saved ${new Date(v.at).toLocaleString()} · stored in this browser`),
-      h('h3', {}, 'Post or schedule'), caption, music,
-      h('div', { class: 'row' }, h('label', { class: 'f' }, 'Schedule (optional)', when)),
-      h('label', { class: 'row', style: 'gap:8px' }, consent, 'No patient can be identified in this file or caption'),
-      status,
-      h('div', { class: 'row', style: 'justify-content:space-between' },
-        h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { if (!confirm('Remove this file from your Library?')) return; await idb.del(it.fileKey); Lib.remove(it.id); close(); draw(); } }, 'Delete file'),
-        h('div', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => post(true) }, 'Schedule'), h('button', { class: 'btn', type: 'button', onclick: () => post(false) }, 'Post now')))));
-  }
+  const preview = it => postSheet(it, draw);
   draw();
   return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Media'), h('div', { class: 'row' }, usage, h('button', { class: 'btn small', type: 'button', onclick: () => input.click() }, '+ Add files'), input)),
     h('p', { class: 'meta' }, 'MP3, MP4, images, audio, video and documents. Stored privately in this browser; when you post a video, audio or document it goes to your own Google Drive, so there is no Evidara storage limit.'), grid);
+}
+
+// Post the ORIGINAL file to Evidara (or schedule it): images go up compressed, video/audio/documents through the
+// member's Google Drive, then /mposts. Used by the media grid and by Push on any My Library card that has a file.
+export async function postSheet(it, after = () => {}) {
+  const v = await idb.get(it.fileKey);
+  if (!v) { toast('File not found in this browser'); return; }
+  const url = URL.createObjectURL(v.blob); const k = kindOf(v.blob.type || it.mime || '');
+  const stage = h('div', { class: 'mini-stage' },
+    k === 'image' ? h('img', { src: url, alt: it.title }) : k === 'video' ? h('video', { src: url, controls: true, playsinline: true, autoplay: true }) : k === 'audio' ? h('audio', { src: url, controls: true, autoplay: true })
+      : k === 'pdf' ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open PDF ↗') : h('a', { class: 'btn', href: url, download: v.name }, `Download ${v.name}`));
+  const caption = h('textarea', { rows: 3, maxlength: 2200, placeholder: 'Caption: your idea or what this shows. Add #tags. (No patient details.)' });
+  const music = h('input', { type: 'url', placeholder: 'Audio track: Spotify, YouTube or SoundCloud link (optional)' });
+  const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule time' });
+  caption.value = it.caption || it.title || '';
+  if (it.scheduledAt) { const d = new Date(it.scheduledAt); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); when.value = d.toISOString().slice(0, 16); }
+  const consent = h('input', { type: 'checkbox' });
+  const status = h('div', { class: 'meta' });
+  const post = async (schedule) => {
+    if (!online()) { toast('Posting needs Evidara accounts'); return; }
+    if (!requireVerified('post')) return;
+    if (!consent.checked) { toast('Confirm that no patient can be identified'); return; }
+    let media;
+    try {
+      if (k === 'image') media = [{ type: 'image', dataUrl: await compress(v.blob) }];
+      else if (driveReady()) { status.textContent = 'Uploading to your Google Drive…'; const r = await uploadToDrive(new File([v.blob], v.name, { type: v.blob.type }), p => (status.textContent = `Uploading: ${Math.round(p * 100)}%`)); media = [{ type: 'drive', id: r.id, mime: r.mime, name: r.name }]; }
+      else { toast('Videos, audio and documents are posted through your Google Drive, which is not connected here'); return; }
+      const publishAt = schedule && when.value ? new Date(when.value).toISOString() : undefined;
+      const r = await api('/mposts', { method: 'POST', body: { kind: k === 'video' ? 'reel' : k === 'image' ? 'image' : 'thought', caption: caption.value.trim() || it.title, media, music: music.value.trim() ? { url: music.value.trim() } : null, tags: (caption.value.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)), publishAt, noPatients: true } });
+      Lib.update(it.id, { status: r.scheduled ? 'scheduled' : 'posted', scheduledAt: r.scheduled ? r.at : '', postId: r.id });
+      toast(r.scheduled ? `Scheduled for ${new Date(r.at).toLocaleString()}` : 'Posted to your profile'); close(); after();
+    } catch (e) { toast(e.message); status.textContent = ''; }
+  };
+  const close = sheet(it.title, h('div', { class: 'mini' }, stage,
+    h('div', { class: 'meta' }, `${k} · ${size(v.blob.size)} · saved ${new Date(v.at).toLocaleString()} · stored in this browser`),
+    h('h3', {}, 'Post or schedule'), caption, music,
+    h('div', { class: 'row' }, h('label', { class: 'f' }, 'Schedule (optional)', when)),
+    h('label', { class: 'row', style: 'gap:8px' }, consent, 'No patient can be identified in this file or caption'),
+    status,
+    h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { if (!confirm('Remove this file from your Library?')) return; await idb.del(it.fileKey); Lib.remove(it.id); close(); after(); } }, 'Delete file'),
+      h('div', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => post(true) }, 'Schedule'), h('button', { class: 'btn', type: 'button', onclick: () => post(false) }, 'Post now')))));
 }
