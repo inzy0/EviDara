@@ -172,26 +172,25 @@ export function openEpisodes(opts = {}) {
   };
   // Otherwise resolve candidate feeds in the browser (keyless iTunes, CORS, un-throttled), then fetch the RSS.
   const byName = (sp) => resolveFeed(term).then(res => {
-    if (res.error) { // fall back to the worker's own iTunes resolve (works when Apple isn't throttling our shared IP)
-      fetchEpisodes('', term).then(d => d.error ? (sp ? spotifyFallback(sp.id, 'Couldn’t find a public episode feed for this show — here it is on Spotify.') : err(res.error)) : render(d))
-        .catch(() => sp ? spotifyFallback(sp.id, 'Couldn’t find a public episode feed for this show — here it is on Spotify.') : err(res.error));
-      return;
-    }
     const load = c => { busy(); fetchEpisodes(c.feedUrl, term).then(d => render({ ...d, show: d.show && d.show.title ? d.show : { title: c.title, image: c.image } }, c.title)).catch(e => err(String(e.message || e))); };
-    // Admins can switch to a different matched feed and pin the right one for everyone (visitors just get the
-    // owner's curated/auto match — no clutter). Always offer the picker for a Spotify show so a weak match is fixable.
-    if (opts.onPinFeed && res.candidates && res.candidates.length > 1) {
+    // Admin: whenever we have candidates, offer the picker so a wrong/weak auto-match can be corrected and pinned.
+    const showPicker = () => {
+      if (!(opts.onPinFeed && res.candidates && res.candidates.length > 1)) return;
       const sel = h('select', { class: 'pod-eps-pick', onchange: () => load(res.candidates[+sel.value]) },
         ...res.candidates.map((c, i) => h('option', { value: String(i) }, (c.title || 'Feed') + (c.author ? ' — ' + c.author : ''))));
       toolbar.replaceChildren(h('label', { class: 'pod-eps-picklab' }, 'Match: ', sel),
         h('button', { class: 'pod-eps-pin', type: 'button', title: 'Save this feed for everyone', onclick: () => { opts.onPinFeed(res.candidates[+sel.value].feedUrl); toast('Feed pinned'); } }, 'Pin this feed'));
-    }
-    // For a Spotify show, a weak best-match means the show probably isn't on Apple at all (e.g. a Spotify-only show):
-    // don't display an unrelated podcast's episodes — show the real show from Spotify instead.
-    if (sp && typeof res.score === 'number' && res.score < 0.5) {
-      spotifyFallback(sp.id, 'This show isn’t on a public podcast feed we can match confidently, so here it is from Spotify.' + (opts.onPinFeed ? ' (Pin its RSS feed above to list full episodes here.)' : ''));
+    };
+    // A weak best-match (or none) means the show probably isn't on Apple at all. For a Spotify show, NEVER substitute
+    // an unrelated podcast's episodes (not from the browser match and not from the worker's own name-resolve, which
+    // weak-matches too) — show the real show from Spotify. A generic by-name podcast can still try the worker resolve.
+    const weak = res.error || typeof res.score !== 'number' || res.score < 0.5;
+    if (weak) {
+      if (sp) { showPicker(); spotifyFallback(sp.id, 'This show isn’t on a public podcast feed we can match confidently, so here it is from Spotify.' + (opts.onPinFeed ? ' (Pick its feed above to list full episodes here.)' : '')); return; }
+      fetchEpisodes('', term).then(d => d.error ? err(res.error || d.error) : render(d)).catch(() => err(res.error || 'Could not load this podcast'));
       return;
     }
+    showPicker();
     load(res);
   });
 
