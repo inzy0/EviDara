@@ -356,23 +356,33 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 @media (prefers-reduced-motion: reduce) { .ch-cats.ch-animate .ch-card, .ch-cats.ch-animate .ch-cat, .ch-card.ch-removing { animation: none; } .ch-card:hover { transform: none; } .ch-rail { scroll-behavior: auto; } }
 /* Spotify/Evidara tiles: fixed-width in a horizontal rail — fit, aligned, scroll sideways (no full-width stacking). */
 .ch-sp-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 328px; gap: 16px; overflow-x: auto; padding: 4px 2px 12px; scroll-snap-type: x mandatory; scrollbar-width: thin; overscroll-behavior-x: contain; }
-.ch-sp-rail .ch-card { width: 100%; margin: 0; scroll-snap-align: start; padding: 12px 12px 10px; }
+.ch-sp-rail .ch-card { width: 100%; margin: 0; scroll-snap-align: start; padding: 13px 14px 12px; display: flex; flex-direction: column; }
+.ch-sp-rail .ch-card .sp-poster { margin-top: auto; }   /* poster sits at a consistent place; cards in a row stay aligned */
 .ch-sp-rail .spotify-embed { max-width: 100%; }
 @media (max-width: 560px) { .ch-sp-rail { grid-auto-columns: 86vw; } }
 .ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
-.ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.ch-grow { flex: 1; }
-.ch-title { font-size: 15px; }
-.ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
+/* One tidy header row that never wraps: source badge on the left, actions on the right, admin toolbar fades in on hover. */
+.ch-head { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; min-height: 26px; flex-wrap: nowrap; }
+.ch-head > a, .ch-head a.meta, .ch-open { white-space: nowrap; }
+.ch-grow { flex: 1 1 auto; min-width: 4px; }
+/* Admin controls (drag + gear): one subtle toolbar, quiet until you hover the card, so every card reads clean. */
+.ch-ctrls { display: inline-flex; align-items: center; gap: 2px; flex: none; opacity: .28; transition: opacity .15s; }
+.ch-card:hover .ch-ctrls, .ch-card:focus-within .ch-ctrls, .ch-card.ch-managing .ch-ctrls { opacity: 1; }
+.ch-card.ch-managing .ch-gear { color: var(--accent); }
+.ch-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; font-size: 14px; line-height: 1; text-decoration: none; opacity: .66; transition: opacity .15s, background .15s; }
+.ch-open:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ch-chtitle { font-size: 15px; font-weight: 700; }
+.ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex: none; }
 .ch-badge.sp { background: color-mix(in srgb, #1db954 24%, transparent); color: #1db954; }
 .ch-badge.yt { background: color-mix(in srgb, #ff0033 22%, transparent); color: #ff4d4d; }
 .ch-badge.pod { background: color-mix(in srgb, #a855f7 24%, transparent); color: #c084fc; }
 .ch-vids .hscroll { margin: 0; }
 .ch-vid .yt-embed { width: 100%; aspect-ratio: 16/9; height: auto; }
-.ch-filter { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: inherit; font-size: 13px; width: 200px; max-width: 46vw; }
+.ch-ytbar { display: flex; align-items: center; gap: 8px; margin: 0 0 9px; }
+.ch-filter { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; color: inherit; font-size: 13px; flex: 1 1 auto; min-width: 0; }
 .ch-filter:disabled { opacity: .5; }
 .ch-filter:focus { border-color: var(--accent); outline: none; }
-.ch-count { min-width: 1.5em; text-align: right; }
+.ch-count { flex: none; min-width: 1.5em; text-align: right; }
 .hscroll { display: grid; grid-auto-flow: column; grid-auto-columns: 190px; gap: 16px; overflow-x: auto; padding: 12px 2px 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
 /* Rail scroller: ‹ › arrow buttons that appear only when the rail overflows (hover pointers), so Spotify/YouTube
    iframe tiles — which swallow drag — can always be scrolled. A vertical wheel also scrolls these rails sideways. */

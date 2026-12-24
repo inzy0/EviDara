@@ -213,7 +213,8 @@ function headCtrls(c, canManage, redraw, card) {
     ondragstart: e => { dragKey = keyOf(c); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', keyOf(c)); } catch (_) { } card.classList.add('ch-dragging'); },
     ondragend: () => { dragKey = null; card.classList.remove('ch-dragging'); document.querySelectorAll('.ch-dragover,.ch-zoneover').forEach(x => x.classList.remove('ch-dragover', 'ch-zoneover')); } }, '⠿');
   const gear = h('button', { class: 'linkbtn ch-gear', type: 'button', title: 'Manage this channel', 'aria-label': 'Manage ' + (c.title || 'channel'), onclick: () => card.classList.toggle('ch-managing') }, '⚙');
-  return [handle, gear];
+  // One subtle toolbar (fades in on card hover) instead of two loose glyphs crowding the header.
+  return [h('span', { class: 'ch-ctrls' }, handle, gear)];
 }
 function makeDrop(card, c, redraw) {
   card.addEventListener('dragover', e => { if (dragKey && dragKey !== keyOf(c)) { e.preventDefault(); card.classList.add('ch-dragover'); } });
@@ -435,7 +436,7 @@ function channelCard(c, canManage, redraw) {
 // the big play button starts the latest episode, "Episodes" opens the full in-site list. Keyless, full length, no ads
 // from us. Cover + title come from the stored feed metadata, or a cheap one-time probe when they're missing.
 function podcastCard(c, canManage, redraw) {
-  const srcName = c.source === 'apple' ? 'Apple Podcasts' : 'Podcast';
+  const srcName = c.source === 'apple' ? 'Apple' : 'Podcast';
   const card = h('div', { class: 'ch-card ch-podcast' });
   const bg = h('div', { class: 'sp-poster-bg' }, c.image ? h('img', { src: c.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' }) : bloomSVG());
   const art = h('div', { class: 'sp-poster-art' }, bg, h('span', { class: 'sp-poster-play' }, icon('play', 24)));
@@ -454,7 +455,7 @@ function podcastCard(c, canManage, redraw) {
   card.append(
     h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge pod' }, srcName), badgeChips(c), h('span', { class: 'ch-grow' }),
       epBtn,
-      h('a', { class: 'meta', href: c.feed, target: '_blank', rel: 'noopener noreferrer', title: 'Open the RSS feed' }, 'Feed ↗')),
+      h('a', { class: 'ch-open meta', href: c.feed, target: '_blank', rel: 'noopener noreferrer', title: 'Open the RSS feed' }, '↗')),
     poster,
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
@@ -489,9 +490,9 @@ function spotifyCard(c, canManage, redraw) {
         icon('headphones', 14), ' Episodes')
     : null;
   card.append(
-    h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
+    h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), kind === 'show' ? null : h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
       epBtn,
-      h('a', { class: 'meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')),
+      h('a', { class: 'ch-open meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer', title: 'Open on Spotify' }, '↗')),
     poster,
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
@@ -580,8 +581,10 @@ function youtubeCard(c, canManage, redraw) {
     scroll.replaceChildren(...(sub.length ? sub.map(videoTile) : [h('div', { class: 'meta', style: 'padding:14px 2px' }, `No videos match “${filter.value.trim()}”.`)]));
   };
   filter.addEventListener('input', render);
-  card.append(h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-title' }, c.title || 'Channel'), badgeChips(c), h('span', { class: 'ch-grow' }), filter, count,
-    h('a', { class: 'meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')), vids, adminPanel(c, canManage, redraw));
+  card.append(h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-chtitle' }, c.title || 'Channel'), badgeChips(c), h('span', { class: 'ch-grow' }),
+    h('a', { class: 'ch-open meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer', title: 'Open on YouTube' }, '↗')),
+    h('div', { class: 'ch-ytbar' }, filter, count),
+    vids, adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
   (async () => {
     if (!online()) { vids.replaceChildren(h('div', { class: 'meta' }, 'Connect the Evidara server to list this channel\'s videos. ', h('a', { href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer' }, 'Open on YouTube ↗'))); return; }
