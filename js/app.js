@@ -87,7 +87,11 @@ if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
-  navigator.serviceWorker.register('sw.js').then(reg => {
+  // updateViaCache:'none' forces the browser to fetch sw.js from the network on every update check instead of its
+  // ~10-minute HTTP cache, so a fresh deploy is detected on the very next reload (the HTTP-cached worker script was
+  // why a plain reload kept the old worker, which kept serving old hub.js — the Advanced banner missing is exactly
+  // that: an old cached hub.js from before the banner commit).
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     // A long-open tab keeps running the JS it loaded when the tab was opened; the browser only checks for a new
     // service worker on navigation or once a day, so a fresh deploy (e.g. the hub's Advanced layer) did not appear
     // in an already-open tab until a manual refresh — opening a NEW tab worked, the old tab did not. Check for an
