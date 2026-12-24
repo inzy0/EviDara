@@ -5,6 +5,9 @@
 // licensing and ads are Spotify's: the embed plays full podcast episodes free with no login; music tracks play full/
 // ad-free only when the viewer is signed into their own Spotify (Premium = no ads). We never strip ads or bypass that.
 import { h } from './util.js';
+import { CONFIG } from './config.js';
+
+const apiBase = () => (CONFIG.apiUrl || '').replace(/\/$/, '');
 
 let el = null, titleEl = null, openEl = null, frame = null;
 const normKind = k => (k === 'episode' ? 'episode' : k === 'playlist' ? 'playlist' : k === 'track' ? 'track' : 'show');
@@ -49,3 +52,18 @@ export function oembed(kind, id) {
   oembedCache.set(key, p); return p;
 }
 function oembedTitle(kind, id) { return oembed(kind, id).then(j => (j && j.title) || null); }
+
+// Real SHOW name + cover + (when Apple has it) its RSS feed, from the worker. Spotify's oEmbed for a show returns the
+// LATEST EPISODE's title, not the show name, so matching a show to its feed by oEmbed found the wrong podcast — the
+// worker reads the show page's og:title instead. Keyless; cached; null when the backend is offline or can't read it.
+const metaCache = new Map();
+export function showMeta(id) {
+  if (!id) return Promise.resolve(null);
+  if (metaCache.has(id)) return metaCache.get(id);
+  const p = (async () => {
+    const base = apiBase(); if (!base) return null;
+    try { const r = await fetch(base + '/media/spotitle?id=' + encodeURIComponent(id)); if (!r.ok) return null; const j = await r.json(); return j && j.title ? j : null; }
+    catch { return null; }
+  })();
+  metaCache.set(id, p); return p;
+}

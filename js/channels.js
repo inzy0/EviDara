@@ -12,7 +12,7 @@ import { h, store, toast } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api } from './backend.js';
 import { bloomSVG } from './core.js';
-import { playSpotify, oembed } from './spotify_player.js';
+import { playSpotify, oembed, showMeta } from './spotify_player.js';
 import { openEpisodes, playLatest, podcastInfo } from './podcast_episodes.js';
 
 const KEY = 'podChannels';
@@ -476,7 +476,10 @@ function spotifyCard(c, canManage, redraw) {
   const poster = h('button', { class: 'sp-poster', type: 'button', 'aria-label': 'Play ' + (c.title || 'Spotify ' + kindLabel) + ' in the mini player',
     onclick: () => playSpotify({ kind, id: c.id, title: c.title || '' }) },
     art, h('span', { class: 'sp-poster-meta' }, titleEl, h('span', { class: 'meta sp-poster-sub' }, 'Play here · stays in Evidara')));
-  lazyArt(card, bg, kind, c.id, c.title, titleEl);
+  // A SHOW gets its real name + cover from the worker (og:title); oEmbed would show the latest episode's title. Other
+  // kinds (episode/playlist/track) keep oEmbed, whose title is correct for them.
+  if (kind === 'show') loadShowMeta(card, bg, c.id, c.title, titleEl);
+  else lazyArt(card, bg, kind, c.id, c.title, titleEl);
   // Shows: browse ALL episodes in-site (Spotify's embed only shows the latest). We match the show to its public RSS
   // feed and play each episode's own audio here — full length, no login, no ads from us. Episodes/playlists/tracks
   // don't have a show feed, so the button is shown only for shows.
@@ -493,6 +496,26 @@ function spotifyCard(c, canManage, redraw) {
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
   return card;
+}
+
+// For a SHOW: real name + cover from the worker's og:title reader (Spotify oEmbed returns the latest EPISODE's title,
+// which would mislabel the card). Loads when near the viewport; falls back to oEmbed art if the backend can't answer.
+function loadShowMeta(card, bg, id, adminTitle, titleEl) {
+  let done = false;
+  const go = async () => {
+    if (done) return; done = true;
+    const m = await showMeta(id);
+    if (m) {
+      if (m.image) bg.replaceChildren(h('img', { src: m.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' }));
+      if (m.title && !adminTitle) titleEl.textContent = m.title;
+      return;
+    }
+    oembed('show', id).then(j => { if (j && j.thumbnail_url) bg.replaceChildren(h('img', { src: j.thumbnail_url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', class: 'sp-poster-img' })); }).catch(() => {});
+  };
+  if (window.IntersectionObserver) {
+    const io = new IntersectionObserver(ents => { ents.forEach(e => { if (e.isIntersecting) { io.disconnect(); go(); } }); }, { rootMargin: '300px' });
+    io.observe(card);
+  } else go();
 }
 
 // Pull the real cover + title from Spotify's keyless oEmbed when the poster is first near the viewport (so an off-screen

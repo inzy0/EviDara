@@ -987,6 +987,44 @@ async function route(req, env, url, u, ctx) {
   // Music, Google Podcasts, a show's own site) whose HTML we scrape for an RSS <link>, an Apple id, or a feed URL.
   // The browser resolves Apple + plain names itself (iTunes sends CORS and isn't IP-throttled for the visitor); this
   // route is for pages that lack CORS so the browser can't read them. Returns { feed, title, image, source }.
+  // Spotify oEmbed for a SHOW returns the LATEST EPISODE's title, not the show name — so matching a show to its
+  // podcast feed by that title found the wrong podcast. The show page's Open Graph og:title IS the real show name;
+  // read it server-side (no CORS for the browser) and best-match the show's public RSS feed on Apple.
+  if (seg[0] === 'media' && seg[1] === 'spotitle' && !seg[2] && M === 'GET') {
+    const id = clip(url.searchParams.get('id') || '', 40).trim();
+    if (!/^[A-Za-z0-9]{1,40}$/.test(id)) return { error: 'A Spotify show id is required' };
+    await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
+    const cache = caches.default;
+    const ckey = new Request('https://media.evidara/spotitle?v=1&id=' + id);
+    const hit = await cache.match(ckey);
+    if (hit) return new Response(hit.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Evidara-Cache': 'hit' } });
+    const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)', 'Accept-Language': 'en', Accept: 'text/html,application/xhtml+xml' };
+    const un = s => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\\u0026/g, '&');
+    const save = out => { ctx?.waitUntil?.(cache.put(ckey, new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } }))); return out; };
+    const normT = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\b(the|a|an|with|and|podcast|podcasts|show|radio|network|networks|official|series|episodes?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const scoreT = (term, title) => { const a = normT(term), b = normT(title); if (!a || !b) return 0; if (a === b) return 1;
+      const ta = a.split(' ').filter(Boolean), tb = new Set(b.split(' ').filter(Boolean)); let i = 0; ta.forEach(t => { if (tb.has(t)) i++; });
+      let s = i / (new Set([...ta, ...tb]).size || 1) * 0.7; if (b.startsWith(a) || a.startsWith(b)) s = Math.max(s, 0.88); else if (b.includes(a) || a.includes(b)) s = Math.max(s, 0.8); return s; };
+    try {
+      const r = await fetch('https://open.spotify.com/show/' + id, { headers: ua, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return { error: 'Spotify returned ' + r.status };
+      const html = await r.text();
+      const name = un((html.match(/<meta property="og:title" content="([^"]+)"/i) || [])[1] || '').slice(0, 160);
+      const image = (html.match(/<meta property="og:image" content="([^"]+)"/i) || [])[1] || '';
+      const desc = un((html.match(/<meta property="og:description" content="([^"]+)"/i) || [])[1] || '').slice(0, 300);
+      if (!name) return { error: 'Could not read the show name from Spotify' };
+      let feed = '', feedTitle = '', feedImage = '', score = 0;
+      try {
+        const sr = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '12', country: 'US', term: name }), { headers: ua, signal: AbortSignal.timeout(12000) });
+        const st = await sr.text(); let sj = {}; try { sj = JSON.parse(st); } catch {}
+        const best = (sj.results || []).filter(x => x.feedUrl).sort((x, y) => scoreT(name, y.collectionName) - scoreT(name, x.collectionName))[0];
+        if (best) { feed = best.feedUrl; feedTitle = best.collectionName || ''; feedImage = best.artworkUrl600 || best.artworkUrl100 || ''; score = scoreT(name, best.collectionName); }
+      } catch {}
+      return save({ title: name, image, desc, feed, feedTitle, feedImage, score });
+    } catch (e) { return { error: String(e?.name === 'TimeoutError' ? 'Spotify did not answer in time' : (e?.message || e)).slice(0, 140) }; }
+  }
+
   if (seg[0] === 'media' && seg[1] === 'podresolve' && !seg[2] && M === 'GET') {
     const raw = clip(url.searchParams.get('url') || '', 600).trim();
     if (!raw || !/^https?:\/\//i.test(raw)) return { error: 'A podcast link (https://…) is required' };

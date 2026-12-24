@@ -9,7 +9,7 @@ import { h, toast, store } from './util.js';
 import { icon } from './icons.js';
 import { online } from './backend.js';
 import { CONFIG } from './config.js';
-import { oembed as spotifyOembed } from './spotify_player.js';
+import { showMeta } from './spotify_player.js';
 
 const apiBase = () => (CONFIG.apiUrl || '').replace(/\/$/, '');
 const esc = s => String(s || '');
@@ -162,33 +162,49 @@ export function openEpisodes(opts = {}) {
 
   // Pinned feed → straight to the worker.
   const byFeed = () => { busy(); fetchEpisodes(opts.feed, term).then(render).catch(e => err(String(e.message || e))); };
+  // Last resort for a Spotify show we can't confidently match to a public RSS feed: embed the real show from Spotify
+  // (the actual episodes) rather than list some other podcast's episodes. The owner can pin the exact feed instead.
+  const spotifyFallback = (id, note) => {
+    toolbar.replaceChildren();
+    list.replaceChildren(
+      h('div', { class: 'meta', style: 'margin:0 0 10px' }, note || 'Playing this show on Spotify.'),
+      h('iframe', { class: 'pod-eps-spotify', src: `https://open.spotify.com/embed/show/${id}`, width: '100%', height: '432', frameborder: '0', loading: 'lazy', allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', allowfullscreen: true, style: 'border:0;border-radius:12px;display:block' }));
+  };
   // Otherwise resolve candidate feeds in the browser (keyless iTunes, CORS, un-throttled), then fetch the RSS.
-  const byName = () => resolveFeed(term).then(res => {
+  const byName = (sp) => resolveFeed(term).then(res => {
     if (res.error) { // fall back to the worker's own iTunes resolve (works when Apple isn't throttling our shared IP)
-      fetchEpisodes('', term).then(d => d.error ? err(res.error) : render(d)).catch(() => err(res.error));
+      fetchEpisodes('', term).then(d => d.error ? (sp ? spotifyFallback(sp.id, 'Couldn’t find a public episode feed for this show — here it is on Spotify.') : err(res.error)) : render(d))
+        .catch(() => sp ? spotifyFallback(sp.id, 'Couldn’t find a public episode feed for this show — here it is on Spotify.') : err(res.error));
       return;
     }
     const load = c => { busy(); fetchEpisodes(c.feedUrl, term).then(d => render({ ...d, show: d.show && d.show.title ? d.show : { title: c.title, image: c.image } }, c.title)).catch(e => err(String(e.message || e))); };
     // Admins can switch to a different matched feed and pin the right one for everyone (visitors just get the
-    // owner's curated/auto match — no clutter). Only shown when there's more than one candidate.
+    // owner's curated/auto match — no clutter). Always offer the picker for a Spotify show so a weak match is fixable.
     if (opts.onPinFeed && res.candidates && res.candidates.length > 1) {
       const sel = h('select', { class: 'pod-eps-pick', onchange: () => load(res.candidates[+sel.value]) },
         ...res.candidates.map((c, i) => h('option', { value: String(i) }, (c.title || 'Feed') + (c.author ? ' — ' + c.author : ''))));
       toolbar.replaceChildren(h('label', { class: 'pod-eps-picklab' }, 'Match: ', sel),
         h('button', { class: 'pod-eps-pin', type: 'button', title: 'Save this feed for everyone', onclick: () => { opts.onPinFeed(res.candidates[+sel.value].feedUrl); toast('Feed pinned'); } }, 'Pin this feed'));
     }
+    // For a Spotify show, a weak best-match means the show probably isn't on Apple at all (e.g. a Spotify-only show):
+    // don't display an unrelated podcast's episodes — show the real show from Spotify instead.
+    if (sp && typeof res.score === 'number' && res.score < 0.5) {
+      spotifyFallback(sp.id, 'This show isn’t on a public podcast feed we can match confidently, so here it is from Spotify.' + (opts.onPinFeed ? ' (Pin its RSS feed above to list full episodes here.)' : ''));
+      return;
+    }
     load(res);
   });
 
-  // The card's title may still be the "Spotify Show" placeholder at click time (oEmbed not resolved yet), so
-  // resolve the real show name from Spotify's keyless oEmbed before matching. A pinned feed skips name resolution.
+  // The card title/oEmbed can't be trusted for a Spotify SHOW (oEmbed returns the latest EPISODE title), so resolve the
+  // real show name + (when Apple has it) its exact feed from the worker's og:title reader, then match/fetch episodes.
   if (opts.feed) { byFeed(); return; }
-  if (isPlaceholder(term) && opts.sp && opts.sp.id) {
+  if (opts.sp && opts.sp.id) {
     busy();
-    spotifyOembed(opts.sp.kind, opts.sp.id).then(j => {
-      if (j && j.title) { term = j.title.trim(); head.querySelector('.pod-eps-title').textContent = term; }
-      if (isPlaceholder(term)) { err('Could not read this show’s name to find its episodes. Add its RSS feed in the channel’s admin panel.'); return; }
-      byName();
-    });
+    showMeta(opts.sp.id).then(m => {
+      if (m && m.title) { term = m.title.trim(); head.querySelector('.pod-eps-title').textContent = term; if (m.image) head.querySelector('.pod-eps-art').style.backgroundImage = `url("${esc(m.image)}")`; }
+      if (m && m.feed) { opts.feed = m.feed; byFeed(); return; }   // the worker already found the exact public feed
+      if (isPlaceholder(term)) { spotifyFallback(opts.sp.id, 'Here is this show from Spotify.'); return; }
+      byName(opts.sp);
+    }).catch(() => { if (isPlaceholder(term)) { spotifyFallback(opts.sp.id, 'Here is this show from Spotify.'); return; } byName(opts.sp); });
   } else byName();
 }
