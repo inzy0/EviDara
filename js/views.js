@@ -274,7 +274,7 @@ export function library() {
 
 // ---------- Made content board: horizontal lanes, fitted to the window's right edge ----------
 // Settings live in this browser: card size, sort, details on/off, which lanes show, which are folded.
-const BOARD_DEF = { size: 'm', sort: 'new', details: true, hidden: [], folded: [] };
+const BOARD_DEF = { size: 'm', sort: 'new', details: true, hidden: [], folded: [], layout: 'lanes' };
 const boardCfg = () => ({ ...BOARD_DEF, ...store.get('libBoard', {}) });
 const setBoardCfg = patch => store.set('libBoard', { ...boardCfg(), ...patch });
 const LANE_TONE = { idea: '#8fa3bf', made: '#e0a04f', ready: '#5fb3a1', scheduled: '#8f7fe0', posted: '#E0563F' };
@@ -291,15 +291,53 @@ function fitBoard(board) {
   requestAnimationFrame(fit);
 }
 
+// Minimal podcast-style horizontal rail: ‹ › arrows (shown only when the rail overflows) + wheel-to-scroll.
+// Reuses the .ch-railwrap / .ch-arrow / .ch-scroller chrome already styled for the Podcasts rails.
+function railScroll(rail) {
+  rail.classList.add('ch-scroller');
+  const prev = h('button', { class: 'ch-arrow prev', type: 'button', 'aria-label': 'Scroll left', tabindex: '-1' }, '‹');
+  const next = h('button', { class: 'ch-arrow next', type: 'button', 'aria-label': 'Scroll right', tabindex: '-1' }, '›');
+  const wrap = h('div', { class: 'ch-railwrap' }, prev, rail, next);
+  const page = dir => rail.scrollBy({ left: dir * Math.max(240, Math.round(rail.clientWidth * 0.85)), behavior: 'smooth' });
+  prev.addEventListener('click', () => page(-1));
+  next.addEventListener('click', () => page(1));
+  const upd = () => {
+    const max = rail.scrollWidth - rail.clientWidth - 2;
+    prev.classList.toggle('on', max > 0 && rail.scrollLeft > 2);
+    next.classList.toggle('on', max > 0 && rail.scrollLeft < max);
+  };
+  rail.addEventListener('scroll', upd, { passive: true });
+  rail.addEventListener('wheel', e => {
+    if (e.ctrlKey) return;
+    const dom = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!dom) return;
+    const max = rail.scrollWidth - rail.clientWidth; if (max <= 0) return;
+    const atStart = rail.scrollLeft <= 0, atEnd = rail.scrollLeft >= max - 1;
+    if ((dom < 0 && atStart) || (dom > 0 && atEnd)) return;   // let the page scroll at the ends
+    e.preventDefault(); rail.scrollLeft += dom;
+  }, { passive: false });
+  requestAnimationFrame(upd); setTimeout(upd, 300); setTimeout(upd, 1200);
+  if (window.ResizeObserver) { try { new ResizeObserver(upd).observe(rail); } catch (_) { } }
+  return wrap;
+}
+// Make a card accept being dropped onto a target (lane or band) to change its status.
+function dropZone(el, st, rerender) {
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('over'); });
+  el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); const id = e.dataTransfer.getData('text/evidara-item'); if (id) { Lib.update(id, { status: st }); rerender(); } });
+  return el;
+}
+
 function renderBoard(board, bar, rerender) {
   const cfg = boardCfg();
   const seg = (key, opts) => h('div', { class: 'lb-seg', role: 'group' }, ...opts.map(([v, l, t]) =>
     h('button', { type: 'button', class: cfg[key] === v ? 'on' : '', title: t || l, onclick: () => { setBoardCfg({ [key]: v }); rerender(); } }, l)));
   bar.replaceChildren(
     h('span', { class: 'lb-lab' }, 'Cards'), seg('size', [['s', 'S', 'Compact'], ['m', 'M', 'Comfortable'], ['l', 'L', 'Roomy']]),
+    h('span', { class: 'lb-lab' }, 'Layout'), seg('layout', [['lanes', 'Lanes', 'Columns, one per stage'], ['rail', 'Rail', 'One horizontal row of cards, like the Podcasts page'], ['rows', 'Rows', 'A horizontal row per stage']]),
     h('span', { class: 'lb-lab' }, 'Sort'), seg('sort', [['new', 'Newest'], ['old', 'Oldest'], ['when', 'Schedule']]),
     h('button', { type: 'button', class: 'lb-chip' + (cfg.details ? ' on' : ''), title: 'Show where each file is stored', onclick: () => { setBoardCfg({ details: !cfg.details }); rerender(); } }, 'Details'),
-    h('span', { class: 'lb-lab' }, 'Lanes'),
+    h('span', { class: 'lb-lab' }, 'Show'),
     ...Lib.STATUSES.map(([st, label]) => h('button', { type: 'button', class: 'lb-chip' + (cfg.hidden.includes(st) ? '' : ' on'), style: `--tone:${LANE_TONE[st]}`,
       title: cfg.hidden.includes(st) ? `Show ${label}` : `Hide ${label}`,
       onclick: () => { setBoardCfg({ hidden: cfg.hidden.includes(st) ? cfg.hidden.filter(x => x !== st) : [...cfg.hidden, st] }); rerender(); } }, h('i', { class: 'lb-dot' }), label)));
@@ -308,18 +346,42 @@ function renderBoard(board, bar, rerender) {
   const order = { new: (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''), old: (a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''),
     when: (a, b) => (a.scheduledAt || '9').localeCompare(b.scheduledAt || '9') }[cfg.sort];
   board.dataset.size = cfg.size;
+  board.dataset.layout = cfg.layout;
+
+  // RAIL: every made card in one horizontal, podcast-style rail; the status pill on each card moves it between stages.
+  if (cfg.layout === 'rail') {
+    const mine = items.filter(x => !cfg.hidden.includes(x.status)).sort(order);
+    const rail = h('div', { class: 'lb-rail' }, ...(mine.length
+      ? mine.map(it => itemCard(it, rerender, cfg))
+      : [h('div', { class: 'lb-empty' }, 'Nothing made yet — content you build in the studio appears here.')]));
+    board.replaceChildren(railScroll(rail));
+    return;
+  }
+
+  // ROWS: one full-width horizontal rail per stage, stacked; drop a card onto a row to move it there.
+  if (cfg.layout === 'rows') {
+    board.replaceChildren(...Lib.STATUSES.filter(([st]) => !cfg.hidden.includes(st)).map(([st, label]) => {
+      const mine = items.filter(x => x.status === st).sort(order);
+      const rail = h('div', { class: 'lb-rail' }, ...(mine.length
+        ? mine.map(it => itemCard(it, rerender, cfg))
+        : [h('div', { class: 'lb-empty' }, 'Drop cards here')]));
+      return dropZone(h('section', { class: 'lb-band', style: `--tone:${LANE_TONE[st]}`, 'data-st': st },
+        h('header', { class: 'lb-head' }, h('i', { class: 'lb-dot' }), h('span', { class: 'lb-name' }, label), h('span', { class: 'lb-count' }, String(mine.length))),
+        railScroll(rail)), st, rerender);
+    }));
+    return;
+  }
+
+  // LANES (default): kanban columns, one per stage.
   board.replaceChildren(...Lib.STATUSES.filter(([st]) => !cfg.hidden.includes(st)).map(([st, label]) => {
     const mine = items.filter(x => x.status === st).sort(order);
     const folded = cfg.folded.includes(st);
-    const lane = h('section', { class: 'lb-lane' + (folded ? ' folded' : ''), style: `--tone:${LANE_TONE[st]}`, 'data-st': st },
+    const lane = dropZone(h('section', { class: 'lb-lane' + (folded ? ' folded' : ''), style: `--tone:${LANE_TONE[st]}`, 'data-st': st },
       h('header', { class: 'lb-head' },
         h('i', { class: 'lb-dot' }), h('span', { class: 'lb-name' }, label), h('span', { class: 'lb-count' }, String(mine.length)),
         h('button', { type: 'button', class: 'lb-fold', title: folded ? 'Open lane' : 'Fold lane', 'aria-label': folded ? `Open ${label}` : `Fold ${label}`,
           onclick: () => { setBoardCfg({ folded: folded ? cfg.folded.filter(x => x !== st) : [...cfg.folded, st] }); rerender(); } }, folded ? '›' : '‹')),
-      folded ? null : h('div', { class: 'lb-cards' }, ...(mine.length ? mine.map(it => itemCard(it, rerender, cfg)) : [h('div', { class: 'lb-empty' }, 'Drop cards here')])));
-    lane.addEventListener('dragover', e => { e.preventDefault(); lane.classList.add('over'); });
-    lane.addEventListener('dragleave', e => { if (!lane.contains(e.relatedTarget)) lane.classList.remove('over'); });
-    lane.addEventListener('drop', e => { e.preventDefault(); lane.classList.remove('over'); const id = e.dataTransfer.getData('text/evidara-item'); if (id) { Lib.update(id, { status: st }); rerender(); } });
+      folded ? null : h('div', { class: 'lb-cards' }, ...(mine.length ? mine.map(it => itemCard(it, rerender, cfg)) : [h('div', { class: 'lb-empty' }, 'Drop cards here')]))), st, rerender);
     return lane;
   }));
 }

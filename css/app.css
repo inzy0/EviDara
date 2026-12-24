@@ -3925,6 +3925,8 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .lb-board { --lane: 300px; display: flex; gap: 12px; overflow-x: auto; overflow-y: visible; padding: 2px 2px 14px; max-width: none;
   scroll-snap-type: x proximity; scrollbar-width: thin; align-items: flex-start; }
 .lb-board[data-size="s"] { --lane: 248px; } .lb-board[data-size="l"] { --lane: 370px; }
+/* Rail and Rows layouts: the board becomes a block that holds podcast-style horizontal rails. */
+.lb-board[data-layout="rail"], .lb-board[data-layout="rows"] { display: block; overflow: visible; padding-bottom: 6px; }
 .lb-lane { min-width: 0; flex: 1 0 var(--lane); max-width: calc(var(--lane) * 1.6); scroll-snap-align: start; border-radius: 16px; padding: 10px 10px 6px;
   background: color-mix(in srgb, var(--tone) 7%, var(--frame, transparent)); transition: background .15s, flex-basis .2s; }
 .lb-lane.over { background: color-mix(in srgb, var(--tone) 20%, transparent); }
@@ -3938,6 +3940,14 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .lb-lane.folded .lb-fold { margin: 0; }
 .lb-fold:hover { background: var(--surface); }
 .lb-cards { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+/* Horizontal rail of cards (Rail + Rows layouts). Reuses the .ch-railwrap / .ch-arrow scroller chrome. */
+.lb-rail { display: flex; gap: 10px; overflow-x: auto; overflow-y: visible; scroll-snap-type: x proximity; padding: 2px 2px 10px; scrollbar-width: thin; }
+.lb-rail .lb-card { flex: 0 0 var(--lane); max-width: var(--lane); scroll-snap-align: start; }
+.lb-rail .lb-empty { flex: 1 0 auto; }
+.lb-band { margin: 0 0 14px; border-radius: 14px; transition: background .15s; }
+.lb-band.over { background: color-mix(in srgb, var(--tone) 14%, transparent); }
+.lb-band .lb-head { position: static; padding: 2px 4px 6px; }
+.lb-board[data-layout] .ch-railwrap { margin: 0; }
 .lb-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px 6px; border-radius: 12px; background: color-mix(in srgb, var(--tone) 5%, transparent); }
 
 .lb-card { min-width: 0; background: var(--surface); border-radius: 12px; padding: 10px 12px 8px; font-size: 13.5px; cursor: grab; overflow-wrap: anywhere;
@@ -3967,13 +3977,16 @@ input.lb-pill { width: 172px; color-scheme: light dark; }
 .lb-board[data-size="l"] .lb-title { -webkit-line-clamp: 3; }
 @media (max-width: 720px) { .lb-board { --lane: 82vw; } .lb-board[data-size="s"] { --lane: 70vw; } }
 
-/* beat the site-wide input/select rules: no frames inside cards */
-.lb-board .lb-card .lb-row { border: 0; background: none; box-shadow: none; padding: 0 0 2px; border-radius: 0; height: auto; }
+/* beat the site-wide input/select rules: no frames inside cards. Controls wrap so
+   every one (Push, status, destination, date, Open, Delete) stays visible — no sideways clip. */
+.lb-board .lb-card .lb-row { border: 0; background: none; box-shadow: none; padding: 0; border-radius: 0; height: auto;
+  flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; row-gap: 6px; }
 .lb-board .lb-card .lb-pill, .lb-board .lb-card .lb-act { border: 0; border-radius: 999px; height: 28px; padding: 0 10px; box-shadow: none; max-width: none;
   background: color-mix(in srgb, var(--text, #888) 9%, transparent); }
-.lb-board .lb-card select.lb-pill { padding-right: 4px; max-width: 150px; }
-.lb-board .lb-card input.lb-pill { width: 168px; padding: 0 8px; }
+.lb-board .lb-card select.lb-pill { flex: 1 1 auto; min-width: 0; padding-right: 4px; max-width: 100%; }
+.lb-board .lb-card input.lb-pill { flex: 1 1 100%; width: auto; padding: 0 8px; }   /* date takes its own line, full width */
 .lb-board .lb-card .lb-act.go { background: var(--accent); color: #fff; }
+.lb-board .lb-card .lb-act.del { margin-left: auto; }   /* Delete pinned to the right */
 .lb-board .lb-card .lb-act.del:hover { background: #c0392b; color: #fff; }
 
 /* Research hub: AND / OR / NOT helper under the search box */
