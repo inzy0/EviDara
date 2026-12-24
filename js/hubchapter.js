@@ -244,6 +244,33 @@ export function studyChapter(ctx) {
     bestTier: ranked.length ? Math.min(...ranked.map(o => tierRank(o.x.design))) : 9,
   };
 
+  // ---- the ways a study differs from the rest of the selection (shared by the per-study "why it stands apart"
+  // paragraph and the chapter-level distinctive map). Each item is measured against the set, never asserted. ----
+  function distinctionsOf(x, tagsI, tagsO, AP) {
+    const design = x.design || 'Other / not stated';
+    const dl = design.toLowerCase();
+    const myTier = tierRank(design);
+    const n = sampleN(x);
+    // Ordered most-individuating first (so the single-line distinct map leads with what is genuinely rare for this
+    // study), with the "shares the top design tier" note LAST — it is a commonality when several studies share it.
+    const d = [];
+    if (stats.designCount[design] === 1) d.push(`it is the only ${dl} in the selection`);
+    if (n && n === stats.maxN && stats.maxN > 0) d.push(`it reports the largest sample in the set (n=${n.toLocaleString()})`);
+    else if (n && n === stats.minN && stats.nCount > 2) d.push(`it has the smallest stated sample here (n=${n.toLocaleString()})`);
+    else if (n && stats.medianN && n >= 2 * stats.medianN) d.push(`its sample (n=${n.toLocaleString()}) is well above the set median of ${stats.medianN.toLocaleString()}`);
+    if (+x.year && +x.year === stats.maxYr && stats.maxYr) d.push(`it is the most recent study in the set (${x.year})`);
+    else if (+x.year && +x.year === stats.minYr && stats.maxYr !== stats.minYr) d.push(`it is the earliest here (${x.year}), part of the groundwork later work builds on`);
+    const uniquePairs = [];
+    for (const i of tagsI) for (const o of tagsO) { if (uniquePairs.length < 2 && M.both(i, o) === 1) uniquePairs.push(`${i} \u00d7 ${o}`); }
+    if (uniquePairs.length) d.push(`it is the only study here to join ${uniquePairs.join(' and ')}`);
+    if (AP.find(a => a[0] === 'Registered or pre-registered' && a[1])) d.push('it names a registration or pre-registration, which most abstracts here do not');
+    if (AP.find(a => a[0] === 'Blinded' && a[1])) d.push('it reports blinding');
+    if ((x.dbs || []).length >= 2) d.push(`it is indexed across ${x.dbs.length} databases (${x.dbs.join(', ')})`);
+    if (x.preprint) d.push('it is a preprint \u2014 early, and not yet peer reviewed');
+    if (stats.designCount[design] !== 1 && myTier === stats.bestTier && myTier <= 1) d.push(`it sits at the strongest design level present here (one of ${stats.designCount[design]} studies at this level)`);
+    return d;
+  }
+
   // ---- per-study narrative expansion (DETERMINISTIC). What the study contributes, why it stands apart in THIS set,
   // what a reader takes from it, and what it means for learning and (research / appraisal) execution. Every clause is
   // assembled from the study's own classified fields and its measured position among the selected studies — no claim
@@ -268,21 +295,7 @@ export function studyChapter(ctx) {
     const scoreClause = `On the eight reporting signals checked it shows ${score}/8${score >= 6 ? ', comparatively well reported for an abstract' : score <= 2 ? ', thin on the signals that mark a robust study' : ''}.`;
     const contribute = h('p', {}, h('b', {}, 'What it contributes. '), `Within this set of ${stats.total} studies, this ${dl} contributes ${myTier === 0 ? 'pooled, top-tier evidence' : myTier === 1 ? 'experimental, cause-and-effect evidence' : myTier === 2 ? 'evidence from people followed over time' : myTier <= 4 ? 'observational, snapshot-level evidence' : 'descriptive or lower-tier evidence'}. ${tagClause} ${numClause} ${scoreClause}`);
 
-    const d = [];
-    if (stats.designCount[design] === 1) d.push(`it is the only ${dl} in the selection`);
-    else if (myTier === stats.bestTier && myTier <= 1) d.push(`it sits at the strongest design level present here (one of ${stats.designCount[design]} studies at this level)`);
-    if (n && n === stats.maxN && stats.maxN > 0) d.push(`it reports the largest sample in the set (n=${n.toLocaleString()})`);
-    else if (n && n === stats.minN && stats.nCount > 2) d.push(`it has the smallest stated sample here (n=${n.toLocaleString()})`);
-    else if (n && stats.medianN && n >= 2 * stats.medianN) d.push(`its sample (n=${n.toLocaleString()}) is well above the set median of ${stats.medianN.toLocaleString()}`);
-    if (+x.year && +x.year === stats.maxYr && stats.maxYr) d.push(`it is the most recent study in the set (${x.year})`);
-    else if (+x.year && +x.year === stats.minYr && stats.maxYr !== stats.minYr) d.push(`it is the earliest here (${x.year}), part of the groundwork later work builds on`);
-    const uniquePairs = [];
-    for (const i of tagsI) for (const o of tagsO) { if (uniquePairs.length < 2 && M.both(i, o) === 1) uniquePairs.push(`${i} \u00d7 ${o}`); }
-    if (uniquePairs.length) d.push(`it is the only study here to join ${uniquePairs.join(' and ')}`);
-    if (AP.find(a => a[0] === 'Registered or pre-registered' && a[1])) d.push('it names a registration or pre-registration, which most abstracts here do not');
-    if (AP.find(a => a[0] === 'Blinded' && a[1])) d.push('it reports blinding');
-    if ((x.dbs || []).length >= 2) d.push(`it is indexed across ${x.dbs.length} databases (${x.dbs.join(', ')})`);
-    if (x.preprint) d.push('it is a preprint \u2014 early, and not yet peer reviewed');
+    const d = distinctionsOf(x, tagsI, tagsO, AP);
     const distinct = d.length
       ? h('p', {}, h('b', {}, 'Why it stands apart. '), `Against the other ${stats.total - 1} ${stats.total - 1 === 1 ? 'study' : 'studies'}, ${d.join('; ')}. Those are the specific reasons this record earns its own place in the set rather than reading as one of the crowd.`)
       : h('p', {}, h('b', {}, 'Why it stands apart. '), `It sits with the main body of the set rather than standing out on design, size or recency \u2014 it shares the dominant ${String(topDesign).toLowerCase()} approach and the common themes. Its value here is corroborative: it adds weight to what several studies report rather than opening a new line.`);
@@ -373,7 +386,58 @@ export function studyChapter(ctx) {
 
   const directionsCh = chapter('ch-directions', 'Gaps & research directions', gaps(M), ideas(M), perspective(M));
 
-  const distinctiveCh = chapter('ch-distinctive', 'What’s distinctive here', uniqueness(M));
+  // ---- what the studies COMMONLY state: shared themes, the interventions/outcomes that recur, the direction their
+  // headline sentences point, and the reporting gaps they share. A tally of what the abstracts say — NOT a pooled
+  // statistical effect (deterministic; keyword reading of verbatim headline sentences, clearly labelled as such). ----
+  const commonGroundCh = (() => {
+    const total = sel.length;
+    const POS = /\b(improv|reduc|benefit|effective|efficac|favou?r|\bbetter\b|greater (?:improvement|gain|increase)|increase[sd]?\b[^.]{0,30}\b(?:strength|function|performance|range|mobility)|decreas[^.]{0,30}\b(?:pain|symptom|risk|disability))/i;
+    const NUL = /\b(no (?:significant |statistically )?(?:difference|effect|change|benefit|association)|not (?:statistically )?significant|did not (?:differ|improve|change|reduce)|similar (?:between|across|in both)|no clear)/i;
+    let pos = 0, nul = 0, other = 0;
+    const tierPos = {}, tierTot = {};
+    let reg = 0, bl = 0, es = 0;
+    for (const o of ranked) {
+      const s = keyFinding(o.x.abstract) || '';
+      const t = tierOf(o.x.design);
+      tierTot[t] = (tierTot[t] || 0) + 1;
+      if (NUL.test(s)) nul++;
+      else if (POS.test(s)) { pos++; tierPos[t] = (tierPos[t] || 0) + 1; }
+      else other++;
+      const ap = appraisal(`${o.x.title}. ${o.x.abstract || ''}`);
+      if (ap.find(a => a[0] === 'Registered or pre-registered' && a[1])) reg++;
+      if (ap.find(a => a[0] === 'Blinded' && a[1])) bl++;
+      if (ap.find(a => a[0] === 'Effect size or confidence interval' && a[1])) es++;
+    }
+    const stated = pos + nul;
+    const strongTiers = ['Systematic reviews & meta-analyses', 'Randomised trials'];
+    const sTot = strongTiers.reduce((a, t) => a + (tierTot[t] || 0), 0);
+    const sPos = strongTiers.reduce((a, t) => a + (tierPos[t] || 0), 0);
+    return chapter('ch-common', 'What the studies commonly state',
+      h('p', { class: 'meta' }, 'The common ground across the whole selection: the themes they share, the interventions and outcomes that recur, the direction their headline sentences point, and the reporting gaps they have in common. This counts what the abstracts say \u2014 it is not a pooled statistical effect.'),
+      h('h3', {}, 'Shared themes'),
+      cons.length ? h('p', {}, `The idea that returns most across the ${total} studies is \u201c${cons[0][0]}\u201d (${cons[0][1]} stud${cons[0][1] === 1 ? 'y' : 'ies'})${cons[1] ? `, then ${cons.slice(1, 5).map(c => `\u201c${c[0]}\u201d (${c[1]})`).join(', ')}` : ''}. These are the words the abstracts keep using, so they mark what this set is mostly about.`) : h('p', { class: 'meta' }, 'No single theme recurs across enough abstracts to stand out.'),
+      h('h3', {}, 'Interventions and outcomes in common'),
+      h('p', {}, `${interv.length ? `The interventions studied most often are ${interv.slice(0, 3).map(i => `${String(i[0]).toLowerCase()} (${i[1]})`).join(', ')}.` : 'No one intervention dominates the set.'} ${outc.length ? `The outcomes measured most often are ${outc.slice(0, 3).map(oo => `${String(oo[0]).toLowerCase()} (${oo[1]})`).join(', ')}.` : 'Outcomes are spread thinly.'} ${topI && topO ? `The pairing the set returns to most is ${String(topI).toLowerCase()} measured against ${String(topO).toLowerCase()}.` : ''}`),
+      h('h3', {}, 'Which way the headline findings point'),
+      h('p', {}, `Reading the single headline sentence of each study: ${pos} of ${total} report a beneficial or positive direction, ${nul} report no clear difference, and ${other} are descriptive or too mixed to call. ${stated ? `Of the ${stated} that state a clear direction, ${Math.round(100 * pos / stated)}% lean positive` : 'Few state a direction clearly enough to tally'}${sTot ? `; among the ${sTot} systematic review${sTot === 1 ? '' : 's'} and randomised trial${sTot === 1 ? '' : 's'} here, ${sPos} point positive \u2014 ${sPos === sTot && sTot > 0 ? 'a consistent signal at the top of the hierarchy' : sPos * 2 >= sTot ? 'a mostly positive but not unanimous signal' : 'a notably mixed picture even among the strongest designs'}` : ''}.`),
+      h('p', { class: 'meta' }, 'This is a keyword reading of each abstract\u2019s main sentence \u2014 a tally of the directions stated, not a meta-analysis. A study counted \u201cpositive\u201d may still carry caveats in its full text, and \u201cno clear difference\u201d is not the same as \u201cno effect\u201d.'),
+      h('h3', {}, 'What they share \u2014 and what they commonly leave out'),
+      h('p', {}, `Across the set, ${reg}/${total} abstracts mention a registration or pre-registration, ${bl}/${total} mention blinding, and ${es}/${total} report an effect size or confidence interval. ${es * 2 < total ? 'So the most common missing piece is a stated effect size \u2014 most abstracts give a direction without its magnitude or precision.' : 'Effect sizes are reported more often than registration or blinding across this set.'} ${M.samplesStat ? `The typical study is mid-sized: the median stated sample is ${Math.round(M.samplesStat.med).toLocaleString()} (range ${Math.round(M.samplesStat.min).toLocaleString()}\u2013${Math.round(M.samplesStat.max).toLocaleString()}).` : ''}`));
+  })();
+
+  // ---- distinctive: the outliers of the whole set, then a one-line "what sets it apart" for every study ----
+  const distinctMap = h('div', { class: 'ch-distinct-map' },
+    h('h3', {}, 'What makes each study distinct'),
+    h('p', { class: 'meta' }, 'One line per study \u2014 its single most distinguishing feature against the rest of the selection. The full reasoning sits in each study\u2019s profile above.'),
+    h('ol', { class: 'ch-ul' }, ...ranked.map(o => {
+      const x = o.x, ap = appraisal(`${x.title}. ${x.abstract || ''}`), ti = tagsFor(x, M.intervMap), to = tagsFor(x, M.outcMap);
+      const dd = distinctionsOf(x, ti, to, ap);
+      return h('li', {}, h('a', { href: articleHref(x) }, (x.title || 'Untitled').slice(0, 80)), h('span', { class: 'meta' }, ' \u2014 ' + (dd[0] ? cap(dd[0]) : 'sits with the main body of the set; corroborative rather than distinctive')));
+    })));
+  const distinctiveCh = chapter('ch-distinctive', 'What’s distinctive here',
+    h('p', {}, 'Two readings of distinctiveness: the outliers of the whole set first, then a line for every study saying what sets it apart. \u201cDistinct\u201d here means measured against this selection \u2014 a different design, a larger or smaller sample, a newer or older date, the only study to join a given intervention and outcome, or a reporting signal the others lack.'),
+    uniqueness(M),
+    distinctMap);
 
   // ---- conclusion (deterministic restatement) ----
   const conclusionCh = chapter('ch-conclusion', 'Conclusion',
@@ -396,7 +460,7 @@ export function studyChapter(ctx) {
   const refsCh = chapter('ch-references', 'References', references(sel));
 
   // ---- table of contents ----
-  const chapterList = [front, introduction, methods, evidenceBase, charTable, whatStudied, findingsCh, profilesCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
+  const chapterList = [front, introduction, methods, evidenceBase, charTable, whatStudied, findingsCh, commonGroundCh, profilesCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
   // Chapters are created in a different order than they are displayed (the table and profiles are built late because
   // they reuse the ranking), so renumber the badges to match the reading order.
   chapterList.filter(c => c.id).forEach((c, i) => { const n = c.querySelector('.ch-n'); if (n) n.textContent = String(i + 1); });

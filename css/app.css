@@ -2205,6 +2205,9 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 
 /* Combined study chapter */
 .chapterhost { margin-top: 18px; }
+/* While a chapter is open the hub drops its 1400px cap so the document fills the window instead of leaving an empty
+   band on wide screens; the search/results above still read fine full-width, and the cap is restored on Close. */
+.section.wide.hub.ch-open { max-width: none; }
 .ch-wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
 .ch-toc { position: sticky; top: 12px; align-self: start; border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 14px; background: var(--surface); font-size: 13px; max-height: calc(100vh - 24px); overflow: auto; }
 .ch-toc-h { font-weight: 700; font-family: var(--font-display); margin-bottom: 6px; }

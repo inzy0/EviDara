@@ -365,8 +365,13 @@ export async function hubPage() {
             chapterHost.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing the combined study chapter… (fetching figures — this can take a few seconds)'));
             try {
               const { studyChapter } = await import('./hubchapter.js');
-              chapCtx.onClose = () => { chapterHost.replaceChildren(); chapEl = null; analysis.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+              // Let the chapter fill the whole window: the hub section is capped at 1400px and centred, which leaves a
+              // wide empty band on large screens. While a chapter is open, lift that cap on the hub section so the
+              // document fits the viewport; restore it on close.
+              const hubSection = analysis.closest('.section.hub');
+              chapCtx.onClose = () => { if (hubSection) hubSection.classList.remove('ch-open'); chapterHost.replaceChildren(); chapEl = null; analysis.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
               chapEl = studyChapter(chapCtx);
+              if (hubSection) hubSection.classList.add('ch-open');
               chapterHost.replaceChildren(chapEl);
               import('./stats.js').then(S => S.track('feature', 'combined study chapter')).catch(() => {});
             } catch (e) { chapterHost.replaceChildren(h('p', { class: 'warn' }, 'Could not build the chapter: ' + e.message)); chapEl = null; return; }
