@@ -902,7 +902,7 @@ async function route(req, env, url, u, ctx) {
     const q = clip(url.searchParams.get('q') || '', 160).trim();
     let feed = clip(url.searchParams.get('feed') || '', 600).trim();
     if (feed && !/^https:\/\//i.test(feed)) feed = '';
-    const max = Math.max(1, Math.min(80, Number(url.searchParams.get('max')) || 40));
+    const max = Math.max(1, Math.min(300, Number(url.searchParams.get('max')) || 40));
     if (!feed && !q) return { error: 'A show name (q) or feed URL is required', episodes: [] };
     await rate(env, 'media:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.MEDIA_PER_IP || 2000));
     const cache = caches.default;
@@ -934,10 +934,18 @@ async function route(req, env, url, u, ctx) {
         // NOTE: Apple rate-limits (429) the shared Cloudflare egress IP, so this server-side resolve is a fallback
         // only — the browser normally resolves the feed itself (iTunes sends CORS *) from its own un-throttled IP
         // and passes ?feed= here. Kept so a direct ?q= call still works when Apple isn't throttling.
-        const sr = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '1', country: 'US', term: q }), { headers: ua, signal: AbortSignal.timeout(15000) });
+        const sr = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '12', country: 'US', term: q }), { headers: ua, signal: AbortSignal.timeout(15000) });
         const stxt = await sr.text();
         const sj = (() => { try { return JSON.parse(stxt); } catch { return {}; } })();
-        const hit0 = (sj.results || [])[0];
+        // Pick the result whose title best matches the requested show name, not merely the first (which could be an
+        // unrelated podcast) — keeps server-resolved episodes tied to the show that was actually asked for.
+        const normT = s => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ')
+          .replace(/\b(the|a|an|with|and|podcast|podcasts|show|radio|network|networks|official|series|episodes?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+        const scoreT = (term, title) => { const a = normT(term), b = normT(title); if (!a || !b) return 0; if (a === b) return 1;
+          const ta = a.split(' ').filter(Boolean), tb = new Set(b.split(' ').filter(Boolean)); let i = 0; ta.forEach(t => { if (tb.has(t)) i++; });
+          let s = i / (new Set([...ta, ...tb]).size || 1) * 0.7; if (b.startsWith(a) || a.startsWith(b)) s = Math.max(s, 0.88); else if (b.includes(a) || a.includes(b)) s = Math.max(s, 0.8); return s; };
+        const cands = (sj.results || []).filter(x => x.feedUrl).sort((x, y) => scoreT(q, y.collectionName) - scoreT(q, x.collectionName));
+        const hit0 = cands[0];
         if (!hit0 || !hit0.feedUrl) return { error: sr.status === 429 ? 'Apple is rate-limiting feed lookups right now — try again shortly' : ('No matching podcast feed found for “' + q + '”'), episodes: [], rateLimited: sr.status === 429 };
         feed = hit0.feedUrl;
         show = { title: hit0.collectionName || q, image: hit0.artworkUrl600 || hit0.artworkUrl100 || '', feedUrl: feed, itunesId: hit0.collectionId || 0, creator: hit0.artistName || '' };

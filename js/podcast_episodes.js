@@ -17,18 +17,46 @@ const fmtDur = s => { s = Math.round(+s || 0); if (!s) return ''; const h = Math
 const fmtDate = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
 
 // ---- Feed resolution (browser-side iTunes Search, keyless, CORS) -----------------------------------------------
+// The match must be the show the visitor clicked — NOT merely iTunes' first result for the name (that is how a
+// channel ended up showing an unrelated podcast's episodes). So we rank every candidate feed by how closely its
+// title matches the requested show name and use the best, keeping the ordered list for the admin feed picker.
+const normTitle = s => String(s || '').toLowerCase()
+  .replace(/[\u2018\u2019\u201c\u201d]/g, "'")
+  .replace(/&/g, ' and ')
+  .replace(/[^a-z0-9]+/g, ' ')
+  .replace(/\b(the|a|an|with|and|podcast|podcasts|show|radio|network|networks|official|series|episodes?)\b/g, ' ')
+  .replace(/\s+/g, ' ').trim();
+function matchScore(term, title) {
+  const a = normTitle(term), b = normTitle(title);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const ta = a.split(' ').filter(Boolean), tb = b.split(' ').filter(Boolean);
+  const sa = new Set(ta), sb = new Set(tb);
+  let inter = 0; sa.forEach(t => { if (sb.has(t)) inter++; });
+  const jacc = inter / (new Set([...ta, ...tb]).size || 1);
+  let s = jacc * 0.7;
+  if (b.startsWith(a) || a.startsWith(b)) s = Math.max(s, 0.88);
+  else if (b.includes(a) || a.includes(b)) s = Math.max(s, 0.8);
+  return s;
+}
+const rankCands = (term, cands) => cands
+  .map(c => ({ c, s: matchScore(term, c.title) }))
+  .sort((x, y) => y.s - x.s);
+
 const feedCache = new Map();   // showTitle -> { feedUrl, title, image, candidates:[...] }
 async function resolveFeed(term) {
   const key = term.toLowerCase();
   if (feedCache.has(key)) return feedCache.get(key);
   const p = (async () => {
     try {
-      const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '6', term }));
+      const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ media: 'podcast', entity: 'podcast', limit: '12', term }));
       if (!r.ok) return { error: r.status === 403 || r.status === 429 ? 'Apple is busy — try again shortly' : ('Lookup failed (' + r.status + ')') };
       const j = await r.json();
       const cands = (j.results || []).filter(x => x.feedUrl).map(x => ({ feedUrl: x.feedUrl, title: x.collectionName || term, image: x.artworkUrl600 || x.artworkUrl100 || '', author: x.artistName || '' }));
       if (!cands.length) return { error: 'No matching podcast feed found' };
-      return { ...cands[0], candidates: cands };
+      const ranked = rankCands(term, cands);
+      // best match first; keep the rest ordered by score so the admin picker lists the closest first
+      return { ...ranked[0].c, score: ranked[0].s, candidates: ranked.map(r => r.c) };
     } catch (e) { return { error: 'Could not reach Apple (' + String(e.message || e).slice(0, 40) + ')' }; }
   })();
   feedCache.set(key, p); return p;
@@ -36,7 +64,7 @@ async function resolveFeed(term) {
 
 async function fetchEpisodes(feedUrl, term) {
   const qs = feedUrl ? 'feed=' + encodeURIComponent(feedUrl) : 'q=' + encodeURIComponent(term);
-  const r = await fetch(apiBase() + '/media/podrss?max=60&' + qs);
+  const r = await fetch(apiBase() + '/media/podrss?max=200&' + qs);
   if (!r.ok) throw new Error('Feed fetch failed (' + r.status + ')');
   return r.json();
 }
