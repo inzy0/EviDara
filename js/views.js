@@ -274,7 +274,7 @@ export function library() {
 
 // ---------- Made content board: horizontal lanes, fitted to the window's right edge ----------
 // Settings live in this browser: card size, sort, details on/off, which lanes show, which are folded.
-const BOARD_DEF = { size: 'm', sort: 'new', details: true, hidden: [], folded: [], layout: 'lanes' };
+const BOARD_DEF = { size: 'm', sort: 'new', details: true, hidden: [], folded: [], layout: 'rail' };
 const boardCfg = () => ({ ...BOARD_DEF, ...store.get('libBoard', {}) });
 const setBoardCfg = patch => store.set('libBoard', { ...boardCfg(), ...patch });
 const LANE_TONE = { idea: '#8fa3bf', made: '#e0a04f', ready: '#5fb3a1', scheduled: '#8f7fe0', posted: '#E0563F' };
