@@ -42,6 +42,8 @@ img{max-width:100%}
 .ch-study{border-top:1px solid #ccc;padding-top:10px;margin-top:14px;page-break-inside:avoid}
 .ch-cite{color:#555;font-size:9.5pt;margin:2px 0}
 .ch-tags,.ch-quality,.ch-nums{font-size:10pt;margin:4px 0}
+.ch-expand{border-left:3px solid #E0563F;background:#faf2f0;padding:8px 12px;margin:10px 0}
+.ch-exp-h{font-size:9.5pt;letter-spacing:.5px;text-transform:uppercase;color:#b23a26;margin:0 0 4px}
 .checklist{list-style:none;padding:0;margin:4px 0}
 .checklist li{display:inline-block;margin:1px 10px 1px 0;font-size:9pt}
 .ch-fig-label{font-weight:bold;font-size:9.5pt;margin:6px 0 2px}
@@ -227,8 +229,83 @@ export function studyChapter(ctx) {
       h('tbody', {}, ...ranked.map((o, i) => { const x = o.x, ti = tagsFor(x, M.intervMap).join(', '), to = tagsFor(x, M.outcMap).join(', ');
         return h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, h('a', { href: articleHref(x) }, (x.title || 'Untitled').slice(0, 72))), h('td', {}, x.year || '\u2013'), h('td', {}, x.design || '\u2013'), h('td', {}, o.n ? o.n.toLocaleString() : '\u2013'), h('td', {}, (x.journal || '\u2013').slice(0, 38)), h('td', {}, ti || '\u2013'), h('td', {}, to || '\u2013')); })))));
 
+  // ---- per-study set statistics (for the "why it stands apart" comparison) ----
+  const nAll = ranked.map(o => o.n).filter(n => n > 0).sort((a, b) => a - b);
+  const yrAll = ranked.map(o => +o.x.year || 0).filter(Boolean);
+  const stats = {
+    total: sel.length,
+    medianN: nAll.length ? nAll[Math.floor((nAll.length - 1) / 2)] : 0,
+    maxN: nAll.length ? nAll[nAll.length - 1] : 0,
+    minN: nAll.length ? nAll[0] : 0,
+    nCount: nAll.length,
+    maxYr: yrAll.length ? Math.max(...yrAll) : 0,
+    minYr: yrAll.length ? Math.min(...yrAll) : 0,
+    designCount: ranked.reduce((m, o) => { const d = o.x.design || 'Other / not stated'; m[d] = (m[d] || 0) + 1; return m; }, {}),
+    bestTier: ranked.length ? Math.min(...ranked.map(o => tierRank(o.x.design))) : 9,
+  };
+
+  // ---- per-study narrative expansion (DETERMINISTIC). What the study contributes, why it stands apart in THIS set,
+  // what a reader takes from it, and what it means for learning and (research / appraisal) execution. Every clause is
+  // assembled from the study's own classified fields and its measured position among the selected studies — no claim
+  // is invented, every quotable datum is its own, and nothing here is a clinical instruction (hard project rule). ----
+  function studyExpansion(x, idx, S, N, AP, score, tagsI, tagsO) {
+    const design = x.design || 'Other / not stated';
+    const dl = design.toLowerCase();
+    const myTier = tierRank(design);
+    const n = sampleN(x);
+    const lvl = LEVEL_NOTE[design] || 'Its design is not clear from the abstract, so read the full paper before relying on it.';
+
+    const numBits = [...N.effects, ...N.ci, ...N.pvalues].slice(0, 5);
+    const numClause = numBits.length
+      ? `It backs its results with reported statistics (${numBits.join(', ')}), so a reader can weigh the size and precision of the effect, not just its direction.`
+      : N.percents.length
+        ? `It reports percentage results (${N.percents.slice(0, 3).join(', ')}) but no effect sizes or confidence intervals, so the magnitude is visible while its precision is not.`
+        : 'The abstract gives no effect sizes, confidence intervals or p-values, so its results can be read for direction but not for magnitude or certainty.';
+
+    const tagClause = (tagsI.length || tagsO.length)
+      ? `It adds a study of ${tagsI.length ? tagsI.slice(0, 3).join(', ') : 'the topic'}${tagsO.length ? ` measured against ${tagsO.slice(0, 3).join(', ')}` : ''}.`
+      : 'Its interventions and outcomes were not clearly tagged from the abstract, so its themes are best read from the full text.';
+    const scoreClause = `On the eight reporting signals checked it shows ${score}/8${score >= 6 ? ', comparatively well reported for an abstract' : score <= 2 ? ', thin on the signals that mark a robust study' : ''}.`;
+    const contribute = h('p', {}, h('b', {}, 'What it contributes. '), `Within this set of ${stats.total} studies, this ${dl} contributes ${myTier === 0 ? 'pooled, top-tier evidence' : myTier === 1 ? 'experimental, cause-and-effect evidence' : myTier === 2 ? 'evidence from people followed over time' : myTier <= 4 ? 'observational, snapshot-level evidence' : 'descriptive or lower-tier evidence'}. ${tagClause} ${numClause} ${scoreClause}`);
+
+    const d = [];
+    if (stats.designCount[design] === 1) d.push(`it is the only ${dl} in the selection`);
+    else if (myTier === stats.bestTier && myTier <= 1) d.push(`it sits at the strongest design level present here (one of ${stats.designCount[design]} studies at this level)`);
+    if (n && n === stats.maxN && stats.maxN > 0) d.push(`it reports the largest sample in the set (n=${n.toLocaleString()})`);
+    else if (n && n === stats.minN && stats.nCount > 2) d.push(`it has the smallest stated sample here (n=${n.toLocaleString()})`);
+    else if (n && stats.medianN && n >= 2 * stats.medianN) d.push(`its sample (n=${n.toLocaleString()}) is well above the set median of ${stats.medianN.toLocaleString()}`);
+    if (+x.year && +x.year === stats.maxYr && stats.maxYr) d.push(`it is the most recent study in the set (${x.year})`);
+    else if (+x.year && +x.year === stats.minYr && stats.maxYr !== stats.minYr) d.push(`it is the earliest here (${x.year}), part of the groundwork later work builds on`);
+    const uniquePairs = [];
+    for (const i of tagsI) for (const o of tagsO) { if (uniquePairs.length < 2 && M.both(i, o) === 1) uniquePairs.push(`${i} \u00d7 ${o}`); }
+    if (uniquePairs.length) d.push(`it is the only study here to join ${uniquePairs.join(' and ')}`);
+    if (AP.find(a => a[0] === 'Registered or pre-registered' && a[1])) d.push('it names a registration or pre-registration, which most abstracts here do not');
+    if (AP.find(a => a[0] === 'Blinded' && a[1])) d.push('it reports blinding');
+    if ((x.dbs || []).length >= 2) d.push(`it is indexed across ${x.dbs.length} databases (${x.dbs.join(', ')})`);
+    if (x.preprint) d.push('it is a preprint \u2014 early, and not yet peer reviewed');
+    const distinct = d.length
+      ? h('p', {}, h('b', {}, 'Why it stands apart. '), `Against the other ${stats.total - 1} ${stats.total - 1 === 1 ? 'study' : 'studies'}, ${d.join('; ')}. Those are the specific reasons this record earns its own place in the set rather than reading as one of the crowd.`)
+      : h('p', {}, h('b', {}, 'Why it stands apart. '), `It sits with the main body of the set rather than standing out on design, size or recency \u2014 it shares the dominant ${String(topDesign).toLowerCase()} approach and the common themes. Its value here is corroborative: it adds weight to what several studies report rather than opening a new line.`);
+
+    const missing = AP.filter(a => !a[1]).map(a => a[0]).slice(0, 3);
+    const take = h('p', {}, h('b', {}, 'What we take from it. '), `${lvl} ${missing.length ? `The abstract does not state ${missing.join(', ').toLowerCase()}, so treat those as unknowns to check in the full text rather than as faults.` : 'The abstract touches every reporting signal checked here.'} ${score <= 2 ? 'Given how little the abstract reports, lean on it lightly and read the paper before trusting the result.' : myTier >= 3 ? 'Read it for what it describes and the questions it raises, not as proof of cause and effect.' : 'At its tier it is a usable piece of evidence \u2014 the caveats are about certainty, not credibility.'}`);
+
+    const earlyRead = idx <= Math.max(1, Math.ceil(stats.total * 0.25));
+    const roleClause = earlyRead
+      ? 'this is one to read early \u2014 a strong-design anchor the rest of the set can be weighed against'
+      : myTier >= 3
+        ? 'this is context rather than a cornerstone \u2014 read it after the reviews and trials, for its detail and the gaps it exposes'
+        : 'this belongs in the middle of the reading order, after the pooled and experimental work and before the purely descriptive studies';
+    const useClause = myTier <= 1
+      ? 'Its design and reporting are concrete enough to cite and to model a further study on.'
+      : 'Its design or reporting is limited enough that it works best as a pointer \u2014 a reason to look further \u2014 rather than a result to build on by itself.';
+    const mean = h('p', {}, h('b', {}, 'What it means for learning and execution. '), `For learning the topic, ${roleClause}. It shows how ${tagsI.length ? tagsI[0] : 'this line of work'} has been studied${tagsO.length ? ` against ${tagsO[0]}` : ''}, and reading it alongside the others is where the understanding compounds. ${useClause} Because this is an abstract-level reading of ${dl} evidence, it informs understanding, appraisal and study planning \u2014 not clinical decisions; any application to care needs the full paper and professional judgement.`);
+
+    return h('div', { class: 'ch-expand' }, h('h4', { class: 'ch-exp-h' }, 'In depth \u2014 what this study adds'), contribute, distinct, take, mean);
+  }
+
   // ---- a full profile for each study: citation, design note, tags, quality checklist, structured abstract
-  // (aim/methods/results/conclusion verbatim), reported numbers, and the study's own open-access figures ----
+  // (aim/methods/results/conclusion verbatim), reported numbers, the in-depth narrative, and the study's figures ----
   function studyProfile(x, idx) {
     const txt = `${x.title}. ${x.abstract || ''}`;
     const S = sections(x.abstract), N = numbers(txt), AP = appraisal(txt), score = AP.filter(a => a[1]).length;
@@ -251,6 +328,7 @@ export function studyChapter(ctx) {
       S.conclusion.length ? h('p', {}, h('b', {}, 'Conclusion. '), S.conclusion.slice(0, 2).join(' ')) : null,
       (!x.abstract) ? h('p', { class: 'meta' }, 'No abstract is available for this study \u2014 open the source to read it.') : null,
       chips.length ? h('p', { class: 'ch-nums' }, h('b', {}, 'Reported numbers: '), ...chips.map(v => h('span', { class: 'chip sm' }, v))) : null,
+      studyExpansion(x, idx, S, N, AP, score, tagsI, tagsO),
       figHost);
     return { x, prof, figHost, key };
   }
