@@ -239,5 +239,10 @@ export function studyChapter(ctx) {
 
   const toc = h('nav', { class: 'ch-toc' }, h('div', { class: 'ch-toc-h' }, 'Chapters'), h('ol', {}, ...tocItems), actions);
   const doc = h('article', { class: 'chapterdoc' }, ...chapterList);
-  return h('div', { class: 'ch-wrap' }, toc, doc);
+  const root = h('div', { class: 'ch-wrap' }, toc, doc);
+  // Expose the exports so a caller (e.g. the Advanced banner's "Save as PDF" / "Download as Word" buttons) can
+  // trigger them directly, without the reader having to find the buttons inside the chapter's table of contents.
+  root.exportPDF = printIt;
+  root.exportWord = async () => { await awaitChapterImages(doc, 12000); return downloadWord(doc, title); };
+  return root;
 }

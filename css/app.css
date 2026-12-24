@@ -2229,6 +2229,20 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .ch-ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 7px; } .ch-ul li { line-height: 1.5; }
 .ch-tier { margin: 12px 0; }
 .ch .adv-card, .ch .adv-banner { background: var(--surface-2); }
+/* Readable white "paper": the chapter reads as a document on any theme — on screen, in the PDF and (already) in
+   Word. Overriding the colour tokens on .ch-wrap recolours everything inside (text, cards, charts via currentColor,
+   surfaces) to a light scheme without touching the rest of the themed app. */
+.ch-wrap {
+  --text: #1b1424; --muted: #595568; --ink: #1b1424;
+  --surface: #ffffff; --surface-2: #f4f2f8; --line: #e6e3ee;
+  --glass-border: #e6e3ee; --glass-bg: #ffffff; --on-accent: #ffffff;
+  color: #1b1424; color-scheme: light;
+}
+.ch-wrap .chapterdoc { background: #ffffff; color: #1b1424; box-shadow: 0 8px 34px rgba(0,0,0,.22); }
+.ch-wrap .ch-toc { background: #ffffff; color: #1b1424; }
+.ch-wrap .ch-toc a { color: #3a3550; } .ch-wrap .ch-toc a:hover { color: var(--accent); }
+.ch-wrap .chapterdoc a { color: #b4442c; } .ch-wrap .chapterdoc a:hover { color: #8f3422; }
+.ch-wrap .flip-front, .ch-wrap .flip-back { background: #f4f2f8; color: #1b1424; }
 @media (max-width: 860px) { .ch-wrap { grid-template-columns: 1fr; } .ch-toc { position: static; max-height: none; } }
 
 /* Print / Save as PDF — show only the chapter document */

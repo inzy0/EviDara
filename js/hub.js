@@ -190,11 +190,28 @@ export async function hubPage() {
     cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint));
+  // Rebuild a filter <select> WITHOUT losing the user's choice. The results panel re-renders repeatedly while the
+  // background search streams in more articles; naively replacing the options reset the dropdown to its first entry
+  // every time ("renders back to all"). Here: if the set of values is unchanged we only refresh the counts in the
+  // labels and keep the selection; if it changed we rebuild and then restore the previously-selected value when it
+  // still exists. Either way the user's filter persists across every re-render.
+  function syncSelect(sel, pairs, firstLabel, labelFn) {
+    const sig = pairs.map(p => p[0]).join('|');
+    const prev = sel.value;
+    if (sel.__sig === sig && sel.options.length) {
+      const by = new Map(pairs);
+      [...sel.options].forEach(o => { if (o.value) o.textContent = labelFn(o.value, by.get(o.value)); });
+    } else {
+      sel.replaceChildren(h('option', { value: '' }, firstLabel), ...pairs.map(p => h('option', { value: p[0] }, labelFn(p[0], p[1]))));
+      sel.__sig = sig;
+    }
+    sel.value = (prev && [...sel.options].some(o => o.value === prev)) ? prev : '';
+  }
   function drawResults(withDirectory = true) {
     if (!items.length) { results.replaceChildren(h('div', { class: 'empty' }, 'Nothing found. Try a broader topic or fewer umbrella topics with "All".')); return; }
-    fDesign.replaceChildren(h('option', { value: '' }, 'All designs'), ...count(items, x => x.design).map(([d, n]) => h('option', { value: d }, `${d} (${n})`)));
     const years = [...new Set(items.map(x => x.year).filter(Boolean))].sort().reverse();
-    fYear.replaceChildren(h('option', { value: '' }, 'Any year'), ...years.slice(0, 30).map(y => h('option', { value: y }, `${y} onwards`)));
+    syncSelect(fDesign, count(items, x => x.design), 'All designs', (d, n) => `${d} (${n ?? 0})`);
+    syncSelect(fYear, years.slice(0, 30).map(y => [y]), 'Any year', y => `${y} onwards`);
     results.replaceChildren(
       h('div', { class: 'rhead' }, h('h3', {}, `${items.length.toLocaleString()} unique articles`), h('span', { class: 'meta' }, 'duplicates across databases are merged')),
       h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre,
@@ -338,27 +355,42 @@ export async function hubPage() {
       if (level === 'advanced') {
         chapterHost = h('div', { class: 'chapterhost' });
         const chapCtx = { sel, designs, years, journals, dbs, cons, findings, strong, hierarchy, interv, outc, gridInt, gridOut, both, topic, charts, tiles, qValue: q.value.trim() };
-        const buildChapter = async () => {
-          chapterHost.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing the combined study chapter…'));
+        let chapEl = null;   // the built chapter element, cached so exports reuse it instead of rebuilding
+        // Build the chapter if it is not already on screen, then optionally run an export ('pdf' | 'word'). Exports
+        // call it too, so the reader can go straight from Advanced to a PDF or Word file without a separate "build"
+        // step — the chapter renders (fetching its open-access figures) and the file is produced when it is ready.
+        const buildChapter = async (action) => {
+          if (!chapEl || !chapterHost.contains(chapEl)) {
+            chapterHost.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Composing the combined study chapter… (fetching figures — this can take a few seconds)'));
+            try {
+              const { studyChapter } = await import('./hubchapter.js');
+              chapCtx.onClose = () => { chapterHost.replaceChildren(); chapEl = null; analysis.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+              chapEl = studyChapter(chapCtx);
+              chapterHost.replaceChildren(chapEl);
+              import('./stats.js').then(S => S.track('feature', 'combined study chapter')).catch(() => {});
+            } catch (e) { chapterHost.replaceChildren(h('p', { class: 'warn' }, 'Could not build the chapter: ' + e.message)); chapEl = null; return; }
+          }
+          chapterHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
           try {
-            const { studyChapter } = await import('./hubchapter.js');
-            chapCtx.onClose = () => { chapterHost.replaceChildren(); analysis.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-            chapterHost.replaceChildren(studyChapter(chapCtx));
-            chapterHost.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            import('./stats.js').then(S => S.track('feature', 'combined study chapter')).catch(() => {});
-          } catch (e) { chapterHost.replaceChildren(h('p', { class: 'warn' }, 'Could not build the chapter: ' + e.message)); }
+            if (action === 'pdf' && chapEl.exportPDF) await chapEl.exportPDF();
+            else if (action === 'word' && chapEl.exportWord) await chapEl.exportWord();
+          } catch (e) { toast('Could not export: ' + e.message); }
         };
+        // A button that shows a busy label while it builds/exports, so a slow figure fetch is visible, not silent.
+        const busyBtn = (label, busyLabel, cls, action) => { const b = h('button', { class: cls, type: 'button', onclick: async () => { if (b.disabled) return; const old = b.textContent; b.disabled = true; b.textContent = busyLabel; try { await buildChapter(action); } finally { b.textContent = old; b.disabled = false; } } }, label); return b; };
         content.push(...advancedSynthesis({ ...chapCtx, onChapter: buildChapter }));
         // The Advanced extras (deep synthesis + the combined study chapter) render far below the shared
         // Intermediate content, so switching to Advanced looked like "nothing changed". Put a prominent banner at
-        // the very TOP of the analysis — announcing what Advanced adds, with the chapter button and a jump link —
-        // so it is visible the moment Advanced is selected. unshift places it first inside the analysis card.
+        // the very TOP of the analysis — announcing what Advanced adds, with the chapter + export buttons right
+        // there (PDF and Word are produced straight from here), so they are visible the moment Advanced is selected.
         content.unshift(h('div', { class: 'adv-top' },
           h('div', { class: 'adv-top-txt' },
             h('b', {}, '🔬 Advanced view'),
-            h('span', {}, ' adds a deep synthesis layer below — executive summary, strengths & limitations, evidence gaps, research ideas, a fresh angle, open-access figures and a learning layer — plus a full, chaptered combined study you can read, print to PDF or download as Word.')),
+            h('span', {}, ' adds a deep synthesis layer below — executive summary, strengths & limitations, evidence gaps, research ideas, a fresh angle, open-access figures and a learning layer — plus a full, chaptered combined study you can read, save as a PDF or download as a Word document.')),
           h('div', { class: 'adv-top-actions' },
-            h('button', { class: 'btn', type: 'button', onclick: buildChapter }, '📖 Build the combined study chapter'),
+            busyBtn('📖 Build the combined study chapter', 'Composing…', 'btn', null),
+            busyBtn('🖨 Save as PDF', 'Preparing PDF…', 'btn', 'pdf'),
+            busyBtn('📝 Download as Word', 'Preparing Word…', 'btn', 'word'),
             h('button', { class: 'btn ghost', type: 'button', onclick: () => { const t = analysis.querySelector('.adv-banner, .adv-synth'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Jump to the deep synthesis ↓'))));
       }
     }
