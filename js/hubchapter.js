@@ -11,7 +11,7 @@
 import { h, toast } from './util.js';
 import { articleHref } from './art.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
-import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, references } from './hubadvanced.js';
+import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, references, reportingProfile, outcomeProfiles, landscape } from './hubadvanced.js';
 
 const cleanTopic = t => String(t || '').replace(/[()"]/g, ' ').replace(/\bAND\b|\bOR\b/g, ' ').replace(/\s+/g, ' ').trim();
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -52,6 +52,16 @@ img{max-width:100%}
 .ch-fig-label{font-weight:bold;font-size:9.5pt;margin:6px 0 2px}
 .adv-fig{display:inline-block;vertical-align:top;width:48%;margin:4px 1% 8px;page-break-inside:avoid}
 .adv-fig-cap{font-size:8.5pt;color:#555}
+.adv-numline{margin:6px 0}
+.adv-num{display:inline-block;border:1px solid #ccc;padding:3px 8px;margin:2px 4px 2px 0;font-size:8.5pt;color:#555}
+.adv-num b{display:block;font-size:12pt;color:#1b1424}
+.adv-signals{margin:6px 0}
+.adv-signal{display:block;font-size:9.5pt;margin:2px 0}
+.adv-sig-l{font-weight:bold}.adv-sig-bar{display:none}.adv-sig-n{color:#555}
+.adv-dir{display:none}.adv-dir-key{font-size:9pt;color:#555;margin:2px 0}
+.adv-years,.adv-ylabels{display:none}
+.adv-outcome{border-top:1px solid #ccc;padding:5px 0;font-size:9.5pt}
+.adv-out-name{font-weight:bold}.adv-out-meta{color:#555}
 a{color:#1d5db0}`;
 
 function rasterize(svg) {
@@ -194,7 +204,9 @@ export function studyChapter(ctx) {
     tiles ? h('div', { class: 'hubtiles' }, ...tiles.map(([v, l]) => h('div', { class: 'stat' }, h('b', {}, String(v)), h('span', {}, l)))) : null,
     charts ? h('div', { class: 'ch-charts' }, chartEl(charts.years, 'Articles per year'), chartEl(charts.designs, 'Study designs'), chartEl(charts.journals, 'Top journals'), chartEl(charts.dbs, 'Found in databases')) : null,
     h('h3', {}, 'Strength of the evidence'),
-    hierarchy ? h('p', { class: 'meta' }, hierarchy.map(([d, n]) => `${d}: ${n}`).join(' · ') + '. Higher-level designs (reviews and randomised trials) carry more weight for causal questions; preprints are not yet peer reviewed.') : null);
+    hierarchy ? h('p', { class: 'meta' }, hierarchy.map(([d, n]) => `${d}: ${n}`).join(' · ') + '. Higher-level designs (reviews and randomised trials) carry more weight for causal questions; preprints are not yet peer reviewed.') : null,
+    reportingProfile(M),
+    landscape(M));
 
   // ---- what was studied (grid rebuilt from tags) ----
   const gridInt = M.gridInt || [], gridOut = M.gridOut || [], both = M.both;
@@ -203,7 +215,8 @@ export function studyChapter(ctx) {
     h('p', { class: 'meta' }, 'Each study is tagged by the interventions and outcomes named in its text; a study can carry several tags. The grid shows how many studies link each pair — empty cells are untested combinations.'),
     gridInt.length && gridOut.length ? h('div', { class: 'matrixwrap' }, h('table', { class: 'arttable matrix io-grid' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Intervention ↓ · Outcome →'), ...gridOut.map(o => h('th', {}, h('span', {}, o))))),
-      h('tbody', {}, ...gridInt.map(i => h('tr', {}, h('th', {}, i), ...gridOut.map(o => { const n = both(i, o); return h('td', { class: n ? '' : 'zero', style: n ? `background:rgba(255,106,61,${0.15 + 0.85 * n / mx})` : '' }, n || '0'); })))))) : h('p', { class: 'meta' }, 'Not enough tagged interventions and outcomes to build the grid.'));
+      h('tbody', {}, ...gridInt.map(i => h('tr', {}, h('th', {}, i), ...gridOut.map(o => { const n = both(i, o); return h('td', { class: n ? '' : 'zero', style: n ? `background:rgba(255,106,61,${0.15 + 0.85 * n / mx})` : '' }, n || '0'); })))))) : h('p', { class: 'meta' }, 'Not enough tagged interventions and outcomes to build the grid.'),
+    outcomeProfiles(M));
 
   // ---- findings grouped by evidence tier ----
   const byTier = new Map();
