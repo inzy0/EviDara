@@ -9,6 +9,7 @@ import { sections as absSections, numbers as absNumbers, appraisal as absApprais
 import { directoryPanel } from './directory.js';
 import { talkPanel } from './talk.js';
 import { advancedSynthesis } from './hubadvanced.js';
+import * as BQ from './boolq.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Leading+trailing throttle so streaming results repaint smoothly without thrashing the DOM.
@@ -441,10 +442,31 @@ export async function hubPage() {
   const histDl = (await import('./history.js')).attachSuggestions(q, 'hub');
   const hubFollow = (await import('./follow.js')).followButton(() => q.value.trim());
   q.addEventListener('input', () => hubFollow.repaint());
+  // AND / OR / NOT helper: buttons insert an operator at the cursor; the line under shows how the search is read.
+  const boolRead = h('span', { class: 'bq-read' });
+  const paintBool = () => {
+    const v = q.value.trim();
+    if (v && BQ.hasOperators(v)) boolRead.replaceChildren(h('span', { class: 'bq-lab' }, 'Reads as'), h('code', {}, BQ.explain(v)),
+      BQ.usesNor(v) ? h('span', { class: 'bq-note' }, 'NOR is read as NOT: leave those out') : null);
+    else boolRead.replaceChildren(h('span', { class: 'bq-tip' }, 'Combine words with AND, OR, NOT, brackets and "quoted phrases", e.g. hamstring AND (sprint OR football) NOT surgery'));
+  };
+  const insertOp = op => {
+    const a = q.selectionStart ?? q.value.length, b = q.selectionEnd ?? a, sel = q.value.slice(a, b);
+    const ins = op === '()' ? `(${sel})` : op === '""' ? `"${sel}"` : ` ${op} `;
+    const before = q.value.slice(0, a), after = q.value.slice(b);
+    q.value = (before + ins + after).replace(/\s{2,}/g, ' ');
+    const caret = (before + ins).replace(/\s{2,}/g, ' ').length - (op === '()' || op === '""' ? (sel ? 0 : 1) : 0);
+    q.focus(); q.setSelectionRange(caret, caret); paintBool(); hubFollow.repaint();
+  };
+  const boolBar = h('div', { class: 'bq-bar', role: 'group', 'aria-label': 'Search operators' },
+    ...[['AND', 'Both words must appear'], ['OR', 'Either word'], ['NOT', 'Leave out results with this word'], ['()', 'Group words in brackets'], ['""', 'Exact phrase']]
+      .map(([op, t]) => h('button', { type: 'button', class: 'bq-op', title: t, onmousedown: e => e.preventDefault(), onclick: () => insertOp(op) }, op === '()' ? '( )' : op === '""' ? '" "' : op)),
+    boolRead);
+  q.addEventListener('input', paintBool); paintBool();
   view.replaceChildren(h('section', { class: 'section wide hub' },
     h('div', { class: 'kicker' }, 'RESEARCH HUB'), h('h2', {}, 'Gather, select, analyse, understand'),
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
-    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow),
+    h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow), boolBar,
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
       umb,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),

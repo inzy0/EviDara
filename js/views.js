@@ -230,7 +230,8 @@ export function studio() {
 
 // ---------------- LIBRARY ----------------
 export function library() {
-  const board = h('div', { class: 'kanban' });
+  const board = h('div', { class: 'lb-board' });
+  const boardBar = h('div', { class: 'lb-bar' });
   const shelves = h('div', { class: 'lib-shelves' });
   const q = h('input', { type: 'search', placeholder: 'Search saved articles…', 'aria-label': 'Search saved articles' });
   const renderShelves = () => {
@@ -252,13 +253,7 @@ export function library() {
     }).filter(Boolean));
   };
   q.addEventListener('input', renderShelves);
-  const render = () => {
-    const items = Lib.all().filter(x => x.kind !== 'reading');
-    board.replaceChildren(...Lib.STATUSES.map(([st, label]) => h('div', { class: 'col' },
-      h('h4', {}, `${label} · ${items.filter(x => x.status === st).length}`),
-      ...items.filter(x => x.status === st).map(it => itemCard(it, render)))));
-    renderShelves();
-  };
+  const render = () => { renderBoard(board, boardBar, render); renderShelves(); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async () => {
     try { const n = Lib.importJSON(await file.files[0].text()); toast(`Imported ${n} items`); render(); } catch (e) { toast('Import failed: ' + e.message); }
   } });
@@ -272,27 +267,87 @@ export function library() {
     shelves,
     h('details', { class: 'lib-made', style: 'margin-top:20px' }, h('summary', {}, 'Made content & schedule'),
       h('div', { class: 'grid2', style: 'margin:12px 0' }, creditsCard(), historyCard()),
-      h('div', { style: 'margin:0 0 16px' }, mediaStore()), board)));
+      h('div', { style: 'margin:0 0 16px' }, mediaStore()), boardBar, board)));
   render();
+  fitBoard(board);
 }
 
-function itemCard(it, rerender) {
-  const st = h('select', { 'aria-label': 'Status' }, ...Lib.STATUSES.map(([k, l]) => h('option', { value: k, selected: k === it.status }, l)));
+// ---------- Made content board: horizontal lanes, fitted to the window's right edge ----------
+// Settings live in this browser: card size, sort, details on/off, which lanes show, which are folded.
+const BOARD_DEF = { size: 'm', sort: 'new', details: true, hidden: [], folded: [] };
+const boardCfg = () => ({ ...BOARD_DEF, ...store.get('libBoard', {}) });
+const setBoardCfg = patch => store.set('libBoard', { ...boardCfg(), ...patch });
+const LANE_TONE = { idea: '#8fa3bf', made: '#e0a04f', ready: '#5fb3a1', scheduled: '#8f7fe0', posted: '#E0563F' };
+
+function fitBoard(board) {
+  const fit = () => {
+    if (!board.isConnected) { removeEventListener('resize', fit); return; }
+    const left = board.getBoundingClientRect().left;
+    if (!left && !board.offsetParent) return;                       // folded away inside <details>
+    board.style.width = Math.max(320, document.documentElement.clientWidth - left - 14) + 'px';
+  };
+  addEventListener('resize', fit);
+  const det = board.closest('details'); if (det) det.addEventListener('toggle', () => requestAnimationFrame(fit));
+  requestAnimationFrame(fit);
+}
+
+function renderBoard(board, bar, rerender) {
+  const cfg = boardCfg();
+  const seg = (key, opts) => h('div', { class: 'lb-seg', role: 'group' }, ...opts.map(([v, l, t]) =>
+    h('button', { type: 'button', class: cfg[key] === v ? 'on' : '', title: t || l, onclick: () => { setBoardCfg({ [key]: v }); rerender(); } }, l)));
+  bar.replaceChildren(
+    h('span', { class: 'lb-lab' }, 'Cards'), seg('size', [['s', 'S', 'Compact'], ['m', 'M', 'Comfortable'], ['l', 'L', 'Roomy']]),
+    h('span', { class: 'lb-lab' }, 'Sort'), seg('sort', [['new', 'Newest'], ['old', 'Oldest'], ['when', 'Schedule']]),
+    h('button', { type: 'button', class: 'lb-chip' + (cfg.details ? ' on' : ''), title: 'Show where each file is stored', onclick: () => { setBoardCfg({ details: !cfg.details }); rerender(); } }, 'Details'),
+    h('span', { class: 'lb-lab' }, 'Lanes'),
+    ...Lib.STATUSES.map(([st, label]) => h('button', { type: 'button', class: 'lb-chip' + (cfg.hidden.includes(st) ? '' : ' on'), style: `--tone:${LANE_TONE[st]}`,
+      title: cfg.hidden.includes(st) ? `Show ${label}` : `Hide ${label}`,
+      onclick: () => { setBoardCfg({ hidden: cfg.hidden.includes(st) ? cfg.hidden.filter(x => x !== st) : [...cfg.hidden, st] }); rerender(); } }, h('i', { class: 'lb-dot' }), label)));
+
+  const items = Lib.all().filter(x => x.kind !== 'reading');
+  const order = { new: (a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''), old: (a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''),
+    when: (a, b) => (a.scheduledAt || '9').localeCompare(b.scheduledAt || '9') }[cfg.sort];
+  board.dataset.size = cfg.size;
+  board.replaceChildren(...Lib.STATUSES.filter(([st]) => !cfg.hidden.includes(st)).map(([st, label]) => {
+    const mine = items.filter(x => x.status === st).sort(order);
+    const folded = cfg.folded.includes(st);
+    const lane = h('section', { class: 'lb-lane' + (folded ? ' folded' : ''), style: `--tone:${LANE_TONE[st]}`, 'data-st': st },
+      h('header', { class: 'lb-head' },
+        h('i', { class: 'lb-dot' }), h('span', { class: 'lb-name' }, label), h('span', { class: 'lb-count' }, String(mine.length)),
+        h('button', { type: 'button', class: 'lb-fold', title: folded ? 'Open lane' : 'Fold lane', 'aria-label': folded ? `Open ${label}` : `Fold ${label}`,
+          onclick: () => { setBoardCfg({ folded: folded ? cfg.folded.filter(x => x !== st) : [...cfg.folded, st] }); rerender(); } }, folded ? '›' : '‹')),
+      folded ? null : h('div', { class: 'lb-cards' }, ...(mine.length ? mine.map(it => itemCard(it, rerender, cfg)) : [h('div', { class: 'lb-empty' }, 'Drop cards here')])));
+    lane.addEventListener('dragover', e => { e.preventDefault(); lane.classList.add('over'); });
+    lane.addEventListener('dragleave', e => { if (!lane.contains(e.relatedTarget)) lane.classList.remove('over'); });
+    lane.addEventListener('drop', e => { e.preventDefault(); lane.classList.remove('over'); const id = e.dataTransfer.getData('text/evidara-item'); if (id) { Lib.update(id, { status: st }); rerender(); } });
+    return lane;
+  }));
+}
+
+function itemCard(it, rerender, cfg = boardCfg()) {
+  const st = h('select', { class: 'lb-pill', 'aria-label': 'Status', title: 'Status' }, ...Lib.STATUSES.map(([k, l]) => h('option', { value: k, selected: k === it.status }, l)));
   st.addEventListener('change', () => { Lib.update(it.id, { status: st.value }); rerender(); });
-  const plat = h('select', { 'aria-label': 'Evidara destination' }, ...Object.entries(P.PLATFORMS).map(([k, p]) => h('option', { value: k, selected: k === (P.PLATFORMS[it.platform] ? it.platform : 'reel') }, p.name)));
+  const plat = h('select', { class: 'lb-pill', 'aria-label': 'Evidara destination', title: 'Evidara destination' }, ...Object.entries(P.PLATFORMS).map(([k, p]) => h('option', { value: k, selected: k === (P.PLATFORMS[it.platform] ? it.platform : 'reel') }, p.name)));
   plat.addEventListener('change', () => Lib.update(it.id, { platform: plat.value }));
-  const when = h('input', { type: 'datetime-local', 'aria-label': 'Schedule time', value: it.scheduledAt ? toLocalInput(it.scheduledAt) : '' });
+  const when = h('input', { class: 'lb-pill', type: 'datetime-local', 'aria-label': 'Schedule time', title: 'Schedule time', value: it.scheduledAt ? toLocalInput(it.scheduledAt) : '' });
   when.addEventListener('change', () => { Lib.update(it.id, { scheduledAt: when.value ? new Date(when.value).toISOString() : '', status: when.value && it.status !== 'posted' ? 'scheduled' : it.status }); rerender(); });
-  return h('div', { class: 'item' },
-    h('div', { class: 'meta' }, `${it.kind} · ${new Date(it.createdAt).toLocaleDateString()}`),
-    it.source ? h('a', { href: `#paper/${encodeURIComponent(it.source)}` }, it.title) : h('div', {}, it.title),
-    it.link ? h('div', { class: 'meta' }, `Stored: ${it.storage} · ${it.link}`) : null,
-    h('div', { style: 'display:grid;gap:6px;margin-top:8px' }, st, plat, when),
-    h('div', { class: 'row', style: 'margin-top:6px' },
-      it.fileKey ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const u = await libraryFileUrl(it.fileKey); if (u) window.open(u, '_blank', 'noopener'); else toast('File not found in this browser'); } }, 'Open') : null,
-      it.status !== 'posted' ? h('button', { class: 'btn small', type: 'button', onclick: async () => { const id = await draftFromLibrary(it); Lib.update(it.id, { status: 'ready' }); location.hash = `#publish/${id}`; } }, 'Push to Evidara') : null,
-      (it.prompt || it.script) ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => copyText(it.prompt || it.script) }, 'Copy') : null,
-      h('button', { class: 'btn small ghost', type: 'button', onclick: () => { Lib.remove(it.id); rerender(); } }, 'Delete')));
+  const act = (label, title, fn, cls = '') => h('button', { type: 'button', class: 'lb-act ' + cls, title, onclick: fn }, label);
+  const card = h('article', { class: 'lb-card', draggable: 'true' },
+    h('div', { class: 'lb-meta' }, `${it.kind} · ${new Date(it.createdAt).toLocaleDateString()}`, it.scheduledAt ? h('span', { class: 'lb-when' }, ' · ' + new Date(it.scheduledAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) : null),
+    it.source ? h('a', { class: 'lb-title', href: `#paper/${encodeURIComponent(it.source)}`, title: it.title }, it.title) : h('div', { class: 'lb-title', title: it.title }, it.title),
+    cfg.details && it.link ? h('div', { class: 'lb-store', title: `Stored: ${it.storage} · ${it.link}` }, `Stored: ${it.storage} · ${decodeURIComponent(it.link)}`) : null,
+    h('div', { class: 'lb-row', role: 'toolbar', 'aria-label': 'Card options' },
+      it.status !== 'posted' ? act('Push', 'Push to Evidara', async () => { const id = await draftFromLibrary(it); Lib.update(it.id, { status: 'ready' }); location.hash = `#publish/${id}`; }, 'go') : null,
+      it.fileKey ? act('Open', 'Open the file', async () => { const u = await libraryFileUrl(it.fileKey); if (u) window.open(u, '_blank', 'noopener'); else toast('File not found in this browser'); }) : null,
+      (it.prompt || it.script) ? act('Copy', 'Copy the prompt or script', () => copyText(it.prompt || it.script)) : null,
+      st, plat, when,
+      act('Delete', 'Delete this card', () => { if (confirm(`Delete “${(it.title || '').slice(0, 60)}”?`)) { Lib.remove(it.id); rerender(); } }, 'del')));
+  card.addEventListener('dragstart', e => { e.dataTransfer.setData('text/evidara-item', it.id); e.dataTransfer.effectAllowed = 'move'; card.classList.add('drag'); });
+  card.addEventListener('dragend', () => card.classList.remove('drag'));
+  // wheel over the options row scrolls it sideways
+  const row = card.querySelector('.lb-row');
+  row.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) { row.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  return card;
 }
 function toLocalInput(iso) { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
 

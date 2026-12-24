@@ -1,4 +1,5 @@
 // Europe PMC (articles, full text) and OpenAlex (researchers). Both are free, keyless and allow browser calls.
+import * as B from './boolq.js';
 import { plain } from './util.js';
 import { CONFIG } from './config.js';
 
@@ -621,7 +622,18 @@ export const studyKey = t => normTitle(t).split(' ').filter(w => w && !STOPW.has
 const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
 // Relevance gate: the topic expression as a small boolean test. Every top-level AND group needs at least one of its
 // OR alternatives in the title or abstract; an alternative matches when all its words appear (plural-tolerant).
-export function relevanceTest(expr) {
+// AND / OR / NOT / brackets / "phrases": the merged results are filtered by the whole query, NOT included (boolq.js).
+export function relevanceTest(expr) { return B.matcher(expr); }
+// Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
+// wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
+const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'dataverse']);
+function queryFor(id, q) {
+  if (!B.hasOperators(q)) return q;
+  const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
+  if (NATIVE_BOOL.has(id)) return /\bNOR\b|(^|[\s(])-[\w"(]/.test(q) ? B.toQuery(B.parse(q)) : q;
+  return neg ? (B.positiveQuery(q) || q) : q;
+}
+export function relevanceTestOld(expr) {
   const groups = String(expr || '').split(/\)\s+AND\s+\(|\s+AND\s+/).map(g => g.replace(/[()]/g, ' ').split(/\s+OR\s+/)
     .map(a => a.replace(/"/g, ' ').toLowerCase().split(/[^a-z0-9'-]+/).filter(w => w.length > 2 && !['and', 'not', 'the'].includes(w)).map(w => w.replace(/(ies|es|s|y)$/, '')))
     .filter(a => a.length)).filter(g => g.length);
@@ -719,6 +731,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
+  q = queryFor(id, q);
   const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
