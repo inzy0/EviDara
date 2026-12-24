@@ -144,7 +144,7 @@ export async function hubPage() {
     const free = q.value.trim();
     return [free && (topic ? `(${free})` : free), topic && (free ? `(${topic})` : topic)].filter(Boolean).join(' AND ');
   };
-  let bgUnsub = null, curJob = null, askFired = false;
+  let bgUnsub = null, curJob = null, askFired = false, lastLabel = params.get('q') || '';
   const srcName = id => A.ALL_SOURCES.find(x => x[0] === id)?.[1] || id;
   const paint = throttle(() => { if (items.length) drawResults(false); }, 600);
   // Render the hub from a background-search job (live or already finished/cached).
@@ -170,6 +170,7 @@ export async function hubPage() {
     analysis.replaceChildren(); ai.replaceChildren(); selected = new Set();
     const want = depth === 'all' ? Infinity : Number(depth);
     const label = q.value.trim() || expr.replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    lastLabel = label;   // remember the topic of this search, so the combined chapter can name it even if the box is later cleared
     const BG = await import('./bgsearch.js');
     const job = BG.startSearch({ where: 'hub', key: `${expr}|${srcs.join(',')}|${want}`, q: q.value.trim(), label,
       href: `#hub?q=${encodeURIComponent(q.value.trim())}`,
@@ -354,7 +355,7 @@ export async function hubPage() {
       // speaks in the discussion box below. Pushed here so it can reuse the intervention/outcome tags and grid above.
       if (level === 'advanced') {
         chapterHost = h('div', { class: 'chapterhost' });
-        const chapCtx = { sel, designs, years, journals, dbs, cons, findings, strong, hierarchy, interv, outc, gridInt, gridOut, both, topic, charts, tiles, qValue: q.value.trim() };
+        const chapCtx = { sel, designs, years, journals, dbs, cons, findings, strong, hierarchy, interv, outc, gridInt, gridOut, both, topic, charts, tiles, qValue: q.value.trim() || lastLabel, intervMap: INTERV, outcMap: OUTCOME };
         let chapEl = null;   // the built chapter element, cached so exports reuse it instead of rebuilding
         // Build the chapter if it is not already on screen, then optionally run an export ('pdf' | 'word'). Exports
         // call it too, so the reader can go straight from Advanced to a PDF or Word file without a separate "build"

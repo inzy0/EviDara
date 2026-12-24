@@ -2229,6 +2229,21 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .ch-ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 7px; } .ch-ul li { line-height: 1.5; }
 .ch-tier { margin: 12px 0; }
 .ch .adv-card, .ch .adv-banner { background: var(--surface-2); }
+/* Per-study profiles, characteristics table and per-study figures (the detailed chapter) */
+.ch-study { padding: 14px 0 6px; border-top: 1px solid var(--line); margin-top: 10px; scroll-margin-top: 14px; }
+.ch-study:first-of-type { border-top: none; }
+.ch-study > h3 { font-size: 17px; margin: 0 0 4px; }
+.ch-cite { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
+.ch-tags { font-size: 13.5px; margin: 6px 0; }
+.ch-quality { font-size: 13px; margin: 6px 0; }
+.ch-quality .checklist.inline { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ch-quality .checklist.inline li { font-size: 12.5px; }
+.ch-quality .checklist.inline li.yes { color: var(--ok, #2e8b57); } .ch-quality .checklist.inline li.no { color: var(--muted); }
+.ch-nums { margin: 8px 0; } .ch-nums .chip.sm { margin: 2px 4px 2px 0; }
+.ch-study-figs { margin: 10px 0 2px; }
+.ch-fig-label { font-weight: 600; margin: 0 0 6px; }
+.ch-chartable th, .ch-chartable td { font-size: 12.5px; }
+.ch-chartable td:nth-child(7), .ch-chartable td:nth-child(8) { font-size: 11.5px; color: var(--muted); }
 /* Readable white "paper": the chapter reads as a document on any theme — on screen, in the PDF and (already) in
    Word. Overriding the colour tokens on .ch-wrap recolours everything inside (text, cards, charts via currentColor,
    surfaces) to a light scheme without touching the rest of the themed app. */
@@ -2254,7 +2269,7 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
   body.printing-chapter .flip-card { height: auto; } body.printing-chapter .flip-inner { transform: none !important; }
   body.printing-chapter .flip-back { position: static; transform: none; }
   /* Keep figures whole and visible in the printed PDF */
-  body.printing-chapter .adv-fig, body.printing-chapter figure, body.printing-chapter .ch-chart, body.printing-chapter .adv-card { break-inside: avoid; page-break-inside: avoid; }
+  body.printing-chapter .adv-fig, body.printing-chapter figure, body.printing-chapter .ch-chart, body.printing-chapter .adv-card, body.printing-chapter .ch-study { break-inside: avoid; page-break-inside: avoid; }
   body.printing-chapter .adv-fig-img { height: auto; max-height: 320px; width: auto; max-width: 100%; }
   body.printing-chapter .adv-figrow { display: block; }
   body.printing-chapter .adv-fig { margin: 0 0 12px; }

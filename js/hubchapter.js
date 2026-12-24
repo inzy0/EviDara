@@ -10,7 +10,8 @@
 // the only place a language model speaks.
 import { h } from './util.js';
 import { articleHref } from './art.js';
-import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, figuresSection, references } from './hubadvanced.js';
+import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
+import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, references } from './hubadvanced.js';
 
 const cleanTopic = t => String(t || '').replace(/[()"]/g, ' ').replace(/\bAND\b|\bOR\b/g, ' ').replace(/\s+/g, ' ').trim();
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -38,6 +39,14 @@ img{max-width:100%}
 .adv-card,.adv-banner,.adv-idea{border:1px solid #ccc;padding:8px 10px;margin:8px 0}
 .adv-pico span{display:inline-block;margin-right:12px}
 .chip,.adv-fig-aspect{border:1px solid #bbb;padding:1px 6px;font-size:8.5pt}
+.ch-study{border-top:1px solid #ccc;padding-top:10px;margin-top:14px;page-break-inside:avoid}
+.ch-cite{color:#555;font-size:9.5pt;margin:2px 0}
+.ch-tags,.ch-quality,.ch-nums{font-size:10pt;margin:4px 0}
+.checklist{list-style:none;padding:0;margin:4px 0}
+.checklist li{display:inline-block;margin:1px 10px 1px 0;font-size:9pt}
+.ch-fig-label{font-weight:bold;font-size:9.5pt;margin:6px 0 2px}
+.adv-fig{display:inline-block;vertical-align:top;width:48%;margin:4px 1% 8px;page-break-inside:avoid}
+.adv-fig-cap{font-size:8.5pt;color:#555}
 a{color:#1d5db0}`;
 
 function rasterize(svg) {
@@ -119,7 +128,9 @@ export function studyChapter(ctx) {
   CH = 0;
   const M = { ...ctx, ...computeAdvCtx(ctx) };
   const { sel, designs, years, journals, dbs, cons, findings, strong, hierarchy, interv, outc, topic, charts, tiles, qValue } = M;
-  const topicName = cleanTopic(qValue) || cleanTopic(topic) || 'this topic';
+  // Name the topic from the search box, else the search expression, else the studies' own most common concepts —
+  // never the bare "this topic" placeholder (which showed when the search box had been cleared before building).
+  const topicName = cleanTopic(qValue) || cleanTopic(topic) || cons.slice(0, 2).map(c => c[0]).join(' & ') || 'these studies';
   const span = years.length ? `${years[0][0]}\u2013${years.at(-1)[0]}` : 'an unstated period';
   const topDesign = designs[0] ? designs[0][0] : 'mixed designs';
   const topI = interv[0] ? interv[0][0] : null, topO = outc[0] ? outc[0][0] : null;
@@ -182,7 +193,84 @@ export function studyChapter(ctx) {
         h('div', { class: 'meta' }, h('a', { href: articleHref(f.x) }, f.x.title), ` \u2014 ${f.x.journal || ''}${f.x.year ? ', ' + f.x.year : ''}`)))))),
     M.samplesStat ? h('p', { class: 'meta' }, `Across the ${M.samplesStat.n} studies that state a sample size, the median is ${Math.round(M.samplesStat.med).toLocaleString()} (range ${Math.round(M.samplesStat.min).toLocaleString()}\u2013${Math.round(M.samplesStat.max).toLocaleString()}).`) : null);
 
-  const figuresCh = chapter('ch-figures', 'Figures from the studies', figuresSection(sel) || h('p', { class: 'meta' }, 'None of the selected studies are open-access with listed figure files. Open any study to view its figures.'));
+  // ---- order every study: strongest designs first, then larger samples, then more recent ----
+  const sampleN = x => { const m = (numbers(`${x.title}. ${x.abstract || ''}`).sample || []).join(' ').match(/\d[\d,]{1,6}/); return m ? +m[0].replace(/,/g, '') : 0; };
+  const tierRank = d => { const i = TIERS.findIndex(t => t[1].test(d || '')); return i === -1 ? 9 : i; };
+  const ranked = sel.slice().map(x => ({ x, n: sampleN(x) }));
+  ranked.sort((a, b) => tierRank(a.x.design) - tierRank(b.x.design) || b.n - a.n || (+b.x.year || 0) - (+a.x.year || 0));
+
+  // ---- a one-row-per-study characteristics table ----
+  const tagsFor = (x, map) => (map || []).filter(([, re]) => re.test(`${x.title}. ${x.abstract || ''}`)).map(([l]) => l);
+  const charTable = chapter('ch-table', 'Study characteristics at a glance',
+    h('p', { class: 'meta' }, 'One row per study, in the same order as the profiles below: design, the sample size stated in the abstract, journal and year, and the interventions and outcomes tagged from its text.'),
+    h('div', { class: 'matrixwrap' }, h('table', { class: 'arttable ch-chartable' },
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Study'), h('th', {}, 'Year'), h('th', {}, 'Design'), h('th', {}, 'n'), h('th', {}, 'Journal'), h('th', {}, 'Interventions'), h('th', {}, 'Outcomes'))),
+      h('tbody', {}, ...ranked.map((o, i) => { const x = o.x, ti = tagsFor(x, M.intervMap).join(', '), to = tagsFor(x, M.outcMap).join(', ');
+        return h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, h('a', { href: articleHref(x) }, (x.title || 'Untitled').slice(0, 72))), h('td', {}, x.year || '\u2013'), h('td', {}, x.design || '\u2013'), h('td', {}, o.n ? o.n.toLocaleString() : '\u2013'), h('td', {}, (x.journal || '\u2013').slice(0, 38)), h('td', {}, ti || '\u2013'), h('td', {}, to || '\u2013')); })))));
+
+  // ---- a full profile for each study: citation, design note, tags, quality checklist, structured abstract
+  // (aim/methods/results/conclusion verbatim), reported numbers, and the study's own open-access figures ----
+  function studyProfile(x, idx) {
+    const txt = `${x.title}. ${x.abstract || ''}`;
+    const S = sections(x.abstract), N = numbers(txt), AP = appraisal(txt), score = AP.filter(a => a[1]).length;
+    const key = /^PMC\d+$/i.test(x.inside || '') ? x.inside : null;
+    const authors = (x.authors || []).filter(Boolean);
+    const cite = [authors.slice(0, 3).join(', ') + (authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' \u00b7 ');
+    const tagsI = tagsFor(x, M.intervMap), tagsO = tagsFor(x, M.outcMap);
+    const chips = [...N.sample, ...N.effects, ...N.ci, ...N.pvalues, ...N.percents].slice(0, 12);
+    const figHost = h('div', { class: 'ch-study-figs' });
+    if (key) figHost.append(h('div', { class: 'adv-figloading meta' }, h('span', { class: 'spinner' }), ' Loading this study\u2019s figures\u2026'));
+    const prof = h('section', { class: 'ch-study', id: 'study-' + idx },
+      h('h3', {}, `${idx}. `, h('a', { href: articleHref(x) }, x.title || 'Untitled')),
+      cite ? h('p', { class: 'ch-cite' }, cite, x.doi ? h('span', { class: 'meta' }, ` \u00b7 doi:${x.doi}`) : null, (x.dbs && x.dbs.length) ? h('span', { class: 'meta' }, ` \u00b7 ${x.dbs.join(', ')}`) : null) : null,
+      h('p', { class: 'meta' }, h('b', {}, x.design || 'Design not stated'), x.preprint ? ' \u00b7 preprint (not peer reviewed)' : '', ' \u2014 ', LEVEL_NOTE[x.design] || 'Design not classified from the abstract.'),
+      (tagsI.length || tagsO.length) ? h('p', { class: 'ch-tags' }, tagsI.length ? h('span', {}, h('b', {}, 'Interventions: '), tagsI.join(', ')) : null, (tagsI.length && tagsO.length) ? ' \u00b7 ' : '', tagsO.length ? h('span', {}, h('b', {}, 'Outcomes: '), tagsO.join(', ')) : null) : null,
+      h('div', { class: 'ch-quality' }, h('b', {}, `Quality signals ${score}/${AP.length}: `), h('ul', { class: 'checklist inline' }, ...AP.map(([k, v]) => h('li', { class: v ? 'yes' : 'no' }, `${v ? '\u2713' : '\u2013'} ${k}`)))),
+      S.aim.length ? h('p', {}, h('b', {}, 'Aim. '), S.aim.slice(0, 2).join(' ')) : null,
+      S.methods.length ? h('p', {}, h('b', {}, 'Methods. '), S.methods.slice(0, 3).join(' ')) : null,
+      (S.results.length || keyFinding(x.abstract)) ? h('p', {}, h('b', {}, 'Results. '), S.results.length ? S.results.slice(0, 4).join(' ') : keyFinding(x.abstract)) : null,
+      S.conclusion.length ? h('p', {}, h('b', {}, 'Conclusion. '), S.conclusion.slice(0, 2).join(' ')) : null,
+      (!x.abstract) ? h('p', { class: 'meta' }, 'No abstract is available for this study \u2014 open the source to read it.') : null,
+      chips.length ? h('p', { class: 'ch-nums' }, h('b', {}, 'Reported numbers: '), ...chips.map(v => h('span', { class: 'chip sm' }, v))) : null,
+      figHost);
+    return { x, prof, figHost, key };
+  }
+  const profiles = ranked.map((o, i) => studyProfile(o.x, i + 1));
+  const profilesCh = chapter('ch-profiles', 'Study-by-study profiles',
+    h('p', { class: 'meta' }, 'Every selected study in full, strongest designs first. Each profile gives the citation, what kind of study it is and how far that design can be trusted, the interventions and outcomes it names, its quality signals, its aim / methods / results / conclusion quoted from the abstract, the numbers it reports, and \u2014 where the study is open access \u2014 its own figures.'),
+    ...profiles.map(p => p.prof));
+
+  // ---- figures gallery (overview), filled from the SAME fetch as the per-study figures ----
+  const galleryGrid = h('div', { class: 'adv-figgrid' });
+  const oa = profiles.filter(p => p.key);
+  if (oa.length) galleryGrid.append(h('div', { class: 'adv-figloading meta' }, h('span', { class: 'spinner' }), ' Pulling figures from the open-access studies\u2026'));
+  const figuresCh = chapter('ch-figures', 'Figures from the studies',
+    h('p', { class: 'meta' }, 'A gallery of the authors\u2019 own figures from the open-access studies in this selection \u2014 each under the study\u2019s licence, with its caption and a link to the source. The same figures also sit inside each study\u2019s profile above. Not web images, not AI-generated.'),
+    galleryGrid);
+  (async () => {
+    if (!oa.length) { galleryGrid.replaceChildren(h('p', { class: 'meta' }, 'None of the selected studies are open access with listed figure files. Open any study to view its figures.')); return; }
+    let api, figmod;
+    try { [api, figmod] = await Promise.all([import('./api.js'), import('./figures.js')]); }
+    catch { oa.forEach(p => p.figHost.replaceChildren(h('p', { class: 'meta' }, 'Could not load the figure viewer.'))); galleryGrid.replaceChildren(); return; }
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('slow')), ms))]);
+    const FETCH_CAP = 24, GAL_MAX = 12;
+    const toFetch = oa.slice(0, FETCH_CAP);
+    oa.slice(FETCH_CAP).forEach(p => p.figHost.replaceChildren(h('p', { class: 'meta' }, 'Open this study to view its figures.')));
+    const results = await Promise.all(toFetch.map(p => withTimeout(api.getFullText(p.key), 15000).then(full => ({ p, full })).catch(() => ({ p, full: null }))));
+    const galleryCards = [];
+    for (const { p, full } of results) {
+      const figs = (full?.figures || []).filter(f => f.href);
+      if (!figs.length) { p.figHost.replaceChildren(h('p', { class: 'meta' }, full ? 'No figure files are listed for this open-access study.' : 'This study\u2019s full text could not be fetched just now.')); continue; }
+      const cards = figs.slice(0, 4).map(f => h('figure', { class: 'adv-fig' }, figmod.figImg(p.key, f, 'adv-fig-img'),
+        h('figcaption', { class: 'adv-fig-cap' }, h('b', { class: 'adv-fig-label' }, f.label || 'Figure'), f.caption ? h('span', {}, ' ' + f.caption) : null)));
+      p.figHost.replaceChildren(h('div', { class: 'ch-fig-label meta' }, `Figures from this study (${figs.length})`), h('div', { class: 'adv-figrow' }, ...cards));
+      for (const f of figs.slice(0, 2)) { if (galleryCards.length >= GAL_MAX) break;
+        galleryCards.push(h('figure', { class: 'adv-fig' }, figmod.figImg(p.key, f, 'adv-fig-img'),
+          h('figcaption', { class: 'adv-fig-cap' }, h('b', { class: 'adv-fig-label' }, f.label || 'Figure'), f.caption ? h('span', {}, ' ' + f.caption.slice(0, 160)) : null,
+            h('span', { class: 'adv-fig-src' }, ' \u2014 ', h('a', { href: '#paper/' + encodeURIComponent(p.key) }, (p.x.title || p.key).slice(0, 70)), p.x.year ? ` (${p.x.year})` : '')))); }
+    }
+    galleryGrid.replaceChildren(galleryCards.length ? h('div', { class: 'adv-figrow' }, ...galleryCards) : h('p', { class: 'meta' }, 'The open-access studies don\u2019t list figure files yet \u2014 open any study to read it.'));
+  })();
 
   const synthesisCh = chapter('ch-synthesis', 'Synthesis & interpretation', synthesis(M), h('div', { class: 'adv-two' }, strengths(M), limitations(M)));
 
@@ -196,10 +284,7 @@ export function studyChapter(ctx) {
     h('p', {}, `Where the strongest designs and the observational studies point the same way, confidence is higher; where they diverge, those are the questions to read most carefully. ${M.pre ? `Treat the ${M.pre} preprint${M.pre === 1 ? '' : 's'} with extra caution — not yet peer reviewed.` : ''}`),
     h('p', { class: 'meta' }, 'This conclusion restates what the set reports; it is not a judgement on whether the findings are correct. Read the primary papers before acting on anything here.'));
 
-  // ---- recommendations & pathway (reading guidance, not clinical advice) ----
-  const ranked = sel.slice().map(x => ({ x, n: (String(`${x.title}. ${x.abstract || ''}`).match(/\b(?:n\s*=\s*|sample of\s+|included\s+|randomi[sz]ed\s+)(\d[\d,]{2,7})\b/i) || [])[1] })).map(o => ({ x: o.x, n: o.n ? +o.n.replace(/,/g, '') : 0 }));
-  const tierRank = d => { const i = TIERS.findIndex(t => t[1].test(d || '')); return i === -1 ? 9 : i; };
-  ranked.sort((a, b) => tierRank(a.x.design) - tierRank(b.x.design) || b.n - a.n || (+b.x.year || 0) - (+a.x.year || 0));
+  // ---- recommendations & pathway (reading guidance, not clinical advice); reuses the ranked order above ----
   const pathway = chapter('ch-pathway', 'Recommendations & reading pathway',
     h('p', { class: 'meta' }, 'A suggested way through this set for a reader or a researcher — guidance for reading and planning, not clinical advice for an individual.'),
     h('h3', {}, '📖 Read these first'),
@@ -214,7 +299,10 @@ export function studyChapter(ctx) {
   const refsCh = chapter('ch-references', 'References', references(sel));
 
   // ---- table of contents ----
-  const chapterList = [front, introduction, methods, evidenceBase, whatStudied, findingsCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
+  const chapterList = [front, introduction, methods, evidenceBase, charTable, whatStudied, findingsCh, profilesCh, figuresCh, synthesisCh, directionsCh, distinctiveCh, conclusionCh, pathway, refsCh];
+  // Chapters are created in a different order than they are displayed (the table and profiles are built late because
+  // they reuse the ranking), so renumber the badges to match the reading order.
+  chapterList.filter(c => c.id).forEach((c, i) => { const n = c.querySelector('.ch-n'); if (n) n.textContent = String(i + 1); });
   const tocItems = chapterList.filter(c => c.id).map((c, i) => {
     const label = c.querySelector('.ch-h')?.textContent.replace(/^\d+/, '').trim() || c.id;
     return h('li', {}, h('a', { href: '#' + c.id, onclick: e => { e.preventDefault(); document.getElementById(c.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label));
