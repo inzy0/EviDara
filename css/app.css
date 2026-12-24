@@ -363,14 +363,14 @@ canvas.preview { width: 100%; max-width: 220px; aspect-ratio: 9/16; border-radiu
 .ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
 /* One tidy header row that never wraps: source badge on the left, actions on the right, admin toolbar fades in on hover. */
 .ch-head { display: flex; align-items: center; gap: 8px; margin-bottom: 11px; min-height: 26px; flex-wrap: nowrap; }
-.ch-head > a, .ch-head a.meta, .ch-open { white-space: nowrap; }
+.ch-head > a, .ch-head a.meta, .ch-ext { white-space: nowrap; }
 .ch-grow { flex: 1 1 auto; min-width: 4px; }
 /* Admin controls (drag + gear): one subtle toolbar, quiet until you hover the card, so every card reads clean. */
 .ch-ctrls { display: inline-flex; align-items: center; gap: 2px; flex: none; opacity: .28; transition: opacity .15s; }
 .ch-card:hover .ch-ctrls, .ch-card:focus-within .ch-ctrls, .ch-card.ch-managing .ch-ctrls { opacity: 1; }
 .ch-card.ch-managing .ch-gear { color: var(--accent); }
-.ch-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; font-size: 14px; line-height: 1; text-decoration: none; opacity: .66; transition: opacity .15s, background .15s; }
-.ch-open:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ch-ext { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; font-size: 14px; line-height: 1; text-decoration: none; opacity: .66; transition: opacity .15s, background .15s; }
+.ch-ext:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
 .ch-chtitle { font-size: 15px; font-weight: 700; }
 .ch-badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex: none; }
 .ch-badge.sp { background: color-mix(in srgb, #1db954 24%, transparent); color: #1db954; }
@@ -2215,18 +2215,19 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 
 /* Combined study chapter */
 .chapterhost { margin-top: 18px; }
-/* While a chapter is open the hub drops its 1400px cap so the document fills the window instead of leaving an empty
-   band on wide screens; the search/results above still read fine full-width, and the cap is restored on Close. */
-.section.wide.hub.ch-open { max-width: none; }
-.ch-wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
+/* The chapter is a centred, capped document column of its own (.ch-wrap below), so the hub keeps its normal 1400px
+   cap while a chapter is open — lifting it let several full-width hub components (MeSH lists, long links, the results
+   list) overflow the viewport and scroll the whole page sideways. .ch-open is kept as a harmless hook. */
+.section.wide.hub.ch-open { max-width: 1400px; }
+.ch-wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; max-width: 1180px; margin-inline: auto; min-width: 0; }
 .ch-toc { position: sticky; top: 12px; align-self: start; border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 14px; background: var(--surface); font-size: 13px; max-height: calc(100vh - 24px); overflow: auto; }
 .ch-toc-h { font-weight: 700; font-family: var(--font-display); margin-bottom: 6px; }
 .ch-toc ol { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 5px; }
 .ch-toc a { color: var(--ink, inherit); } .ch-toc a:hover { color: var(--accent); }
 .ch-actions { display: grid; gap: 6px; }
-.chapterdoc { border: 1px solid var(--glass-border); border-radius: 16px; padding: 24px clamp(20px, 3.2vw, 56px) 60px; background: var(--surface); line-height: 1.62; max-width: none; }
-/* Full-length paper: the document fills the whole content column (no floating narrow card in empty space),
-   while running prose stays at a readable measure and tables / figure grids / charts span the full width. */
+.chapterdoc { border: 1px solid var(--glass-border); border-radius: 16px; padding: 24px clamp(20px, 3.2vw, 56px) 60px; background: var(--surface); line-height: 1.62; max-width: none; min-width: 0; overflow-wrap: break-word; }
+/* Full-length paper: a centred, capped document column (so it reads as an aligned paper on any screen rather than
+   sprawling full-width), with running prose at a readable measure and tables / figure grids / charts spanning it. */
 .chapterdoc p, .chapterdoc li, .chapterdoc .ch-abstract, .chapterdoc .ch-disclaimer, .chapterdoc .ch-byline, .chapterdoc .ch-lead { max-width: 90ch; }
 .chapterdoc .ch-charts, .chapterdoc .ch-chartable, .chapterdoc table, .chapterdoc .ch-study-figs, .chapterdoc .adv-figrow, .chapterdoc .adv-gallery, .chapterdoc .ch-h, .chapterdoc .ch-title { max-width: none; }
 .ch-front { border-bottom: 2px solid var(--line); padding-bottom: 14px; margin-bottom: 8px; }
@@ -2257,9 +2258,9 @@ body.focusread .rd-focusbtn.on { background: var(--accent); color: #fff; }
 .ch-quality .checklist.inline li { font-size: 12.5px; }
 .ch-quality .checklist.inline li.yes { color: var(--ok, #2e8b57); } .ch-quality .checklist.inline li.no { color: var(--muted); }
 .ch-nums { margin: 8px 0; } .ch-nums .chip.sm { margin: 2px 4px 2px 0; }
-.ch-combos { display: grid; gap: 10px; margin: 10px 0; }
-.ch-combo { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 14px; background: var(--surface-2); }
-.ch-combo p { margin: 0; line-height: 1.6; max-width: none; }
+.ch-combos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 10px 0; }
+.ch-combo { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px 14px; background: var(--surface-2); min-width: 0; }
+.ch-combo p { margin: 0; line-height: 1.6; max-width: none; overflow-wrap: break-word; }
 .ch-combo a { font-weight: 600; }
 .ch-conv { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .3px; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--surface); color: var(--muted); }
 .ch-conv.ok { color: var(--ok, #2e8b57); border-color: color-mix(in srgb, var(--ok, #2e8b57) 40%, transparent); }

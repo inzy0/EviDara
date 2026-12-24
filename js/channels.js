@@ -455,7 +455,7 @@ function podcastCard(c, canManage, redraw) {
   card.append(
     h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge pod' }, srcName), badgeChips(c), h('span', { class: 'ch-grow' }),
       epBtn,
-      h('a', { class: 'ch-open meta', href: c.feed, target: '_blank', rel: 'noopener noreferrer', title: 'Open the RSS feed' }, '↗')),
+      h('a', { class: 'ch-ext meta', href: c.feed, target: '_blank', rel: 'noopener noreferrer', title: 'Open the RSS feed' }, '↗')),
     poster,
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
@@ -492,7 +492,7 @@ function spotifyCard(c, canManage, redraw) {
   card.append(
     h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge sp' }, 'Spotify'), kind === 'show' ? null : h('span', { class: 'meta ch-kind' }, kindLabel), badgeChips(c), h('span', { class: 'ch-grow' }),
       epBtn,
-      h('a', { class: 'ch-open meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer', title: 'Open on Spotify' }, '↗')),
+      h('a', { class: 'ch-ext meta', href: 'https://open.spotify.com/' + path, target: '_blank', rel: 'noopener noreferrer', title: 'Open on Spotify' }, '↗')),
     poster,
     adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
@@ -582,7 +582,7 @@ function youtubeCard(c, canManage, redraw) {
   };
   filter.addEventListener('input', render);
   card.append(h('div', { class: 'ch-head' }, ...headCtrls(c, canManage, redraw, card), h('span', { class: 'ch-badge yt' }, 'YouTube'), h('b', { class: 'ch-chtitle' }, c.title || 'Channel'), badgeChips(c), h('span', { class: 'ch-grow' }),
-    h('a', { class: 'ch-open meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer', title: 'Open on YouTube' }, '↗')),
+    h('a', { class: 'ch-ext meta', href: 'https://www.youtube.com/channel/' + c.id, target: '_blank', rel: 'noopener noreferrer', title: 'Open on YouTube' }, '↗')),
     h('div', { class: 'ch-ytbar' }, filter, count),
     vids, adminPanel(c, canManage, redraw));
   if (canManage) makeDrop(card, c, redraw);
