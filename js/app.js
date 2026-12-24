@@ -87,5 +87,15 @@ if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
-  navigator.serviceWorker.register('sw.js').catch(() => { /* SW optional; site works without it */ });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // A long-open tab keeps running the JS it loaded when the tab was opened; the browser only checks for a new
+    // service worker on navigation or once a day, so a fresh deploy (e.g. the hub's Advanced layer) did not appear
+    // in an already-open tab until a manual refresh — opening a NEW tab worked, the old tab did not. Check for an
+    // update now, whenever the tab regains focus, and every few minutes. The worker uses skipWaiting + clients.claim,
+    // so a found update activates immediately and the controllerchange handler above reloads the page once.
+    const check = () => { try { reg.update(); } catch { /* ignore */ } };
+    check();
+    setInterval(check, 4 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  }).catch(() => { /* SW optional; site works without it */ });
 }
