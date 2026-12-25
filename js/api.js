@@ -645,6 +645,19 @@ export async function searchArxiv(query, { page = 1 } = {}) {
   const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/arxiv?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
   return { items: j.items || [] };
 }
+// ERIC (Education Resources Information Center, US Dept of Education) — 2.1M+ education-research records (journal
+// articles EJ… and reports/documents ED…). Keyless public API, CORS-enabled; many records link out to a free full text.
+export async function searchERIC(query, { rows = 50, page = 1 } = {}) {
+  const q = (query && query.trim()) || 'education';
+  const first = v => Array.isArray(v) ? v[0] : v;
+  const j = await getJSON(`https://api.ies.ed.gov/eric/?search=${encodeURIComponent(q)}&format=json&rows=${rows}&start=${(page - 1) * rows}&fields=${encodeURIComponent('id,title,author,source,publicationdateyear,description,url')}`);
+  const r = j.response || {};
+  const items = (r.docs || []).map(d => ({ id: String(d.id || ''), title: first(d.title) || 'Untitled',
+    authors: Array.isArray(d.author) ? d.author.slice(0, 12) : (d.author ? [d.author] : []), year: String(d.publicationdateyear || ''),
+    journal: first(d.source) || 'ERIC', abstract: String(first(d.description) || '').replace(/\s+/g, ' ').trim(),
+    doi: null, url: d.url || `https://eric.ed.gov/?id=${encodeURIComponent(d.id)}` }));
+  return { total: r.numFound || items.length, items };
+}
 
 // ---------- Search all databases at once (merged, de-duplicated) ----------
 // Study design from title + abstract, so items from every source can be grouped the same way.
@@ -675,7 +688,7 @@ const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&
 export function relevanceTest(expr) { return B.matcher(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
-const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal']);
+const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal', 'reviews', 'preprints']);
 function queryFor(id, q) {
   if (!B.hasOperators(q)) return q;
   const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
@@ -696,6 +709,7 @@ export const ALL_SOURCES = [
   ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
   ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'],
+  ['reviews', 'Systematic reviews & meta-analyses'], ['preprints', 'Preprints (all servers)'], ['eric', 'ERIC (education)'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
@@ -703,10 +717,10 @@ export const ALL_SOURCES = [
 const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
 // Sources that can page deeper when the reader keeps scrolling the merged list.
-export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
+export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -777,18 +791,34 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'jstage': return { items: (await searchJStage(firstAlt(q), { page })).items.map(x => one(x)) };
     case 'hal': return { items: (await searchHAL(q, { rows: size, page })).items.map(x => one(x, { open: true })) };
     case 'arxiv': return { items: (await searchArxiv(firstAlt(q), { page })).items.map(x => one(x, { open: true, preprint: true })) };
+    case 'eric': return { items: (await searchERIC(plainQ(q), { rows: size, page })).items.map(x => one(x, { open: true })) };
+    case 'reviews': {
+      // Systematic reviews & meta-analyses — Europe PMC, filtered by publication type (open access, like the epmc feed).
+      const r = await searchArticles({ query: q, raw: ' AND (PUB_TYPE:"systematic-review" OR PUB_TYPE:"meta-analysis")', days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
+      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
+        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, open: true })), next: r.next };
+    }
+    case 'preprints': {
+      // Preprints from every server OpenAlex indexes (bioRxiv, ChemRxiv, Research Square, SSRN, Preprints.org…), all domains.
+      const pg = useCursor ? `&cursor=${encodeURIComponent(cursor || '*')}` : `&page=${page}`;
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:preprint&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,authorships,abstract_inverted_index,type`);
+      return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const loc = w.best_oa_location || {};
+        return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name || 'Preprint',
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: loc.pdf_url || loc.landing_page_url || w.doi },
+          { open: true, preprint: true, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
+    }
   }
   return { items: [] };
 }
 // Sources that page by a cursor token rather than a page number: Europe PMC always; OpenAlex only on a deep first pull
 // (removes its 10,000-record page ceiling). `onPage` reports progress as each page of a deep pull lands.
-const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall']);
+const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints']);
 const HARD_PAGE_CAP = 400;                 // safety net for "all available" so one database can never loop forever
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
@@ -883,6 +913,11 @@ export const DATABASES = [
   { id: 'jstage', name: 'J-STAGE (Japan science & medicine)', feed: 'jstage', sum: true },
   { id: 'hal', name: 'HAL (France open archive)', feed: 'hal', sum: true },
   { id: 'arxiv', name: 'arXiv e-prints (q-bio, stats, robotics)', feed: 'arxiv', sum: true },
+  { id: 'eric', name: 'ERIC (education research)', feed: 'eric', sum: true },
+  // Cross-cutting views over Europe PMC / OpenAlex (literature reviews; all-server preprints). Counted but sum:false —
+  // they're filtered subsets of databases already summed above, so they'd double-count the grand total.
+  { id: 'reviews', name: 'Systematic reviews & meta-analyses (Europe PMC)', feed: 'reviews', sum: false },
+  { id: 'preprints', name: 'Preprints · all servers & domains (OpenAlex)', feed: 'preprints', sum: false },
   // Count-only signals: a different record universe (US drug labels & safety reports; federally funded research
   // projects), kept out of the merged paper search and out of the summed total. Idle total shown; queried count live.
   { id: 'openfda', name: 'openFDA (US drug labels & safety)', feed: 'openfda', sum: false },
@@ -925,6 +960,12 @@ async function countOne(id, q) {
     // arXiv & NIH RePORTER send no CORS header → counted through the worker (bare { total }); both need a query (idle → null).
     case 'arxiv': if (!api || !q) return null; return (await getJSON(`${api}/ext/arxiv?count=1&q=${enc(q)}`)).total;
     case 'reporter': if (!api || !q) return null; return (await getJSON(`${api}/ext/reporter?count=1&q=${enc(q)}`)).total;
+    // ERIC: keyless, CORS. rows=1 → response.numFound. No query → whole corpus.
+    case 'eric': return (await getJSON(`https://api.ies.ed.gov/eric/?search=${enc(q || '*')}&format=json&rows=1`)).response.numFound;
+    // Systematic reviews & meta-analyses: Europe PMC filtered by publication type (open access, like the epmc count).
+    case 'reviews': { const pt = '(PUB_TYPE:"systematic-review" OR PUB_TYPE:"meta-analysis") AND OPEN_ACCESS:y'; return (await getJSON(`${EPMC}/search?query=${enc(q ? `(${q}) AND ${pt}` : pt)}&format=json&pageSize=1&resultType=idlist`)).hitCount; }
+    // Preprints across all servers OpenAlex indexes (all domains).
+    case 'preprints': return (await getJSON(`${OA_HOST}/works?filter=type:preprint${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
   }
   return null;
 }
