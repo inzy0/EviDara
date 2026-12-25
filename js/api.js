@@ -927,6 +927,9 @@ export const DATABASES = [
   // they're filtered subsets of databases already summed above, so they'd double-count the grand total.
   { id: 'reviews', name: 'Systematic reviews & meta-analyses (Europe PMC)', feed: 'reviews', sum: false },
   { id: 'preprints', name: 'Preprints · all servers & domains (OpenAlex)', feed: 'preprints', sum: false },
+  // CORE — 290M+ OA aggregator, owner-keyed (dormant until CORE_API_KEY is set): shows a count once keyed, blank
+  // meanwhile. sum:false because it overlaps (aggregates) the article databases already summed above.
+  { id: 'core', name: 'CORE (290M open-access aggregator)', feed: 'core', sum: false },
   // Count-only signals: a different record universe (US drug labels & safety reports; federally funded research
   // projects), kept out of the merged paper search and out of the summed total. Idle total shown; queried count live.
   { id: 'openfda', name: 'openFDA (US drug labels & safety)', feed: 'openfda', sum: false },
@@ -975,6 +978,8 @@ async function countOne(id, q) {
     case 'reviews': { const pt = '(PUB_TYPE:"systematic-review" OR PUB_TYPE:"meta-analysis") AND OPEN_ACCESS:y'; return (await getJSON(`${EPMC}/search?query=${enc(q ? `(${q}) AND ${pt}` : pt)}&format=json&pageSize=1&resultType=idlist`)).hitCount; }
     // Preprints across all servers OpenAlex indexes (all domains).
     case 'preprints': return (await getJSON(`${OA_HOST}/works?filter=type:preprint${q ? '&search=' + enc(q) : ''}&per-page=1&select=id`)).meta.count;
+    // CORE: worker-proxied (owner-keyed). Dormant worker returns { disabled:true } (no total) → null; keyed → totalHits.
+    case 'core': { if (!api || !q) return null; const j = await getJSON(`${api}/ext/core?count=1&q=${enc(q)}`); return typeof j.total === 'number' ? j.total : null; }
   }
   return null;
 }

@@ -7,7 +7,7 @@
 // did not show up until the cache expired (users had to hard-reload, and even that did not always work behind
 // the SW). We now revalidate every own-asset request (cache: 'no-cache' → conditional GET, 304 when unchanged),
 // so a deploy is reflected on the very next load with no hard refresh.
-const CACHE = 'evidara-v28';
+const CACHE = 'evidara-v29';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   const keys = await caches.keys();
