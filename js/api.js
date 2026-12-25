@@ -567,16 +567,9 @@ export async function searchCrossrefCC(query, { rows = 25, offset = 0 } = {}) {
 }
 
 // ---------- Research-data repositories (datasets) ----------
-// Harvard Dataverse — direct browser calls are blocked by its WAF (301 -> support.../status -> 403 Access Denied
-// for datacenter/bot traffic), so proxied through the backend. The WAF blocks the Worker's egress too, so this
-// currently degrades to empty (the worker returns { blocked:true }); it is wired this way so it fails silently
-// instead of throwing a CORS error, and starts working automatically if Harvard ever allows the proxy. Harvard
-// Dataverse datasets (DOI prefix 10.7910/DVN) remain searchable via the DataCite feed meanwhile.
-export async function searchDataverse(query, { perPage = 50, page = 1 } = {}) {
-  if (!CONFIG.apiUrl) return { items: [] };
-  const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/dataverse?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
-  return { total: typeof j.total === 'number' ? j.total : (j.items || []).length, items: (j.items || []).map(x => ({ ...x, dataset: true })) };
-}
+// Harvard Dataverse was removed from the search list: its WAF blocks all datacenter egress (the direct browser
+// call AND the Cloudflare Worker both get 301 -> support.../status -> 403 Access Denied), so no proxy can fetch
+// it. Its datasets (DOI prefix 10.7910/DVN, publisher "Harvard Dataverse") remain searchable via the DataCite feed.
 // Figshare — public search API, CORS-enabled (open datasets, figures and supplementary files with a DOI).
 export async function searchFigshare(query, { perPage = 50, page = 1 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy rehabilitation sports';
@@ -682,7 +675,7 @@ const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&
 export function relevanceTest(expr) { return B.matcher(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
-const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'dataverse', 'hal']);
+const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal']);
 function queryFor(id, q) {
   if (!B.hasOperators(q)) return q;
   const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
@@ -700,7 +693,7 @@ export const ALL_SOURCES = [
   ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
   ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
-  ['dataverse', 'Harvard Dataverse (datasets)'], ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
+  ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
   ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
@@ -712,8 +705,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -776,7 +769,6 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
         journal: 'ClinicalTrials.gov', abstract: t.summary, doi: null, url: `https://clinicaltrials.gov/study/${t.id}` },
         { open: true, trial: { status: t.status, phase: t.phase, start: t.start, sponsor: t.sponsor } })) };
     }
-    case 'dataverse': return { items: (await searchDataverse(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'figshare': return { items: (await searchFigshare(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 's2': return { items: (await searchS2(q, { size, page })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : {})) };
     case 'datacite': return { items: (await searchDataCite(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
@@ -796,7 +788,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';

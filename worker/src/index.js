@@ -759,28 +759,8 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
   }
 
-  // Harvard Dataverse — direct browser calls are blocked by its WAF (301 -> /status -> 403 Access Denied for
-  // datacenter/bot traffic). Proxied here to see whether Cloudflare's egress is allowed through. ?count=1 -> { total }.
-  // `blocked:true` is returned when the WAF redirects us to its status/deny page so the client can degrade cleanly.
-  if (seg[0] === 'ext' && seg[1] === 'dataverse' && !seg[2] && M === 'GET') {
-    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
-    const q = clip(url.searchParams.get('q') || '', 200).trim();
-    const countOnly = url.searchParams.get('count') === '1';
-    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
-    const per = countOnly ? 1 : 50;
-    try {
-      const r = await fetch(`https://dataverse.harvard.edu/api/search?q=${encodeURIComponent(q || 'rehabilitation OR physiotherapy')}&type=dataset&per_page=${per}&start=${(page - 1) * per}&sort=date&order=desc`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }, signal: AbortSignal.timeout(15000) });
-      // WAF sends us to support.dataverse.harvard.edu/status (an HTML deny page) instead of JSON.
-      if (/\/status/.test(r.url) || !/json/i.test(r.headers.get('content-type') || '')) return { items: [], total: null, blocked: true };
-      const j = await r.json().catch(() => ({}));
-      const total = typeof j?.data?.total_count === 'number' ? j.data.total_count : null;
-      if (countOnly) return { total };
-      const items = (j?.data?.items || []).map(d => { const doi = String(d.global_id || '').replace(/^doi:/i, '');
-        return { id: doi || d.url, title: d.name || 'Dataset', authors: d.authors || [], year: String(d.published_at || '').slice(0, 4),
-          journal: d.publisher || 'Harvard Dataverse', abstract: String(d.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), doi: doi || null, url: d.url || (doi ? `https://doi.org/${doi}` : '') }; });
-      return { total, items };
-    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
-  }
+  // (Harvard Dataverse proxy was removed: its WAF 301->/status->403 blocks Cloudflare's egress too, so a proxy
+  // cannot fetch it. Its datasets, DOI prefix 10.7910/DVN, remain searchable via DataCite.)
 
   // ---- Keyed media sources (server-side keys; docs/MEDIA_PIPELINE_PLAN.md P2) -----------------------
   // The browser never sees the keys. Each returns { items: [...] } of PARTIALS shaped for the frontend's
