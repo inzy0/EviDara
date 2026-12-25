@@ -427,7 +427,8 @@ export function zenodoQ(q) {
 }
 export async function searchZenodo(query, { size = 25, page = 1 } = {}) {
   const q = (query && query.trim()) || 'physiotherapy OR "sports science" OR rehabilitation';
-  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${zenodoQ(q)}) AND access_right:open`)}&size=${size}&page=${page}&type=publication&sort=mostrecent`);
+  // Zenodo (InvenioRDM) rejects size > 25 for unauthenticated requests with HTTP 400; clamp and page for more.
+  const j = await getJSON(`https://zenodo.org/api/records?q=${encodeURIComponent(`(${zenodoQ(q)}) AND access_right:open`)}&size=${Math.min(25, size)}&page=${page}&type=publication&sort=mostrecent`);
   const items = (j.hits?.hits || []).map(r => {
     const m = r.metadata || {};
     return { id: String(r.id), title: m.title || 'Untitled', authors: (m.creators || []).map(c => c.name).filter(Boolean), year: (m.publication_date || '').slice(0, 4),
@@ -710,7 +711,7 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
 const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
