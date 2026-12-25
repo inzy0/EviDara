@@ -709,6 +709,56 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
   }
 
+  // arXiv e-prints (q-bio, stat, physics.med-ph, cs — incl. rehab robotics & methods). Atom XML, no CORS
+  // header → proxied. ?count=1 returns only { total } from <opensearch:totalResults>. Needs a query (no q → null).
+  if (seg[0] === 'ext' && seg[1] === 'arxiv' && !seg[2] && M === 'GET') {
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const countOnly = url.searchParams.get('count') === '1';
+    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
+    const per = 20, start = (page - 1) * per;
+    if (!q) return { total: null, items: [] };
+    try {
+      const r = await fetch(`https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=${countOnly ? 0 : start}&max_results=${countOnly ? 1 : per}&sortBy=submittedDate&sortOrder=descending`, { headers: { Accept: 'application/atom+xml', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
+      const xml = await r.text().catch(() => '');
+      const total = Number((xml.match(/<opensearch:totalResults[^>]*>\s*(\d+)/i) || [])[1] || NaN);
+      const totalN = Number.isFinite(total) ? total : null;
+      if (countOnly) return { total: totalN };
+      const dec = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/\s+/g, ' ').trim();
+      const tag = (block, name) => { const m = String(block || '').match(new RegExp('<' + name + '[^>]*>([\\s\\S]*?)</' + name + '>', 'i')); return m ? m[1] : ''; };
+      const entries = xml.split(/<entry[>\s]/i).slice(1).slice(0, per);
+      const items = entries.map(e => {
+        const title = dec(tag(e, 'title'));
+        const idUrl = dec(tag(e, 'id'));
+        const doi = dec(tag(e, 'arxiv:doi')) || null;
+        const year = (tag(e, 'published').match(/\d{4}/) || [])[0] || '';
+        const authors = [...e.matchAll(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/gi)].map(m => dec(m[1])).filter(Boolean).slice(0, 12);
+        const abstract = dec(tag(e, 'summary'));
+        return { id: doi || idUrl, title: title || 'Untitled', authors, year, journal: 'arXiv', abstract, doi, url: idUrl || (doi ? `https://doi.org/${doi}` : '') };
+      }).filter(x => x.title && x.title !== 'Untitled' && x.url);
+      return { total: totalN, items };
+    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
+  }
+  // NIH RePORTER — US federally funded biomedical research projects. POST JSON, no CORS header → proxied.
+  // ?count=1 returns only { total } from meta.total. Needs a query (no q → null). Link-out to reporter.nih.gov.
+  if (seg[0] === 'ext' && seg[1] === 'reporter' && !seg[2] && M === 'GET') {
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const countOnly = url.searchParams.get('count') === '1';
+    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
+    const per = 25, offset = (page - 1) * per;
+    if (!q) return { total: null, items: [] };
+    const body = { criteria: { advanced_text_search: { search_text: q, operator: 'and', search_field: 'projecttitle,terms,abstracttext' } }, offset: countOnly ? 0 : offset, limit: countOnly ? 1 : per };
+    try {
+      const r = await fetch('https://api.reporter.nih.gov/v2/projects/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+      const j = await r.json().catch(() => ({}));
+      const total = typeof j?.meta?.total === 'number' ? j.meta.total : null;
+      if (countOnly) return { total };
+      const items = (j.results || []).map(p => ({ id: String(p.appl_id || p.core_project_num || ''), title: p.project_title || 'Project', authors: (p.principal_investigators || []).map(x => x.full_name).filter(Boolean).slice(0, 8), year: String(p.fiscal_year || ''), journal: (p.organization && p.organization.org_name) || 'NIH RePORTER', abstract: String(p.abstract_text || '').replace(/\s+/g, ' ').trim().slice(0, 600), doi: null, url: p.appl_id ? `https://reporter.nih.gov/project-details/${p.appl_id}` : 'https://reporter.nih.gov/' }));
+      return { total, items };
+    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
+  }
+
   // ---- Keyed media sources (server-side keys; docs/MEDIA_PIPELINE_PLAN.md P2) -----------------------
   // The browser never sees the keys. Each returns { items: [...] } of PARTIALS shaped for the frontend's
   // normalizeRecord() (js/media.js) — the single place that decides embed/stream/re-host — or, until its

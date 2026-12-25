@@ -629,6 +629,27 @@ export async function searchJStage(query, { page = 1 } = {}) {
   const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/jstage?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
   return { items: j.items || [] };
 }
+// HAL (Hyper Articles en Ligne) — France's national open archive: articles, theses, proceedings, preprints, book
+// chapters. Keyless Solr API, CORS-enabled. title_s/abstract_s are arrays; docType_s maps to a kind label.
+export async function searchHAL(query, { rows = 30, page = 1 } = {}) {
+  const q = (query && query.trim()) || 'rehabilitation';
+  const fl = 'title_s,authFullName_s,producedDateY_i,uri_s,doiId_s,journalTitle_s,abstract_s,docType_s';
+  const j = await getJSON(`https://api.archives-ouvertes.fr/search/?q=${encodeURIComponent(q)}&rows=${rows}&start=${(page - 1) * rows}&sort=${encodeURIComponent('producedDateY_i desc')}&fl=${encodeURIComponent(fl)}&wt=json`);
+  const first = v => Array.isArray(v) ? v[0] : v;
+  const kind = { THESE: 'Thesis', HDR: 'Thesis', COMM: 'Conference paper', POSTER: 'Poster', OUV: 'Book', COUV: 'Book chapter', REPORT: 'Report', MEM: 'Dissertation' };
+  const r = j.response || {};
+  const items = (r.docs || []).map(d => { const doi = (d.doiId_s || '').toLowerCase() || null;
+    return { id: doi || d.uri_s, title: first(d.title_s) || 'Untitled', authors: (d.authFullName_s || []).slice(0, 12),
+      year: String(d.producedDateY_i || ''), journal: first(d.journalTitle_s) || kind[d.docType_s] || 'HAL',
+      abstract: String(first(d.abstract_s) || '').replace(/\s+/g, ' ').trim(), doi, url: doi ? `https://doi.org/${doi}` : (d.uri_s || '') }; });
+  return { total: r.numFound || items.length, items };
+}
+// arXiv e-prints — proxied through the backend (arXiv's export API sends no CORS header). Preprints.
+export async function searchArxiv(query, { page = 1 } = {}) {
+  if (!CONFIG.apiUrl) throw new Error('arXiv needs the Evidara backend');
+  const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/arxiv?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
+  return { items: j.items || [] };
+}
 
 // ---------- Search all databases at once (merged, de-duplicated) ----------
 // Study design from title + abstract, so items from every source can be grouped the same way.
@@ -659,7 +680,7 @@ const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&
 export function relevanceTest(expr) { return B.matcher(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
-const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'dataverse']);
+const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'dataverse', 'hal']);
 function queryFor(id, q) {
   if (!B.hasOperators(q)) return q;
   const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
@@ -679,6 +700,7 @@ export const ALL_SOURCES = [
   ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
   ['dataverse', 'Harvard Dataverse (datasets)'], ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
+  ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
@@ -688,8 +710,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -759,6 +781,8 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'euopendata': return { items: (await searchEuOpenData(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'dryad': return { items: (await searchDryad(plainQ(q), { page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'jstage': return { items: (await searchJStage(firstAlt(q), { page })).items.map(x => one(x)) };
+    case 'hal': return { items: (await searchHAL(q, { rows: size, page })).items.map(x => one(x, { open: true })) };
+    case 'arxiv': return { items: (await searchArxiv(firstAlt(q), { page })).items.map(x => one(x, { open: true, preprint: true })) };
   }
   return { items: [] };
 }
@@ -770,7 +794,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
@@ -863,6 +887,12 @@ export const DATABASES = [
   { id: 'euopendata', name: 'EU Open Data Portal (datasets)', feed: 'euopendata', sum: false },
   { id: 'dryad', name: 'Dryad (research data, CC0)', feed: 'dryad', sum: false },
   { id: 'jstage', name: 'J-STAGE (Japan science & medicine)', feed: 'jstage', sum: true },
+  { id: 'hal', name: 'HAL (France open archive)', feed: 'hal', sum: true },
+  { id: 'arxiv', name: 'arXiv e-prints (q-bio, stats, robotics)', feed: 'arxiv', sum: true },
+  // Count-only signals: a different record universe (US drug labels & safety reports; federally funded research
+  // projects), kept out of the merged paper search and out of the summed total. Idle total shown; queried count live.
+  { id: 'openfda', name: 'openFDA (US drug labels & safety)', feed: 'openfda', sum: false },
+  { id: 'reporter', name: 'NIH RePORTER (funded research projects)', feed: 'reporter', sum: false },
 ];
 async function countOne(id, q) {
   const enc = encodeURIComponent;
@@ -894,6 +924,13 @@ async function countOne(id, q) {
     // Dryad & J-STAGE send no CORS header → counted through the Evidara worker (returns a bare { total }).
     case 'dryad': if (!api) return null; return (await getJSON(`${api}/ext/dryad?count=1${q ? '&q=' + enc(q) : ''}`)).total;
     case 'jstage': if (!api) return null; return (await getJSON(`${api}/ext/jstage?count=1${q ? '&q=' + enc(q) : ''}`)).total;
+    // HAL: keyless Solr, CORS. rows=0 → response.numFound only. No query → whole archive.
+    case 'hal': return (await getJSON(`https://api.archives-ouvertes.fr/search/?q=${enc(q || '*:*')}&rows=0&wt=json`)).response.numFound;
+    // openFDA: keyless, CORS. limit=1 → meta.results.total. No query → all drug labels (openFDA 404s on zero hits → null).
+    case 'openfda': return (await getJSON(`https://api.fda.gov/drug/label.json?limit=1${q ? '&search=' + enc(q) : ''}`)).meta.results.total;
+    // arXiv & NIH RePORTER send no CORS header → counted through the worker (bare { total }); both need a query (idle → null).
+    case 'arxiv': if (!api || !q) return null; return (await getJSON(`${api}/ext/arxiv?count=1&q=${enc(q)}`)).total;
+    case 'reporter': if (!api || !q) return null; return (await getJSON(`${api}/ext/reporter?count=1&q=${enc(q)}`)).total;
   }
   return null;
 }
