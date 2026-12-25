@@ -88,10 +88,19 @@ section{position:relative;z-index:2}
 /* ---------- HERO: image panels (HEAT-style) ---------- */
 .hero{position:relative;height:100vh;min-height:640px;overflow:hidden}
 .panels{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);gap:0}
-.hpanel{position:relative;overflow:hidden;background:#0c0a12 center/cover no-repeat;transform:translateY(100%);will-change:transform}
+.hpanel{--rev:588px;position:relative;overflow:hidden;background:#0c0a12 center/cover no-repeat;transform:translateY(100%);will-change:transform}
 .hpanel .ken{position:absolute;inset:-14%;background-size:cover;background-position:center;animation:ken 22s ease-in-out infinite alternate;will-change:transform;translate:var(--px,0) var(--py,0)}
-.hpanel .ken.blur{filter:blur(20px) brightness(.5) saturate(1.1)}
-.hpanel .ken.sharp{filter:brightness(1.06) saturate(1.05);-webkit-mask-image:radial-gradient(circle var(--rev,235px) at var(--cx,-800px) var(--cy,-800px),#000 0,#000 44%,transparent 76%);mask-image:radial-gradient(circle var(--rev,235px) at var(--cx,-800px) var(--cy,-800px),#000 0,#000 44%,transparent 76%)}
+/* blurred base: darker + heavier blur so the sharp lens reads with real contrast */
+.hpanel .ken.blur{filter:blur(26px) brightness(.4) saturate(1.16)}
+/* sharp lens: 2.5x radius, punchier, refined multi-stop falloff */
+.hpanel .ken.sharp{filter:brightness(1.14) saturate(1.22) contrast(1.1);
+  -webkit-mask-image:radial-gradient(circle var(--rev) at var(--cx,-900px) var(--cy,-900px),#000 0,#000 50%,rgba(0,0,0,.6) 66%,rgba(0,0,0,.22) 78%,transparent 88%);
+  mask-image:radial-gradient(circle var(--rev) at var(--cx,-900px) var(--cy,-900px),#000 0,#000 50%,rgba(0,0,0,.6) 66%,rgba(0,0,0,.22) 78%,transparent 88%)}
+/* glowing double-ring lens edge — accent inner ring + accent2 outer ring, follows the cursor */
+.hpanel::before{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;mix-blend-mode:screen;will-change:background;
+  background:
+    radial-gradient(circle at var(--cx,-900px) var(--cy,-900px), transparent calc(var(--rev) * .60), rgba(var(--accent),.55) calc(var(--rev) * .70), transparent calc(var(--rev) * .80)),
+    radial-gradient(circle at var(--cx,-900px) var(--cy,-900px), transparent calc(var(--rev) * .82), rgba(var(--accent2),.4) calc(var(--rev) * .885), transparent calc(var(--rev) * .965));}
 .hpanel::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(5,4,10,.26) 0%,rgba(5,4,10,.1) 42%,rgba(5,4,10,.8) 100%)}
 .hpanel .tag{position:absolute;left:14px;bottom:14px;z-index:3;font-family:var(--font-m);font-size:11px;letter-spacing:.06em;color:#fff;opacity:.85;display:flex;gap:8px;align-items:center}
 .hpanel .tag b{color:rgb(var(--accent3));font-weight:500}
@@ -102,12 +111,12 @@ section{position:relative;z-index:2}
 .hero.ready .hpanel:nth-child(3){animation-delay:.29s}
 .hero.ready .hpanel:nth-child(4){animation-delay:.41s}
 @keyframes panelIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
-.hero-scrim{position:absolute;inset:0;z-index:4;background:radial-gradient(66% 54% at 50% 50%,rgba(5,4,10,.32),rgba(5,4,10,.1) 54%,transparent 72%),radial-gradient(120% 100% at 50% 50%,transparent 44%,rgba(5,4,10,.6) 100%);pointer-events:none}
+.hero-scrim{position:absolute;inset:0;z-index:4;background:radial-gradient(52% 42% at 50% 50%,rgba(5,4,10,.46),rgba(5,4,10,.16) 56%,transparent 74%),radial-gradient(120% 100% at 50% 50%,transparent 42%,rgba(5,4,10,.62) 100%);pointer-events:none}
 .hero-c{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:90px 28px 40px}
 .eyebrow{display:inline-flex;align-items:center;gap:9px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#fff;padding:7px 15px;border-radius:999px;border:1px solid var(--glass-bd);background:rgba(10,8,16,.4);backdrop-filter:blur(8px);margin-bottom:22px;opacity:0;animation:fadeUp .9s .5s forwards}
 .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--accent));box-shadow:0 0 10px rgb(var(--accent));animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.hero-c h1{font-size:clamp(44px,8.8vw,116px);font-weight:600;letter-spacing:-.03em;max-width:15ch;text-shadow:0 6px 50px rgba(0,0,0,.62);opacity:0;animation:heroHL 1.2s .5s cubic-bezier(.16,.84,.3,1) forwards}
+.hero-c h1{font-size:clamp(44px,8.8vw,116px);font-weight:600;letter-spacing:-.03em;max-width:15ch;text-shadow:0 2px 12px rgba(0,0,0,.6),0 8px 60px rgba(0,0,0,.72);opacity:0;animation:heroHL 1.2s .5s cubic-bezier(.16,.84,.3,1) forwards}
 .hero-c h1 .flip{color:transparent;background:linear-gradient(100deg,#ff9a7a,rgb(var(--accent)),rgb(var(--accent2)));-webkit-background-clip:text;background-clip:text;background-size:200% auto;animation:gshift 6s linear infinite}
 .flip .word{display:inline-block;transition:.5s cubic-bezier(.2,.9,.2,1)}
 .flip .word.out{transform:translateY(-70%) rotateX(80deg);opacity:0;filter:blur(6px)}
@@ -123,7 +132,7 @@ section{position:relative;z-index:2}
 .scrolldown i{width:1px;height:34px;background:linear-gradient(#fff,transparent)}
 @keyframes bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,8px)}}
 @media(max-width:760px){.panels{grid-template-columns:repeat(2,1fr)}.hpanel:nth-child(3),.hpanel:nth-child(4){display:none}.hpanel .ken.blur{filter:blur(12px) brightness(.56) saturate(1.05)}}
-@media(hover:none){.hpanel .ken.sharp{display:none}.hpanel .ken.blur{filter:blur(11px) brightness(.58) saturate(1.05)}}
+@media(hover:none){.hpanel .ken.sharp{display:none}.hpanel::before{display:none}.hpanel .ken.blur{filter:blur(11px) brightness(.58) saturate(1.05)}}
 
 /* marquee */
 .marq{padding:26px 0;border-bottom:1px solid var(--line);overflow:hidden;position:relative;background:rgba(7,6,11,.6)}
