@@ -88,24 +88,26 @@ section{position:relative;z-index:2}
 /* ---------- HERO: image panels (HEAT-style) ---------- */
 .hero{position:relative;height:100vh;min-height:640px;overflow:hidden}
 .panels{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);gap:0}
-.hpanel{position:relative;overflow:hidden;background:#111 center/cover no-repeat;transform:translateY(100%);will-change:transform}
-.hpanel .ken{position:absolute;inset:-6%;background-size:cover;background-position:center;animation:ken 18s ease-in-out infinite alternate;will-change:transform;translate:var(--px,0) 0}
-.hpanel::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,4,10,.25) 0%,rgba(5,4,10,.15) 40%,rgba(5,4,10,.82) 100%)}
+.hpanel{position:relative;overflow:hidden;background:#0c0a12 center/cover no-repeat;transform:translateY(100%);will-change:transform}
+.hpanel .ken{position:absolute;inset:-14%;background-size:cover;background-position:center;animation:ken 22s ease-in-out infinite alternate;will-change:transform;translate:var(--px,0) var(--py,0)}
+.hpanel .ken.blur{filter:blur(20px) brightness(.5) saturate(1.1)}
+.hpanel .ken.sharp{filter:brightness(1.06) saturate(1.05);-webkit-mask-image:radial-gradient(circle var(--rev,235px) at var(--cx,-800px) var(--cy,-800px),#000 0,#000 44%,transparent 76%);mask-image:radial-gradient(circle var(--rev,235px) at var(--cx,-800px) var(--cy,-800px),#000 0,#000 44%,transparent 76%)}
+.hpanel::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(180deg,rgba(5,4,10,.26) 0%,rgba(5,4,10,.1) 42%,rgba(5,4,10,.8) 100%)}
 .hpanel .tag{position:absolute;left:14px;bottom:14px;z-index:3;font-family:var(--font-m);font-size:11px;letter-spacing:.06em;color:#fff;opacity:.85;display:flex;gap:8px;align-items:center}
 .hpanel .tag b{color:rgb(var(--accent3));font-weight:500}
-@keyframes ken{from{transform:scale(1.02)}to{transform:scale(1.16)}}
+@keyframes ken{0%{transform:scale(1.12) translate(-1.6%,-1.2%)}100%{transform:scale(1.22) translate(1.6%,1.2%)}}
 .hero.ready .hpanel{animation:panelIn 1.1s cubic-bezier(.16,.84,.3,1) forwards}
 .hero.ready .hpanel:nth-child(1){animation-delay:.05s}
 .hero.ready .hpanel:nth-child(2){animation-delay:.17s}
 .hero.ready .hpanel:nth-child(3){animation-delay:.29s}
 .hero.ready .hpanel:nth-child(4){animation-delay:.41s}
 @keyframes panelIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
-.hero-scrim{position:absolute;inset:0;z-index:4;background:radial-gradient(90% 70% at 50% 46%,transparent 40%,rgba(5,4,10,.5) 100%);pointer-events:none}
+.hero-scrim{position:absolute;inset:0;z-index:4;background:radial-gradient(66% 54% at 50% 50%,rgba(5,4,10,.32),rgba(5,4,10,.1) 54%,transparent 72%),radial-gradient(120% 100% at 50% 50%,transparent 44%,rgba(5,4,10,.6) 100%);pointer-events:none}
 .hero-c{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:90px 28px 40px}
 .eyebrow{display:inline-flex;align-items:center;gap:9px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#fff;padding:7px 15px;border-radius:999px;border:1px solid var(--glass-bd);background:rgba(10,8,16,.4);backdrop-filter:blur(8px);margin-bottom:22px;opacity:0;animation:fadeUp .9s .5s forwards}
 .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:rgb(var(--accent));box-shadow:0 0 10px rgb(var(--accent));animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.hero-c h1{font-size:clamp(44px,8.8vw,116px);font-weight:600;letter-spacing:-.03em;max-width:15ch;text-shadow:0 4px 40px rgba(0,0,0,.5);opacity:0;animation:fadeUp 1s .62s forwards}
+.hero-c h1{font-size:clamp(44px,8.8vw,116px);font-weight:600;letter-spacing:-.03em;max-width:15ch;text-shadow:0 6px 50px rgba(0,0,0,.62);opacity:0;animation:heroHL 1.2s .5s cubic-bezier(.16,.84,.3,1) forwards}
 .hero-c h1 .flip{color:transparent;background:linear-gradient(100deg,#ff9a7a,rgb(var(--accent)),rgb(var(--accent2)));-webkit-background-clip:text;background-clip:text;background-size:200% auto;animation:gshift 6s linear infinite}
 .flip .word{display:inline-block;transition:.5s cubic-bezier(.2,.9,.2,1)}
 .flip .word.out{transform:translateY(-70%) rotateX(80deg);opacity:0;filter:blur(6px)}
@@ -116,10 +118,12 @@ section{position:relative;z-index:2}
 .hero-c .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:32px;opacity:0;animation:fadeUp 1s .86s forwards}
 .hero-c .cta .btn{padding:15px 28px;font-size:15px;border-radius:14px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes heroHL{0%{opacity:0;transform:translateY(46px);filter:blur(18px)}60%{filter:blur(0)}100%{opacity:1;transform:none;filter:blur(0)}}
 .scrolldown{position:absolute;left:50%;bottom:26px;translate:-50% 0;z-index:5;color:#fff;opacity:.6;font-size:11px;letter-spacing:.2em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;gap:8px;animation:bob 2.4s ease-in-out infinite}
 .scrolldown i{width:1px;height:34px;background:linear-gradient(#fff,transparent)}
 @keyframes bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,8px)}}
-@media(max-width:760px){.panels{grid-template-columns:repeat(2,1fr)}.hpanel:nth-child(3),.hpanel:nth-child(4){display:none}}
+@media(max-width:760px){.panels{grid-template-columns:repeat(2,1fr)}.hpanel:nth-child(3),.hpanel:nth-child(4){display:none}.hpanel .ken.blur{filter:blur(12px) brightness(.56) saturate(1.05)}}
+@media(hover:none){.hpanel .ken.sharp{display:none}.hpanel .ken.blur{filter:blur(11px) brightness(.58) saturate(1.05)}}
 
 /* marquee */
 .marq{padding:26px 0;border-bottom:1px solid var(--line);overflow:hidden;position:relative;background:rgba(7,6,11,.6)}
@@ -269,10 +273,10 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 <!-- HERO: image panels -->
 <header class="hero" id="top">
   <div class="panels" id="panels">
-    <div class="hpanel" data-depth="10"><div class="ken"></div><div class="tag"><b>01</b> Sprint &amp; power</div></div>
-    <div class="hpanel" data-depth="22"><div class="ken"></div><div class="tag"><b>02</b> Strength</div></div>
-    <div class="hpanel" data-depth="16"><div class="ken"></div><div class="tag"><b>03</b> In the lab</div></div>
-    <div class="hpanel" data-depth="26"><div class="ken"></div><div class="tag"><b>04</b> Under the scope</div></div>
+    <div class="hpanel" data-depth="10"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>01</b> Sprint &amp; power</div></div>
+    <div class="hpanel" data-depth="22"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>02</b> Strength</div></div>
+    <div class="hpanel" data-depth="16"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>03</b> In the lab</div></div>
+    <div class="hpanel" data-depth="26"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>04</b> Under the scope</div></div>
   </div>
   <div class="hero-scrim"></div>
   <div class="hero-c">
@@ -449,7 +453,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     document.querySelectorAll('#panels .hpanel').forEach((p,i)=>{
       const u=imgUrl(pool[i%pool.length]);
       p.style.backgroundImage=`url(${u})`;
-      const k=p.querySelector('.ken'); if(k) k.style.backgroundImage=`url(${u})`;
+      p.querySelectorAll('.ken').forEach(k=>k.style.backgroundImage=`url(${u})`);
     });
   })();
   document.querySelectorAll('[data-img]').forEach(c=>{const img=c.querySelector('img'); if(img) img.src=imgUrl(c.dataset.img);});
@@ -474,6 +478,13 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   const zoomwrap=document.querySelector('.zoomwrap'), zoomimg=document.getElementById('zoomimg'), zoomtext=document.getElementById('zoomtext');
   const pbgs=[...document.querySelectorAll('.pband .bg, .cta-band .bg')];
   const panels=[...document.querySelectorAll('#panels .hpanel')];
+  const heroEl=document.querySelector('.hero');
+  let panelRects=panels.map(p=>p.getBoundingClientRect());
+  function measurePanels(){panelRects=panels.map(p=>p.getBoundingClientRect());}
+  /* spotlight-unblur reveal target (viewport px) */
+  let revTX=-9999,revTY=-9999,revX=-9999,revY=-9999,hovering=false;
+  heroEl.addEventListener('pointermove',e=>{revTX=e.clientX;revTY=e.clientY;hovering=true;},{passive:true});
+  heroEl.addEventListener('pointerleave',()=>{hovering=false;});
   let sy=scrollY,lastY=0,ticking=false;
   function frame(){
     const docH=document.documentElement.scrollHeight-innerHeight;
@@ -484,7 +495,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     if(sy>lastY&&sy>240) nav.classList.add('hide'); else nav.classList.remove('hide');
     lastY=sy;
     if(!reduce){
-      if(sy<innerHeight) panels.forEach(pn=>{const d=+pn.dataset.depth||12;const k=pn.querySelector('.ken'); if(k) k.style.marginTop=(sy*d/100)+'px';});
+      if(sy<innerHeight) panels.forEach(pn=>{const d=+pn.dataset.depth||12; pn.style.setProperty('--py',(sy*d*0.12)+'px');});
       if(zoomwrap){
         const r=zoomwrap.getBoundingClientRect();
         const prog=clamp((-r.top)/(r.height-innerHeight),0,1);
@@ -506,7 +517,18 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   let tmx=.5,tmy=.5,cmx=.5,cmy=.5;
   addEventListener('pointermove',e=>{tmx=e.clientX/innerWidth;tmy=e.clientY/innerHeight; if(!reduce){cursor.style.left=e.clientX+'px';cursor.style.top=e.clientY+'px';}},{passive:true});
   (function sm(){cmx+=(tmx-cmx)*.08;cmy+=(tmy-cmy)*.08;root.style.setProperty('--mx',cmx.toFixed(4));root.style.setProperty('--my',cmy.toFixed(4));
-    if(!reduce&&scrollY<innerHeight) panels.forEach(pn=>{const d=+pn.dataset.depth||12;const k=pn.querySelector('.ken'); if(k) k.style.setProperty('--px',((cmx-.5)*d*1.1)+'px');});
+    /* smart-blur spotlight: lerp the reveal centre, project into each panel's local box */
+    const gx=hovering?revTX:-9999, gy=hovering?revTY:-9999;
+    revX+=(gx-revX)*.2; revY+=(gy-revY)*.2;
+    if(scrollY<innerHeight){
+      measurePanels();
+      panels.forEach((pn,i)=>{
+        const r=panelRects[i]; if(!r) return;
+        pn.style.setProperty('--cx',(revX-r.left).toFixed(1)+'px');
+        pn.style.setProperty('--cy',(revY-r.top).toFixed(1)+'px');
+        if(!reduce){const d=+pn.dataset.depth||12; pn.style.setProperty('--px',((cmx-.5)*d*1.1).toFixed(1)+'px');}
+      });
+    }
     requestAnimationFrame(sm);})();
   document.querySelectorAll('[data-magnetic]').forEach(el=>{
     el.addEventListener('pointermove',e=>{if(reduce)return;const r=el.getBoundingClientRect();el.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.25}px,${(e.clientY-r.top-r.height/2)*.35}px)`;});
@@ -568,7 +590,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     requestAnimationFrame(draw);
   }
   size();seed();if(!reduce)draw();
-  addEventListener('resize',()=>{size();seed();},{passive:true});
+  addEventListener('resize',()=>{size();seed();measurePanels();},{passive:true});
   if(matchMedia('(pointer:fine)').matches&&!reduce) document.body.style.cursor='none'; else cursor.style.display='none';
 
   if('serviceWorker' in navigator) addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
