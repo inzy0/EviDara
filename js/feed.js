@@ -314,12 +314,15 @@ export async function explore() {
       h('b', {}, '⚡'), ` All databases · all journals (${A0.ALL_SOURCES.length} together)`);
     foundIn.replaceChildren(followB, h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
       const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
+      if (db.dormant) c.hidden = true;   // owner-keyed source (CORE): hidden until a real count arrives (i.e. once keyed)
       chips.set(db.id, c); return c;
     }), allB);
     databaseCounts(st.q, (db, n) => {
       if (my !== foundGen) return;
       const c = chips.get(db.id); if (!c) return;
-      c.firstChild.textContent = n === null || n === undefined ? '–' : Number(n).toLocaleString();
+      const has = n !== null && n !== undefined;
+      if (db.dormant) c.hidden = !has;   // CORE's chip appears only once it returns a count (key set)
+      c.firstChild.textContent = has ? Number(n).toLocaleString() : '–';
       c.classList.toggle('zero', !n); c.classList.toggle('on', db.feed === st.tab);
     });
   };
@@ -912,11 +915,15 @@ function buildRail(rail, list) {
     dbList.replaceChildren(...DATABASES.map(db => {
       const n = h('b', {}, '…');
       const row = h('button', { type: 'button', class: 'dbrow' + (db.sum ? '' : ' sub'), title: `Open the ${db.name} feed`, onclick: () => dispatchEvent(new CustomEvent('evd:feedtab', { detail: db.feed })) }, h('span', {}, db.name), n);
-      rows.set(db.id, n); return row;
+      if (db.dormant) row.hidden = true;   // owner-keyed source (CORE): hidden until keyed
+      rows.set(db.id, { n, row }); return row;
     }));
     dbCount.textContent = `${DATABASES.filter(d => d.sum).length} open databases`;
     databaseCounts('', (db, n) => {
-      const el = rows.get(db.id); if (el) el.textContent = n === null || n === undefined ? '–' : Number(n).toLocaleString();
+      const r = rows.get(db.id); if (!r) return;
+      const has = n !== null && n !== undefined;
+      if (db.dormant) r.row.hidden = !has;
+      r.n.textContent = has ? Number(n).toLocaleString() : '–';
       if (db.sum && n) { sum += Number(n); answered++; countUp(total, sum); }
     }).then(() => { if (!answered) total.textContent = 'Millions'; });
   }).catch(() => (total.textContent = 'Millions'));

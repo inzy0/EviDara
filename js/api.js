@@ -929,7 +929,7 @@ export const DATABASES = [
   { id: 'preprints', name: 'Preprints · all servers & domains (OpenAlex)', feed: 'preprints', sum: false },
   // CORE — 290M+ OA aggregator, owner-keyed (dormant until CORE_API_KEY is set): shows a count once keyed, blank
   // meanwhile. sum:false because it overlaps (aggregates) the article databases already summed above.
-  { id: 'core', name: 'CORE (290M open-access aggregator)', feed: 'core', sum: false },
+  { id: 'core', name: 'CORE (290M open-access aggregator)', feed: 'core', sum: false, dormant: true },
   // Count-only signals: a different record universe (US drug labels & safety reports; federally funded research
   // projects), kept out of the merged paper search and out of the summed total. Idle total shown; queried count live.
   { id: 'openfda', name: 'openFDA (US drug labels & safety)', feed: 'openfda', sum: false },
