@@ -709,6 +709,32 @@ async function route(req, env, url, u, ctx) {
     } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
   }
 
+  // CORE (core.ac.uk) — largest open-access aggregator (290M+). Proxied with the owner's free CORE_API_KEY
+  // (api.core.ac.uk needs a Bearer key + sends no CORS). DORMANT: returns { disabled:true } until the key is set
+  // with `wrangler secret put CORE_API_KEY`. ?count=1 -> { total } from totalHits. Needs a query (idle -> null).
+  if (seg[0] === 'ext' && seg[1] === 'core' && !seg[2] && M === 'GET') {
+    if (!env.CORE_API_KEY) return { items: [], disabled: true };
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const countOnly = url.searchParams.get('count') === '1';
+    const size = Math.max(1, Math.min(100, Number(url.searchParams.get('size')) || 50));
+    const offset = Math.max(0, Math.min(9900, Number(url.searchParams.get('offset')) || 0));
+    if (!q) return { total: null, items: [] };
+    try {
+      const r = await fetch(`https://api.core.ac.uk/v3/search/works?q=${encodeURIComponent(q)}&limit=${countOnly ? 1 : size}&offset=${offset}`, { headers: { Authorization: `Bearer ${env.CORE_API_KEY}`, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      if (r.status === 429) return { items: [], total: null, error: 'rate limited' };
+      const j = await r.json().catch(() => ({}));
+      const total = typeof j?.totalHits === 'number' ? j.totalHits : null;
+      if (countOnly) return { total };
+      const items = (j?.results || []).map(w => {
+        const doi = String(w.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:/i, '') || null;
+        const dl = w.downloadUrl || (Array.isArray(w.links) ? (w.links.find(l => /download|reader/i.test(l.type || '')) || {}).url : '') || '';
+        return { id: doi || String(w.id || ''), title: w.title || 'Untitled', authors: (w.authors || []).map(a => a.name || '').filter(Boolean).slice(0, 12), year: String(w.yearPublished || ''), journal: w.publisher || 'CORE', abstract: String(w.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200), doi, url: dl || (doi ? `https://doi.org/${doi}` : '') };
+      }).filter(x => x.title && x.title !== 'Untitled' && x.url);
+      return { total, items };
+    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
+  }
+
   // arXiv e-prints (q-bio, stat, physics.med-ph, cs — incl. rehab robotics & methods). Atom XML, no CORS
   // header → proxied. ?count=1 returns only { total } from <opensearch:totalResults>. Needs a query (no q → null).
   if (seg[0] === 'ext' && seg[1] === 'arxiv' && !seg[2] && M === 'GET') {

@@ -658,6 +658,14 @@ export async function searchERIC(query, { rows = 50, page = 1 } = {}) {
     doi: null, url: d.url || `https://eric.ed.gov/?id=${encodeURIComponent(d.id)}` }));
   return { total: r.numFound || items.length, items };
 }
+// CORE (core.ac.uk) — the largest open-access aggregator (290M+ works). api.core.ac.uk needs a Bearer key and sends
+// no CORS header, so it is proxied through the backend with the owner's free CORE_API_KEY. DORMANT (returns nothing)
+// until that key is set on the worker — exactly like Semantic Scholar. Set it with: wrangler secret put CORE_API_KEY
+export async function searchCORE(query, { size = 50, page = 1 } = {}) {
+  if (!CONFIG.apiUrl) return { items: [] };
+  const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/core?q=${encodeURIComponent((query || '').trim())}&size=${size}&offset=${(page - 1) * size}`);
+  return { items: j.items || [] };
+}
 
 // ---------- Search all databases at once (merged, de-duplicated) ----------
 // Study design from title + abstract, so items from every source can be grouped the same way.
@@ -708,7 +716,7 @@ export const ALL_SOURCES = [
   ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
   ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
-  ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'],
+  ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'], ['core', 'CORE (290M open access)'],
   ['reviews', 'Systematic reviews & meta-analyses'], ['preprints', 'Preprints (all servers)'], ['eric', 'ERIC (education)'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
@@ -717,10 +725,10 @@ export const ALL_SOURCES = [
 const plainQ = q => q.replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim();
 const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+/)[0]);
 // Sources that can page deeper when the reader keeps scrolling the merged list.
-export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric'];
+export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric', 'core'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -785,6 +793,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     }
     case 'figshare': return { items: (await searchFigshare(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 's2': return { items: (await searchS2(q, { size, page })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : {})) };
+    case 'core': return { items: (await searchCORE(q, { size, page })).items.map(x => one(x, { open: true })) };
     case 'datacite': return { items: (await searchDataCite(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'euopendata': return { items: (await searchEuOpenData(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'dryad': return { items: (await searchDryad(plainQ(q), { page })).items.map(x => one(x, { open: true, dataset: true })) };
@@ -818,7 +827,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
