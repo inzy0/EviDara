@@ -668,22 +668,28 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
     const q = clip(url.searchParams.get('q') || '', 200).trim();
     const countOnly = url.searchParams.get('count') === '1';
+    const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
+    const per = 20, start = (page - 1) * per + 1;
     try {
-      const r = await fetch(`https://api.jstage.jst.go.jp/searchapi/do?service=3&text=${encodeURIComponent(q)}&count=${countOnly ? 1 : 20}`, { headers: { Accept: 'application/atom+xml', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`https://api.jstage.jst.go.jp/searchapi/do?service=3&text=${encodeURIComponent(q)}&start=${countOnly ? 1 : start}&count=${countOnly ? 1 : per}`, { headers: { Accept: 'application/atom+xml', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
       const xml = await r.text().catch(() => '');
       const total = Number((xml.match(/<opensearch:totalResults>\s*(\d+)/i) || [])[1] || NaN);
       const totalN = Number.isFinite(total) ? total : null;
       if (countOnly) return { total: totalN };
-      const pick = (block, tag) => { const m = block.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i')); return m ? m[1].replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim() : ''; };
-      const entries = xml.split(/<entry[>\s]/i).slice(1).slice(0, 20);
+      // J-STAGE wraps text in <![CDATA[…]]> and nests language variants (<en>/<ja>): pull the CDATA (or plain text).
+      const cdata = s => { const m = String(s || '').match(/<!\[CDATA\[([\s\S]*?)\]\]>/); return (m ? m[1] : String(s || '').replace(/<[^>]+>/g, ' ')).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); };
+      const tag = (block, name) => { const m = String(block || '').match(new RegExp('<' + name + '[^>]*>([\\s\\S]*?)</' + name + '>', 'i')); return m ? m[1] : ''; };
+      const entries = xml.split(/<entry[>\s]/i).slice(1).slice(0, per);
       const items = entries.map(e => {
-        const title = pick(e, 'article_title') || pick(e, 'title');
+        const title = cdata(tag(tag(e, 'article_title'), 'en')) || cdata(tag(e, 'title')) || cdata(tag(tag(e, 'article_title'), 'ja'));
         const doi = (e.match(/<prism:doi>([\s\S]*?)<\/prism:doi>/i) || [])[1]?.trim() || null;
-        const link = (e.match(/<link[^>]*rel=["']?alternate[^>]*href=["']([^"']+)/i) || e.match(/<link[^>]*href=["']([^"']+)/i) || [])[1] || (doi ? `https://doi.org/${doi}` : '');
-        const year = (pick(e, 'prism:publicationDate') || pick(e, 'updated') || '').slice(0, 4);
-        const authors = [...e.matchAll(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>/gi)].map(m => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 12);
-        return { id: doi || link, title: title || 'Untitled', authors, year, journal: pick(e, 'prism:publicationName') || 'J-STAGE', abstract: pick(e, 'content') || '', doi, url: link };
-      }).filter(x => x.title && x.url);
+        const link = cdata(tag(tag(e, 'article_link'), 'en')) || (e.match(/<link[^>]*href=["']([^"']+)/i) || [])[1] || (doi ? `https://doi.org/${doi}` : '');
+        const year = (tag(e, 'pubyear').replace(/<[^>]+>/g, '').trim() || '').slice(0, 4);
+        const authEn = tag(tag(e, 'author'), 'en');
+        const authors = [...authEn.matchAll(/<name>([\s\S]*?)<\/name>/gi)].map(m => cdata(m[1])).filter(Boolean).slice(0, 12);
+        const journal = cdata(tag(tag(e, 'material_title'), 'en')) || cdata(tag(tag(e, 'material_title'), 'ja')) || 'J-STAGE';
+        return { id: doi || link, title: title || 'Untitled', authors, year, journal, abstract: '', doi, url: link };
+      }).filter(x => x.title && x.title !== 'Untitled' && x.url);
       return { total: totalN, items };
     } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
   }

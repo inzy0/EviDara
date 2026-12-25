@@ -596,6 +596,39 @@ export async function searchS2(query, { size = 50, page = 1 } = {}) {
   const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/s2?q=${encodeURIComponent((query || '').trim())}&size=${size}&offset=${(page - 1) * size}`);
   return { items: j.items || [] };
 }
+// DataCite — research datasets (CC0 metadata). Public API, keyless, CORS-enabled. publisher can be a string or {name}.
+export async function searchDataCite(query, { page = 1, size = 50 } = {}) {
+  const q = (query && query.trim()) || 'rehabilitation';
+  const j = await getJSON(`https://api.datacite.org/dois?query=${encodeURIComponent(q)}&page%5Bnumber%5D=${page}&page%5Bsize%5D=${size}`);
+  const items = (j.data || []).map(d => { const a = d.attributes || {}; const doi = String(a.doi || d.id || '').toLowerCase();
+    const title = (a.titles && a.titles[0] && a.titles[0].title) || 'Dataset';
+    const desc = (a.descriptions && a.descriptions[0] && a.descriptions[0].description) || '';
+    const pub = a.publisher && typeof a.publisher === 'object' ? (a.publisher.name || '') : (a.publisher || '');
+    return { id: doi || d.id, title: String(title).replace(/\s+/g, ' ').trim(), authors: (a.creators || []).map(c => c.name || [c.givenName, c.familyName].filter(Boolean).join(' ')).filter(Boolean),
+      year: String(a.publicationYear || '').slice(0, 4), journal: pub || 'DataCite', abstract: String(desc).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+      doi: doi || null, url: doi ? `https://doi.org/${doi}` : (a.url || ''), dataset: true }; });
+  return { total: j.meta?.total || items.length, items };
+}
+// EU Open Data Portal (data.europa.eu) — CKAN search, keyless, CORS-enabled. Title/notes can be plain strings or
+// multilingual objects. Open government/research datasets (health, research, environment…).
+export async function searchEuOpenData(query, { page = 1, size = 50 } = {}) {
+  const q = (query && query.trim()) || 'health';
+  const j = await getJSON(`https://data.europa.eu/api/hub/search/ckan/package_search?q=${encodeURIComponent(q)}&rows=${size}&start=${(page - 1) * size}`);
+  const pickLang = v => typeof v === 'string' ? v : (v && (v.en || v[Object.keys(v)[0]])) || '';
+  const items = (j.result?.results || []).map(d => {
+    const title = pickLang(d.title) || 'Dataset'; const notes = pickLang(d.notes);
+    const org = d.organization ? (pickLang(d.organization.title) || d.organization.name || '') : '';
+    return { id: d.id || d.name, title: String(title).replace(/\s+/g, ' ').trim(), authors: org ? [org] : [], year: String(d.metadata_created || '').slice(0, 4),
+      journal: 'EU Open Data Portal', abstract: String(notes).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), doi: null,
+      url: d.id ? `https://data.europa.eu/data/datasets/${encodeURIComponent(d.id)}?locale=en` : (d.url || ''), dataset: true }; });
+  return { total: j.result?.count || items.length, items };
+}
+// J-STAGE (Japan Science & Technology Agency) — proxied through the backend (no CORS). Articles, free with attribution.
+export async function searchJStage(query, { page = 1 } = {}) {
+  if (!CONFIG.apiUrl) throw new Error('J-STAGE needs the Evidara backend');
+  const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/jstage?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
+  return { items: j.items || [] };
+}
 
 // ---------- Search all databases at once (merged, de-duplicated) ----------
 // Study design from title + abstract, so items from every source can be grouped the same way.
@@ -645,6 +678,7 @@ export const ALL_SOURCES = [
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
   ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
   ['dataverse', 'Harvard Dataverse (datasets)'], ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
+  ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
@@ -654,8 +688,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2']);
+const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 100, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, dataverse: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'dataverse', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -721,6 +755,10 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'dataverse': return { items: (await searchDataverse(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 'figshare': return { items: (await searchFigshare(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 's2': return { items: (await searchS2(q, { size, page })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : {})) };
+    case 'datacite': return { items: (await searchDataCite(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
+    case 'euopendata': return { items: (await searchEuOpenData(plainQ(q), { page, size })).items.map(x => one(x, { open: true, dataset: true })) };
+    case 'dryad': return { items: (await searchDryad(plainQ(q), { page })).items.map(x => one(x, { open: true, dataset: true })) };
+    case 'jstage': return { items: (await searchJStage(firstAlt(q), { page })).items.map(x => one(x)) };
   }
   return { items: [] };
 }
@@ -732,7 +770,7 @@ const HARD_PAGE_CAP = 400;                 // safety net for "all available" so 
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
 async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar' }[id];
+  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', dataverse: 'Harvard Dataverse', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
