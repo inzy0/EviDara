@@ -3018,8 +3018,8 @@ mark.uann.k-commitment::after { content: '!'; font-size: .7em; font-weight: 800;
 .reflist a { color: var(--accent); }
 
 /* ================= Mind trees ================= */
-.mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-top: 18px; }
-.mt-card { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px; text-decoration: none; min-height: 150px; }
+.mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.mt-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-decoration: none; min-height: 0; }
 .mt-card h3 { margin: 0; font-size: 17px; }
 .mt-card-emoji { font-size: 32px; line-height: 1; }
 .mt-card .linkbtn.danger { position: absolute; top: 12px; right: 14px; opacity: 0; }
@@ -3048,8 +3048,8 @@ body[data-route="trees"] .mt-card,
 body[data-route="guide"] .mt-card {
   background: var(--glass-bg, var(--surface)); border: 1px solid var(--glass-border, var(--line));
   -webkit-backdrop-filter: blur(var(--blur, 18px)); backdrop-filter: blur(var(--blur, 18px));
-  border-radius: 20px; padding: 22px; min-height: 176px; overflow: hidden; isolation: isolate;
-  box-shadow: 0 12px 40px -24px color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 16px; padding: 14px 16px; min-height: 0; overflow: hidden; isolation: isolate;
+  box-shadow: 0 10px 30px -22px color-mix(in srgb, var(--accent) 50%, transparent);
   transition: transform .45s var(--spring, cubic-bezier(.16,1,.3,1)), box-shadow .45s var(--spring, cubic-bezier(.16,1,.3,1)), border-color .3s ease;
 }
 body[data-route="trees"] .mt-card::before,
@@ -3081,12 +3081,12 @@ body[data-route="guide"] .mt-card.mt-new::before { display: none; }
 .mt-vbtn.on { background: var(--accent); color: var(--on-accent, #fff); box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--accent) 80%, transparent); }
 
 /* emoji token: tinted disc with a per-card hue halo */
-.mt-tok { flex: none; width: 54px; height: 54px; display: grid; place-items: center; font-size: 30px; line-height: 1; border-radius: 16px;
+.mt-tok { flex: none; width: 44px; height: 44px; display: grid; place-items: center; font-size: 24px; line-height: 1; border-radius: 13px;
   background: radial-gradient(120% 120% at 30% 20%, hsl(var(--pc, 280) 72% 62% / .32), hsl(var(--pc, 280) 70% 50% / .08));
   border: 1px solid hsl(var(--pc, 280) 72% 62% / .38); box-shadow: inset 0 1px 0 rgba(255,255,255,.16); transition: transform .4s var(--spring, cubic-bezier(.16,1,.3,1)); }
 .mt-card:hover .mt-tok { transform: scale(1.06) rotate(-3deg); }
-.mt-card-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
-.mt-card-main h3 { margin: 0; font-size: 18px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.mt-card-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.mt-card-main h3 { margin: 0; font-size: 16px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .mt-stats { display: flex; flex-wrap: wrap; gap: 7px; }
 .mt-stat { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12px; color: var(--muted); padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); white-space: nowrap; }
 .mt-stat b { font-size: 13px; color: var(--text); font-weight: 800; }
@@ -3245,9 +3245,9 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .mt-picos-hero { border-width: 2px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .mt-picos-hero b { font-size: 15px; }
 .mt-picos-stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
-.mt-stat { flex: 1 1 120px; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; }
-.mt-stat b { font-size: 26px; font-family: var(--font-display); }
-.mt-stat span { font-size: 12px; color: var(--muted); }
+.mt-picos-stats .mt-stat { flex: 1 1 120px; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; }
+.mt-picos-stats .mt-stat b { font-size: 26px; font-family: var(--font-display); }
+.mt-picos-stats .mt-stat span { font-size: 12px; color: var(--muted); }
 .mt-psec { margin: 22px 0; }
 .mt-psec h3 { margin: 0 0 2px; font-size: 16px; }
 .mt-psec-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
