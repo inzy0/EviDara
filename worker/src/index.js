@@ -3073,7 +3073,7 @@ const BRIEF_TOPICS = [
 // (same input -> same plan) but reshuffles each full pass through the list.
 function briefRng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function briefOrder(n, seed) { const r = briefRng(seed >>> 0); const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-const BRIEF_BLOCK = 4; // days per topic
+const BRIEF_BLOCK = 1; // days per topic — 1 = a brand-new topic every day (block advances daily)
 function briefPlan(dateStr) {
   const EPOCH = Date.UTC(2026, 0, 1);
   const d = Date.parse(dateStr + 'T00:00:00Z');
@@ -3233,8 +3233,8 @@ async function briefPickPapers(topic, dayInBlock) {
     const p = briefPaper(r); if (p) { seen.add(id); pool.push(p); }
   }
   if (pool.length < 2) return pool; // caller skips rather than publish a thin brief
-  // Window into the relevance-ranked pool so each of the ~4 days on this topic shows a
-  // different, on-topic slice; wrap if the pool is small, de-duplicated.
+  // Window into the relevance-ranked pool. With BRIEF_BLOCK=1 (new topic daily) dayInBlock is
+  // always 0, so this takes the top-ranked slice; kept general in case a topic ever spans days.
   const start = (dayInBlock * 3) % pool.length;
   const out = []; const s2 = new Set();
   for (let i = 0; i < pool.length && out.length < 4; i++) {
