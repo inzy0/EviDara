@@ -818,6 +818,13 @@ export const DATABASES = [
   { id: 'greylitpt', name: 'Grey literature · physiotherapy (all fields: theses, preprints, reports)', feed: 'greylitpt', sum: true },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
   { id: 'pharmaj', name: '14 pharmacology & medicine journals', feed: 'pharmaj', sum: false },
+  // Open research-data & registry sources (datasets/registries). Counted but kept out of the summed grand total
+  // (sum:false) — these are datasets/records in a different universe to the article databases above, and the big
+  // corpora (DataCite, EU Open Data) overlap Zenodo/Crossref. Verified keyless/CORS or worker-proxied, link-out only.
+  { id: 'datacite', name: 'DataCite (research datasets, CC0 metadata)', feed: 'datacite', sum: false },
+  { id: 'euopendata', name: 'EU Open Data Portal (datasets)', feed: 'euopendata', sum: false },
+  { id: 'dryad', name: 'Dryad (research data, CC0)', feed: 'dryad', sum: false },
+  { id: 'jstage', name: 'J-STAGE (Japan science & medicine)', feed: 'jstage', sum: true },
 ];
 async function countOne(id, q) {
   const enc = encodeURIComponent;
@@ -842,6 +849,13 @@ async function countOne(id, q) {
     case 'greylitpt': return (await searchGreyLit(q, { perPage: 1, scope: 'physio' })).meta.count;
     case 'physioj': return (await journalWorks(PHYSIO_JOURNALS, q, { perPage: 1 })).meta.count;
     case 'pharmaj': return (await journalWorks(PHARMA_JOURNALS, q, { perPage: 1, oa: false })).meta.count;
+    // DataCite: keyless, CORS. page[size]=0 returns only meta.total (no records). No query → whole corpus.
+    case 'datacite': return (await getJSON(`https://api.datacite.org/dois?page%5Bsize%5D=0${q ? '&query=' + enc(q) : ''}`)).meta.total;
+    // EU Open Data Portal (data.europa.eu CKAN): keyless, CORS. rows=0 → result.count only.
+    case 'euopendata': return (await getJSON(`https://data.europa.eu/api/hub/search/ckan/package_search?rows=0${q ? '&q=' + enc(q) : ''}`)).result.count;
+    // Dryad & J-STAGE send no CORS header → counted through the Evidara worker (returns a bare { total }).
+    case 'dryad': if (!api) return null; return (await getJSON(`${api}/ext/dryad?count=1${q ? '&q=' + enc(q) : ''}`)).total;
+    case 'jstage': if (!api) return null; return (await getJSON(`${api}/ext/jstage?count=1${q ? '&q=' + enc(q) : ''}`)).total;
   }
   return null;
 }

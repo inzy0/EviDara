@@ -644,19 +644,48 @@ async function route(req, env, url, u, ctx) {
     return { total, page, items: rows.map(r => JSON.parse(r.data)), sync: st };
   }
   // Dryad research-data repository — proxied because Dryad sends no CORS header. Live fetch, normalised.
+  // ?count=1 returns only { total } (cheap: per_page=1) for the "searchable right now / found in" strip.
   if (seg[0] === 'ext' && seg[1] === 'dryad' && !seg[2] && M === 'GET') {
     await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
     const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const countOnly = url.searchParams.get('count') === '1';
     const page = Math.max(1, Math.min(50, Number(url.searchParams.get('page')) || 1));
     try {
-      const r = await fetch(`https://datadryad.org/api/v2/search?q=${encodeURIComponent(q)}&page=${page}&per_page=50`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`https://datadryad.org/api/v2/search?q=${encodeURIComponent(q)}&page=${countOnly ? 1 : page}&per_page=${countOnly ? 1 : 50}`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
       const j = await r.json().catch(() => ({}));
+      const total = typeof j?.total === 'number' ? j.total : null;
+      if (countOnly) return { total };
       const ds = j?._embedded?.['stash:datasets'] || [];
       const items = ds.map(d => { const doi = String(d.identifier || '').replace(/^doi:/i, '');
         return { id: d.identifier || doi, title: d.title || 'Dataset', authors: (d.authors || []).map(a => [a.firstName, a.lastName].filter(Boolean).join(' ')).filter(Boolean), year: String(d.publicationDate || '').slice(0, 4),
           journal: 'Dryad', abstract: String(d.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), doi: doi || null, url: doi ? `https://doi.org/${doi}` : (d.sharingLink || '') }; });
-      return { items };
-    } catch (e) { return { items: [], error: String(e?.message || e).slice(0, 80) }; }
+      return { total, items };
+    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
+  }
+  // J-STAGE (Japan Science and Technology Agency) article search — keyless WebAPI, free with attribution, but no
+  // CORS header → proxied. Atom XML parsed with regex (Workers has no DOMParser). ?count=1 returns only { total }.
+  if (seg[0] === 'ext' && seg[1] === 'jstage' && !seg[2] && M === 'GET') {
+    await rate(env, 'ext:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    const q = clip(url.searchParams.get('q') || '', 200).trim();
+    const countOnly = url.searchParams.get('count') === '1';
+    try {
+      const r = await fetch(`https://api.jstage.jst.go.jp/searchapi/do?service=3&text=${encodeURIComponent(q)}&count=${countOnly ? 1 : 20}`, { headers: { Accept: 'application/atom+xml', 'User-Agent': 'Mozilla/5.0 (compatible; Evidara/1.0; +https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(15000) });
+      const xml = await r.text().catch(() => '');
+      const total = Number((xml.match(/<opensearch:totalResults>\s*(\d+)/i) || [])[1] || NaN);
+      const totalN = Number.isFinite(total) ? total : null;
+      if (countOnly) return { total: totalN };
+      const pick = (block, tag) => { const m = block.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i')); return m ? m[1].replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim() : ''; };
+      const entries = xml.split(/<entry[>\s]/i).slice(1).slice(0, 20);
+      const items = entries.map(e => {
+        const title = pick(e, 'article_title') || pick(e, 'title');
+        const doi = (e.match(/<prism:doi>([\s\S]*?)<\/prism:doi>/i) || [])[1]?.trim() || null;
+        const link = (e.match(/<link[^>]*rel=["']?alternate[^>]*href=["']([^"']+)/i) || e.match(/<link[^>]*href=["']([^"']+)/i) || [])[1] || (doi ? `https://doi.org/${doi}` : '');
+        const year = (pick(e, 'prism:publicationDate') || pick(e, 'updated') || '').slice(0, 4);
+        const authors = [...e.matchAll(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>/gi)].map(m => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 12);
+        return { id: doi || link, title: title || 'Untitled', authors, year, journal: pick(e, 'prism:publicationName') || 'J-STAGE', abstract: pick(e, 'content') || '', doi, url: link };
+      }).filter(x => x.title && x.url);
+      return { total: totalN, items };
+    } catch (e) { return { items: [], total: null, error: String(e?.message || e).slice(0, 80) }; }
   }
   // Semantic Scholar — proxied with the owner's S2_API_KEY (free, higher rate limit). Dormant (empty) until the key is set.
   if (seg[0] === 'ext' && seg[1] === 's2' && !seg[2] && M === 'GET') {
