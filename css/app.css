@@ -4161,3 +4161,31 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 @media (prefers-reduced-motion: reduce){
   .hero.compact .bloom{animation:none}
   .hero.compact .numeral .ring::before{animation:none} }
+
+/* ======================================================================
+   DOMAIN CIRCLES — premium glass tokens. Glass surface with a top
+   highlight; rings rest dimmer, then brighten + spin + lift on hover;
+   the active token gets an accent halo. Token-driven; .stories scope.
+   ====================================================================== */
+.stories .ring2{
+  background:radial-gradient(120% 120% at 30% 22%, color-mix(in srgb,var(--text) 10%, transparent), transparent 60%), var(--surface);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 14%, transparent), 0 8px 20px -12px rgba(0,0,0,.5);
+  backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  transition:transform .2s ease, box-shadow .2s ease, background .2s ease; }
+.stories .ring2::before{ opacity:.55; transition:opacity .25s ease; }
+.stories .story:hover .ring2{
+  transform:translateY(-4px) scale(1.04);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 16%, transparent),
+             0 16px 32px -14px color-mix(in srgb,var(--accent) 60%, transparent),
+             0 0 0 1px color-mix(in srgb,var(--accent) 22%, transparent); }
+.stories .story:hover .ring2::before{ opacity:1; animation:spinring 3.4s linear infinite; }
+.stories .story:hover .st-l{ color:var(--text); }
+.stories .story.on .ring2::before{ opacity:1; }
+.stories .story.on .ring2{
+  background:radial-gradient(120% 120% at 30% 22%, color-mix(in srgb,var(--accent) 26%, transparent), transparent 62%), var(--surface-2);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 18%, transparent),
+             0 16px 36px -14px color-mix(in srgb,var(--accent) 72%, transparent); }
+.stories .story.on .st-l{ color:var(--text); font-weight:700; }
+.stories .reelstory .ring2{ box-shadow:0 12px 28px -12px color-mix(in srgb,var(--accent) 70%, transparent); }
+
+@media (prefers-reduced-motion: reduce){ .stories .story:hover .ring2::before{ animation:none } }
