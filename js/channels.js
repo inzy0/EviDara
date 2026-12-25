@@ -48,14 +48,14 @@ const badgeName = id => (BADGES.find(b => b.id === id) || {}).name || id;
 
 // Default channels, seeded so the section is never empty. Each is removable, and more can be added. The YouTube ids
 // were resolved from each channel's own page and verified against its feed (free medical-education channels). The seed
-// Spotify show (033daz9…) is "Spacodidact", a general-science podcast — categorised accordingly, not medical.
+// Spotify show (033daz9…) is the owner's own "PFS Networks : The Physio Edge" — a physiotherapy & rehabilitation show
+// (space/microgravity rehab) — so it sits in the Physiotherapy & rehab division.
 // The seed podcasts are reputable, evidence/education-focused shows; each `feed` is the show's own public RSS feed,
 // resolved from Apple's directory and verified to return real episodes (played from source, nothing re-hosted). Images
 // are Apple's public cover art. Remove or re-badge any from the admin panel.
 const POD = (title, feed, image, cat, badges = []) => ({ type: 'podcast', id: feed, feed, title, image, source: 'apple', cat, badges });
 const SEED = [
   { type: 'evidara', id: 'daily', title: 'Daily Evidence', cat: 'general', badges: ['unique'] },
-  { type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: '', cat: 'general', badges: [] },
   // Sports & performance
   POD('BJSM Podcast', 'https://feed.podbean.com/bjsmbmj/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/cd/91/2f/cd912f15-062e-83f0-b537-c2231aec1333/mza_5210872038498185007.jpg/600x600bb.jpg', 'sports', ['recommended']),
   POD('Pacey Performance Podcast', 'https://feed.podbean.com/paceyperformancepodcast/feed.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/c4/21/2f/c4212fa2-853a-3a98-927d-ebe04dc03715/mza_6282234358656511154.jpg/600x600bb.jpg', 'sports', ['essentials']),
@@ -64,6 +64,7 @@ const SEED = [
   POD('Iron Culture presented by MASS', 'https://rss.libsyn.com/shows/161750/destinations/1065920.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/96/06/c7/9606c73b-0757-f035-3dd2-415206362971/mza_15088277259888836892.png/600x600bb.jpg', 'sports', []),
   POD('Just Fly Performance Podcast', 'https://feeds.podcastmirror.com/just-fly-performance', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/bf/31/2a/bf312a79-6f03-6b36-101c-b39a3624ae7b/mza_17594812248167925708.jpeg/600x600bb.jpg', 'sports', []),
   // Physiotherapy & rehab
+  { type: 'spotify', kind: 'show', id: '033daz9Cubx62F0sLj51tb', title: 'PFS Networks : The Physio Edge', cat: 'physio', badges: ['new'] },
   POD('JOSPT Insights', 'https://feeds.resonaterecordings.com/jospt', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/8f/4e/d6/8f4ed62c-1738-5d7c-4706-d83b4bce1d03/mza_9917775407812767881.png/600x600bb.jpg', 'physio', ['essentials']),
   POD('Physio Edge podcast with David Pope', 'https://rss.libsyn.com/shows/32718/destinations/72110.xml', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/1c/5d/3e/1c5d3ed9-ee60-9014-1938-79d39b8950ca/mza_9310986860155658048.jpg/600x600bb.jpg', 'physio', ['recommended']),
   POD('The Physio Matters Podcast', 'https://anchor.fm/s/809cf38/podcast/rss', 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/c9/ba/1a/c9ba1a89-c4b9-c718-85ef-867d557b19b4/mza_13078924403146765983.jpg/600x600bb.jpg', 'physio', []),
