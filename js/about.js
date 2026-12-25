@@ -38,48 +38,44 @@ const SOURCES = [
 ];
 
 export async function publishWithUs() {
-  view.replaceChildren(h('section', { class: 'section wide pwu' },
-    h('div', { class: 'pwu-hero glass', style: 'text-align:center;justify-content:center' },
-      h('div', {}, h('div', { class: 'kicker' }, 'PUBLISH WITH EVIDARA'), h('h1', {}, 'Coming soon'),
-        h('p', { class: 'sub' }, 'Free publication for completed health research — an Evidara Article ID, a citable article page, author verification and audio for every accepted study. We are putting the finishing touches on it.'),
-        h('div', { class: 'row', style: 'justify-content:center' }, h('a', { class: 'btn', href: '#feed' }, 'Explore research'), h('a', { class: 'btn ghost', href: '#feed?tab=c-thought' }, 'Share an idea in Community'))))));
-  return;
-  // eslint-disable-next-line no-unreachable
-  const posts = await loadPosts();
-  const released = posts.filter(p => p.articleId).length;
+  const released = (await loadPosts().catch(() => [])).filter(p => p.track === 'greylit').length;
   const step = (n, t, d) => h('li', { class: 'pstep glass' }, h('span', { class: 'pn' }, n), h('div', {}, h('b', {}, t), h('p', { class: 'meta' }, d)));
+  const GTYPES = ['Reports', 'Theses & dissertations', 'Working papers', 'Preprints', 'Guidelines & recommendations', 'Conference abstracts & posters', 'White papers', 'Policy briefs', 'Technical & data reports', 'Government / NGO publications'];
   view.replaceChildren(h('section', { class: 'section wide pwu' },
     h('div', { class: 'pwu-hero glass' },
-      h('div', {}, h('div', { class: 'kicker' }, 'PUBLISH WITH EVIDARA'), h('h1', {}, 'Your completed study,', h('br'), 'verified and seen.'),
-        h('p', { class: 'sub' }, 'Free publication for completed health research. Every accepted study gets an Evidara Article ID, its own article page, and an audio track, video and reel made from its own words. It appears in your field\'s feeds and on the map.'),
-        h('div', { class: 'row' }, h('a', { class: 'btn', href: '#publish/new/evidara' }, 'Start a submission'), h('a', { class: 'btn ghost', href: '#feed' }, 'See Community studies'),
-          h('span', { class: 'meta' }, `${released} stud${released === 1 ? 'y' : 'ies'} released so far`))),
-      h('div', { class: 'pwu-badge' }, h('div', { class: 'ring' }, 'EVD'), h('div', { class: 'meta' }, 'Article ID format', h('br'), h('b', {}, 'EVD-2026-00001')))),
+      h('div', {}, h('div', { class: 'kicker' }, 'CONTRIBUTE TO EVIDARA'), h('h1', {}, 'Grey literature,', h('br'), 'shared and searchable.'),
+        h('p', { class: 'sub' }, 'Grey literature is research that lives outside journals — reports, theses, working papers, guidelines, preprints, conference material, white papers and policy briefs. Verified members can contribute these to Evidara: the full PDF is hosted here, with a reporting-completeness score, and — once an admin approves it — an Evidara grey-literature ID and a citable page. It is not peer reviewed, and we label it so.'),
+        h('div', { class: 'row' }, h('a', { class: 'btn', href: '#greylit' }, 'Contribute a document'), h('a', { class: 'btn ghost', href: '#feed?tab=evgreylit' }, 'See the collection'),
+          h('span', { class: 'meta' }, `${released} document${released === 1 ? '' : 's'} published so far`))),
+      h('div', { class: 'pwu-badge' }, h('div', { class: 'ring' }, 'EVD'), h('div', { class: 'meta' }, 'Grey-lit ID format', h('br'), h('b', {}, 'EVD-GL-2026-00001')))),
     h('div', { class: 'grid pwu-grid' },
-      h('div', { class: 'card' }, h('h3', {}, 'What we accept'), h('ul', {}, ...COMPLETED_TYPES.map(t => h('li', {}, t))),
-        h('p', { class: 'meta' }, 'Completed studies only: data collection and analysis finished, results reported.')),
-      h('div', { class: 'card' }, h('h3', {}, 'What we don\'t accept'), h('ul', {}, h('li', {}, 'Plans or protocols without results (post them in Community instead)'), h('li', {}, 'Anything with patient-identifiable information'),
-        h('li', {}, 'Work already published in a journal (preprints are fine, declared)'), h('li', {}, 'Claims without data, or promotional content'))),
-      h('div', { class: 'card' }, h('h3', {}, 'What you get'), h('ul', {}, h('li', {}, 'Evidara Article ID and a citable article page'), h('li', {}, 'Audio track (Short, Briefing, Long) and a video, from your own text'),
-        h('li', {}, 'A reel and a place in your field\'s feeds'), h('li', {}, 'Verified author badges linked to Evidara IDs and ORCID'), h('li', {}, 'A verification report shown with the article')))),
-    h('h2', { class: 'h3x', style: 'margin-top:30px' }, 'The pathway'),
+      h('div', { class: 'card' }, h('h3', {}, 'What we accept'), h('ul', {}, ...GTYPES.map(t => h('li', {}, t))),
+        h('p', { class: 'meta' }, 'Health, research and allied-field documents you have the right to share.')),
+      h('div', { class: 'card' }, h('h3', {}, 'What we don\'t accept'), h('ul', {},
+        h('li', {}, 'Anything with patient-identifiable information (every submission is screened)'),
+        h('li', {}, 'Work you do not have the right to share'),
+        h('li', {}, 'Promotional content or claims without a document behind them'),
+        h('li', {}, 'Files that are not a readable PDF'))),
+      h('div', { class: 'card' }, h('h3', {}, 'What you get'), h('ul', {},
+        h('li', {}, 'The full PDF hosted on Evidara, viewable and downloadable'),
+        h('li', {}, 'A deterministic reporting-completeness score shown as a signal'),
+        h('li', {}, 'An Evidara grey-literature ID and a citable page once approved'),
+        h('li', {}, 'A place in the grey-literature collection and your field\'s community feed'),
+        h('li', {}, 'Verified-author attribution linked to Evidara IDs')))),
+    h('h2', { class: 'h3x', style: 'margin-top:30px' }, 'How it works'),
     h('ol', { class: 'psteps' },
-      step('1', 'Prepare', 'Full paper, structured abstract, figures, references with DOIs, declarations, and ORCID for every author.'),
-      step('2', 'Submit', 'Write it in Publish (Evidara track). Automated checks run as you type. Download the submission package and send it to the editor.'),
-      step('3', 'Screening', 'Scope, completeness and a patient-identifier screen. Incomplete or out-of-scope work is returned with reasons.'),
-      step('4', 'Verification', 'Author identities (Evidara ID, ORCID), ethics approval, consent, registration ID, references (existence and retractions).'),
-      step('5', 'Review', 'At least one verified member in the field reviews the study. Questions go back to the authors.'),
-      step('6', 'Decision', 'Accept, revise or decline, with reasons.'),
-      step('7', 'Release', 'Article ID issued; article page, audio, video and reel go live in feeds, Reels, Podcasts and the map.')),
+      step('1', 'Prepare', 'Your document as a PDF (up to 25 MB), a plain summary, authors, the producing body, field, licence and keywords. Remove any patient-identifiable details.'),
+      step('2', 'Submit', 'Fill the short form and upload the PDF. A reporting-completeness score and automated checks run before you send it — verified members only.'),
+      step('3', 'Screening', 'An Evidara admin reviews scope and runs a patient-identifier screen. Limited and selective: not everything is accepted.'),
+      step('4', 'Decision', 'Approve or return with reasons. Approved documents are published through Evidara.'),
+      step('5', 'Published', 'An Evidara grey-literature ID is issued; the page, the hosted PDF and the score go live in the collection and the community feed.')),
     h('div', { class: 'grid pwu-grid' },
-      h('div', { class: 'card' }, h('h3', {}, 'Rights, licence & commercial use'),
-        h('p', {}, 'Authors keep copyright. You choose the licence: CC BY 4.0 (anyone may reuse, including commercially, with credit) or CC BY-NC 4.0 (non-commercial reuse only).'),
-        h('p', { class: 'meta' }, 'Publishing on Evidara is free. Evidara does not sell your article.')),
-      h('div', { class: 'card' }, h('h3', {}, 'Claiming your work'),
-        h('p', {}, 'Each author is linked by Evidara ID and ORCID (check digit verified). Verified members appear as confirmed authors; others can claim authorship after verification.')),
-      h('div', { class: 'card' }, h('h3', {}, 'Not yet available'),
-        h('p', {}, 'DOIs, PubMed or Scopus indexing, and journal impact metrics need Evidara to register as a publisher (for example with Crossref). That is a future step and is not offered today.'),
-        h('p', { class: 'meta' }, 'Corrections and retractions are published openly on the article page.')))));
+      h('div', { class: 'card' }, h('h3', {}, 'Not peer reviewed'),
+        h('p', {}, 'Grey literature has not been through journal peer review. Evidara labels every grey-literature item as such, and the reporting score is a signal of how fully the work is reported — not a verdict on whether its findings are correct.')),
+      h('div', { class: 'card' }, h('h3', {}, 'Rights & licence'),
+        h('p', {}, 'You keep copyright and choose the licence (CC BY, CC BY-NC, CC0 or author-retained). You confirm you have the right to share the document. Evidara does not sell it.')),
+      h('div', { class: 'card' }, h('h3', {}, 'Completed research instead?'),
+        h('p', {}, 'Full completed studies for peer-style verification and an Evidara Article ID are a separate pathway, opening later. For now, finished studies can be shared as a preprint here, declared as not peer reviewed.')))));
 }
 
 export function about() {

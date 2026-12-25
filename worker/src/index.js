@@ -1413,9 +1413,13 @@ async function route(req, env, url, u, ctx) {
 
   // posts
   if (p === '/posts' && M === 'GET') {
-    const d = url.searchParams.get('domain'); const lim = Math.min(100, Number(url.searchParams.get('limit') || 50));
-    const rows = (await env.DB.prepare(`SELECT p.data, p.article_id, p.published_at, e.target AS ev FROM posts p LEFT JOIN ev_marks e ON e.target = 'post:' || p.id WHERE p.status = 'published' ${d ? 'AND p.domain = ?2' : ''} ORDER BY p.published_at DESC LIMIT ?1`).bind(lim, ...(d ? [d] : [])).all()).results;
-    return { posts: rows.map(r => ({ ...JSON.parse(r.data), articleId: r.article_id || undefined, publishedAt: r.published_at, status: 'published', ev: !!r.ev })) };
+    const d = url.searchParams.get('domain'); const tr = url.searchParams.get('track');
+    const lim = Math.min(100, Number(url.searchParams.get('limit') || 50));
+    const where = ["p.status = 'published'"]; const binds = [];
+    if (d) { binds.push(d); where.push(`p.domain = ?${binds.length + 1}`); }
+    if (['greylit', 'evidara', 'community'].includes(tr)) { binds.push(tr); where.push(`p.track = ?${binds.length + 1}`); }
+    const rows = (await env.DB.prepare(`SELECT p.data, p.article_id, p.published_at, p.track, e.target AS ev FROM posts p LEFT JOIN ev_marks e ON e.target = 'post:' || p.id WHERE ${where.join(' AND ')} ORDER BY p.published_at DESC LIMIT ?1`).bind(lim, ...binds).all()).results;
+    return { posts: rows.map(r => ({ ...JSON.parse(r.data), track: r.track, articleId: r.article_id || undefined, publishedAt: r.published_at, status: 'published', ev: !!r.ev })) };
   }
   if (p === '/posts/mine' && M === 'GET') { need(u); const rows = (await env.DB.prepare('SELECT id, title, status, note, article_id, created_at, published_at FROM posts WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results; return { posts: rows }; }
   if (seg[0] === 'posts' && seg[1] && M === 'GET') {
@@ -1429,7 +1433,7 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'post:' + u.id, 10);
     const b = await body(16e6);
     const post = b.post || {};
-    const all = [post.title, JSON.stringify(post.abstract || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions].join(' ');
+    const all = [post.title, JSON.stringify(post.abstract || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions, post.institution, (post.keywords || []).join(' ')].join(' ');
     if (screenText(all)) fail(400, 'Possible patient identifiers found. Remove them before submitting.');
     if (!post.title || String(post.title).length < 10) fail(400, 'Title is required');
     const id = /^[a-f0-9]{16,32}$/.test(post.id || '') ? post.id : uid();
@@ -1441,10 +1445,17 @@ async function route(req, env, url, u, ctx) {
       const src = String(im.src || '');
       images.push({ src: src.startsWith('data:') ? `${pubBase}/files/${await putDataUrl(env, `pub/posts/${id}/${i}-${uid().slice(0, 6)}`, src, 3e6)}` : clip(src, 500), caption: clip(im.caption, 600), alt: clip(im.alt, 300) });
     }
-    const clean = { ...post, id, images, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
+    const track = ['evidara', 'greylit'].includes(post.track) ? post.track : 'community';
+    let doc;
+    if (track === 'greylit') {
+      const durl = String(post.doc?.url || '');
+      if (!durl.startsWith(`${pubBase}/files/pub/greylit/`)) fail(400, 'Attach the document PDF (upload it first).');
+      doc = { url: durl, name: clip(post.doc?.name || 'document.pdf', 200), size: Math.max(0, Number(post.doc?.size) || 0), link: clip(post.doc?.link || '', 500) };
+    }
+    const clean = { ...post, id, track, doc, images, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
     await env.DB.prepare(`INSERT INTO posts (id, user_id, track, status, title, domain, data, report, created_at) VALUES (?1,?2,?3,'submitted',?4,?5,?6,?7,?8)
       ON CONFLICT(id) DO UPDATE SET track=?3, status='submitted', title=?4, domain=?5, data=?6, report=?7, note=NULL`)
-      .bind(id, u.id, post.track === 'evidara' ? 'evidara' : 'community', clip(post.title, 300), DOMAINS.includes(post.domain) ? post.domain : 'CARD', JSON.stringify(clean), JSON.stringify(b.report || {}), now()).run();
+      .bind(id, u.id, track, clip(post.title, 300), DOMAINS.includes(post.domain) ? post.domain : 'CARD', JSON.stringify(clean), JSON.stringify(b.report || {}), now()).run();
     return { id, status: 'submitted' };
   }
 
@@ -1704,10 +1715,11 @@ async function route(req, env, url, u, ctx) {
       const r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(seg[2]).first(); if (!r) fail(404, 'Not found');
       if (action === 'approve') {
         let articleId = null;
-        if (r.track === 'evidara') {
+        if (r.track === 'evidara' || r.track === 'greylit') {
           const yr = new Date().getFullYear();
-          const n = (await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE article_id LIKE ?1').bind(`EVD-${yr}-%`).first()).n || 0;
-          articleId = `EVD-${yr}-${String(n + 1).padStart(5, '0')}`;
+          const pre = r.track === 'greylit' ? `EVD-GL-${yr}` : `EVD-${yr}`;
+          const n = (await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE article_id LIKE ?1').bind(`${pre}-%`).first()).n || 0;
+          articleId = `${pre}-${String(n + 1).padStart(5, '0')}`;
         }
         await env.DB.prepare(`UPDATE posts SET status = 'published', article_id = COALESCE(article_id, ?2), published_at = ?3, note = NULL WHERE id = ?1`).bind(r.id, articleId, now()).run();
         return { ok: true, articleId };
@@ -1841,6 +1853,22 @@ async function route(req, env, url, u, ctx) {
     const key = await putBytes(env, `pub/mposts/up/${u.id}/${uid()}`, bin, type);
     const name = clip(url.searchParams.get('name') || (isVid ? 'video' : isAud ? 'audio' : 'image'), 160);
     return { type: isVid ? 'video' : isAud ? 'audio' : 'image', src: `${pubBase}/files/${key}`, mime: type, name, size: bin.length };
+  }
+  // Grey-literature document upload (PDF only). The returned URL is attached to a /posts submission (track 'greylit').
+  if (p === '/pubdoc' && M === 'POST') {
+    need(u, 'verified');
+    if (!env.FILES) fail(503, 'Document uploads turn on when Evidara storage (R2) is enabled.');
+    await rate(env, 'pubdoc:' + u.id, 40);
+    const type = (req.headers.get('Content-Type') || '').split(';')[0];
+    if (type !== 'application/pdf') fail(415, 'Only PDF documents can be uploaded here');
+    const max = 25 * 1048576;
+    if (Number(req.headers.get('Content-Length') || 0) > max) fail(413, 'This document is over 25 MB');
+    const bin = new Uint8Array(await req.arrayBuffer());
+    if (bin.length > max) fail(413, 'This document is over 25 MB');
+    // Must be a real PDF: "%PDF-" magic bytes.
+    if (!(bin[0] === 0x25 && bin[1] === 0x50 && bin[2] === 0x44 && bin[3] === 0x46 && bin[4] === 0x2d)) fail(415, 'That file is not a valid PDF');
+    const key = await putBytes(env, `pub/greylit/${u.id}/${uid()}.pdf`, bin, 'application/pdf');
+    return { url: `${pubBase}/files/${key}`, name: clip(url.searchParams.get('name') || 'document.pdf', 200), size: bin.length, mime: 'application/pdf' };
   }
   if (seg[0] === 'videos' && seg[1] && M === 'GET' && seg[1] !== 'id') {
     const rows = (await env.DB.prepare(`SELECT v.id, v.name, v.size, v.mime, v.created_at AS at, v.r2_key, p.name AS byName, p.member_id AS memberId, v.user_id

@@ -34,7 +34,38 @@ const blank = (track = 'community') => ({
 });
 
 // ---------- automated verification (also used by the admin portal) ----------
+// Grey-literature contributions (reports, theses, guidelines, preprints…) use a lighter checklist than
+// completed research articles: the document PDF, honest metadata, a patient-identifier screen and a
+// right-to-share declaration. The reporting-completeness score is shown as a signal, never a blocker.
+export function verifyGreylit(p) {
+  const R = []; const add = (state, label, detail) => R.push({ state, label, detail });
+  const words = t => (String(t || '').match(/\S+/g) || []).length;
+  const sum = typeof p.abstract === 'string' ? p.abstract : (p.abstract?.summary || Object.values(p.abstract || {}).filter(Boolean).join(' '));
+  const all = [p.title, sum, p.institution, (p.keywords || []).join(' '), (p.images || []).map(i => i.caption).join(' ')].join(' ');
+  add(p.title?.trim().length >= 10 ? 'ok' : 'bad', 'Title', p.title?.trim() ? `${words(p.title)} words` : 'Missing (at least 10 characters)');
+  add(p.type ? 'ok' : 'warn', 'Document type', p.type || 'Not chosen');
+  add(p.doc?.url ? 'ok' : 'bad', 'Document (PDF)', p.doc?.url ? `${p.doc.name || 'document.pdf'}${p.doc.size ? ` · ${(p.doc.size / 1048576).toFixed(1)} MB` : ''}` : 'Upload the full document PDF');
+  const aw = words(sum);
+  add(aw >= 40 ? 'ok' : aw ? 'warn' : 'bad', 'Summary / abstract', aw ? `${aw} words (40+ recommended)` : 'Missing');
+  const named = (p.authors || []).filter(a => a.name?.trim()).length;
+  add(named ? 'ok' : 'bad', 'Author(s)', named ? `${named} named` : 'Add at least one author');
+  add(p.institution?.trim() ? 'ok' : 'warn', 'Producing body / institution', p.institution?.trim() || 'Not given (recommended for grey literature)');
+  add(domainByCode(p.domain) ? 'ok' : 'warn', 'Field', domainByCode(p.domain)?.[1] || 'Not set');
+  add((p.keywords || []).length >= 3 ? 'ok' : 'warn', 'Keywords', `${(p.keywords || []).length} (3–8 recommended)`);
+  add(p.decl?.licence ? 'ok' : 'warn', 'Licence', p.decl?.licence || 'Not chosen');
+  const pt = PATIENT.filter(([re]) => re.test(all)).map(([, w]) => w);
+  add(pt.length ? 'bad' : 'ok', 'Patient identifiers', pt.length ? `Possible: ${pt.join(', ')}. Remove before submitting.` : 'None detected by the screen (a safety net, not a guarantee)');
+  const oc = lint(all);
+  add(oc.length ? 'warn' : 'ok', 'Overclaiming language', oc.length ? oc.map(x => x.replace(/\. Healthcare.*$/, '')).join('; ') : 'None found');
+  add(p.decl?.rights ? 'ok' : 'bad', 'Right to share', p.decl?.rights ? 'Declared: I have the right to share this document' : 'Confirm you have the right to share this document');
+  if (p.doc?.link) add(/^https?:\/\//.test(p.doc.link) ? 'ok' : 'warn', 'External link / DOI', /^https?:\/\//.test(p.doc.link) ? p.doc.link : 'Not a valid URL');
+  if (p.greylitScore) add('info', 'Reporting-completeness score', `${p.greylitScore.pct}% · ${p.greylitScore.band} (signal, not a verdict)`);
+  const req = R.filter(r => r.state !== 'info');
+  const score = req.length ? Math.round((req.filter(r => r.state === 'ok').length / req.length) * 1000) / 10 : 0;
+  return { items: R, blockers: R.filter(r => r.state === 'bad').length, warnings: R.filter(r => r.state === 'warn').length, completeness: score };
+}
 export function verifyPost(p) {
+  if (p.track === 'greylit') return verifyGreylit(p);
   const R = []; const add = (state, label, detail) => R.push({ state, label, detail });
   const words = t => (String(t || '').match(/\S+/g) || []).length;
   const absText = Object.values(p.abstract || {}).join(' ');
@@ -280,12 +311,23 @@ export async function renderPost(container, p, { draft = false } = {}) {
       h('header', { class: 'phead' },
         p.articleId ? h('div', { class: 'potd-tag' }, icon('check', 14), ` Published with Evidara · ${p.articleId}`) : null,
         p.ev ? h('div', { class: 'evbanner' }, h('span', { class: 'evmark inline' }, 'EV'), ' Verified & liked by Evidara') : null,
-        h('div', { class: 'chips' }, h('span', { class: `chip ${draft ? 'warn' : 'ok'}` }, draft ? 'Draft preview' : p.track === 'evidara' ? 'Peer-verified study' : 'Verified community post'), h('span', { class: 'chip' }, p.type), h('span', { class: 'chip' }, domainByCode(p.domain)?.[1] || ''), h('span', { class: 'chip' }, p.decl?.licence || '')),
+        h('div', { class: 'chips' }, h('span', { class: `chip ${draft ? 'warn' : 'ok'}` }, draft ? 'Draft preview' : p.track === 'evidara' ? 'Peer-verified study' : p.track === 'greylit' ? 'Grey literature · not peer reviewed' : 'Verified community post'), h('span', { class: 'chip' }, p.type), h('span', { class: 'chip' }, domainByCode(p.domain)?.[1] || ''), h('span', { class: 'chip' }, p.decl?.licence || '')),
         h('h1', { class: 'ptitle-xl' }, p.title || 'Untitled'),
         h('div', { class: 'achips' }, ...by.map(a => h('span', { class: 'achip' }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), a.name,
           a.memberId ? h('span', { class: 'idbadge sm' }, a.memberId) : null, a.orcid && validOrcid(a.orcid) ? h('a', { class: 'orcid', href: `https://orcid.org/${a.orcid}`, target: '_blank', rel: 'noopener noreferrer', title: 'ORCID' }, icon('check', 12)) : null))),
         h('div', { class: 'chips' }, ...(p.keywords || []).map(k => h('span', { class: 'chip' }, k)))),
       h('div', { class: 'card' }, h('h3', {}, 'Abstract'), h('div', { class: 'abstract' }, ...Object.entries(p.abstract || {}).filter(([, t]) => t?.trim()).map(([k, t]) => [h('h4', {}, k), h('p', {}, t)]))),
+      p.doc?.url ? h('div', { class: 'card greylit-doc' }, h('h3', {}, 'Document'),
+        h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center' },
+          h('a', { class: 'btn', href: p.doc.url, target: '_blank', rel: 'noopener noreferrer' }, icon('pdf', 16), ' Open PDF'),
+          h('a', { class: 'btn ghost', href: p.doc.url, download: p.doc.name || 'document.pdf' }, 'Download'),
+          p.doc.link && /^https?:\/\//.test(p.doc.link) ? h('a', { class: 'btn ghost', href: p.doc.link, target: '_blank', rel: 'noopener noreferrer' }, 'External link / DOI') : null,
+          p.doc.size ? h('span', { class: 'meta' }, `${(p.doc.size / 1048576).toFixed(1)} MB PDF`) : null),
+        h('iframe', { class: 'pdf-embed', src: p.doc.url, title: 'Document PDF', loading: 'lazy' })) : null,
+      p.greylitScore ? h('div', { class: 'card' }, h('h3', {}, 'Reporting-completeness score'),
+        h('div', { class: 'row', style: 'align-items:center;gap:10px;flex-wrap:wrap' }, h('span', { class: `chip ${p.greylitScore.tone || ''}` }, `${p.greylitScore.pct}%`), h('b', {}, p.greylitScore.band), h('span', { class: 'meta' }, `against ${p.greylitScore.type}`)),
+        h('p', { class: 'meta' }, 'A deterministic check of how fully this work is reported against its guideline family — a signal of reporting completeness, not a verdict on whether the findings are correct. Grey literature is not peer reviewed.'),
+        (p.greylitScore.dims || []).length ? h('div', { class: 'chips' }, ...p.greylitScore.dims.map(d => h('span', { class: 'chip' }, `${d.name}: ${d.score == null ? '—' : d.score + '%'}`))) : null) : null,
       ...(p.videos || []).map(vd => {
         const yid = youtubeId(vd.url), vid = vimeoId(vd.url);
         const src = yid ? `https://www.youtube-nocookie.com/embed/${yid}` : vid ? `https://player.vimeo.com/video/${vid}` : null;

@@ -47,6 +47,22 @@ export function uploadMedia(file, onProgress) {
   });
 }
 
+// Upload a grey-literature document (PDF only) straight to R2 via the worker, with progress. Returns { url, name, size }.
+export function uploadDoc(file, onProgress) {
+  if (!online()) return Promise.reject(new Error('Evidara accounts are not connected'));
+  const t = token();
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', base() + '/pubdoc?name=' + encodeURIComponent(file.name || 'document.pdf'));
+    if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
+    x.setRequestHeader('Content-Type', 'application/pdf');
+    x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.url) resolve(j); else reject(new Error(j.error || `Upload failed (${x.status})`)); };
+    x.onerror = () => reject(new Error('Upload failed — check your connection'));
+    x.send(file);
+  });
+}
+
 export async function loadMe(force = false) {
   if (!online()) return null;
   if (meLoaded && !force) return me;

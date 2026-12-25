@@ -4212,3 +4212,20 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
   filter:drop-shadow(0 8px 22px color-mix(in srgb,var(--accent) 22%, transparent)); }
 @keyframes statSheen{ to{ background-position:220% center } }
 @media (prefers-reduced-motion: reduce){ .searchable .bignum{ animation:none } .searchable > .meta:first-child::before{ animation:none } }
+
+/* ---- Grey-literature contribution form + published document ---- */
+.greylit-form .card{ margin-top:14px }
+.greylit-form .fld{ display:block; margin:10px 0 }
+.greylit-form .fld-l{ display:block; font-weight:600; margin-bottom:5px }
+.greylit-form .fld-h{ display:block; margin-top:4px }
+.greylit-form input[type=text], .greylit-form textarea, .greylit-form select{
+  width:100%; padding:9px 11px; border:1px solid var(--line,#d8d8e0); border-radius:10px;
+  background:var(--card,#fff); color:inherit; font:inherit; }
+.greylit-form textarea{ resize:vertical; min-height:96px }
+.greylit-form .authrow input{ flex:1 1 180px }
+.greylit-form .chkline{ display:flex; gap:9px; align-items:flex-start; margin:9px 0; cursor:pointer }
+.greylit-form .chkline input{ margin-top:3px }
+.greylit-form .prog{ margin:8px 0 }
+.pdf-embed{ width:100%; height:min(78vh,860px); border:1px solid var(--line,#d8d8e0); border-radius:12px; background:#fff }
+.greylit-doc .meta.warn, .vrow .chip.info{ opacity:.95 }
+@media (max-width:640px){ .pdf-embed{ height:70vh } }

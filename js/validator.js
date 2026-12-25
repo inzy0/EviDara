@@ -210,6 +210,16 @@ function dimensionScores(rep) {
   return Object.entries(DIMS).map(([name, ids]) => { const app = ids.map(id => byId[id]).filter(i => i && i.applicable); const pres = app.filter(i => i.present).length; return { name, present: pres, total: app.length, score: app.length ? Math.round(pres / app.length * 100) : null }; }).filter(d => d.total);
 }
 
+// Deterministic reporting-completeness score for a short submission (used by grey-literature contributions).
+// Same checklist as the full validator, run over the title + summary text. A signal of how fully the work is
+// reported against its guideline family — not a verdict on whether the findings are correct.
+export function scoreSubmission({ title = '', abstract = '', text = '', design = '' } = {}) {
+  const fullText = [title, abstract, text].filter(Boolean).join('. ');
+  const rep = reportingReport({ title, design, fullText, sections: [], figures: [], tables: [] });
+  const [band, tone] = scoreBand(rep.pct);
+  return { pct: rep.pct, present: rep.present, total: rep.total, band, tone, type: rep.guidelines.type, lists: rep.guidelines.lists, dims: dimensionScores(rep) };
+}
+
 // ---------- P4: cross-verification (internal consistency, over-claiming, references) ----------
 function crossVerify(doc) {
   const text = doc.fullText;

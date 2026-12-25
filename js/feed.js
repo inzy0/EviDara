@@ -209,6 +209,7 @@ export const FEEDS = [
   { id: 'c-thought', name: 'Thoughts & ideas', how: 'Community thoughts and ideas: questions, hypotheses and reflections from verified members' },
   { id: 'members', name: 'Members', how: 'Latest posts, reels, thoughts and study reviews from verified members' },
   { id: 'community', name: 'Community', how: 'Posts published on Evidara after admin verification' },
+  { id: 'evgreylit', name: 'Grey literature', how: 'Reports, theses, guidelines and preprints contributed by verified members and published on Evidara — not peer reviewed' },
 ];
 
 function feedQuery(st, domains) {
@@ -363,7 +364,7 @@ export async function explore() {
       if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
-      if (['liked', 'community', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'evgreylit', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -634,6 +635,11 @@ export async function explore() {
       list.replaceChildren(...(keys.length ? [] : [h('div', { class: 'empty' }, 'Papers you like appear here. Tap ♥ on any paper.')]));
       status.textContent = `${keys.length} liked on this device`;
       for (const k of keys.slice(0, 40)) { try { const a = await getArticle(k); if (my !== gen) return; if (a) list.append(paperCard(a)); } catch { /* skip */ } }
+    } else if (kind === 'evgreylit') {
+      const posts = await loadGreylit();
+      if (my !== gen) return;
+      status.textContent = `${posts.length} grey-literature document${posts.length === 1 ? '' : 's'} published on Evidara · not peer reviewed`;
+      list.replaceChildren(...(posts.length ? posts.map(postCard) : [h('div', { class: 'empty' }, 'No grey literature published yet. Verified members can contribute a document from Publish with us.')]));
     } else {
       const posts = await loadPosts();
       if (my !== gen) return;
@@ -871,6 +877,16 @@ export async function loadPosts() {
   try { const { idb } = await import('./idb.js'); const local = await idb.get('adm:posts'); if (Array.isArray(local)) { const ids = new Set(postsCache.map(p => p.id)); local.forEach(p => { if (!ids.has(p.id)) postsCache.push({ ...p, localPreview: true }); }); } } catch { /* none */ }
   return postsCache;
 }
+// Grey literature published on Evidara (track 'greylit'). Server-only (no static fallback yet).
+let greylitCache = null;
+export function resetGreylit() { greylitCache = null; }
+export async function loadGreylit() {
+  if (greylitCache) return greylitCache;
+  if (!online()) return (greylitCache = []);
+  try { greylitCache = (await api('/posts?track=greylit&limit=100')).posts || []; } catch { greylitCache = []; }
+  if (!Array.isArray(greylitCache)) greylitCache = [];
+  return greylitCache;
+}
 const absText = p => typeof p.abstract === 'string' ? p.abstract : Object.values(p.abstract || {}).filter(Boolean).join(' ');
 export function postCard(p) {
   return h('article', { class: 'pcard pubcard' },
@@ -880,7 +896,9 @@ export function postCard(p) {
     h('div', { class: 'achips' }, ...(p.authors || []).map(x => h('span', { class: 'achip' }, h('span', { class: 'av' }, (x.name || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase()), x.name, x.memberId ? h('span', { class: 'idbadge sm' }, x.memberId) : null))),
     h('div', { class: 'pmeta' }, `${p.type || 'Article'} · ${p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : ''}`),
     absText(p) ? h('p', { class: 'pblurb' }, absText(p).slice(0, 320) + (absText(p).length > 320 ? '…' : '')) : null,
-    h('div', { class: 'chips' }, ...(p.keywords || []).slice(0, 6).map(k => h('span', { class: 'chip' }, k))));
+    h('div', { class: 'chips' }, p.track === 'greylit' ? h('span', { class: 'chip warn' }, 'Grey literature · not peer reviewed') : null,
+      p.track === 'greylit' && p.doc ? h('span', { class: 'chip' }, 'PDF') : null,
+      ...(p.keywords || []).slice(0, 6).map(k => h('span', { class: 'chip' }, k))));
 }
 
 function compactHero() {
