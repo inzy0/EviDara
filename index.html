@@ -249,7 +249,39 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 [data-stagger]>*{opacity:0;transform:translateY(30px);transition:opacity .7s cubic-bezier(.2,.8,.2,1),transform .7s cubic-bezier(.2,.8,.2,1)}
 [data-stagger].in>*{opacity:1;transform:none}
 
+/* ---------- classic-modern touches ---------- */
+/* film grain: a faint analog texture over the whole modern dark UI */
+.grain{position:fixed;inset:-50%;z-index:3;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation:grain 7s steps(6) infinite}
+@keyframes grain{0%{transform:translate(0,0)}20%{transform:translate(-4%,3%)}40%{transform:translate(3%,-5%)}60%{transform:translate(-3%,4%)}80%{transform:translate(4%,-2%)}100%{transform:translate(0,0)}}
+
+/* intro curtain: a brief editorial entrance that lifts to reveal the hero */
+.curtain{position:fixed;inset:0;z-index:200;background:var(--bg);display:grid;place-items:center;
+  transition:transform 1s cubic-bezier(.76,0,.24,1),visibility 0s linear 1s;will-change:transform}
+.curtain.lift{transform:translateY(-101%);visibility:hidden}
+.curtain .cin{display:flex;flex-direction:column;align-items:center;gap:20px;opacity:0;animation:fadeUp .7s .1s forwards}
+.curtain .cmark{width:46px;height:46px;border-radius:13px;background:conic-gradient(from 0deg,rgb(var(--accent)),rgb(var(--accent2)),rgb(var(--accent3)),rgb(var(--accent)));box-shadow:0 0 30px rgba(var(--accent),.6);animation:spin 9s linear infinite}
+.curtain .cword{font-family:var(--font-d);font-weight:600;font-size:30px;letter-spacing:-.01em;background:linear-gradient(100deg,#ff9a7a,rgb(var(--accent)),rgb(var(--accent2)));-webkit-background-clip:text;background-clip:text;color:transparent}
+.curtain .cbar{width:140px;height:2px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.curtain .cbar i{display:block;height:100%;width:40%;border-radius:2px;background:linear-gradient(90deg,rgb(var(--accent)),rgb(var(--accent2)),rgb(var(--accent3)));animation:load 1s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes load{0%{transform:translateX(-120%)}100%{transform:translateX(360%)}}
+
+/* hairline section dividers that draw in when scrolled to */
+.hr-draw{position:relative;height:1px;max-width:1200px;margin:0 auto;background:linear-gradient(90deg,transparent,var(--glass-bd) 18%,rgb(var(--accent)) 50%,var(--glass-bd) 82%,transparent);transform:scaleX(0);transform-origin:50% 50%;opacity:0;transition:transform 1.2s cubic-bezier(.2,.8,.2,1),opacity .9s}
+.hr-draw.drawn{transform:scaleX(1);opacity:.7}
+.hr-draw::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;translate:-50% -50%;background:rgb(var(--accent));box-shadow:0 0 12px rgba(var(--accent),.9);opacity:0;transition:opacity .5s .5s}
+.hr-draw.drawn::after{opacity:1}
+
+/* classic sliding underline on nav links */
+.nav-links a{position:relative}
+.nav-links a::after{content:"";position:absolute;left:14px;right:14px;bottom:5px;height:1.5px;background:linear-gradient(90deg,rgb(var(--accent)),rgb(var(--accent2)));transform:scaleX(0);transform-origin:0 50%;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.nav-links a:hover::after{transform:scaleX(1)}
+
 @media(prefers-reduced-motion:reduce){
+  .grain{display:none}
+  .curtain{display:none!important}
+  .hr-draw{transform:scaleX(1)!important;opacity:.6!important}
   *{animation:none!important;transition-duration:.001ms!important}
   [data-reveal],[data-stagger]>*,.rmedia,.rmedia img{opacity:1!important;transform:none!important;filter:none!important;clip-path:none!important}
   /* hero intro + scroll cue animate in via CSS, so force them visible when motion is off */
@@ -262,6 +294,8 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 </head>
 <body>
 
+<div class="curtain" id="curtain"><div class="cin"><span class="cmark"></span><span class="cword">Evidara</span><span class="cbar"><i></i></span></div></div>
+<div class="grain"></div>
 <div class="prog"></div>
 <div class="atmos"><div class="aurora a1"></div><div class="aurora a2"></div><div class="aurora a3"></div></div>
 <canvas id="particles"></canvas>
@@ -304,10 +338,12 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 <div class="marq">
   <div class="lbl">Built on open scholarship</div>
   <div class="track">
-    <span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>Crossref</span><span>Unpaywall</span><span>bioRxiv</span><span>medRxiv</span><span>DOAJ</span>
-    <span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>Crossref</span><span>Unpaywall</span><span>bioRxiv</span><span>medRxiv</span><span>DOAJ</span>
+    <span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>Crossref</span><span>DOAJ</span><span>OpenAIRE</span><span>Zenodo</span><span>HAL</span><span>arXiv</span><span>PLOS</span><span>medRxiv</span><span>ClinicalTrials.gov</span><span>DataCite</span><span>J-STAGE</span>
+    <span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>Crossref</span><span>DOAJ</span><span>OpenAIRE</span><span>Zenodo</span><span>HAL</span><span>arXiv</span><span>PLOS</span><span>medRxiv</span><span>ClinicalTrials.gov</span><span>DataCite</span><span>J-STAGE</span>
   </div>
 </div>
+
+<div class="hr-draw"></div>
 
 <!-- SCROLL-ZOOM feature (DNA) -->
 <section class="zoomwrap" id="features">
@@ -401,6 +437,8 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   </div>
 </section>
 
+<div class="hr-draw"></div>
+
 <!-- numbers -->
 <section class="band" id="numbers">
   <div class="wrap">
@@ -410,7 +448,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     </div>
     <div class="stats" data-stagger>
       <div class="stat"><div class="n" data-count="42" data-suffix="M+">0</div><div class="l">open-access studies</div></div>
-      <div class="stat"><div class="n" data-count="8" data-suffix="+">0</div><div class="l">open data sources</div></div>
+      <div class="stat"><div class="n" data-count="27">0</div><div class="l">open databases searched</div></div>
       <div class="stat"><div class="n" data-count="100" data-suffix="%">0</div><div class="l">quoted, never invented</div></div>
       <div class="stat"><div class="n" data-prefix="£" data-count="0">0</div><div class="l">to read, forever</div></div>
     </div>
@@ -451,6 +489,18 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   const root = document.documentElement;
   const lerp = (a,b,t)=>a+(b-a)*t;
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+  /* intro curtain: lifts as soon as the page is ready; failsafe timeout so it can never trap the view */
+  const curtain=document.getElementById('curtain');
+  if(curtain){
+    if(reduce){ curtain.remove(); }
+    else{
+      const lift=()=>{ if(!document.body.contains(curtain))return; curtain.classList.add('lift'); setTimeout(()=>curtain.remove(),1100); };
+      if(document.readyState==='complete') setTimeout(lift,600);
+      else addEventListener('load',()=>setTimeout(lift,350));
+      setTimeout(lift,2600);
+    }
+  }
 
   const HERO = ['hero-run','hero-lift','hero-lab','hero-scope'];
   const imgUrl = n => `assets/landing/${n}.jpg`;
@@ -567,6 +617,12 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   } else {
     document.querySelectorAll('[data-reveal],[data-stagger]').forEach(el=>el.classList.add('in'));
     document.querySelectorAll('[data-count]').forEach(n=>n.textContent=(n.dataset.prefix||'')+n.dataset.count+(n.dataset.suffix||''));
+  }
+
+  /* hairline dividers draw in once, when scrolled to */
+  if(!reduce){
+    const hrio=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){en.target.classList.add('drawn');hrio.unobserve(en.target);}}),{threshold:.6});
+    document.querySelectorAll('.hr-draw').forEach(el=>hrio.observe(el));
   }
 
   function countUp(scope){
