@@ -567,14 +567,15 @@ export async function searchCrossrefCC(query, { rows = 25, offset = 0 } = {}) {
 }
 
 // ---------- Research-data repositories (datasets) ----------
-// Harvard Dataverse — public search API, CORS-enabled (open datasets with a DOI).
+// Harvard Dataverse — direct browser calls are blocked by its WAF (301 -> support.../status -> 403 Access Denied
+// for datacenter/bot traffic), so proxied through the backend. The WAF blocks the Worker's egress too, so this
+// currently degrades to empty (the worker returns { blocked:true }); it is wired this way so it fails silently
+// instead of throwing a CORS error, and starts working automatically if Harvard ever allows the proxy. Harvard
+// Dataverse datasets (DOI prefix 10.7910/DVN) remain searchable via the DataCite feed meanwhile.
 export async function searchDataverse(query, { perPage = 50, page = 1 } = {}) {
-  const q = (query && query.trim()) || 'physiotherapy OR rehabilitation OR "sports science"';
-  const j = await getJSON(`https://dataverse.harvard.edu/api/search?q=${encodeURIComponent(q)}&type=dataset&per_page=${perPage}&start=${(page - 1) * perPage}&sort=date&order=desc`);
-  const items = (j.data?.items || []).map(d => { const doi = String(d.global_id || '').replace(/^doi:/i, '');
-    return { id: doi || d.url, title: d.name || 'Dataset', authors: d.authors || [], year: String(d.published_at || '').slice(0, 4),
-      journal: d.publisher || 'Harvard Dataverse', abstract: String(d.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), doi: doi || null, url: d.url || (doi ? `https://doi.org/${doi}` : ''), dataset: true }; });
-  return { total: j.data?.total_count || items.length, items };
+  if (!CONFIG.apiUrl) return { items: [] };
+  const j = await getJSON(`${CONFIG.apiUrl.replace(/\/$/, '')}/ext/dataverse?q=${encodeURIComponent((query || '').trim())}&page=${page}`);
+  return { total: typeof j.total === 'number' ? j.total : (j.items || []).length, items: (j.items || []).map(x => ({ ...x, dataset: true })) };
 }
 // Figshare — public search API, CORS-enabled (open datasets, figures and supplementary files with a DOI).
 export async function searchFigshare(query, { perPage = 50, page = 1 } = {}) {
