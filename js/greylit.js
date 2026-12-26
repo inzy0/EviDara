@@ -247,6 +247,46 @@ export async function greylitSubmit() {
     return v;
   };
 
+  // ---------- AI editorial review (Stage 2): strict, section-by-section, wording-only auto-corrections ----------
+  const reviewCard = h('div', { class: 'card', hidden: true });
+  const drawReview = (r) => {
+    const rv = r.review || {}; const ov = rv.overall || {};
+    reviewCard.hidden = false;
+    reviewCard.replaceChildren(
+      h('div', { class: 'rhead' }, h('h3', {}, 'AI editorial review'), h('span', { class: 'chip warn' }, 'Automated · not peer review')),
+      h('p', { class: 'meta' }, 'A strict, section-by-section editorial and reporting review by Evidara\u2019s AI. A signal to improve the write-up — not journal peer review, and not a judgement on whether the findings are correct.'),
+      ov.recommendation ? h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0' }, h('b', {}, 'Assessment:'), h('span', { class: 'chip' }, ov.recommendation)) : null,
+      ov.assessment ? h('p', {}, ov.assessment) : null,
+      ov.strengths?.length ? h('div', {}, h('h4', {}, 'Strengths'), h('ul', {}, ...ov.strengths.map(x => h('li', {}, x)))) : null,
+      ov.concerns?.length ? h('div', {}, h('h4', {}, 'Concerns to address'), h('ul', {}, ...ov.concerns.map(x => h('li', {}, x)))) : null,
+      (rv.sections || []).some(s => s.findings?.length || s.suggestions?.length) ? h('div', {}, h('h4', {}, 'Section notes'),
+        ...rv.sections.filter(s => s.findings?.length || s.suggestions?.length).map(s => h('div', { class: 'gl-sec' },
+          h('b', {}, s.heading || 'Section'),
+          s.findings?.length ? h('ul', {}, ...s.findings.map(x => h('li', {}, x))) : null,
+          s.suggestions?.length ? h('ul', { class: 'meta' }, ...s.suggestions.map(x => h('li', {}, 'Suggestion: ' + x))) : null))) : null,
+      (r.log || []).length ? h('details', { open: true }, h('summary', {}, `Wording corrections applied (${r.log.length}) — numbers, results and claims are never changed`),
+        ...r.log.map(e => h('div', { class: 'vrow' }, h('span', { class: 'chip' }, e.kind), h('div', { class: 'meta' }, h('del', {}, e.find), ' \u2192 ', h('b', {}, e.replace), e.reason ? ' — ' + e.reason : ''))),
+        h('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:8px', onclick: () => { if (st.article?._preReview) { st.article.body = st.article._preReview.map(s => ({ ...s })); delete st.article._preReview; drawEditor(); rescore(); toast('Reverted the wording corrections'); } } }, 'Undo all corrections'))
+        : h('p', { class: 'meta' }, 'No safe wording corrections were needed.'));
+  };
+  const runReview = async () => {
+    if (!st.article) { toast('Upload a document first'); return; }
+    st.title = titleInput.value.trim();
+    reviewBtn.disabled = true; reviewBtn.textContent = 'Reviewing…';
+    try {
+      const r = await api('/greylit/review', { method: 'POST', body: { title: st.title, type: st.type, article: { abstract: st.article.abstract, body: st.article.body.map(s => ({ heading: s.heading, text: s.text })) } } });
+      st.article._preReview = st.article.body.map(s => ({ ...s }));           // keep original for Undo
+      const corrected = r.body || [];
+      st.article.body = st.article.body.map((s, i) => corrected[i] ? { ...s, text: corrected[i].text } : s);
+      st.article.review = r.review;
+      drawEditor(); rescore(); drawReview(r);
+      reviewCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      toast(`Editorial review done · ${r.review.editsApplied} wording fix(es) applied`);
+    } catch (e) { toast(e.message); }
+    finally { reviewBtn.disabled = false; reviewBtn.textContent = 'Run editorial review'; }
+  };
+  const reviewBtn = h('button', { class: 'btn ghost', type: 'button', onclick: runReview }, 'Run editorial review');
+
   const linkInput = h('input', { type: 'text', placeholder: 'https://doi.org/… or a handle/URL (optional)' });
   linkInput.addEventListener('input', () => { st.link = linkInput.value; if (st.doc) st.doc.link = linkInput.value.trim(); });
 
@@ -309,6 +349,7 @@ export async function greylitSubmit() {
       chk('noPatient', 'This document contains no patient-identifiable information.'),
       chk('rights', 'I have the right to share this document under the licence I selected.'),
       chk('notPeer', 'I understand grey literature on Evidara is not peer reviewed and is labelled as such.')),
+    reviewCard,
     report,
-    h('div', { class: 'row', style: 'gap:10px;margin-top:12px;align-items:center' }, checkBtn, submitBtn, scoreChip)));
+    h('div', { class: 'row', style: 'gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap' }, checkBtn, reviewBtn, submitBtn, scoreChip)));
 }

@@ -1908,6 +1908,110 @@ async function route(req, env, url, u, ctx) {
     const key = await putBytes(env, `pub/greylit/${u.id}/fig-${uid()}`, bin, type);
     return { url: `${pubBase}/files/${key}`, size: bin.length, mime: type };
   }
+  // Grey-literature AI editorial review. A strict, section-by-section review against good reporting practice,
+  // using Evidara's existing open-weight AI (runLlama). This is NOT journal peer review and is labelled as an
+  // automated editorial review throughout. It also returns WORDING-ONLY corrections (grammar/spelling/
+  // punctuation/consistency/clarity) that are auto-applied here behind a safety filter which can never change a
+  // number, result or claim — the author gets the corrected text plus a change log (and keeps the original).
+  if (p === '/greylit/review' && M === 'POST') {
+    need(u, 'verified'); allowed(u, 'post');
+    if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
+    await rate(env, 'glreview:' + u.id, 30);
+    const b = await body(500000);
+    const art = b.article || {};
+    const design = clip(b.type || b.design || '', 80);
+    const sections = (Array.isArray(art.body) ? art.body : []).slice(0, 60).map((s, i) => ({ i, heading: clip(s.heading || ('Section ' + (i + 1)), 200), text: String(s.text || '') }));
+    if (!sections.length && !art.abstract) fail(400, 'Nothing to review yet — extract or write the article first.');
+    const sys = `You are a rigorous, meticulous editorial reviewer for grey literature (reports, theses, preprints, guidelines) on a research platform. This is an EDITORIAL and REPORTING review, NOT journal peer review, and never a verdict on whether the findings are correct. Review the document strictly, section by section, against good reporting practice for a ${design || 'research document'}: a clear objective/question, adequate methods and participants, results reported with appropriate measures of uncertainty, limitations, and ethics/consent where relevant. Be specific and cite the section. Do NOT invent facts, data, numbers, references or results. Do NOT change the author's findings or claims. You may propose WORDING-ONLY fixes (grammar, spelling, punctuation, consistency, clarity) as literal find/replace that NEVER add, remove or alter any number, statistic, result or claim.
+Return STRICT JSON only, no prose, in this exact shape:
+{"overall":{"assessment":"2-4 sentence summary","recommendation":"adequate reporting|minor revision|major revision","strengths":["..."],"concerns":["..."]},"sections":[{"i":<index>,"heading":"...","findings":["specific issue"],"suggestions":["concrete improvement"]}],"edits":[{"i":<index>,"find":"exact substring from that section","replace":"corrected wording","reason":"short why","kind":"grammar|spelling|punctuation|consistency|clarity"}]}`;
+    const user = `Title: ${clip(b.title || '', 300)}
+Type: ${design || '(unspecified)'}
+
+Abstract:
+${clip(art.abstract || '(none)', 4000)}
+
+Sections:
+${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\n').slice(0, 17000)}`;
+    let parsed = null, lastErr = null;
+    for (let k = 0; !parsed && k < 2; k++) {
+      try {
+        const { response } = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (k ? '\n\nReturn VALID JSON only, starting with {' : '') }], max_tokens: 2800, temperature: 0.2 });
+        const m = String(response).match(/\{[\s\S]*\}/);
+        if (m) parsed = JSON.parse(m[0]);
+      } catch (e) { lastErr = e; }
+    }
+    if (!parsed) fail(502, 'The review could not be generated just now. Please try again in a moment.');
+    // apply wording-only edits behind the safety filter
+    const numKey = s => (String(s).match(/\d[\d.,:/%-]*/g) || []).join('|');
+    const out = sections.map(s => ({ ...s }));
+    const applied = [];
+    for (const e of (Array.isArray(parsed.edits) ? parsed.edits : []).slice(0, 300)) {
+      const idx = out.findIndex(s => s.i === Number(e.i));
+      if (idx < 0) continue;
+      const find = String(e.find || ''), repl = String(e.replace || '');
+      if (!find || find === repl || find.length > 400) continue;
+      if (!/^(grammar|spelling|punctuation|consistency|clarity)$/.test(e.kind || '')) continue;
+      if (numKey(find) !== numKey(repl)) continue;                                   // never change any number
+      if (Math.abs(repl.length - find.length) > Math.max(40, find.length * 0.6)) continue; // a wording tweak, not a rewrite
+      const at = out[idx].text.indexOf(find);
+      if (at < 0) continue;                                                           // must be a real substring
+      out[idx].text = out[idx].text.slice(0, at) + repl + out[idx].text.slice(at + find.length);
+      applied.push({ i: Number(e.i), heading: out[idx].heading, find, replace: repl, reason: clip(e.reason || '', 300), kind: e.kind });
+    }
+    const review = {
+      at: now(), kind: 'ai-editorial', engine: AI_PUBLIC || 'Evidara AI',
+      overall: {
+        assessment: clip(parsed.overall?.assessment || '', 1200),
+        recommendation: clip(parsed.overall?.recommendation || '', 60),
+        strengths: (parsed.overall?.strengths || []).slice(0, 12).map(x => clip(x, 300)),
+        concerns: (parsed.overall?.concerns || []).slice(0, 20).map(x => clip(x, 300)),
+      },
+      sections: (Array.isArray(parsed.sections) ? parsed.sections : []).slice(0, 60).map(s => ({
+        heading: clip(s.heading || '', 200),
+        findings: (s.findings || []).slice(0, 12).map(x => clip(x, 400)),
+        suggestions: (s.suggestions || []).slice(0, 12).map(x => clip(x, 400)),
+      })),
+      editsApplied: applied.length,
+    };
+    return { review, log: applied, body: out.map(s => ({ heading: s.heading, text: s.text })) };
+  }
+  // Human review overlay (Stage 3): a verified member (not the author) adds a structured review to a published
+  // grey-lit article. Shown separately from the AI review. Still labelled community review, not journal peer review.
+  if (seg[0] === 'greylit' && seg[1] && seg[1] !== 'review' && (seg[2] === 'review' || seg[2] === 'reviews')) {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS greylit_reviews (
+      id TEXT PRIMARY KEY, post_id TEXT NOT NULL, user_id TEXT NOT NULL, member_id TEXT, name TEXT, verified INTEGER DEFAULT 0,
+      recommendation TEXT, summary TEXT, strengths TEXT, concerns TEXT, rating INTEGER, created_at TEXT NOT NULL, updated_at TEXT, hidden INTEGER DEFAULT 0,
+      UNIQUE(post_id, user_id))`).run();
+    const postId = clip(seg[1], 40);
+    if (seg[2] === 'reviews' && M === 'GET') {
+      const rows = (await env.DB.prepare(`SELECT r.id, r.member_id AS memberId, r.name, r.verified, r.recommendation, r.summary, r.strengths, r.concerns, r.rating, r.created_at AS at
+        FROM greylit_reviews r WHERE r.post_id = ?1 AND r.hidden = 0 ORDER BY r.created_at DESC LIMIT 200`).bind(postId).all()).results;
+      return { reviews: rows.map(r => ({ ...r, verified: !!r.verified, strengths: JSON.parse(r.strengths || '[]'), concerns: JSON.parse(r.concerns || '[]'), mine: !!u && false })) };
+    }
+    if (seg[2] === 'review' && M === 'POST') {
+      need(u, 'verified'); allowed(u, 'comment');
+      await rate(env, 'glhreview:' + u.id, 20);
+      const post = await env.DB.prepare(`SELECT user_id, status, track FROM posts WHERE id = ?1`).bind(postId).first();
+      if (!post || post.status !== 'published' || post.track !== 'greylit') fail(404, 'Grey-literature article not found');
+      if (post.user_id === u.id) fail(403, 'You cannot review your own contribution');
+      const b = await body(60000);
+      const strengths = (Array.isArray(b.strengths) ? b.strengths : []).slice(0, 12).map(x => clip(x, 400)).filter(Boolean);
+      const concerns = (Array.isArray(b.concerns) ? b.concerns : []).slice(0, 20).map(x => clip(x, 400)).filter(Boolean);
+      const summary = clip(b.summary || '', 4000);
+      const recommendation = ['endorse', 'endorse with revisions', 'needs major revision', 'do not endorse'].includes(b.recommendation) ? b.recommendation : 'endorse with revisions';
+      if (screenText([summary, strengths.join(' '), concerns.join(' ')].join(' '))) fail(400, 'Possible patient identifiers found. Remove them before posting.');
+      if (summary.trim().length < 20) fail(400, 'Write at least a short review summary (20+ characters).');
+      const rating = Math.max(0, Math.min(5, Number(b.rating) || 0)) || null;
+      const existing = await env.DB.prepare('SELECT id FROM greylit_reviews WHERE post_id = ?1 AND user_id = ?2').bind(postId, u.id).first();
+      const id = existing?.id || uid();
+      await env.DB.prepare(`INSERT INTO greylit_reviews (id, post_id, user_id, member_id, name, verified, recommendation, summary, strengths, concerns, rating, created_at, updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)
+        ON CONFLICT(post_id, user_id) DO UPDATE SET recommendation=?7, summary=?8, strengths=?9, concerns=?10, rating=?11, updated_at=?12`)
+        .bind(id, postId, u.id, u.profile?.member_id || '', u.profile?.name || u.name || 'Member', u.verified ? 1 : 0, recommendation, summary, JSON.stringify(strengths), JSON.stringify(concerns), rating, now()).run();
+      return { ok: true, id };
+    }
+  }
   if (seg[0] === 'videos' && seg[1] && M === 'GET' && seg[1] !== 'id') {
     const rows = (await env.DB.prepare(`SELECT v.id, v.name, v.size, v.mime, v.created_at AS at, v.r2_key, p.name AS byName, p.member_id AS memberId, v.user_id
       FROM videos v LEFT JOIN profiles p ON p.user_id = v.user_id WHERE v.paper_key = ?1 AND v.removed = 0 ORDER BY v.created_at DESC LIMIT 50`).bind(clip(seg[1], 200)).all()).results;

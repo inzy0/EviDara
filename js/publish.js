@@ -333,6 +333,18 @@ function greylitBody(p) {
   if (supp.length) out.push(h('div', { class: 'card greylit-supp' }, h('h3', {}, 'Supplementary resources'),
     h('p', { class: 'meta' }, 'References, appendices and supporting material kept alongside the document.'),
     ...supp.map(s => h('details', {}, h('summary', {}, s.title || (s.kind === 'references' ? 'References' : 'Appendix')), ...String(s.text || '').split(/\n{2,}/).filter(Boolean).map(par => h('p', {}, par))))));
+  const rv = a.review, ov = rv && rv.overall || null;
+  if (rv && ov) out.push(h('div', { class: 'card greylit-review' },
+    h('div', { class: 'rhead' }, h('h3', {}, 'AI editorial review'), h('span', { class: 'chip warn' }, 'Automated · not peer review')),
+    h('p', { class: 'meta' }, 'An automated, section-by-section editorial and reporting review by Evidara\u2019s AI — a signal to help readers judge how the work is written up. It is not journal peer review and not a verdict on whether the findings are correct.'),
+    ov.recommendation ? h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0' }, h('b', {}, 'Assessment:'), h('span', { class: 'chip' }, ov.recommendation)) : null,
+    ov.assessment ? h('p', {}, ov.assessment) : null,
+    (ov.strengths || []).length ? h('div', {}, h('h4', {}, 'Strengths'), h('ul', {}, ...ov.strengths.map(x => h('li', {}, x)))) : null,
+    (ov.concerns || []).length ? h('div', {}, h('h4', {}, 'Concerns to address'), h('ul', {}, ...ov.concerns.map(x => h('li', {}, x)))) : null,
+    (rv.sections || []).some(s => (s.findings || []).length || (s.suggestions || []).length) ? h('details', {}, h('summary', {}, 'Section-by-section notes'),
+      ...rv.sections.filter(s => (s.findings || []).length || (s.suggestions || []).length).map(s => h('div', { class: 'gl-sec' }, h('b', {}, s.heading || 'Section'),
+        (s.findings || []).length ? h('ul', {}, ...s.findings.map(x => h('li', {}, x))) : null,
+        (s.suggestions || []).length ? h('ul', { class: 'meta' }, ...s.suggestions.map(x => h('li', {}, 'Suggestion: ' + x))) : null))) : null));
   return out;
 }
 
@@ -377,10 +389,15 @@ export async function renderPost(container, p, { draft = false } = {}) {
         h('h4', {}, 'Contributions'), ...by.map(a => h('p', {}, h('b', {}, (a.name || 'Author') + ': '), (a.roles || []).join(', ') || '—', a.affiliation ? ` · ${a.affiliation}` : ''))),
       p.references ? h('div', { class: 'card' }, h('h3', {}, 'References'), h('pre', { class: 'refs' }, p.references)) : null,
       p.articleId ? h('div', { class: 'card' }, h('h3', {}, 'How to cite'), h('pre', { class: 'mono cite-out' }, `${by.map(a => a.name).join(', ')}. ${p.title}. Evidara. ${new Date(p.publishedAt).getFullYear()}. Article ${p.articleId}. ${location.origin}${location.pathname}#post/${p.id}`)) : null,
-      postMedia(p)),
+      postMedia(p),
+      (!draft && p.track === 'greylit' && p.articleId ? h('div', { class: 'glreviews-mount' }) : null)),
     h('aside', { class: 'rail' }, h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Verification report'), h('span', { class: `chip ${v.blockers ? 'bad' : v.warnings ? 'warn' : 'ok'}` }, `${v.completeness}% complete`)),
       ...v.items.map(r => h('div', { class: 'vrow' }, h('span', { class: `chip ${r.state}` }, r.label), h('div', { class: 'meta' }, r.detail)))),
       draft ? h('a', { class: 'btn', href: `#publish/${p.id}` }, 'Back to editing') : null)));
+  if (!draft && p.track === 'greylit' && p.articleId) {
+    const mount = container.querySelector('.glreviews-mount');
+    if (mount) { try { const m = await import('./greylit_reviews.js'); m.mountGreylitReviews(mount, p); } catch { /* reviews overlay optional */ } }
+  }
 }
 
 export async function postPage([id]) {

@@ -4257,3 +4257,9 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .greylit-reader section{ margin-bottom:14px }
 .greylit-supp details{ border:1px solid var(--line,#d8d8e0); border-radius:8px; padding:6px 10px; margin:6px 0 }
 .greylit-supp summary{ cursor:pointer; font-weight:600 }
+.greylit-review .chip.warn{ font-weight:600 }
+.greylit-humanreviews .gl-hr{ border:1px solid var(--line,#d8d8e0); border-radius:10px; padding:10px 12px; margin:10px 0 }
+.greylit-humanreviews .gl-hr ul{ margin:4px 0 0 18px }
+.gl-hr-form{ border:1px dashed var(--line,#d8d8e0); border-radius:10px; padding:8px 12px; margin-top:12px }
+.gl-hr-form summary{ cursor:pointer; font-weight:600 }
+.gl-hr-form textarea, .gl-hr-form select{ width:100% }
