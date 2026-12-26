@@ -206,6 +206,7 @@ export const FEEDS = [
   { id: 'plos', name: 'PLOS', how: 'PLOS journals (PLOS One, PLOS Medicine and more): every article CC BY, newest first' },
   { id: 'crossref', name: 'Crossref CC BY', how: 'Crossref journal articles published under CC BY 4.0 (so every one is open), newest first' },
   { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
+  { id: 'evcom', name: 'Evidara Com', how: 'Every study published with Evidara (articles and grey literature), each followed by open-access papers from the databases that share its MeSH terms or keywords. Community work is labelled; grey literature is not peer reviewed' },
   { id: 'c-exp', name: 'Experiments', how: 'Experiments from verified members: ideas run with evidence, data, reasoning and a time frame. Experimental, not peer reviewed' },
   { id: 'c-post', name: 'Posts', how: 'Community posts: photos, PDFs and documents shared by verified members' },
   { id: 'c-reel', name: 'Reels', how: 'Community reels: short videos from verified members' },
@@ -257,6 +258,8 @@ export async function explore() {
   const how = h('div', { class: 'how' });
   const drawStories = () => stories.replaceChildren(
     h('a', { class: 'story reelstory', href: '#reels', role: 'listitem' }, h('span', { class: 'ring2' }, icon('reels', 26)), h('span', { class: 'st-l' }, 'Reels')),
+    h('button', { class: 'story evcomstory' + (st.tab === 'evcom' ? ' on' : ''), type: 'button', role: 'listitem', title: 'Evidara community studies, blended with similar papers by MeSH', onclick: () => { if (!isSpecial(st.tab) && st.tab !== 'evcom') lastPaperTab = st.tab; st.tab = 'evcom'; save(); drawTabs(); drawStories(); load(true); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      h('span', { class: 'ring2' }, h('b', {}, 'EV')), h('span', { class: 'st-l' }, 'Evidara Com')),
     h('button', { class: 'story' + (st.tab === 'foryou' && st.feeds.length >= DOMAINS.length ? ' on' : ''), type: 'button', role: 'listitem', title: 'All domains together', onclick: () => setFeeds(DOMAINS.map(d => d[0])) },
       h('span', { class: 'ring2' }, h('b', {}, 'ALL')), h('span', { class: 'st-l' }, 'All domains')),
     st.feeds.length > 1 && st.feeds.length < DOMAINS.length ? h('button', { class: 'story' + (st.tab === 'foryou' ? ' on' : ''), type: 'button', role: 'listitem', title: 'Your combined selection: ' + st.feeds.map(c => domainByCode(c)?.[1]).join(', '), onclick: () => setFeeds(st.feeds) },
@@ -368,12 +371,11 @@ export async function explore() {
   const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : k === 'ideas' ? st.tab.startsWith('x-') : st.tab === 'c-' + k;
   let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
   const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['exp', '🧪', 'Experiments', 'Ideas run with evidence'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
-    h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+    h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab) && st.tab !== 'evcom') lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, feedRow, list, sentinel);
   drawFoundIn();
   paperOfTheDay(potd, st.feeds);
-  communityBlock(potd, st.feeds);
 
   let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [], page = 0, pool = [], deep = 1, emptyPages = 0;
   let pendingShuffle = false, shuffleOn = false, shuffleFeeds = null, shuffledHere = false;
@@ -393,12 +395,13 @@ export async function explore() {
     try {
       { const comm = st.tab.startsWith('c-'); const brief = st.tab.startsWith('b-'); const expl = st.tab.startsWith('x-'); const full = brief || expl; const special = comm || full;
         // Briefs and the Thoughts & Ideas exploration get a full-window surface: hide the paper search/stories/tabs and the rail, keep the doors.
-        hero.el.hidden = special; potd.hidden = special; foundIn.hidden = special || !st.q; shufBox.hidden = special;
+        hero.el.hidden = special || st.tab === 'evcom'; potd.hidden = special || st.tab === 'evcom'; foundIn.hidden = special || !st.q; shufBox.hidden = special;
         stories.hidden = full; toolbar.hidden = full; how.hidden = full; searchRow.hidden = full; filt.hidden = filt.hidden || full; newPill.hidden = newPill.hidden || full;
         document.querySelector('.cols')?.classList.toggle('briefs-full', full);
         commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', expl ? b.classList.contains('comm-ideas') : brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
       if (st.tab.startsWith('x-')) { await loadExplorations(my); return; }
       if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
+      if (st.tab === 'evcom') { await loadEvcom(my); return; }
       if (st.tab === 'c-exp') { done = true; const X = await import('./experiment.js'); const r = await X.exploreExperiments(); if (my !== gen) return; status.textContent = `${r.count} experiment${r.count === 1 ? '' : 's'} published on Evidara · experimental, not peer reviewed`; list.replaceChildren(...r.nodes); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
@@ -560,6 +563,43 @@ export async function explore() {
   }
   const memberHead = (which, meta) => h('div', { class: 'comm-memhead' },
     h('b', {}, 'From the community'), meta ? h('span', { class: 'meta' }, meta) : null);
+  // Evidara Com: every study published with Evidara, each followed by similar open papers matched on its MeSH terms / keywords.
+  async function loadEvcom(my) {
+    done = true; status.textContent = 'Loading Evidara community studies…';
+    const [posts, grey] = await Promise.all([loadPosts(), loadGreylit()]);
+    if (my !== gen) return;
+    const seen = new Set(), all = [...posts, ...grey].filter(p => p && p.id && p.track !== 'experiment' && !seen.has(p.id) && seen.add(p.id))
+      .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
+    const head = h('div', { class: 'comm-head comm-evcom' }, h('span', { class: 'comm-ic' }, 'EV'),
+      h('div', {}, h('h2', {}, 'Evidara Com'), h('p', { class: 'meta' }, 'Studies published with Evidara, blended with similar papers from open databases matched by MeSH terms.')),
+      h('a', { class: 'btn', href: '#publish-with-us' }, 'Publish with us'));
+    if (!all.length) { status.textContent = ''; list.replaceChildren(head, h('div', { class: 'empty' }, 'No community studies published yet. Be the first: Publish with us.')); return; }
+    status.textContent = `${all.length} Evidara stud${all.length === 1 ? 'y' : 'ies'} · finding similar papers by MeSH…`;
+    const slots = all.map(p => ({ p, rel: h('div', { class: 'evc-rel' }) }));
+    list.replaceChildren(head, ...slots.flatMap(({ p, rel }) => [h('div', { class: 'evc-item' }, postCard(p), rel)]));
+    refreshLikeCounts(list);
+    const shown = new Set();
+    const termsOf = p => {
+      const kw = (p.keywords || p.mesh || []).map(t => String(t).trim()).filter(t => t.length > 2);
+      if (kw.length) return kw.slice(0, 4);
+      return String(p.title || '').replace(/\(.*?\)/g, ' ').split(/[^A-Za-z-]+/).filter(w => w.length > 5).slice(0, 4);
+    };
+    let found = 0;
+    for (const { p, rel } of slots) {
+      const terms = termsOf(p); if (!terms.length) continue;
+      const q = terms.map(t => `"${t.replace(/"/g, '')}"`).join(' OR ');
+      const mesh = ' AND (' + terms.map(t => `MESH:"${t.replace(/"/g, '')}" OR KW:"${t.replace(/"/g, '')}"`).join(' OR ') + ')';
+      let res = [];
+      try { res = (await searchArticles({ query: q, raw: mesh, days: 0, pageSize: 8, sort: 'cited' })).results; } catch { /* fall back below */ }
+      if (!res.length) { try { res = (await searchArticles({ query: q, days: 0, pageSize: 8, sort: 'cited' })).results; } catch { res = []; } }
+      if (my !== gen) return;
+      const pick = res.filter(a => { const k = keyOf(a); if (shown.has(k)) return false; shown.add(k); return true; }).slice(0, 2);
+      if (!pick.length) continue;
+      found += pick.length;
+      rel.replaceChildren(h('div', { class: 'evc-relhead' }, h('span', {}, 'Similar by MeSH'), ...terms.slice(0, 3).map(t => h('span', { class: 'chip sm' }, t))), ...pick.map(paperCard));
+    }
+    if (my === gen) status.textContent = `${all.length} Evidara stud${all.length === 1 ? 'y' : 'ies'} · ${found} similar open paper${found === 1 ? '' : 's'} blended in by MeSH`;
+  }
   async function loadCommunity(which, my) {
     done = true; status.textContent = '';
     const c = COMM[which];
@@ -746,12 +786,6 @@ async function paperOfTheDay(box, feeds) {
     card.prepend(h('div', { class: 'potd-tag' }, icon('studio', 16), ` Paper of the day · ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short' })}`));
     box.replaceChildren(card);
   } catch { box.replaceChildren(); }
-}
-
-async function communityBlock(after, feeds) {
-  const posts = (await loadPosts()).filter(p => feeds.includes(p.domain)).slice(0, 3);
-  if (!posts.length) return;
-  after.after(h('section', { class: 'reelstrip commblock' }, h('div', { class: 'rhead' }, h('b', {}, 'From the Evidara community'), h('a', { href: '#publish-with-us' }, 'Publish with us ›')), ...posts.map(postCard)));
 }
 
 // A design cover (canvas wallpaper) for any open-access article that has no figure of its own.

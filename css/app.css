@@ -5109,3 +5109,14 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .xexp-lead h2 { font-size: clamp(20px, 2.2vw, 28px); line-height: 1.15; }
 .xl-sync { font-size: 12px; color: var(--muted); } .xl-sync[data-st="ok"] { color: var(--ok); } .xl-sync[data-st="err"] { color: var(--bad); } .xl-sync[data-st="partial"] { color: var(--warn); }
 .xl-row.remote { border-style: dashed; } .xl-cloud { width: 62px; text-align: center; font-size: 26px; opacity: .8; }
+
+/* Evidara Com (Explore story + blended view) */
+.stories .story.evcomstory .ring2{background:linear-gradient(140deg,#10b981,#0ea5e9 55%,#8b5cf6);color:#fff}
+.story.evcomstory .ring2 b{letter-spacing:.04em;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+.evc-item{display:grid;gap:10px;margin-bottom:18px}
+.evc-rel{display:grid;gap:10px;margin-left:22px;padding-left:16px;border-left:2px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.evc-rel:empty{display:none}
+.evc-relhead{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.evc-relhead>span:first-child{font-weight:600;margin-right:4px}
+.evc-relhead .chip{text-transform:none;letter-spacing:0}
+@media(max-width:600px){.evc-rel{margin-left:6px;padding-left:10px}}
