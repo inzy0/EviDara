@@ -25,7 +25,7 @@ import { syncLibrary } from './library.js';
 
 const view = document.getElementById('view');
 const NAV = [
-  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['map', 'Map', 'globe'], ['matrix', 'MATRIX', 'matrix'],
+  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'check'], ['validate', 'Validator', 'check'], ['refcheck', 'Reference checker', 'check'], ['map', 'Map', 'globe'], ['matrix', 'MATRIX', 'matrix'],
   ['publish-with-us', 'Publish with us', 'pdf'], ['lab', 'Experiment Lab', 'flask'], ['share', 'Share Evidara', 'share'], ['people', 'People', 'people'], ['trees', 'Mind trees', 'studio'], ['guide', 'Study guide', 'book'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'chat'], ['about', 'About', 'info'], ['credits', 'Credits', 'check'], ['attribution', 'Sources & credits', 'book'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
@@ -40,6 +40,7 @@ import('./palette.js').then(P => {
 const routes = { feed: explore, home: explore, paper, reels, podcasts, people, join: joinPage, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   lab: async r => (await import('./experiment.js')).labPage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
+  refcheck: async () => (await import('./refcheck.js')).refcheckPage(),
   share: async () => { const S = await import('./sharecard.js'); const host = h('div', { class: 'share-host' }); view.replaceChildren(h('section', { class: 'section narrow share-page' }, h('h1', {}, 'Share Evidara'), h('p', { class: 'meta' }, 'The Evidara mark is a QR code. Choose where it leads and its colours, turn the card to see the details, then share it or download it.'), host)); S.mountShare(host, { extra: [{ id: 'profile', label: 'Evidara for professionals', line: 'Join a verified research community', url: S.TARGETS()[0].url + 'app.html#join' }] }); },
   xp: async r => (await import('./experiment.js')).xpPage(r),
   greylit: async r => (await import('./greylit.js')).greylitSubmit(r || []),

@@ -87,6 +87,23 @@ function meshTree() {
 function meshKids(byTree, tree) { const out = [], depth = tree.split('.').length + 1; for (const [t, v] of byTree) if (t.startsWith(tree + '.') && t.split('.').length === depth) out.push(v); return out.sort((a, b) => a.name.localeCompare(b.name)); }
 function meshSize(byTree, tree) { let n = 0; for (const t of byTree.keys()) if (t.startsWith(tree + '.')) n++; return n; }
 const altTerms = n => { const o = [n]; const m = n.match(/^(.+?), (.+)$/); const inv = m ? `${m[2]} ${m[1]}` : n; if (inv !== n) o.push(inv); if (/Neoplasms$/.test(inv)) o.push(inv.replace(/ Neoplasms$/, ' cancer')); return o; };
+// Every MeSH disease heading (C tree + F03 mental disorders) by descriptor id: the Conditions lens can centre any of them.
+let disP = null;
+function diseaseIndex() {
+  disP ??= meshTree().then(byTree => { const m = new Map(); for (const v of byTree.values()) { if (!/^(C|F03)/.test(v.tree)) continue; const e = m.get(v.id) || { id: v.id, name: v.name, trees: [] }; e.trees.push(v.tree); m.set(v.id, e); } return m; });
+  return disP;
+}
+const normT = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// Everyday and rare-disease names → a disease entry (and its MeSH id) via Open Targets' search (EFO/MONDO/Orphanet).
+async function otResolve(text) {
+  const body = { query: 'query($q:String!){search(queryString:$q,entityNames:["disease"],page:{index:0,size:5}){hits{id name object{... on Disease{dbXRefs synonyms{terms}}}}}}', variables: { q: text } };
+  const r = await fetch('https://api.platform.opentargets.org/api/v4/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+  const hits = (await r.json())?.data?.search?.hits || [];
+  // Open Targets search is fuzzy: keep a hit only when its name or a listed synonym really matches the text typed
+  const k = normT(text), kw = k.split(' ').filter(w => w.length > 2);
+  const fits = t => { const n = normT(t), nw = n.split(' ').filter(w => w.length > 2); return n === k || (kw.length && kw.every(w => nw.includes(w))) || (nw.length && nw.some(w => w.length > 3) && nw.every(w => kw.includes(w))); };
+  return hits.filter(x => [x.name, ...(x.object?.synonyms || []).flatMap(s => s.terms || [])].some(fits)).map(x => ({ name: x.name, mesh: (x.object?.dbXRefs || []).filter(d => /^MESH:D\d+$/i.test(d)).map(d => d.split(':')[1].toUpperCase()) }));
+}
 // A sub-ring for one MeSH branch: its children are the domains, their children the points on the ring.
 async function subRing(n, parentD, crumbs) {
   const byTree = await meshTree(); const kids = meshKids(byTree, n.tree);
@@ -220,8 +237,94 @@ function build(root, D, deep, crumbs = []) {
   // Context for the centred dashboard (matrixfocus.js). Clicking a point there re-centres without the side panel.
   const goBoard = () => { closeSide(); focusBox.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'start' }); };
   const FX = { D, get byId() { return byId; }, domName, get lit() { return lit; }, C, TYPE_COL, GRADE_COL, GRADE_TXT, shareCol, real,
-    focus: o => { const t = byId[o.id] || o; focusNode(t, { open: false }); goBoard(); }, openLens, subRing: x => subRing({ label: x.label, tree: x.tree }, D, crumbs),
-    meshTree, meshKids, meshSize, communityFor: t => communityFor(t), LENSES };
+    focus: o => { const t = byId[o.id] || o; if (t.virtual) openVirtual(t); else { focusNode(t, { open: false }); goBoard(); } }, openLens, subRing: x => subRing({ label: x.label, tree: x.tree }, D, crumbs),
+    meshTree, meshKids, meshSize, communityFor: t => communityFor(t), LENSES,
+    openMesh: D.metric ? id => openMeshId(id) : null };
+
+  // ---------- every condition (Conditions lens): any MeSH disease heading, or any name, gets a centred board
+  const ringByMesh = {}; for (const n of nodes) if (n.meshId) ringByMesh[n.meshId] = n;
+  const virtualOf = e => {
+    if (ringByMesh[e.id]) return ringByMesh[e.id];
+    let anc = null;
+    for (const n of nodes) if (n.tree && n.d !== 'LIT' && e.trees.some(t => t === n.tree || t.startsWith(n.tree + '.')) && (!anc || n.tree.length > anc.tree.length)) anc = n;
+    const tree = (anc && e.trees.find(t => t.startsWith(anc.tree + '.'))) || e.trees[0];
+    return { id: 'mesh-' + e.id, d: anc?.d || '', label: e.name, mesh: e.name, meshId: e.id, tree, terms: altTerms(e.name), out: [], inn: [], virtual: true, anc,
+      desc: `MeSH ${tree}${anc ? ' · under ' + anc.label : ''}` };
+  };
+  const freeNode = (label, extra = {}) => ({ id: 'q-' + normT(label).replace(/ /g, '-'), d: '', label, terms: [...new Set([label, ...(extra.terms || [])])].slice(0, 4), out: [], inn: [], virtual: true, free: true, desc: 'Not a MeSH heading: counts and evidence come from title search', ...extra });
+  function openVirtual(v) {
+    if (!v) return;
+    if (!v.virtual) { stopTour(); focusNode(v, { open: false }); goBoard(); return; }
+    stopTour(); lock = null; closeSide();
+    if (v.anc) { const z = W < 640 ? 1.5 : 1.8; let target = -v.anc.a; while (target - cam.rot > Math.PI) target -= 2 * Math.PI; while (target - cam.rot < -Math.PI) target += 2 * Math.PI; camTo({ rot: target, zoom: z, ...focusPos(z, false) }, 1000); }
+    showCap(v.anc ? 'Under ' + v.anc.label : v.free ? 'Live board · title search' : 'MeSH heading', v.label, v.via || v.desc || '');
+    renderFocus(focusBox, v, FX); bCentre.hidden = false;
+    if (real) history.replaceState(null, '', '#matrix/' + D.lens + '/' + encodeURIComponent(v.id));
+    goBoard();
+  }
+  async function openMeshId(id) { try { const e = (await diseaseIndex()).get(id); if (e) openVirtual(virtualOf(e)); else toast('That MeSH heading is not a disease heading'); } catch { toast('Could not load MeSH'); } }
+  async function resolveCondition(raw) {
+    const v = raw.trim(), k = normT(v); if (k.length < 2) return null;
+    const ringHit = f => nodes.find(n => n.d !== 'LIT' && [n.label, ...(n.terms || [])].some(t => f(normT(t))));
+    const r1 = ringHit(t => t === k); if (r1) return r1;
+    const idx = await diseaseIndex();
+    const meshHit = f => { for (const e of idx.values()) if (altTerms(e.name).some(t => f(normT(t)))) return e; return null; };
+    const m1 = meshHit(t => t === k); if (m1) return virtualOf(m1);
+    const r2 = ringHit(t => t.startsWith(k + ' ') || t.startsWith(k)); if (r2 && k.length >= 4) return r2;
+    const m2 = meshHit(t => t.startsWith(k)); if (m2 && k.length >= 4) return virtualOf(m2);
+    try {
+      const hits = await otResolve(v);
+      for (const hit of hits) for (const id of hit.mesh) { const e = idx.get(id); if (e) { const o = virtualOf(e); return o.virtual ? { ...o, via: `“${v}” → ${e.name} (matched by Open Targets)` } : o; } }
+      if (hits[0]) return freeNode(hits[0].name, { terms: [hits[0].name, v], via: `Open Targets disease entry “${hits[0].name}” — not a MeSH heading, so counts use title search` });
+    } catch { /* Open Targets unreachable: fall back to title search */ }
+    const m3 = meshHit(t => t.includes(k)); if (m3 && k.length >= 5) return virtualOf(m3);
+    return freeNode(v);
+  }
+  function buildEvery() {
+    const fq = h('input', { type: 'search', class: 'mx-q mx-allq', placeholder: 'Filter 5,000+ conditions, e.g. dengue, sickle, fracture', 'aria-label': 'Filter every condition' });
+    const brs = h('div', { class: 'mx-scen mx-allbr' });
+    const list = h('div', { class: 'mx-kids mx-all' }, h('p', { class: 'mx-dim' }, 'Loading MeSH 2026…'));
+    const stat = h('div', { class: 'mx-foot' });
+    let br = '', idx = null, ft = 0;
+    const draw = () => {
+      if (!idx) return; const k = normT(fq.value);
+      const all = [...idx.values()].filter(e => (!br || e.trees.some(t => t === br || t.startsWith(br + '.'))) && (!k || normT(e.name).includes(k))).sort((a, b) => a.name.localeCompare(b.name));
+      list.replaceChildren(...all.slice(0, 240).map(e => h('button', { type: 'button', class: 'mx-chip' + (ringByMesh[e.id] ? ' mx-onring' : ''), title: 'MeSH ' + e.trees[0] + (ringByMesh[e.id] ? ' · on the ring' : ''), onclick: () => openVirtual(virtualOf(e)) }, ringByMesh[e.id] ? '● ' + e.name : e.name)));
+      stat.textContent = `${all.length.toLocaleString()} heading${all.length === 1 ? '' : 's'}${all.length > 240 ? ' — showing the first 240 A–Z, type to narrow' : ''} · ● = also on the ring`;
+    };
+    function pick(ev) { br = ev.currentTarget.dataset.v; brs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === br))); draw(); }
+    const load = () => diseaseIndex().then(m => {
+      idx = m; const cnt = {}, top = {};
+      for (const e of m.values()) for (const t of e.trees) { const r = t.split('.')[0]; cnt[r] = (cnt[r] || 0) + 1; if (!t.includes('.')) top[t] = e.name; }
+      brs.replaceChildren(h('button', { type: 'button', class: 'mx-b', 'aria-pressed': 'true', dataset: { v: '' }, onclick: pick }, `All · ${m.size.toLocaleString()}`),
+        ...Object.keys(top).sort().map(t => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': 'false', dataset: { v: t }, onclick: pick }, `${top[t]} · ${cnt[t]}`)));
+      draw();
+    }).catch(() => list.replaceChildren(h('p', { class: 'mx-dim' }, 'Could not load MeSH.')));
+    fq.addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(draw, 150); });
+    const sec = h('section', { class: 'mx-pn mx-wide', dataset: { k: 'every-condition' } }, h('h3', {}, 'Every condition', h('em', {}, 'MeSH 2026 · click any to centre it')), fq, brs, list, stat,
+      h('div', { class: 'mx-foot' }, 'Not listed? Type any name in the Find box above (everyday or rare-disease names are matched through Open Targets); anything else still gets a live board from title search.'));
+    new IntersectionObserver((es, o) => { if (es.some(x => x.isIntersecting)) { o.disconnect(); load(); } }, { rootMargin: '400px' }).observe(sec);
+    return sec;
+  }
+  if (D.metric) {
+    let sugT = 0;
+    q.addEventListener('focus', () => { diseaseIndex().catch(() => {}); }, { once: true });
+    q.addEventListener('input', () => { clearTimeout(sugT); sugT = setTimeout(async () => {
+      const k = normT(q.value); if (k.length < 2) return;
+      let idx; try { idx = await diseaseIndex(); } catch { return; }
+      const ring = nodes.filter(n => n.d !== 'LIT' && normT(n.label).includes(k)).slice(0, 12).map(n => n.label);
+      const starts = [], inside = [];
+      for (const e of idx.values()) { const t = normT(e.name); if (ringByMesh[e.id]) continue; if (t.startsWith(k)) starts.push(e.name); else if (t.includes(k)) inside.push(e.name); if (starts.length > 40) break; }
+      const opts = [...new Set([...ring, ...starts.sort((a, b) => a.length - b.length), ...inside.sort((a, b) => a.length - b.length)])].slice(0, 40);
+      dl.replaceChildren(...opts.map(o => h('option', { value: o })));
+    }, 160); });
+    q.addEventListener('change', async () => {
+      const v = q.value.trim(); if (!v) return;
+      const o = await resolveCondition(v); if (!o) return;
+      if (o.free && !o.via) toast(`“${v}” is not a MeSH heading — built a live board from title search`);
+      openVirtual(o);
+    });
+  }
 
   // ---------- caption (reel style)
   let capT = 0;
@@ -369,7 +472,7 @@ function build(root, D, deep, crumbs = []) {
     tip.hidden = false; const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.min(W - tw - 8, x + 16) + 'px'; tip.style.top = Math.min(H - th - 8, Math.max(8, y + 12)) + 'px';
   }
-  q.addEventListener('change', () => { const v = q.value.trim().toLowerCase(); const n = nodes.find(n => n.label.toLowerCase() === v) || nodes.find(n => n.label.toLowerCase().includes(v)); if (n) { stopTour(); focusNode(n); } else if (v) toast('No parameter matches that'); });
+  if (!D.metric) q.addEventListener('change', () => { const v = q.value.trim().toLowerCase(); const n = nodes.find(n => n.label.toLowerCase() === v) || nodes.find(n => n.label.toLowerCase().includes(v)); if (n) { stopTour(); focusNode(n); } else if (v) toast('No parameter matches that'); });
   const onKey = e => { if (e.key === 'Escape' && (lock || side.classList.contains('open'))) { unlock(); camTo({ zoom: 1, px: 0, py: 0 }); } };
   addEventListener('keydown', onKey);
 
@@ -532,7 +635,7 @@ function build(root, D, deep, crumbs = []) {
       pn('Biggest India gaps', 'high global attention, low India share', h('div', { class: 'mx-scroll' }, ...gaps.map(focusBtn)), h('div', { class: 'mx-foot' }, 'From the 60 most-researched conditions worldwide')),
       pn('Body systems', 'research volume · India share', h('div', { class: 'mx-scroll' }, ...dv.map(d => h('button', { type: 'button', class: 'mx-dom', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusDom(d.c); } }, h('span', {}, d.nm), h('i', { style: `width:${(100 * d.g / gmax).toFixed(1)}%;background:${shareCol(d.s)}` }), h('em', {}, `${fmtN(d.g)} · India ${(d.s * 100).toFixed(1)}%`))))),
       pn('Most connected', 'links in + out', h('div', { class: 'mx-scroll' }, ...hubs.map(({ n, d }) => h('button', { type: 'button', class: 'mx-rowb', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, h('span', {}, n.label), h('em', {}, d + ' links'))))),
-      h('section', { class: 'mx-pn mx-wide', dataset: { k: 'how-to-read' } }, h('h3', {}, 'How to read this lens', h('em', {}, 'honest limits')), h('p', { class: 'mx-dim' }, 'Bar length is research attention (MeSH-indexed papers in Europe PMC, 2016–2026), not how many people have the condition. Switch Bars to India to compare India-affiliated research. Colour shows India’s share of the world’s papers. Links are curated textbook relationships with an evidence grade; live studies are added automatically and labelled as such. Open any condition and choose “Open as ring” to go down the MeSH hierarchy to its deepest terms.')));
+      h('section', { class: 'mx-pn mx-wide', dataset: { k: 'how-to-read' } }, h('h3', {}, 'How to read this lens', h('em', {}, 'honest limits')), h('p', { class: 'mx-dim' }, 'Bar length is research attention (MeSH-indexed papers in Europe PMC, 2016–2026), not how many people have the condition. Switch Bars to India to compare India-affiliated research. Colour shows India’s share of the world’s papers. Links are curated textbook relationships with an evidence grade; live studies are added automatically and labelled as such. Open any condition and choose “Open as ring” to go down the MeSH hierarchy to its deepest terms. The ring shows the most-researched conditions; every one of the 5,000+ MeSH disease headings (and any other name you type) opens the same centred dashboard — those off the ring inherit the curated links of the ring condition they sit under, marked as inherited.')));
   } else if (D.tree) {
     panels.append(h('section', { class: 'mx-pn mx-wide', dataset: { k: 'branches' } }, h('h3', {}, 'Branches', h('em', {}, 'click a term to open it')), h('div', { class: 'mx-branches' }, ...D.domains.map(([c, nm]) => h('div', {}, h('b', { onclick: () => focusDom(c) }, nm), h('div', { class: 'mx-kids' }, ...D.nodes.filter(n => n.d === c).slice(0, 40).map(n => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, n.label))))))));
   } else panels.append(
@@ -545,6 +648,7 @@ function build(root, D, deep, crumbs = []) {
     pn(D.stageTitle || 'Care-continuum levels', D.stageEm || 'what each level does', stgBtns, h('div', { class: 'mx-mute' }, stgName), stg),
     h('section', { class: 'mx-pn mx-wide', dataset: { k: 'solution' } }, h('h3', {}, 'Is there an absolute solution?', h('em', {}, 'stated plainly, with the grade')), qa, path));
   if (!D.metric && !D.tree && (D.stages || []).length) { showStage(1); }
+  if (D.metric) panels.append(buildEvery());
   { const lay = arrange(panels, 'mxLayout:' + D.lens, 'Dashboard layout'); panels.before(lay.bar); }
 
   function drawHeat(hi) {
@@ -572,6 +676,8 @@ function build(root, D, deep, crumbs = []) {
   // ---------- start
   raf = requestAnimationFrame(frame);
   if (deep && byId[deep]) setTimeout(() => focusNode(byId[deep]), 400);
+  else if (D.metric && deep.startsWith('mesh-')) setTimeout(() => openMeshId(deep.slice(5)), 400);
+  else if (D.metric && deep.startsWith('q-')) setTimeout(async () => openVirtual(await resolveCondition(deep.slice(2).replace(/-/g, ' '))), 400);
   else if (!store.get('mxToured', false) && !reduce()) { store.set('mxToured', true); setTimeout(() => { if (cv.isConnected && !lock) startTour(); }, 1600); }
   pullLive().then(() => { if (deep && !byId[deep] && deep.startsWith('lit:')) { /* a live study not in the latest 150 */ } else if (deep && byId[deep] && !lock) focusNode(byId[deep]); });
   if (real) poll = setInterval(() => { if (!document.hidden && cv.isConnected) pullLive(); }, 5 * 60e3);

@@ -5331,3 +5331,32 @@ html[data-look="modern"]::view-transition-new(page){animation:mx-spiral-in .7s c
 .mx-centre{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:3;background:rgba(20,20,24,.85)}
 .mx-bottom{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--mxl);padding-top:8px;margin-top:6px}
 @media (max-width:640px){.mx-snap.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.mx-ty2{grid-template-columns:90px 1fr}.mx-ty2 em{grid-column:1/-1}.mx-fhead b{font-size:21px}.mx-ego{height:420px}}
+
+/* Reference checker */
+.refcheck .rc-in { width: 100%; min-height: 180px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.rc-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+.rc-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.rc-sum .rc-big { display: flex; align-items: baseline; gap: 8px; }
+.rc-sum .rc-big b { font-size: 40px; line-height: 1; }
+.rc-sum .chips .chip { cursor: pointer; }
+.rc-sum .chips .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rc-list { display: grid; gap: 10px; margin-top: 12px; }
+.rc-item { border-left: 4px solid var(--line); }
+.rc-item.rc-bad { border-left-color: var(--bad); }
+.rc-item.rc-warn { border-left-color: var(--warn); }
+.rc-item.rc-ok { border-left-color: var(--ok); }
+.rc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rc-n { font-weight: 800; min-width: 1.6em; }
+.rc-raw { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+.rc-notes { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
+.rc-notes .rc-bad { color: var(--bad); } .rc-notes .rc-warn { color: var(--warn); } .rc-notes .rc-info, .rc-notes .rc-muted { color: var(--muted); }
+.rc-rec { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); margin-top: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.chip.muted { color: var(--muted); }
+
+/* Every condition (Conditions lens) */
+.mx-allq { width: 100%; margin: 4px 0 8px; }
+.mx-allbr { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; max-height: 120px; overflow: auto; }
+.mx-all { max-height: 320px; overflow: auto; }
+.mx-chip.mx-onring { border-color: var(--accent); }
+.mx-chip.mx-inh { border-style: dashed; }
+.mx-lineage { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; }

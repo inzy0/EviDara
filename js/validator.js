@@ -2897,6 +2897,7 @@ function landing() {
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => fileIn.click() }, 'Choose a file'), fileIn, h('span', { class: 'meta' }, 'PDF, Word (.docx), Excel (.xlsx), text or Markdown')),
       h('details', { style: 'margin-top:10px' }, h('summary', { class: 'meta' }, 'Or paste the text'), paste,
         h('button', { class: 'btn small', type: 'button', style: 'margin-top:8px', onclick: () => paste.value.trim().length > 200 ? run(() => fromText(paste.value)) : toast('Paste at least a few sentences') }, 'Validate pasted text'))),
+    h('div', { class: 'card' }, h('h3', {}, 'Only checking citations?'), h('p', { class: 'meta' }, 'Paste a reference list and every entry is looked up: fake or mismatched DOIs, unknown titles and retracted papers are flagged. '), h('a', { class: 'btn small', href: '#refcheck' }, 'Open the reference checker →')),
     h('p', { class: 'note' }, 'Your uploads and pasted text stay in this browser; nothing is sent anywhere for this reading-and-structure pass.')));
 }
 

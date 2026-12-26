@@ -170,7 +170,7 @@ export function renderFocus(box, n, X) {
   const lay = arrange(grid, 'mxFocusLayout', 'Focus layout');
   box.replaceChildren(
     h('div', { class: 'mx-fhead' },
-      h('div', {}, h('small', {}, `Centred · ${n.d === 'LIT' ? 'live study' : domName[n.d] || ''}${n.tree ? ' · MeSH ' + n.tree : ''}`), h('b', {}, n.label), n.india ? h('span', { class: 'mx-in' }, h('b', {}, 'India · '), n.india) : n.desc && !D.metric ? h('span', { class: 'mx-dim' }, n.desc) : ''),
+      h('div', {}, h('small', {}, `Centred · ${n.d === 'LIT' ? 'live study' : domName[n.d] || (n.free ? 'any condition · title search' : n.virtual ? 'MeSH disease heading · off the ring' : '')}${n.tree ? ' · MeSH ' + n.tree : ''}`), h('b', {}, n.label), n.india ? h('span', { class: 'mx-in' }, h('b', {}, 'India · '), n.india) : n.desc && !D.metric ? h('span', { class: 'mx-dim' }, n.desc) : ''),
       h('div', { class: 'mx-fact' }, updated, h('button', { type: 'button', class: 'mx-b', onclick: () => { store.set(ckey, null); renderFocus(box, n, X); } }, '⟳ Refresh'))),
     jump, lay.bar, grid);
   box.hidden = false;
@@ -181,8 +181,12 @@ export function renderFocus(box, n, X) {
   {
     const byDom = new Map(); for (const c of curated) { const d = c.o.d; if (!byDom.has(d)) byDom.set(d, []); byDom.get(d).push(c); }
     const doms = [...byDom.entries()].sort((a, b) => b[1].length - a[1].length);
+    const inh = n.anc ? [...n.anc.out.filter(e => !e.auto).map(e => ({ e, o: e.T })), ...n.anc.inn.filter(e => !e.auto).map(e => ({ e, o: e.S }))] : [];
     conn.replaceChildren(
-      curated.length ? h('p', { class: 'mx-dim' }, `${curated.length} links reach ${doms.length} body system${doms.length === 1 ? '' : 's'}${n.xref ? ' and the health system' : ''}.`) : h('p', { class: 'mx-dim' }, 'No curated links yet for this point — live studies and the evidence ladder still connect it.'),
+      n.via ? h('p', { class: 'mx-dim' }, n.via) : '',
+      n.anc ? h('p', {}, h('span', { class: 'mx-dim' }, 'Sits under '), h('button', { type: 'button', class: 'mx-chip', onclick: () => X.focus(n.anc) }, '◎ ' + n.anc.label), h('span', { class: 'mx-dim' }, ' on the ring (' + (domName[n.anc.d] || '') + ').')) : '',
+      inh.length ? h('div', { class: 'mx-cg' }, h('b', {}, 'Inherited from ' + n.anc.label, h('em', {}, ' ' + inh.length + ' · apply to the broader heading')), h('div', { class: 'mx-kids' }, ...inh.slice(0, 30).map(({ e, o }) => h('button', { type: 'button', class: 'mx-chip mx-inh', title: `${e.type.toLowerCase()} · grade ${e.grade}${e.note ? ' — ' + e.note : ''}`, onclick: () => X.focus(o) }, o.label, h('em', {}, ' ' + e.grade))))) : '',
+      n.anc && !curated.length ? '' : curated.length ? h('p', { class: 'mx-dim' }, `${curated.length} links reach ${doms.length} body system${doms.length === 1 ? '' : 's'}${n.xref ? ' and the health system' : ''}.`) : h('p', { class: 'mx-dim' }, 'No curated links yet for this point — live studies and the evidence ladder still connect it.'),
       ...doms.map(([d, list]) => h('div', { class: 'mx-cg' }, h('b', {}, domName[d] || d, h('em', {}, ' ' + list.length)), h('div', { class: 'mx-kids' }, ...list.map(({ e, o, dir }) => h('button', { type: 'button', class: 'mx-chip', title: `${dir === 'out' ? n.label + ' → ' + o.label : o.label + ' → ' + n.label}: ${e.type.toLowerCase()} · grade ${e.grade}${e.note ? ' — ' + e.note : ''}`, style: `border-color:${X.TYPE_COL[e.type] || C.mute}`, onclick: () => X.focus(o) }, h('i', { style: `color:${X.TYPE_COL[e.type] || C.mute}` }, dir === 'out' ? '→ ' : '← '), o.label, h('em', {}, ' ' + e.grade)))))),
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => X.openLens('health', n.xref) }, 'Health-system lens: ' + (n.xref.replace(/^[a-z]+_/, '').replace(/_/g, ' ')) + ' →')) : '');
   }
@@ -241,7 +245,8 @@ export function renderFocus(box, n, X) {
       big(fmt(c.g), 'papers worldwide', `${FROM}–${NOW_Y} · ${n.mesh ? 'MeSH heading or title' : 'name in title' + ([].concat(n.anchor || []).length ? ' + ' + [].concat(n.anchor)[0] : '')}${n.g != null ? ` (ring bar: heading only, ${fmt(n.g)})` : ''}`),
       big(fmt(c.in), 'India-affiliated', share != null ? `${pct(share)} of the world’s papers` : ''),
       avg == null ? big(String(Object.keys(curated.reduce((m, c) => (m[c.o.d] = 1, m), {})).length), 'body systems / domains linked', '') : big(pct(avg), 'lens average India share', share != null && avg != null ? (share >= avg ? 'this point is above average' : 'this point is below average') : ''),
-      rankG ? big('#' + rankG, `of ${peers.length} by research volume`, `#${rankS} by India share`) : big(n.grade ? 'Grade ' + n.grade : '—', 'evidence grade of this point', X.GRADE_TXT?.[n.grade] || ''),
+      n.virtual ? big(n.tree ? 'Level ' + n.tree.split('.').length : 'Live', n.tree ? 'depth in the MeSH tree' : 'not a MeSH heading · built from title search', n.anc ? 'under ' + n.anc.label + ' on the ring' : n.via || '')
+      : rankG ? big('#' + rankG, `of ${peers.length} by research volume`, `#${rankS} by India share`) : big(n.grade ? 'Grade ' + n.grade : '—', 'evidence grade of this point', X.GRADE_TXT?.[n.grade] || ''),
       big(String(studies.length), 'studies linked by the sweep', 'refreshed every 2 h'),
       big(String(curated.length), 'curated links', [...new Set(curated.map(x => x.o.d))].length + ' body systems'));
   }
@@ -334,9 +339,11 @@ export function renderFocus(box, n, X) {
 
   // ---- MeSH narrower terms
   if (deepTile) (async () => {
-    try { const bt = await X.meshTree(); if (!alive()) return; const kids = X.meshKids(bt, n.tree), par = n.tree.includes('.') ? bt.get(n.tree.split('.').slice(0, -1).join('.')) : null;
-      deepTile.replaceChildren(par ? h('p', { class: 'mx-dim' }, 'Broader: ', h('b', {}, par.name)) : '',
-        kids.length ? h('div', { class: 'mx-kids' }, ...kids.slice(0, 60).map(k => h('a', { class: 'mx-chip', href: `#hub?q=${encodeURIComponent(k.name)}`, title: 'MeSH ' + k.tree }, k.name))) : h('p', { class: 'mx-dim' }, 'Deepest level — no narrower headings.'),
+    try { const bt = await X.meshTree(); if (!alive()) return; const kids = X.meshKids(bt, n.tree);
+      const parts = n.tree.split('.'), line = parts.slice(0, -1).map((_, i) => bt.get(parts.slice(0, i + 1).join('.'))).filter(Boolean);
+      const open = k => X.openMesh ? h('button', { type: 'button', class: 'mx-chip', title: 'MeSH ' + k.tree + ' · centre it', onclick: () => X.openMesh(k.id) }, k.name) : h('a', { class: 'mx-chip', href: `#hub?q=${encodeURIComponent(k.name)}`, title: 'MeSH ' + k.tree }, k.name);
+      deepTile.replaceChildren(line.length ? h('div', { class: 'mx-lineage' }, h('span', { class: 'mx-dim' }, 'Broader: '), ...line.flatMap((k, i) => [i ? h('span', { class: 'mx-dim' }, ' › ') : '', open(k)])) : '',
+        kids.length ? h('div', { class: 'mx-kids' }, ...kids.slice(0, 80).map(open)) : h('p', { class: 'mx-dim' }, 'Deepest level — no narrower headings.'),
         h('div', { class: 'mx-scen' }, kids.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => X.subRing(n) }, 'Open as ring ◎') : '', h('span', { class: 'mx-dim' }, `${kids.length} directly below · ${X.meshSize(bt, n.tree)} in total`)));
     } catch { deepTile.replaceChildren(h('p', { class: 'mx-dim' }, 'Could not load MeSH.')); }
   })();
