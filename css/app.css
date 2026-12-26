@@ -4647,3 +4647,32 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .ydoc-act { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .ydocs-empty { padding: 6px 2px; }
 @media (max-width: 560px) { .ydoc { grid-template-columns: 44px minmax(0, 1fr); } .ydoc-ring { width: 44px; height: 44px; } .ydoc-act { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; align-items: center; } }
+
+/* ---- Analysis: pull bar, glance tiles, chart studio ---- */
+.lab-status { margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.lab-status .meta { font-size: 12.5px; }
+.glance-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.glance-tile { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); min-width: 0; }
+.glance-tile b { font-size: 20px; line-height: 1.15; color: var(--text); overflow-wrap: anywhere; }
+.glance-tile small { font-size: 11.5px; color: var(--accent); }
+.glance-tile .meta { font-size: 11.5px; }
+.card.glance .chartstudio { margin-top: 6px; }
+.chartstudio { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 10px 0; background: var(--surface-2); }
+.cs-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
+.cs-bar .grow { flex: 1 1 200px; }
+.cs-bar .grow input { width: 100%; }
+.cs-bar .cs-dl { margin-left: auto; }
+.cs-view { background: #fff; border-radius: 10px; overflow: hidden; }
+.cs-view svg { display: block; width: 100%; height: auto; }
+.cs-edit summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
+.cs-table input { width: 100%; min-width: 70px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+.cs-table input.num { text-align: right; }
+.cs-grid { overflow-x: auto; }
+.tblwrap { overflow-x: auto; max-width: 100%; }
+.stattable.srcgrid td, .stattable.srcgrid th { font-size: 12px; white-space: nowrap; }
+.note.src-ok { border-left: 3px solid var(--accent); padding: 6px 10px; font-size: 12.5px; color: var(--muted); margin: 6px 0; }
+.note.warn { border-left: 3px solid var(--warn); padding: 6px 10px; font-size: 12.5px; margin: 6px 0; }
+.ai-out, .statlab .aianswer { line-height: 1.6; }
+.card.glance { display: block; }
+.card.glance > .rhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card.glance .glance-tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }

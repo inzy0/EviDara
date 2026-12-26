@@ -1459,13 +1459,18 @@ async function route(req, env, url, u, ctx) {
       if (!durl.startsWith(`${pubBase}/files/pub/greylit/`)) fail(400, 'Attach the document (upload it first).');
       doc = { url: durl, name: clip(post.doc?.name || 'document', 200), size: Math.max(0, Number(post.doc?.size) || 0), mime: clip(post.doc?.mime || '', 120), link: clip(post.doc?.link || '', 500) };
       // Extracted, editable article content (optional). Figure/source URLs must be Evidara-hosted greylit files.
+      // A chart's own numbers (categories x series), so the Analysis tab can compute from them. Numbers only.
+      const chartData = d => { if (!d || typeof d !== 'object' || !Array.isArray(d.series)) return undefined;
+        const cats = (Array.isArray(d.cats) ? d.cats : []).slice(0, 60).map(c => clip(String(c ?? ''), 80));
+        const series = d.series.slice(0, 12).map(x => ({ name: clip(String(x?.name || ''), 80), values: (Array.isArray(x?.values) ? x.values : []).slice(0, 60).map(v => { const n = Number(v); return Number.isFinite(n) ? n : null; }) })).filter(x => x.values.some(v => v !== null));
+        return series.length ? { type: clip(String(d.type || 'column'), 16), title: clip(String(d.title || ''), 160), cats, series } : undefined; };
       const a = post.article || null;
       if (a && typeof a === 'object') {
         const figPfx = `${pubBase}/files/pub/greylit/`;
         article = {
           abstract: clip(a.abstract || '', 20000),
           body: (Array.isArray(a.body) ? a.body : []).slice(0, 200).map(s => ({ heading: clip(s.heading || '', 300), text: clip(s.text || '', 80000) })).filter(s => s.text || s.heading),
-          figures: (Array.isArray(a.figures) ? a.figures : []).slice(0, 80).map(f => ({ url: String(f.url || ''), caption: clip(f.caption || '', 600) })).filter(f => f.url.startsWith(figPfx)),
+          figures: (Array.isArray(a.figures) ? a.figures : []).slice(0, 80).map(f => ({ url: String(f.url || ''), caption: clip(f.caption || '', 600), data: chartData(f.data) })).filter(f => f.url.startsWith(figPfx)),
           tables: (Array.isArray(a.tables) ? a.tables : []).slice(0, 60).map(t => ({ html: clip(t.html || '', 40000), caption: clip(t.caption || '', 600) })).filter(t => t.html),
           supplementary: (Array.isArray(a.supplementary) ? a.supplementary : []).slice(0, 60).map(s => ({ title: clip(s.title || '', 300), kind: clip(s.kind || 'appendix', 40), text: clip(s.text || '', 120000) })).filter(s => s.text || s.title),
           review: a.review && typeof a.review === 'object' ? a.review : undefined,
@@ -2963,8 +2968,9 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const HUMAN = 'Write the way two real, thoughtful people actually talk: warm, curious and specific. Contractions, short spoken sentences, natural reactions ("Right.", "Hm, that surprised me.", "Wait, so…"), the odd rhetorical question, and plain explanations with everyday comparisons. ' +
       'No filler stacking, no "um", no stage directions, sound effects or emojis, no markdown. Avoid stock AI phrases such as "delve", "tapestry", "game-changer", "buckle up", "in today\'s fast-paced world", "it\'s important to note". ' +
       'Read every number out exactly as written in the passage. ';
-    const fmtName = { deep: 'deep-dive', brief: 'brief', critique: 'critique', debate: 'debate', praise: 'appreciative discussion' }[prm.format] || 'deep-dive';
+    const fmtName = { deep: 'deep-dive', brief: 'brief', critique: 'critique', debate: 'debate', praise: 'appreciative discussion', vision: 'vision and direction briefing' }[prm.format] || 'deep-dive';
     const ROLE = {
+      vision: 'Two thoughtful hosts give a "what to read next and where this is going" briefing. Host A summarises and connects; Host B asks the big-picture questions a reader would ask. Cover: a short summary of the study; what exactly it set out to find; where the topic is pulling — the threads it continues and which other studies it agrees with (complies with) or departs from; the views and perspectives in the field; the impact this work could have on practice, education and policy; the direction and future vision the sources point to; the hosts\' own reflections, clearly marked as reflection, not findings; and an alternative vision — another reasonable way to read or extend the evidence. Keep vision and reflection clearly apart from what the passages show, and tie every factual claim to a passage.',
       praise: 'Two warm, knowledgeable people talk the study through together. Host A walks through what was done and found; Host B reacts with genuine curiosity and appreciation. Explore the question, the methods, every main result and the studies around it. Point out what is genuinely well done (the design, sample, measurements, analysis, clarity, practical value) and say why it matters, always tied to the passages; praise is specific, never generic, and never overstates the results. Mention the authors\' stated limitations briefly and fairly.',
       deep: 'Host A guides: explains clearly what the sources say and why it matters. Host B is a sharp, curious co-host: asks what a listener would ask, restates things in plain words, connects ideas, and pushes back when something is unclear.',
       brief: 'Only Host A speaks: a single, clear, engaging narrator. Use "A:" for every line.',

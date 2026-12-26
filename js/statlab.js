@@ -9,6 +9,8 @@ import { h, toast } from './util.js';
 import * as K from './statkit.js';
 import * as X from './statextract.js';
 import * as V from './statviz.js';
+import * as D from './statdeep.js';
+import { chartStudio } from './chartstudio.js';
 import { appraisal, sections, keyFinding } from './study.js';
 import { studyDesign, reuse, checks as verifyChecks } from './verify.js';
 import { evidaraScore, scoreStars } from './score.js';
@@ -33,14 +35,55 @@ function resultsTable(items, conf) {
   return h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Measure'), h('th', { class: 'num' }, 'Estimate'), h('th', { class: 'num' }, `${Math.round(conf * 100)}% CI`), h('th', {}, 'Significance'))), h('tbody', {}, ...rows));
 }
 
-export function analysisLab(a, full) {
-  const text = X.articleText(a, full);
-  const data = X.extractAll(text);
+// Shown on a panel whose numbers are placeholders rather than the study's own.
+const origin = raw => raw ? h('p', { class: 'note src-ok' }, 'From the study: “' + String(raw).slice(0, 200) + '”') : h('p', { class: 'note warn' }, 'Example values: nothing suitable was found in this study, so these are placeholders, not the study’s numbers. Enter the study’s own values, or use “Pull details from the study”.');
+// A table given as HTML (grey literature) -> {head, body} grid of strings.
+function htmlGrid(t) {
+  try {
+    const doc = new DOMParser().parseFromString(String(t.html || ''), 'text/html'); const tb = doc.querySelector('table'); if (!tb) return null;
+    const rows = [...tb.querySelectorAll('tr')].map(tr => ({ th: !tr.querySelector('td') || !!tr.closest('thead'), cells: [...tr.querySelectorAll('th,td')].flatMap(c => [((c.textContent || '').replace(/\s+/g, ' ').trim()), ...Array(Math.min(11, (Number(c.getAttribute('colspan')) || 1) - 1)).fill('')]) }));
+    let k = 0; while (k < rows.length && rows[k].th) k++;
+    return { label: t.label || '', caption: t.caption || '', head: rows.slice(0, k).map(r => r.cells), body: rows.slice(k).map(r => r.cells) };
+  } catch { return null; }
+}
+
+export function analysisLab(a, full, opts = {}) {
+  let text = X.articleText(a, full);
+  const data = X.extractAll(text); data.pulled = false;
   const design = studyDesign(a);
   let conf = Number(localStorage.getItem('evd:statConf')) || 0.95;
   const body = h('div', { class: 'lab-body' });
-  const TABS = [['found', 'Reported effects'], ['bin', '2×2 table'], ['means', 'Two means'], ['prop', 'Proportion'], ['corr', 'Correlation'], ['meta', 'Meta-analysis'], ['similar', 'Similar studies'], ['custom', 'Customised analysis'], ['report', 'Appraisal & discussion'], ['talk', 'Talk to the analysis']];
-  let tab = 'found';
+  const TABS = [['data', 'Study data'], ['tables', 'Tables & charts'], ['found', 'Reported effects'], ['bin', '2×2 table'], ['means', 'Two means'], ['prop', 'Proportion'], ['corr', 'Correlation'], ['adv', 'Advanced statistics'], ['power', 'Power & sample size'], ['meta', 'Meta-analysis'], ['similar', 'Similar studies'], ['custom', 'Customised analysis'], ['report', 'Appraisal & discussion'], ['ai', 'AI analysis'], ['talk', 'Talk to the analysis']];
+  let tab = 'data';
+  const KEY = opts.key || a.pmcid || a.doi || a.id || a.title || 'x';
+  // ---- pull: every record the study holds (text, tables, chart data) -> data; auto mode pulls on open ----
+  const autoOn = () => localStorage.getItem('evd:statAuto') !== '0';
+  let pulling = false, pullErr = '';
+  const status = h('div', { class: 'lab-status' });
+  const autoBox = h('input', { type: 'checkbox', checked: autoOn() });
+  autoBox.addEventListener('change', () => { localStorage.setItem('evd:statAuto', autoBox.checked ? '1' : '0'); if (autoBox.checked && !data.pulled) pull(); });
+  const pullBtn = h('button', { class: 'btn small', type: 'button', onclick: () => pull() }, 'Pull details from the study');
+  function drawStatus() {
+    pullBtn.disabled = pulling; pullBtn.textContent = pulling ? 'Pulling…' : data.pulled ? 'Pull again' : 'Pull details from the study';
+    const bits = data.pulled ? [`${data.tables.length} table${data.tables.length === 1 ? '' : 's'}`, `${data.charts.length} chart${data.charts.length === 1 ? '' : 's'}`, `${data.tests.length} test statistic${data.tests.length === 1 ? '' : 's'}`, `${data.psych.length} reliability/validity ind${data.psych.length === 1 ? 'ex' : 'ices'}`, `${data.effects.length} effect${data.effects.length === 1 ? '' : 's'} with CI`, `${data.means.length} mean${data.means.length === 1 ? '' : 's'}`, `${data.pvals.length} p-value${data.pvals.length === 1 ? '' : 's'}`] : [];
+    status.replaceChildren(h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;align-items:center' }, pullBtn,
+      h('label', { class: 'row agree', style: 'gap:6px', title: 'Pull everything automatically whenever an analysis opens' }, autoBox, 'Auto mode'),
+      h('span', { class: 'meta' }, pulling ? h('span', {}, h('span', { class: 'spinner' }), ' Reading the text, tables and charts…') : pullErr ? 'Could not pull: ' + pullErr : data.pulled ? 'Pulled: ' + bits.join(' · ') : 'Only the abstract text has been read so far.')));
+  }
+  async function pull() {
+    if (pulling) return; pulling = true; pullErr = ''; drawStatus();
+    try {
+      let F = full;
+      if (a.pmcid && !((F?.sections) || []).length) { try { const { getFullText } = await import('./api.js'); const got = await Promise.race([getFullText(a.pmcid), new Promise(r => setTimeout(() => r(null), 12000))]); if (got) { F = got; full = F; } } catch { /* abstract only */ } }
+      text = X.articleText(a, F);
+      const grids = [...((F?.tables) || []).filter(t => (t.rows || []).length).map((t, i) => ({ label: t.label || `Table ${i + 1}`, caption: t.caption || '', foot: t.foot || '', ...D.gridFromCells(t.head || [], t.rows || []) })),
+        ...(opts.tables || []).map(htmlGrid).filter(Boolean)];
+      const r = D.pullStudy({ text, tables: grids, charts: opts.charts || [], conf });
+      for (const k of Object.keys(data)) delete data[k];
+      Object.assign(data, r, { pulled: true, labelled: (() => { const ab = D.labelledValues(String(a.abstract || '').replace(/<[^>]+>/g, ' ')); return ab.length >= 2 ? ab : D.labelledValues(text); })(), figures: [...(opts.figures || []), ...(((F?.figures) || []).map(f => ({ label: f.label || 'Figure', caption: f.caption || '' })))] });
+    } catch (e) { pullErr = e.message; }
+    pulling = false; drawStatus(); render();
+  }
   const seg = h('div', { class: 'seg wrap lab-tabs', role: 'tablist' });
   const confSeg = h('div', { class: 'seg small', title: 'Confidence level for every interval' }, ...CONF.map(([v, l]) => h('button', { type: 'button', class: v === conf ? 'on' : '', onclick: () => { conf = v; localStorage.setItem('evd:statConf', v); drawConf(); render(); } }, l)));
   const drawTabs = () => seg.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', role: 'tab', class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); render(); } }, l)));
@@ -99,7 +142,7 @@ export function analysisLab(a, full) {
         h('p', { class: 'meta' }, `χ² = ${K.fmt(r.chi2.stat)} (df 1), ${K.fmtP(r.chi2.p)}. ${nntTxt}`),
         figBox(V.mosaic2x2({ ...r.cells }, { labels: lab }), '2x2-mosaic', 'Event rate in each group. Change any count above to redraw.'));
     };
-    const intro = h('p', { class: 'meta' }, 'Binary outcome (event yes/no) in two groups. Pre-filled from the first two “x / n” counts in the paper; edit them, or type your own, to get RR, OR, risk difference, NNT and χ² with confidence intervals.');
+    const intro = h('div', {}, h('p', { class: 'meta' }, 'Binary outcome (event yes/no) in two groups. Pre-filled from the first two “x / n” counts in the paper; edit them, or type your own, to get RR, OR, risk difference, NNT and χ² with confidence intervals.'), origin(c[0] && c[1] ? `${c[0].raw} · ${c[1].raw}` : null));
     draw();
     return out;
   }
@@ -107,7 +150,11 @@ export function analysisLab(a, full) {
   // ---- panel: two means ----
   function panelMeans() {
     const m = data.means;
-    let g1 = { mean: m[0]?.mean ?? 10, sd: m[0]?.sd ?? 2, n: 30 }, g2 = { mean: m[1]?.mean ?? 8, sd: m[1]?.sd ?? 2.5, n: 30 }, lab = ['Group 1', 'Group 2'];
+    const pr = m.find(x => x.pair)?.pair;
+    let g1 = pr ? { mean: pr.g1.mean, sd: pr.g1.sd, n: Number.isFinite(pr.g1.n) ? pr.g1.n : 30 } : { mean: m[0]?.mean ?? 10, sd: m[0]?.sd ?? 2, n: Number.isFinite(m[0]?.n) ? m[0].n : 30 },
+      g2 = pr ? { mean: pr.g2.mean, sd: pr.g2.sd, n: Number.isFinite(pr.g2.n) ? pr.g2.n : 30 } : { mean: m[1]?.mean ?? 8, sd: m[1]?.sd ?? 2.5, n: Number.isFinite(m[1]?.n) ? m[1].n : 30 },
+      lab = pr ? [`${pr.label} · group 1`, `${pr.label} · group 2`] : ['Group 1', 'Group 2'];
+    const srcRaw = pr ? m.filter(x => x.pair === pr).map(x => x.raw).join(' · ') : (m[0] && m[1] ? `${m[0].raw} · ${m[1].raw}` : null);
     const out = h('div', {});
     const draw = () => {
       const r = K.twoMeans(g1, g2, conf);
@@ -121,7 +168,7 @@ export function analysisLab(a, full) {
         h('p', { class: 'meta' }, `Pooled SD ${K.fmt(r.pooledSD)}, t(${r.df}) = ${K.fmt(r.MD.t)}, ${K.fmtP(r.MD.p)}. Standardised effect is ${K.dBand(r.d.est)}.`),
         figBox(V.meansDist(g1, g2, { labels: lab }), 'means-distribution', 'Each group as a normal curve from its mean and SD (assumes roughly normal data). Dashed line = group mean.'));
     };
-    const intro = h('p', { class: 'meta' }, 'Compare two groups on a continuous outcome. Pre-filled from “mean ± SD” values in the paper (sample sizes default to 30 — set the real n). Gives the mean difference, Cohen’s d, Hedges’ g and a t-test.');
+    const intro = h('div', {}, h('p', { class: 'meta' }, 'Compare two groups on a continuous outcome. Pre-filled from “mean ± SD” values in the paper (group sizes come from the table header when stated, otherwise 30 — set the real n). Gives the mean difference, Cohen’s d, Hedges’ g and a t-test.'), origin(srcRaw));
     draw();
     return out;
   }
@@ -129,7 +176,7 @@ export function analysisLab(a, full) {
   function panelProp() {
     const c = data.counts; let ev = c[0]?.ev ?? 40, n = c[0]?.n ?? 200; const out = h('div', {});
     const draw = () => { const r = K.proportion(ev, n, conf);
-      out.replaceChildren(h('p', { class: 'meta' }, 'A single proportion with a Wilson score interval (reliable for small samples and extreme proportions).'),
+      out.replaceChildren(h('p', { class: 'meta' }, 'A single proportion with a Wilson score interval (reliable for small samples and extreme proportions).'), origin(c[0]?.raw),
         h('div', { class: 'row' }, h('label', { class: 'f' }, 'Events', numIn(ev, e => { ev = +e.target.value; draw(); }, 90)), h('label', { class: 'f' }, 'Total', numIn(n, e => { n = +e.target.value; draw(); }, 90))),
         r.ok ? resultsTable([{ name: 'Proportion', r: { est: r.est, lo: r.lo, hi: r.hi, p: NaN }, nullVal: NaN, method: r.method, d: 3 }], conf) : h('p', { class: 'warn' }, r.error),
         r.ok ? h('p', { class: 'meta' }, `${r.ev} of ${r.n} = ${(r.p * 100).toFixed(1)}% (${Math.round(conf * 100)}% CI ${(r.lo * 100).toFixed(1)}%–${(r.hi * 100).toFixed(1)}%).`) : null); };
@@ -137,9 +184,10 @@ export function analysisLab(a, full) {
   }
 
   function panelCorr() {
-    const cc = data.correlations; let r0 = cc[0]?.r ?? 0.3, n = cc[0]?.n || 50; const out = h('div', {});
+    const cc = data.correlations; let r0 = cc[0]?.r ?? 0.3, n = Number.isFinite(cc[0]?.n) ? cc[0].n : (Number.isFinite(data.N) ? data.N : 50); const out = h('div', {});
     const draw = () => { const r = K.correlation(r0, n, conf);
-      out.replaceChildren(h('p', { class: 'meta' }, 'A correlation coefficient with a Fisher-z confidence interval and a t-test.'),
+      out.replaceChildren(h('p', { class: 'meta' }, 'A correlation coefficient with a Fisher-z confidence interval and a t-test.'), origin(cc[0]?.raw),
+        cc.length > 1 ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, h('span', { class: 'meta' }, 'Other correlations in the study:'), ...cc.slice(0, 12).map(x => h('button', { class: 'chip pick', type: 'button', title: x.raw, onclick: () => { r0 = x.r; if (Number.isFinite(x.n)) n = x.n; draw(); } }, `r = ${x.r}`))) : null,
         h('div', { class: 'row' }, h('label', { class: 'f' }, 'r', numIn(r0, e => { r0 = +e.target.value; draw(); }, 90)), h('label', { class: 'f' }, 'n', numIn(n, e => { n = +e.target.value; draw(); }, 90))),
         r.ok ? resultsTable([{ name: 'Correlation r', r: { est: r.r, lo: r.lo, hi: r.hi, p: r.p }, nullVal: 0, method: r.method, d: 3 }], conf) : h('p', { class: 'warn' }, r.error),
         r.ok ? h('p', { class: 'meta' }, `r² = ${K.fmt(r.r2, 3)} (${(r.r2 * 100).toFixed(1)}% of variance shared), t(${r.df}) = ${K.fmt(r.t)}, ${K.fmtP(r.p)}.`) : null); };
@@ -271,7 +319,7 @@ export function analysisLab(a, full) {
   async function panelTalk(host) {
     const { talkPanel } = await import('./talk.js');
     const sc = evidaraScore(a, full);
-    const summary = `Evidara analysis summary for this study:\n` +
+    const summary = digest() + `\n\nEvidara analysis summary for this study:\n` +
       (data.effects.length ? data.effects.map(e => `- ${e.measure} = ${K.fmt(e.est)} (95% CI ${K.fmt(e.lo)}–${K.fmt(e.hi)})`).join('\n') : '- No effect-with-CI found in the abstract.') +
       `\n- Study design: ${design}. Evidara evidence score ${sc.score}/100 (${sc.band}; a signal from design & reporting, not a verdict).` +
       `\n- Reported sample sizes: ${data.reported.n.join(', ') || 'not stated'}. Reported p-values: ${data.reported.p.join(', ') || 'not stated'}.`;
@@ -313,8 +361,251 @@ export function analysisLab(a, full) {
     return out;
   }
 
+  // ---- helpers for the new panels ----
+  const needPull = what => h('div', { class: 'empty' }, h('p', {}, `${what} needs the study's details pulled first.`), h('button', { class: 'btn', type: 'button', onclick: () => pull() }, 'Pull details from the study'));
+  const chip = (txt, cls = '') => h('span', { class: 'chip ' + cls }, txt);
+  const statusCls = s => s === 'consistent' ? 'ok' : /gross/.test(s) ? 'bad' : /inconsistent/.test(s) ? 'warn' : '';
+  const gridNode = t => h('div', { class: 'tblwrap' }, h('table', { class: 'stattable srcgrid' },
+    t.head?.length ? h('thead', {}, ...t.head.map(r => h('tr', {}, ...r.map(c => h('th', {}, c))))) : null,
+    h('tbody', {}, ...(t.body || []).slice(0, 60).map(r => h('tr', {}, ...r.map(c => h('td', {}, c)))))));
+  // A table's numbers as an editable chart spec.
+  function specFromAnalysis(t, an) {
+    if (an.kind === 'groupMeans') return { type: 'column', title: t.caption || t.label || 'Group means', cats: an.comps.map(c => c.label), series: [{ name: an.groups[0], values: an.comps.map(c => c.g1.mean) }, { name: an.groups[1], values: an.comps.map(c => c.g2.mean) }] };
+    if (an.kind === 'groupCounts') return { type: 'column', title: t.caption || t.label || 'Percent by group', cats: an.comps.map(c => c.label), series: [{ name: an.groups[0] + ' %', values: an.comps.map(c => c.a.pct) }, { name: an.groups[1] + ' %', values: an.comps.map(c => c.b.pct) }] };
+    if (an.kind === 'numeric') return { type: 'bar', title: t.caption || t.label || 'Values', cats: an.cols[0].series.map(x => x.label), series: an.cols.slice(0, 6).map(c => ({ name: c.name || 'Value', values: an.cols[0].series.map(x => c.series.find(y => y.label === x.label)?.value ?? null) })) };
+    if (an.kind === 'corrMatrix') return { type: 'bar', title: 'Correlations', cats: an.pairs.map(p => `${p.a} × ${p.b}`), series: [{ name: 'r', values: an.pairs.map(p => p.r) }] };
+    if (an.kind === 'effects') return { type: 'bar', title: an.measure || 'Effects', cats: an.rows.map(r => r.label), series: [{ name: an.measure || 'Estimate', values: an.rows.map(r => r.est) }] };
+    return null;
+  }
+
+  // ---- panel: everything pulled from the study, with an automatic read-out ----
+  function panelData() {
+    if (!data.pulled) return h('div', {}, h('p', { class: 'meta' }, 'Pull every record this study holds: the full text, each table (read cell by cell), chart data from figures, test statistics, p-values, sample sizes and reliability / validity / diagnostic indices. Turn on Auto mode to do this whenever an analysis opens.'), needPull('This summary'));
+    const tiles = [['Sample size', Number.isFinite(data.N) ? String(data.N) : 'not stated'], ['Tables', data.tables.length], ['Charts with data', data.charts.length], ['Figures', data.figures.length], ['Test statistics', data.tests.length], ['p-values', data.pvals.length], ['Effects with CI', data.effects.length], ['Means ± SD', data.means.length], ['Counts', data.counts.length], ['Correlations', data.correlations.length], ['Reliability / validity', data.psych.length], ['Headline values', data.labelled.length]];
+    // automatic read-out
+    const hl = [];
+    for (const { t, a: an } of data.tables) {
+      if (an.kind === 'groupMeans' && an.comps.length) { const big = an.comps.filter(c => c.res.ok && Math.abs(c.res.d.est) >= 0.8), sig = an.comps.filter(c => c.res.ok && c.res.MD.p < 0.05); hl.push(`${t.label || 'Table'}: ${an.comps.length} between-group comparison${an.comps.length === 1 ? '' : 's'} (${an.groups.join(' vs ')}); ${sig.length} with p < 0.05 on re-computation, ${big.length} large effect${big.length === 1 ? '' : 's'} (|d| ≥ 0.8)${big.length ? ': ' + big.slice(0, 3).map(c => `${c.label} d = ${K.fmt(c.res.d.est)}`).join('; ') : ''}. Group sizes: ${an.nSource}.`); }
+      if (an.kind === 'groupCounts') hl.push(`${t.label || 'Table'}: ${an.comps.length} proportion comparison${an.comps.length === 1 ? '' : 's'}; ${an.comps.filter(c => c.fisher < 0.05).length} significant by Fisher’s exact test.`);
+      if (an.kind === 'corrMatrix') { const strong = an.pairs.filter(p => Math.abs(p.r) >= 0.5); hl.push(`${t.label || 'Table'}: correlation matrix with ${an.pairs.length} pairs; ${strong.length} strong (|r| ≥ 0.5).`); }
+      if (an.kind === 'numeric') hl.push(`${t.label || 'Table'}: ${an.cols.length} numeric column${an.cols.length === 1 ? '' : 's'} over ${an.rows} rows; descriptive statistics and charts in Tables & charts.`);
+      if (an.kind === 'effects') hl.push(`${t.label || 'Table'}: ${an.rows.length} effect estimates with CIs (${an.measure}).`);
+    }
+    if (data.tests.length) { const ok = data.tests.filter(x => x.status === 'consistent').length, bad = data.tests.filter(x => /inconsistent/.test(x.status)); hl.push(`${data.tests.length} test statistic${data.tests.length === 1 ? '' : 's'} re-computed: ${ok} match the reported p-value${bad.length ? `, ${bad.length} do not (see Advanced statistics)` : ''}.`); }
+    for (const x of data.psych.slice(0, 8)) hl.push(`${x.name} = ${K.fmt(x.v, 3)}${x.unit || ''}${x.lo ? ` (95% CI ${K.fmt(x.lo, 3)}–${K.fmt(x.hi, 3)})` : ''}${x.band ? ' · ' + x.band : x.fit ? ' · ' + x.fit : ''}.`);
+    if (data.labelled.length >= 2) { const s = data.labelled.slice().sort((p, q) => q.value - p.value); hl.push(`Headline values range from ${s.at(-1).label} (${s.at(-1).value}%) to ${s[0].label} (${s[0].value}%); spread ${K.fmt(s[0].value - s.at(-1).value)} points.`); }
+    if (!hl.length) hl.push('No tables, test statistics or indices were found to analyse; the other tabs still accept your own numbers.');
+    const list = (title, items, fn) => items.length ? h('details', { class: 'rawsrc' }, h('summary', {}, `${title} (${items.length})`), h('ul', { class: 'meta' }, ...items.slice(0, 40).map(x => h('li', {}, fn(x))))) : null;
+    return h('div', {},
+      h('div', { class: 'glance-tiles' }, ...tiles.map(([k, v]) => h('div', { class: 'glance-tile' }, h('span', { class: 'meta' }, k), h('b', {}, String(v))))),
+      h('div', { class: 'card soft' }, h('h3', {}, 'Automatic analysis'), h('ul', { class: 'disc' }, ...hl.map(x => h('li', {}, x))), h('p', { class: 'meta' }, 'Computed by named formulas from the study’s own numbers. Open each tab for the detail, charts and editing.')),
+      data.labelled.length >= 2 ? chartStudio({ type: 'bar', title: 'Headline values (as reported)', cats: data.labelled.map(x => x.label), series: [{ name: 'Percent', values: data.labelled.map(x => x.value) }] }, { source: data.labelled.map(x => x.raw) }) : null,
+      list('Test statistics', data.tests, x => `“${x.raw.slice(0, 120)}”`),
+      list('Reliability, validity & diagnostic indices', data.psych, x => `${x.name} = ${x.v}${x.unit || ''} · “${x.raw}”`),
+      list('Means ± SD', data.means, x => `${x.mean} ± ${x.sd}${Number.isFinite(x.n) ? ` (n = ${x.n})` : ''} · “${x.raw}”`),
+      list('Counts', data.counts, x => `${x.ev} of ${x.n} · “${x.raw}”`),
+      list('Correlations', data.correlations, x => `r = ${x.r} · “${x.raw}”`),
+      list('p-values', data.pvals, x => `p ${x.op} ${x.p}`),
+      list('Figures', data.figures, x => `${x.label}: ${x.caption || '(no caption)'}`));
+  }
+
+  // ---- panel: every table and chart, analysed + editable charts ----
+  function panelTables() {
+    if (!data.pulled) return needPull('Table analysis');
+    const items = [...data.tables.map((x, i) => ({ k: 't' + i, label: `${x.t.label || 'Table ' + (i + 1)}${x.t.caption ? ': ' + x.t.caption.slice(0, 60) : ''}`, x })), ...data.charts.map((c, i) => ({ k: 'c' + i, label: `${c.label || 'Chart ' + (i + 1)}${c.title ? ': ' + c.title.slice(0, 60) : ''} (chart data)`, c }))];
+    const builder = h('div', {}, h('h4', {}, 'Build your own chart'), chartStudio({ type: 'column', title: 'My chart', cats: ['A', 'B', 'C'], series: [{ name: 'Value', values: [1, 2, 3] }] }, { openEditor: true, note: 'Type or paste your own numbers. Nothing here is taken from the study.' }));
+    if (!items.length) return h('div', {}, h('p', { class: 'meta' }, 'No tables or chart data were found in this study. Build a chart from your own numbers below.'), builder);
+    const sel = h('select', { 'aria-label': 'Table or chart' }, ...items.map(it => h('option', { value: it.k }, it.label)));
+    const out = h('div', {});
+    const nIn = { a: null, b: null };
+    const draw = () => {
+      const it = items.find(x => x.k === sel.value) || items[0];
+      if (it.c) {
+        const c = it.c; const kids = [h('p', { class: 'meta' }, `${c.caption || ''}`), chartStudio({ type: c.type || 'column', title: c.title || c.label, cats: c.cats || [], series: c.series }, { note: 'The author’s chart, redrawn from its own data. Edit, change type or download.' })];
+        kids.push(h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Series', 'n', 'Mean', 'SD', 'Median', 'Min', 'Max'].map(x => h('th', {}, x)))), h('tbody', {}, ...c.desc.map(s => h('tr', {}, h('td', {}, s.name), ...[s.d.n, s.d.mean, s.d.sd, s.d.median, s.d.min, s.d.max].map(v => h('td', { class: 'num' }, K.fmt(v))))))));
+        if (c.series.length >= 2) { const x = c.series[0].values, y = c.series[1].values; const pairs = x.map((v, i) => [v, y[i]]).filter(p => p.every(Number.isFinite)); if (pairs.length >= 4) { const mx = pairs.reduce((s, p) => s + p[0], 0) / pairs.length, my = pairs.reduce((s, p) => s + p[1], 0) / pairs.length; const sxy = pairs.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0), sxx = pairs.reduce((s, p) => s + (p[0] - mx) ** 2, 0), syy = pairs.reduce((s, p) => s + (p[1] - my) ** 2, 0); const r = sxy / Math.sqrt(sxx * syy); const cr = K.correlation(r, pairs.length, conf); if (cr.ok) kids.push(h('p', { class: 'meta' }, `Across the ${pairs.length} categories, “${c.series[0].name}” and “${c.series[1].name}” correlate r = ${K.fmt(r, 3)} (${Math.round(conf * 100)}% CI ${K.fmt(cr.lo, 3)} to ${K.fmt(cr.hi, 3)}, ${K.fmtP(cr.p)}). Categories are not independent people, so read this descriptively.`)); } }
+        out.replaceChildren(...kids); return;
+      }
+      const { t, a: an0 } = it.x;
+      let an = an0;
+      if (an.kind === 'groupMeans' && (nIn.a || nIn.b)) an = D.analyseTable({ ...t, head: t.head.map((r, ri) => ri === t.head.length - 1 ? r.map((c, j) => c && an0.names[j] === an0.groups[0] && nIn.a ? `${c} (n = ${nIn.a})` : c && an0.names[j] === an0.groups[1] && nIn.b ? `${c} (n = ${nIn.b})` : c) : r) }, { studyN: data.N, conf });
+      const kids = [h('details', { class: 'rawsrc' }, h('summary', {}, 'The table as published'), gridNode(t)), h('p', {}, chip({ groupMeans: 'Layout: group means ± SD', groupCounts: 'Layout: group counts n (%)', effects: 'Layout: effect estimates with CI', corrMatrix: 'Layout: correlation matrix', numeric: 'Layout: numeric columns', text: 'Layout: text only' }[an.kind] || an.kind, 'ok'))];
+      if (an.kind === 'groupMeans') {
+        const na = numIn(Number.isFinite(an.comps[0]?.g1.n) ? an.comps[0].g1.n : '', e => { nIn.a = +e.target.value || null; draw(); }, 70), nb = numIn(Number.isFinite(an.comps[0]?.g2.n) ? an.comps[0].g2.n : '', e => { nIn.b = +e.target.value || null; draw(); }, 70);
+        kids.push(h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, h('span', { class: 'meta' }, `Group sizes (${an.nSource}):`), h('label', { class: 'f' }, an.groups[0].slice(0, 30), na), h('label', { class: 'f' }, an.groups[1].slice(0, 30), nb)));
+        kids.push(h('div', { class: 'tblwrap' }, h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Outcome', an.groups[0].slice(0, 24), an.groups[1].slice(0, 24), 'Mean diff (CI)', "Hedges' g", 't, p (re-computed)', 'Reported p', 'Check'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...an.comps.map(c => { const r = c.res; if (!r.ok) return h('tr', {}, h('td', {}, c.label), h('td', { colspan: 7, class: 'meta' }, r.error));
+            const pr = c.reportedP; let chk = '—', cls = '';
+            if (pr) { const ok = pr.op === '<' || pr.op === '≤' ? r.MD.p < pr.p + 0.0005 : Math.abs(r.MD.p - pr.p) <= Math.max(0.006, pr.p * 0.25); chk = ok ? 'close' : (r.MD.p < 0.05) !== (pr.p < 0.05 || pr.op === '<') ? 'differs (crosses 0.05)' : 'differs'; cls = ok ? 'ok' : 'warn'; }
+            return h('tr', {}, h('td', {}, c.label), h('td', { class: 'num' }, `${c.g1.mean} ± ${c.g1.sd}`), h('td', { class: 'num' }, `${c.g2.mean} ± ${c.g2.sd}`),
+              h('td', { class: 'num' }, `${K.fmt(r.MD.est)} (${K.fmt(r.MD.lo)} to ${K.fmt(r.MD.hi)})`), h('td', { class: 'num' }, `${K.fmt(r.g.est)} · ${K.dBand(r.g.est)}`),
+              h('td', { class: 'num' }, `t(${r.df}) = ${K.fmt(r.MD.t)}, ${K.fmtP(r.MD.p)}`), h('td', { class: 'num' }, pr ? pr.s || `${pr.op} ${pr.p}` : '—'), h('td', {}, chip(chk, cls))); })))));
+        const fr = an.comps.filter(c => c.res.ok).map(c => ({ label: c.label.slice(0, 28), est: c.res.g.est, lo: c.res.g.lo, hi: c.res.g.hi }));
+        if (fr.length) kids.push(figBox(V.forestPlot(fr, { measure: "Hedges' g", nullValue: 0, title: `Standardised differences: ${an.groups[0].slice(0, 20)} vs ${an.groups[1].slice(0, 20)}` }), 'table-effects', 'Each row’s standardised difference with its CI. Right of 0 = higher in the first group.'));
+        kids.push(h('p', { class: 'meta' }, 'Re-computed with a pooled-variance t-test from the reported means, SDs and group sizes. A paper may have used another test (paired, Welch, non-parametric), so a “differs” flag is a prompt to check, not an error finding.'));
+      } else if (an.kind === 'groupCounts') {
+        kids.push(h('div', { class: 'tblwrap' }, h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Row', an.groups[0].slice(0, 24), an.groups[1].slice(0, 24), 'Risk ratio (CI)', 'Risk diff (CI)', 'χ² p', 'Fisher exact p'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...an.comps.map(c => h('tr', {}, h('td', {}, c.label), h('td', { class: 'num' }, `${c.a.ev}/${c.a.n}`), h('td', { class: 'num' }, `${c.b.ev}/${c.b.n}`),
+            ...(c.res.ok ? [h('td', { class: 'num' }, `${K.fmt(c.res.RR.est)} (${K.fmt(c.res.RR.lo)}–${K.fmt(c.res.RR.hi)})`), h('td', { class: 'num' }, `${K.fmt(c.res.RD.est, 3)} (${K.fmt(c.res.RD.lo, 3)} to ${K.fmt(c.res.RD.hi, 3)})`), h('td', { class: 'num' }, K.fmtP(c.res.chi2.p)), h('td', { class: 'num' }, K.fmtP(c.fisher))] : [h('td', { colspan: 4, class: 'meta' }, c.res.error)])))))));
+        const fr = an.comps.filter(c => c.res.ok && c.res.RR.est > 0).map(c => ({ label: c.label.slice(0, 28), est: c.res.RR.est, lo: c.res.RR.lo, hi: c.res.RR.hi }));
+        if (fr.length) kids.push(figBox(V.forestPlot(fr, { log: true, measure: 'Risk ratio', nullValue: 1, title: 'Risk ratio per row' }), 'table-rr', 'Group totals come from the header, or are back-calculated from n and %.'));
+      } else if (an.kind === 'corrMatrix') {
+        const n = data.N;
+        kids.push(h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Pair', 'r', `${Math.round(conf * 100)}% CI`, 'p', 'Strength'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...an.pairs.map(p => { const c = Number.isFinite(n) ? K.correlation(p.r, n, conf) : { ok: false }; return h('tr', {}, h('td', {}, `${p.a} × ${p.b}`), h('td', { class: 'num' }, K.fmt(p.r, 3)), h('td', { class: 'num' }, c.ok ? `${K.fmt(c.lo, 3)} to ${K.fmt(c.hi, 3)}` : 'needs n'), h('td', { class: 'num' }, c.ok ? K.fmtP(c.p) : '—'), h('td', {}, Math.abs(p.r) >= 0.5 ? 'strong' : Math.abs(p.r) >= 0.3 ? 'moderate' : Math.abs(p.r) >= 0.1 ? 'weak' : 'negligible')); }))));
+        kids.push(h('p', { class: 'meta' }, Number.isFinite(n) ? `CIs and p use the study sample size n = ${n}.` : 'The sample size was not found, so CIs need n (set it in the Correlation tab).'));
+      } else if (an.kind === 'numeric') {
+        kids.push(h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Column', 'n', 'Mean', 'SD', 'Median', 'IQR', 'Min', 'Max', 'CV'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...an.cols.map(c => h('tr', {}, h('td', {}, c.name || '—'), ...[c.desc.n, c.desc.mean, c.desc.sd, c.desc.median].map(v => h('td', { class: 'num' }, K.fmt(v))), h('td', { class: 'num' }, `${K.fmt(c.desc.q1)}–${K.fmt(c.desc.q3)}`), ...[c.desc.min, c.desc.max].map(v => h('td', { class: 'num' }, K.fmt(v))), h('td', { class: 'num' }, Number.isFinite(c.desc.cv) ? (c.desc.cv * 100).toFixed(1) + '%' : '—'))))));
+        kids.push(h('p', { class: 'meta' }, 'Descriptive statistics across the rows of each column (the rows are table entries, not individual participants).'));
+        if (an.meanCI?.length) {
+          kids.push(h('h4', {}, `Each row’s mean with its ${Math.round(conf * 100)}% confidence interval`),
+            h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Row', 'Mean', 'SD', 'SE', `${Math.round(conf * 100)}% CI`, 'CV'].map(x => h('th', {}, x)))),
+              h('tbody', {}, ...an.meanCI.map(r => h('tr', {}, h('td', {}, r.label), h('td', { class: 'num' }, K.fmt(r.mean)), h('td', { class: 'num' }, K.fmt(r.sd)), h('td', { class: 'num' }, K.fmt(r.se, 3)), h('td', { class: 'num' }, Number.isFinite(r.lo) ? `${K.fmt(r.lo)} to ${K.fmt(r.hi)}` : 'needs n'), h('td', { class: 'num' }, Number.isFinite(r.cv) ? (r.cv * 100).toFixed(1) + '%' : '—'))))),
+            Number.isFinite(an.n) ? figBox(V.forestPlot(an.meanCI.map(r => ({ label: r.label.slice(0, 28), est: r.mean, lo: r.lo, hi: r.hi })), { measure: 'Mean', nullValue: NaN, title: 'Means with confidence intervals' }), 'means-ci', `SE = SD / √n with the study’s n = ${an.n}; normal-approximation interval.`) : h('p', { class: 'meta' }, 'The study’s sample size was not found, so the intervals need n.'));
+        }
+      } else if (an.kind === 'effects') {
+        kids.push(figBox(V.forestPlot(an.rows.map(r => ({ label: r.label.slice(0, 28), est: r.est, lo: r.lo, hi: r.hi })), { log: an.rows.some(r => r.log), measure: an.measure, nullValue: an.rows.some(r => r.log) ? 1 : 0 }), 'table-forest', 'Each row’s estimate with its CI, as published.'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { tab = 'meta'; drawTabs(); render(an.rows.map(r => ({ label: r.label, est: r.est, lo: r.lo, hi: r.hi, log: r.log }))); } }, 'Pool these rows in the meta-analysis →'));
+      } else kids.push(h('p', { class: 'meta' }, 'This table holds text only; there are no numbers to compute from.'));
+      const spec = specFromAnalysis(t, an);
+      if (spec && spec.cats.length) kids.push(h('h4', {}, 'Chart this table'), chartStudio(spec, { note: 'Drawn from this table’s numbers. Change the chart type, edit any value, or download PNG / SVG / CSV.' }));
+      out.replaceChildren(...kids);
+    };
+    sel.addEventListener('change', () => { nIn.a = nIn.b = null; draw(); });
+    draw();
+    return h('div', {}, h('p', { class: 'meta' }, `${items.length} table${items.length === 1 ? '' : 's'} and chart${items.length === 1 ? '' : 's'} pulled from the study. Each is read cell by cell: Evidara recognises the layout and computes what it supports (between-group differences, risk ratios, correlations with CIs, descriptives), then draws an editable chart.`),
+      h('label', { class: 'f' }, 'Table or chart', sel), out, builder);
+  }
+
+  // ---- panel: advanced statistics ----
+  function panelAdv() {
+    if (!data.pulled) return needPull('Advanced statistics');
+    const kids = [];
+    // 1. p-value re-check
+    if (data.tests.length) {
+      const ok = data.tests.filter(x => x.status === 'consistent').length, inc = data.tests.filter(x => x.status === 'inconsistent').length, gross = data.tests.filter(x => x.status === 'gross inconsistency').length;
+      kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'Do the p-values match the test statistics?'),
+        h('p', { class: 'meta' }, `Each reported test statistic is re-computed from its degrees of freedom (allowing for rounding), the same idea as the statcheck tool. ${ok} consistent · ${inc} inconsistent · ${gross} gross (the significance decision changes).`),
+        h('div', { class: 'tblwrap' }, h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Reported', 'Re-computed p', 'Reported p', 'Check', 'Effect size from the statistic', 'Bayes factor (approx.)'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...data.tests.map(x => { const N = x.type === 't' ? x.df[0] + 2 : NaN; const bf = x.type === 't' ? D.bayesFactorT(x.stat, N) : NaN;
+            return h('tr', {}, h('td', {}, `${x.type}${x.df.length ? '(' + x.df.join(', ') + (Number.isFinite(x.N) ? ', N = ' + x.N : '') + ')' : ''} = ${x.stat}`), h('td', { class: 'num' }, K.fmtP(x.p)), h('td', { class: 'num' }, x.reportedP ? `${x.reportedP.op} ${x.reportedP.p}` : '—'), h('td', {}, chip(x.status, statusCls(x.status))), h('td', {}, x.effect?.label || '—'), h('td', {}, Number.isFinite(bf) ? `BF₁₀ ≈ ${K.fmt(bf)} · ${D.bfBand(bf)}` : '—')); })))),
+        h('p', { class: 'meta' }, 'd from t assumes two independent groups. The Bayes factor uses the BIC approximation (Wagenmakers 2007) with N = df + 2; treat it as a rough guide.')));
+    } else kids.push(h('p', { class: 'meta' }, 'No test statistics in APA form (t(df) = …, F(df1, df2) = …, χ²(df) = …, r(df) = …, z = …) were found to re-check.'));
+    // 2. psychometrics
+    if (data.psych.length) {
+      const items = data.psych.filter(x => Number.isFinite(x.v));
+      kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'Reliability, validity & diagnostic accuracy'),
+        h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, ...['Index', 'Value', 'Reading', 'Source text'].map(x => h('th', {}, x)))),
+          h('tbody', {}, ...items.map(x => h('tr', {}, h('td', {}, x.name), h('td', { class: 'num' }, K.fmt(x.v, 3) + (x.unit || '') + (x.lo ? ` (${K.fmt(x.lo, 3)}–${K.fmt(x.hi, 3)})` : '')), h('td', {}, x.band || x.fit || '—'), h('td', { class: 'meta' }, `“${x.raw}”`))))),
+        (() => { const unit = items.filter(x => x.v <= 1 && !x.unit && !/bartlett|sem|mdc/i.test(x.key)); return unit.length >= 2 ? chartStudio({ type: 'bar', title: 'Reliability & validity indices', cats: unit.map(x => x.name), series: [{ name: 'Value', values: unit.map(x => x.v) }] }, { compact: true }) : null; })(),
+        h('p', { class: 'meta' }, 'Cut-offs: Cronbach’s α ≥ 0.70 acceptable, ≥ 0.80 good, ≥ 0.90 excellent; ICC < 0.5 poor, 0.5–0.75 moderate, 0.75–0.9 good, > 0.9 excellent (Koo & Li 2016); κ by Landis & Koch (1977); KMO by Kaiser (1974); I-CVI ≥ 0.78 and S-CVI/Ave ≥ 0.90 (Polit & Beck 2006); CFI/TLI ≥ 0.95 and RMSEA ≤ 0.06 good fit (Hu & Bentler 1999).')));
+      const alpha = items.find(x => x.key === 'alpha'), sem = items.find(x => x.key === 'sem');
+      if (alpha && !sem) kids.push(h('p', { class: 'meta' }, `Measurement error from α: SEM = SD × √(1 − α) = SD × ${K.fmt(Math.sqrt(1 - alpha.v), 3)}; MDC95 = 1.96 × √2 × SEM = SD × ${K.fmt(1.96 * Math.SQRT2 * Math.sqrt(1 - alpha.v), 3)}. Multiply by the score SD the study reports.`));
+    }
+    // 3. robustness of ratio effects
+    const ratios = data.effects.filter(e => e.log);
+    if (ratios.length) kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'How robust are the ratio effects? (E-value)'),
+      h('ul', { class: 'disc' }, ...ratios.slice(0, 8).map(e => { const ev = D.eValue(e.est, e.lo, e.hi); return h('li', {}, `${e.measure} ${K.fmt(e.est)} (${K.fmt(e.lo)}–${K.fmt(e.hi)}): E-value ${K.fmt(ev.point)} for the estimate, ${K.fmt(ev.ci)} for the CI limit. An unmeasured confounder would need associations of at least this size with both exposure and outcome to explain the effect away.`); })),
+      h('p', { class: 'meta' }, 'VanderWeele & Ding (2017). Most useful for observational studies; for odds ratios with common outcomes it overstates robustness.')));
+    // 4. fragility of 2x2 results
+    const cnt = data.tables.flatMap(x => x.a.kind === 'groupCounts' ? x.a.comps.filter(c => c.res.ok).map(c => ({ ...c, tl: x.t.label })) : []);
+    if (data.counts.length >= 2 && !cnt.length) cnt.push({ label: 'First two counts in the text', a: { ev: data.counts[0].ev, n: data.counts[0].n }, b: { ev: data.counts[1].ev, n: data.counts[1].n } });
+    if (cnt.length) kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'Fragility index'),
+      h('ul', { class: 'disc' }, ...cnt.slice(0, 8).map(c => { const f = D.fragility(c.a.ev, c.a.n, c.b.ev, c.b.n); return h('li', {}, `${c.tl ? c.tl + ' · ' : ''}${c.label}: ${c.a.ev}/${c.a.n} vs ${c.b.ev}/${c.b.n} → Fisher p ${K.fmtP(f?.p0)}; ${f?.index === 0 ? 'not significant, so no fragility index' : Number.isFinite(f?.index) ? `${f.index} event change${f.index === 1 ? '' : 's'} would make it non-significant` : 'could not be computed'}.`); })),
+      h('p', { class: 'meta' }, 'Walsh et al. (2014). A small index (e.g. ≤ 3) means the result rests on very few patients.')));
+    // 5. GRIM
+    const grimRows = data.tables.flatMap(x => x.a.kind === 'groupMeans' ? x.a.comps.flatMap(c => [[c.label, x.a.groups[0], c.g1], [c.label, x.a.groups[1], c.g2]]) : []).filter(([, , g]) => Number.isFinite(g.n) && g.n < 100);
+    if (grimRows.length) { const res = grimRows.map(([l, gname, g]) => ({ l, gname, g, r: D.grim(g.mean, g.n) })).filter(x => x.r.applicable);
+      if (res.length) kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'GRIM check (whole-number scores only)'),
+        h('p', { class: 'meta' }, 'For scores that can only be whole numbers (e.g. Likert totals, counts), a mean of n people must be a fraction with denominator n (Brown & Heathers 2016). Ignore this for continuous measures such as time or weight.'),
+        h('ul', { class: 'disc' }, ...res.slice(0, 20).map(x => h('li', {}, `${x.l} · ${x.gname.slice(0, 24)}: mean ${x.g.mean}, n = ${x.g.n} → ${x.r.ok ? 'possible' : 'not possible for whole-number data'}`))))); }
+    // 6. distribution of reported p-values
+    const exact = data.pvals.filter(x => x.op === '=').map(x => x.p);
+    if (exact.length >= 4) kids.push(h('div', { class: 'card soft' }, h('h3', {}, 'Distribution of reported p-values'), figBox(V.histogram(exact, { title: 'Exactly reported p-values', bins: 10, xlabel: 'p' }), 'p-values', `${exact.length} exact p-values; ${exact.filter(p => p > 0.04 && p < 0.05).length} sit just under 0.05. A pile-up just below 0.05 can hint at selective reporting.`)));
+    if (kids.length === 1 && !data.tests.length) kids.push(h('p', { class: 'meta' }, 'Nothing else in this study supports the advanced checks. Power & sample size works from any effect you enter.'));
+    return h('div', {}, h('p', { class: 'meta' }, 'Advanced checks on the numbers the study reports: whether p-values follow from the test statistics, effect sizes and approximate Bayes factors, reliability and validity bands, robustness to confounding, fragility, and GRIM.'), ...kids);
+  }
+
+  // ---- panel: power and sample size ----
+  function panelPower() {
+    const ds = [...data.tables.flatMap(x => x.a.kind === 'groupMeans' ? x.a.comps.filter(c => c.res.ok).map(c => ({ d: c.res.d.est, n1: c.g1.n, n2: c.g2.n, src: c.label })) : []), ...(data.tests || []).filter(x => x.effect?.d).map(x => ({ d: x.effect.d, n1: Math.floor((x.df[0] + 2) / 2), n2: Math.ceil((x.df[0] + 2) / 2), src: x.raw.slice(0, 40) }))];
+    const best = ds.sort((p, q) => Math.abs(q.d) - Math.abs(p.d))[0];
+    let d = best ? +K.fmt(Math.abs(best.d), 2) : 0.5, n1 = best && Number.isFinite(best.n1) ? best.n1 : (Number.isFinite(data.N) ? Math.floor(data.N / 2) : 30), n2 = best && Number.isFinite(best.n2) ? best.n2 : (Number.isFinite(data.N) ? Math.ceil(data.N / 2) : 30), alpha = 0.05;
+    let r = Math.abs(data.correlations?.[0]?.r || 0.3), nr = Number.isFinite(data.N) ? data.N : 50;
+    const out = h('div', {});
+    const draw = () => {
+      const pw = D.powerTwoGroups(d, n1, n2, alpha), n80 = D.nPerGroup(d, 0.8, alpha), n90 = D.nPerGroup(d, 0.9, alpha), md = D.mdes(n1, n2, 0.8, alpha);
+      const pr = D.powerCorr(r, nr, alpha), nr80 = D.nCorr(r, 0.8, alpha);
+      const curve = []; for (let n = 5; n <= Math.max(60, n80 * 1.6); n += Math.max(1, Math.round(n80 / 25))) curve.push({ x: n, y: D.powerTwoGroups(d, n, n, alpha) * 100 });
+      out.replaceChildren(
+        h('div', { class: 'card soft' }, h('h3', {}, 'Two groups (difference in means)'),
+          best ? h('p', { class: 'note src-ok' }, `Pre-filled from the study: ${best.src} (d = ${K.fmt(best.d)}).`) : h('p', { class: 'note warn' }, 'Example values: no group comparison was found in this study. Enter your own effect size and group sizes.'),
+          h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('label', { class: 'f' }, "Effect size d", numIn(d, e => { d = +e.target.value; draw(); }, 80)), h('label', { class: 'f' }, 'n group 1', numIn(n1, e => { n1 = +e.target.value; draw(); }, 80)), h('label', { class: 'f' }, 'n group 2', numIn(n2, e => { n2 = +e.target.value; draw(); }, 80)), h('label', { class: 'f' }, 'α', numIn(alpha, e => { alpha = +e.target.value || 0.05; draw(); }, 70))),
+          h('div', { class: 'glance-tiles' }, ...[['Power at these sizes', Number.isFinite(pw) ? (pw * 100).toFixed(1) + '%' : '—'], ['n per group for 80%', Number.isFinite(n80) ? n80 : '—'], ['n per group for 90%', Number.isFinite(n90) ? n90 : '—'], ['Smallest d detectable (80%)', K.fmt(md)]].map(([k, v]) => h('div', { class: 'glance-tile' }, h('span', { class: 'meta' }, k), h('b', {}, String(v))))),
+          curve.length > 2 ? figBox(V.lineChart(curve, { title: `Power vs group size (d = ${d})`, xlabel: 'n per group', ylabel: 'Power %' }), 'power-curve', 'Two-sided test, normal approximation. 80% is the usual target.') : null,
+          h('p', { class: 'meta' }, Number.isFinite(pw) && pw < 0.8 ? `At ${Math.round(pw * 100)}% power, a real effect of this size would be missed ${Math.round((1 - pw) * 100)}% of the time; a non-significant result here is weak evidence of no effect. Power computed from an observed effect (post hoc) is a planning aid, not proof.` : 'Power computed from an observed effect (post hoc) is a planning aid for the next study, not proof about this one.')),
+        h('div', { class: 'card soft' }, h('h3', {}, 'Correlation'),
+          h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('label', { class: 'f' }, 'r', numIn(r, e => { r = +e.target.value; draw(); }, 80)), h('label', { class: 'f' }, 'n', numIn(nr, e => { nr = +e.target.value; draw(); }, 80))),
+          h('p', {}, `Power ${Number.isFinite(pr) ? (pr * 100).toFixed(1) + '%' : '—'} · n for 80% power: ${Number.isFinite(nr80) ? nr80 : '—'}`)));
+    };
+    draw(); return h('div', {}, h('p', { class: 'meta' }, 'How likely the study was to detect an effect of a given size, how many people a future study needs, and the smallest effect these group sizes can reliably detect.'), out);
+  }
+
+  // ---- digest of everything pulled and computed, for the AI and the talk panel ----
+  function digest() {
+    const L = [`Evidara computed analysis digest (numbers lifted verbatim from the study, statistics computed by named formulas):`];
+    L.push(`Study design: ${design}. Largest stated sample size: ${Number.isFinite(data.N) ? data.N : 'not stated'}.`);
+    if (data.labelled?.length) L.push('Headline values: ' + data.labelled.map(x => `${x.label} ${x.value}%`).join('; ') + '.');
+    for (const x of data.psych || []) L.push(`${x.name} = ${x.v}${x.unit || ''}${x.lo ? ` (95% CI ${x.lo}–${x.hi})` : ''}${x.band ? ` [${x.band}]` : x.fit ? ` [${x.fit}]` : ''}.`);
+    for (const x of data.tests || []) L.push(`${x.type}(${x.df.join(', ')}) = ${x.stat}: re-computed ${K.fmtP(x.p)}; reported ${x.reportedP ? x.reportedP.op + ' ' + x.reportedP.p : 'none'}; ${x.status}${x.effect ? '; ' + x.effect.label : ''}.`);
+    for (const e of data.effects || []) L.push(`${e.measure} = ${K.fmt(e.est)} (95% CI ${K.fmt(e.lo)}–${K.fmt(e.hi)}).`);
+    for (const { t, a: an } of data.tables || []) {
+      if (an.kind === 'groupMeans') L.push(`${t.label} (${an.groups.join(' vs ')}; n from ${an.nSource}): ` + an.comps.filter(c => c.res.ok).map(c => `${c.label}: ${c.g1.mean}±${c.g1.sd} vs ${c.g2.mean}±${c.g2.sd}, MD ${K.fmt(c.res.MD.est)}, g ${K.fmt(c.res.g.est)}, ${K.fmtP(c.res.MD.p)}`).join('; '));
+      else if (an.kind === 'groupCounts') L.push(`${t.label}: ` + an.comps.map(c => `${c.label}: ${c.a.ev}/${c.a.n} vs ${c.b.ev}/${c.b.n}${c.res.ok ? `, RR ${K.fmt(c.res.RR.est)}, Fisher ${K.fmtP(c.fisher)}` : ''}`).join('; '));
+      else if (an.kind === 'corrMatrix') L.push(`${t.label} correlations: ` + an.pairs.map(p => `${p.a}×${p.b} r=${p.r}`).join('; '));
+      else if (an.kind === 'numeric') L.push(`${t.label}${t.caption ? ' (' + t.caption.slice(0, 80) + ')' : ''}: ` + an.cols.map(c => `${c.name}: mean ${K.fmt(c.desc.mean)}, range ${K.fmt(c.desc.min)}–${K.fmt(c.desc.max)}`).join('; '));
+    }
+    if (!data.pulled) L.push(`Means ± SD found: ${data.means.length}; counts: ${data.counts.length}; correlations: ${data.correlations.length}.`);
+    return L.join('\n');
+  }
+
+  // ---- panel: AI statistical analysis (labelled AI; cloud when signed in, else on this device) ----
+  function panelAI() {
+    const ck = 'evd:statAI:' + KEY;
+    const out = h('div', {});
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(ck) || 'null'); } catch { return null; } })();
+    const btn = h('button', { class: 'btn', type: 'button' }, saved ? 'Run the AI analysis again' : 'Run AI analysis');
+    const show = r => out.replaceChildren(h('div', { class: 'card soft' }, h('div', { class: 'rhead' }, h('h3', {}, 'AI statistical analysis'), chip('Evidara AI · check every number', 'warn')),
+      h('div', { class: 'ai-out' }), h('p', { class: 'meta' }, `${r.model || 'open-source AI'} · ${new Date(r.at).toLocaleString()} · written from this study’s text and the computed digest only; not the authors’ conclusions and not medical advice.`)));
+    const render2 = async r => { show(r); try { const { renderAnswer } = await import('./hub.js'); out.querySelector('.ai-out').replaceWith(renderAnswer(r.answer, [{ title: a.title, doi: a.doi }])); } catch { out.querySelector('.ai-out').textContent = r.answer; } };
+    btn.addEventListener('click', async () => {
+      if (!data.pulled) await pull();
+      btn.disabled = true; out.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Evidara AI is reading the study and the computed analysis…'));
+      const q = 'Act as a careful biostatistician. Using ONLY the study text and the Evidara computed analysis digest in the source, write a detailed statistical analysis of this study with these headings: ## Design and data available; ## Descriptive results; ## Inferential results (effect sizes, confidence intervals, p-values); ## Reliability and validity (only if reported); ## Consistency and integrity checks (p-value re-checks, GRIM, fragility); ## Power and precision; ## Practical / clinical significance; ## Statistical limitations; ## Further analyses we recommend. Quote numbers exactly as given, say "not reported" when something is missing, and never invent a value.';
+      const src = [{ title: a.title, journal: a.journal, year: a.year, doi: a.doi, text: digest() + '\n\n--- Study text ---\n' + String(text).slice(0, 60000) }];
+      try {
+        const B = await import('./backend.js'); let r;
+        if (B.online() && B.user()) { const A = await import('./api.js'); r = await A.askAI(q, src, 'standard', 'advanced', { mode: 'study', engine: 'free' }); }
+        else { const L = await import('./localai.js'); r = await L.ask({ question: q, sources: src, mode: 'study', level: 'advanced', onProgress: (p, t) => { out.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ` Not signed in, so preparing the open-source model on your device (first time only): ${Math.round(p * 100)}%`)); } }); }
+        const rec = { answer: r.answer, model: r.model, at: Date.now() };
+        try { localStorage.setItem(ck, JSON.stringify(rec)); } catch {}
+        await render2(rec); btn.textContent = 'Run the AI analysis again';
+      } catch (e) { out.replaceChildren(h('p', { class: 'warn' }, 'The AI analysis could not run: ' + e.message)); }
+      btn.disabled = false;
+    });
+    if (saved) render2(saved);
+    return h('div', {}, h('p', { class: 'meta' }, 'Evidara AI writes a full statistical analysis from this study’s text and every number computed above (tables, re-checked tests, reliability indices, power). Signed in, it runs on the free cloud model; otherwise on your device. The last analysis is kept here.'),
+      h('div', { class: 'row', style: 'gap:8px' }, btn, h('button', { class: 'btn ghost', type: 'button', onclick: () => { tab = 'talk'; drawTabs(); render(); } }, 'Ask follow-up questions →')), out);
+  }
+
   function render(metaSeed) {
-    if (tab === 'found') body.replaceChildren(panelFound());
+    if (tab === 'data') body.replaceChildren(panelData());
+    else if (tab === 'tables') body.replaceChildren(panelTables());
+    else if (tab === 'adv') body.replaceChildren(panelAdv());
+    else if (tab === 'power') body.replaceChildren(panelPower());
+    else if (tab === 'ai') body.replaceChildren(panelAI());
+    else if (tab === 'found') body.replaceChildren(panelFound());
     else if (tab === 'bin') body.replaceChildren(panelBin());
     else if (tab === 'means') body.replaceChildren(panelMeans());
     else if (tab === 'prop') body.replaceChildren(panelProp());
@@ -325,11 +616,12 @@ export function analysisLab(a, full) {
     else if (tab === 'report') body.replaceChildren(panelReport());
     else if (tab === 'talk') { body.replaceChildren(h('div', { class: 'meta' }, 'Loading…')); panelTalk(body); }
   }
-  drawTabs(); render();
+  drawTabs(); drawStatus(); render();
+  if (autoOn()) setTimeout(() => pull(), 0);
   return h('div', { class: 'card statlab' },
     h('div', { class: 'rhead' }, h('h3', {}, 'Analysis & statistics'), confSeg),
     h('p', { class: 'labnote' }, 'Everything here is computed from numbers this paper reports (or that you enter) with named, standard formulas — nothing is invented. Edit any value to recompute and redraw. Results are a tool for appraisal, not medical advice or the authors’ conclusions.'),
-    seg, body);
+    status, seg, body);
 }
 
 // ---- Combined statistics workbench across MANY selected studies (used by the research hub) ----

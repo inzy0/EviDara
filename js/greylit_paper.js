@@ -147,6 +147,11 @@ function overview(box, ctx) {
   const abs = absText(p);
   const partsAbs = Array.isArray(p.abstract?.parts) && p.abstract.parts.some(x => String(x?.text || '').trim());
   box.append(h('div', { class: 'card' }, h('h3', {}, 'Abstract'), partsAbs ? h('div', { class: 'abstract' }, ...abstractNodes(p)) : abs ? h('div', { class: 'abstract' }, ...paras(abs).map(x => h('p', {}, x))) : h('p', { class: 'meta' }, 'No abstract was provided for this item.')));
+  { // Results at a glance: the study's headline numbers as an editable chart + key-figure tiles
+    const slot = h('div', {}); box.append(slot);
+    const charts = (p.article?.figures || []).filter(f => f.data?.series?.length).map(f => ({ ...f.data, label: f.caption }));
+    import('./glance.js').then(({ glanceCard }) => { const c = glanceCard(articleText(p), { charts, primary: absText(p), onOpen: () => [...document.querySelectorAll('.seg.wide button')].find(b => /^Analysis$/.test(b.textContent.trim()))?.click() }); if (c) slot.replaceWith(c); else slot.remove(); }).catch(() => slot.remove());
+  }
   try { const m = postMedia(p); if (m) box.append(m); } catch { /* media optional */ }
   { const att = attachmentsCard(p); if (att) box.append(att); }
   const figs = figures(p);
@@ -215,7 +220,10 @@ function analysis(box, ctx) {
   const p = ctx.post;
   box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the analysis workbench from the extracted text…'));
   const full = { sections: bodySections(p).map(s => ({ title: s.heading || 'Section', text: s.text || '' })), tables: [], figures: [], abstract: absText(p) ? [{ title: 'Abstract', text: absText(p) }] : [] };
-  import('./statlab.js').then(({ analysisLab }) => { if (document.body.contains(box)) box.replaceChildren(analysisLab(ctx.a, full), h('p', { class: 'note' }, 'Numbers are read from the author\u2019s extracted text. Grey literature is not peer reviewed; treat these as the author\u2019s reported figures, not a verdict.')); })
+  const opts = { key: 'EVGL:' + p.id, tables: (p.article?.tables || []).filter(t => t.html).map((t, i) => { const c = String(t.caption || ''); const m = c.match(/^\s*(table\s*[\dIVX]+)\s*[:.\-–]?\s*(.*)$/i); return { html: t.html, caption: m ? m[2] : c, label: m ? m[1].replace(/^t/, 'T') : `Table ${i + 1}` }; }),
+    charts: (p.article?.figures || []).filter(f => f.data?.series?.length).map((f, i) => ({ ...f.data, label: `Figure ${i + 1}`, caption: f.caption || '' })),
+    figures: (p.article?.figures || []).map((f, i) => ({ label: `Figure ${i + 1}`, caption: f.caption || '', url: f.url })) };
+  import('./statlab.js').then(({ analysisLab }) => { if (document.body.contains(box)) box.replaceChildren(analysisLab(ctx.a, full, opts), h('p', { class: 'note' }, 'Numbers are read from the author\u2019s extracted text. Grey literature is not peer reviewed; treat these as the author\u2019s reported figures, not a verdict.')); })
     .catch(e => box.replaceChildren(h('div', { class: 'empty' }, 'Could not load the analysis workbench: ' + e.message)));
 }
 
@@ -277,7 +285,11 @@ function readnext(box, ctx) {
   const p = ctx.post;
   if (ctx.readNextEl) { box.append(ctx.readNextEl); return; }
   const wrap = h('div', { class: 'card readnext' }, h('h3', {}, 'Read next'), h('div', { class: 'meta' }, 'Finding related studies…'));
-  ctx.readNextEl = wrap; box.append(wrap);
+  // The audio briefing (summary, aim, where the topic is heading, agreeing/differing studies, impact, future and
+  // alternative vision), the same card the peer-reviewed paper pages carry. Related studies are found by title.
+  const disc = h('div', {});
+  import('./aidiscuss.js').then(({ discussCard }) => disc.replaceChildren(discussCard(ctx.a, () => ({ sections: bodySections(p).map(s => ({ title: s.heading || 'Section', text: s.text || '' })) })))).catch(() => {});
+  ctx.readNextEl = h('div', {}, disc, wrap); box.append(ctx.readNextEl);
   const terms = (p.keywords || []).slice(0, 5);
   const q = terms.length ? terms.map(t => `"${t}"`).join(' OR ') : (p.title || '').split(/\s+/).slice(0, 8).join(' ');
   if (!q.trim()) { wrap.replaceChildren(h('h3', {}, 'Read next'), h('p', { class: 'meta' }, 'Add keywords to this item to see related studies.')); return; }

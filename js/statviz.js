@@ -29,7 +29,7 @@ export function forestPlot(rows, { log = false, pooled = null, title = '', measu
   // header
   x.fillStyle = P.mut; x.font = '600 12px system-ui, sans-serif'; x.fillText('Study', 12, top - 14); x.textAlign = 'right'; x.fillText(`${measure} (95% CI)`, W - 12, top - 14); x.textAlign = 'left';
   // null line
-  const nx = sx(nullValue); x.strokeStyle = P.grid; x.lineWidth = 1; x.beginPath(); x.moveTo(nx, top - 4); x.lineTo(nx, top + all.length * rowH + 2); x.stroke();
+  if (Number.isFinite(nullValue)) { const nx = sx(nullValue); x.strokeStyle = P.grid; x.lineWidth = 1; x.beginPath(); x.moveTo(nx, top - 4); x.lineTo(nx, top + all.length * rowH + 2); x.stroke(); }
   const maxW = Math.max(...rows.map(r => r.weight || 1), 1);
   all.forEach((r, i) => {
     const y = top + i * rowH + rowH / 2, isP = pooled && r === pooled;
@@ -49,7 +49,7 @@ export function forestPlot(rows, { log = false, pooled = null, title = '', measu
   // axis
   const ay = top + all.length * rowH + 16; x.strokeStyle = P.grid; x.beginPath(); x.moveTo(plotL, ay); x.lineTo(plotR, ay); x.stroke();
   x.fillStyle = P.mut; x.font = '11px system-ui, sans-serif'; x.textAlign = 'center';
-  [min, nullValue, max].forEach(t => { const px = sx(t); x.beginPath(); x.moveTo(px, ay - 3); x.lineTo(px, ay + 3); x.stroke(); x.fillText(fmt(t), px, ay + 14); });
+  [min, nullValue, max].filter(Number.isFinite).forEach(t => { const px = sx(t); x.beginPath(); x.moveTo(px, ay - 3); x.lineTo(px, ay + 3); x.stroke(); x.fillText(fmt(t), px, ay + 14); });
   x.fillText('← favours left' + '        ' + 'favours right →', (plotL + plotR) / 2, ay + 30); x.textAlign = 'left';
   return c;
 }

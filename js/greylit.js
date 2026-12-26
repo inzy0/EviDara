@@ -336,7 +336,7 @@ export async function greylitSubmit([draftId] = []) {
     doc: st.doc ? { ...st.doc, link: st.link.trim() } : null,
     article: st.article ? {
       abstract: absText() || st.article.abstract, body: st.article.body.map(s => ({ heading: s.heading, text: s.text })),
-      figures: st.article.figures.map(f => ({ url: f.url || '', caption: f.caption || '' })),
+      figures: st.article.figures.map(f => ({ url: f.url || '', caption: f.caption || '', data: f.chart ? { type: f.chart.type, title: f.chart.title, cats: f.chart.cats, series: f.chart.series } : undefined })),
       tables: st.article.tables.map(t => ({ html: t.html, caption: t.caption || '' })),
       supplementary: st.article.supplementary.map(s => ({ title: s.title, kind: s.kind, text: s.text })),
       review: st.article.review || undefined, kind: st.article.kind, pages: st.article.pages,

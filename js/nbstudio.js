@@ -17,6 +17,7 @@ export const FORMATS = {
   brief: { name: 'Brief', desc: 'One host, the core ideas in a few minutes.' },
   critique: { name: 'Critique', desc: 'An expert review: strengths, weaknesses, and how the evidence could be stronger.' },
   debate: { name: 'Debate', desc: 'Two hosts argue the case for and the sceptical case, then settle where the evidence stands.' },
+  vision: { name: 'Vision & direction briefing', desc: 'Two hosts summarise the study, what it is looking for, where the topic is heading, which studies agree or differ, its impact, the future direction, their reflections and an alternative vision.' },
   praise: { name: 'Appreciative discussion', desc: 'Two hosts explore the study and the studies around it, and highlight what is genuinely well done in its design, measurement and results.' },
 };
 export const LENGTHS = { short: { name: 'Shorter', mins: '~6 min', brief: '~3 min' }, normal: { name: 'Default', mins: '~15 min', brief: '~5 min' }, long: { name: 'Longer', mins: '~30 min', brief: '~9 min' } };
@@ -91,6 +92,21 @@ export function planChapters(P, { format, length }) {
       { pri: 10, title: 'Takeaways', goal: 'The key takeaways in plain words, open questions, then a natural sign-off.', ps: main.slice(-8) },
     ];
   }
+  if (format === 'vision') {
+    const all = main.length ? main : P;
+    const pick = re => all.filter(p => re.test(p.text));
+    const head = [...by('abstract'), ...by('conclusion').slice(0, 2)];
+    G = [
+      { pri: 10, title: 'The read-next summary', goal: 'Open with a short, vivid summary of the study: the problem, what was done and the headline finding, and say this briefing will look at where the topic is going.', ps: head.length ? head : all.slice(0, 6) },
+      { pri: 9, title: 'What the study is looking for', goal: 'The exact aim, question or hypothesis, the gap it fills and why it was worth asking.', ps: [...by('intro'), ...pick(/\b(aim|objective|purpose|hypothes|we sought|this study)/i)].slice(0, 14) },
+      { pri: 8, title: 'Where the topic pulls through', goal: 'The threads of earlier work this study continues, and what the main results add to them, with the exact numbers.', ps: [...by('results'), ...by('discussion')].slice(0, 16) },
+      { pri: 8, title: 'Which studies agree, and which differ', goal: 'The related studies labelled as supporting (complying with) the findings, then those that contradict or ask a different question, and plausible reasons for differences.', ps: rel.length ? rel : by('discussion').filter(p => /consistent|in line|agree|contrast|differ|previous|earlier|similar/i.test(p.text)) },
+      { pri: 7, title: 'Views in the field', goal: 'The different perspectives and interpretations the sources mention: clinicians, coaches, researchers, the authors themselves. Keep what is shown apart from what is argued.', ps: [...by('discussion'), ...pick(/\b(suggest|argue|propose|interpret|may|might|could)\b/i)].slice(0, 14) },
+      { pri: 8, title: 'Impact', goal: 'The impact this work could have on practice, training, education and policy, and how far the evidence supports that impact today. Mention reliability facts and limitations fairly.', ps: [...pick(/practic|clinic|implicat|coach|training|apply|application|impact/i), ...facts, ...by('limits')].slice(0, 16) },
+      { pri: 9, title: 'Direction and future vision', goal: 'The future research and developments the sources call for, the direction the field is heading, and what a convincing next study would look like.', ps: [...pick(/future|further (research|stud)|warrant|needed|next step|longitudinal|larger sample/i), ...by('conclusion')].slice(0, 14) },
+      { pri: 7, title: 'Our thoughts, and an alternative vision', goal: 'The hosts share brief reflections, clearly marked as their own thinking and not findings, then offer an alternative vision: another reasonable way to read the evidence or extend the work, grounded in the passages, then sign off naturally.', ps: [...by('limits'), ...by('conclusion'), ...all.slice(-6)].slice(0, 14) },
+    ];
+  }
   G = G.filter(g => g.ps.length);
   while (G.length > n) { let k = -1; G.forEach((g, i) => { if (g.pri < 10 && (k < 0 || g.pri < G[k].pri)) k = i; }); if (k < 0) break; G.splice(k, 1); }
   while (G.length < n) {
@@ -139,7 +155,7 @@ export async function makeAudio(ctx, opt, ui) {
   if (!docs.length) throw new Error(blocked.length ? 'The selected papers have licences that do not allow adapted versions (audio). Add other sources or your own documents.' : 'Select at least one source');
   // Bring in related studies (supporting and contradicting) for papers, when asked.
   if (opt.related) {
-    const papers = docs.filter(d => !d.meta?.relation && (d.meta?.doi || d.meta?.oa));
+    const papers = docs.filter(d => !d.meta?.relation && (d.meta?.doi || d.meta?.oa || d.meta?.findRelated));
     const have = ctx.docs().filter(d => d.meta?.relation);
     if (papers.length && !have.length) {
       ui.step('Finding studies that cite, are cited by, or are close to your paper…');

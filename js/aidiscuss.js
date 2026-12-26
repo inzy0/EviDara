@@ -29,7 +29,7 @@ async function studioCtx(a, getFull) {
     const secs = [{ title: 'Abstract', paras: abs.split(/\n+/).map(s => s.trim()).filter(Boolean) },
       ...(((full && full.sections) || []).map(s => ({ title: s.title, paras: String(s.text || '').split(/\n+/).filter(Boolean) })))];
     doc = N.makeDoc({ kind: 'Paper', title: a.title, sections: secs }, { name: a.title });
-    doc.meta = { doi: a.doi, journal: a.journal, year: a.year, oa: a.license || '' };
+    doc.meta = { doi: a.doi, journal: a.journal, year: a.year, oa: a.license || '', findRelated: true };
   }
   let docs = [doc];
   return { included: () => docs.filter(d => d.on !== false), docs: () => docs, addDocs: async more => { docs = docs.concat(more); },
@@ -57,6 +57,10 @@ export function discussCard(a, getFull) {
         St.transcriptView(ctx, out))));
   }
 
+  const FMT = [['vision', 'Vision & direction briefing'], ['praise', 'Appreciative discussion'], ['debate', 'Debate'], ['critique', 'Critique']];
+  const fmtSel = h('select', { 'aria-label': 'Kind of discussion' }, ...FMT.map(([k, l]) => h('option', { value: k }, l)));
+  fmtSel.value = localStorage.getItem('evd:discFmt') || 'vision';
+  fmtSel.addEventListener('change', () => localStorage.setItem('evd:discFmt', fmtSel.value));
   const btn = h('button', { class: 'btn', type: 'button' }, '🎧 Start an AI discussion');
   btn.addEventListener('click', async () => {
     const B = await import('./backend.js');
@@ -66,10 +70,10 @@ export function discussCard(a, getFull) {
     try {
       const St = await import('./nbstudio.js');
       const ctx = await getCtx();
-      ctx.save = async (kind, out) => { if (kind === 'audio' && out) { try { out.formatName = 'AI discussion'; await persistDiscussion(key, out); } catch { /* record is best-effort */ } } };
+      ctx.save = async (kind, out) => { if (kind === 'audio' && out) { try { out.formatName = (FMT.find(f => f[0] === fmtSel.value) || FMT[0])[1]; await persistDiscussion(key, out); } catch { /* record is best-effort */ } } };
       const ui = { step: t => { btn.textContent = t.slice(0, 70); }, plan: chs => { btn.textContent = `Writing ${chs.length} chapters… it starts playing soon`; },
         chapter: () => {}, playing: () => toast('The discussion is playing in the bar below — and kept here as a record') };
-      await St.makeAudio(ctx, { format: 'praise', length: 'normal', level: 'intermediate', focus: '', related: true, deep: false }, ui);
+      await St.makeAudio(ctx, { format: fmtSel.value, length: 'normal', level: 'intermediate', focus: '', related: true, deep: false }, ui);
       btn.textContent = '🎧 Start another AI discussion';
       await drawRecords();
     } catch (e) { toast(e.message); btn.textContent = old; }
@@ -78,7 +82,8 @@ export function discussCard(a, getFull) {
 
   const card = h('div', { class: 'card' }, h('h3', {}, 'Discuss this study'),
     h('p', { class: 'meta' }, 'Two hosts discuss this study and the studies around it — open-source AI, every line checked against the paper’s own text, played with natural voices. Each discussion is kept here as a record you can replay.'),
-    btn, recordsBox);
+    h('p', { class: 'meta' }, 'The Vision & direction briefing covers: a read-next summary, what the study is looking for, where the topic is heading, which studies agree or differ, views in the field, impact, future direction, the hosts’ thoughts and an alternative vision. Reflections are labelled as the hosts’ own, not findings.'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, fmtSel, btn), recordsBox);
   drawRecords();
   return card;
 }
