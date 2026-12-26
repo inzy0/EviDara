@@ -1430,6 +1430,24 @@ async function route(req, env, url, u, ctx) {
   }
   // Experiment Lab drafts synced to the member's account (private to them; never listed publicly). Text and
   // structure only — media is referenced by Evidara-hosted URLs uploaded through /pubsupp.
+  // MATRIX living atlas: studies the research sweep added and linked to parameters. Public read; the sweep itself runs
+  // on the 2-hourly cron, and a read also starts one in the background if none has run for 2 h (e.g. after a deploy).
+  if (seg[0] === 'matrix' && seg[1] === 'intake' && !seg[2] && M === 'GET') {
+    const lp = url.searchParams.get('lens') || 'health', lens = /^[a-z0-9-]{1,30}$/.test(lp) ? lp : 'health';
+    await mxEnsure(env);
+    const node = (url.searchParams.get('node') || '').slice(0, 60);
+    const lim = Math.max(1, Math.min(500, +url.searchParams.get('limit') || 300));
+    const cols = 'id, node, links, title, journal, year, design, doi, pmid, pmcid, cited, added_at';
+    const rs = node
+      ? await env.DB.prepare(`SELECT ${cols} FROM matrix_intake WHERE lens = ? AND (node = ? OR links LIKE ?) ORDER BY added_at DESC LIMIT 40`).bind(lens, node, '%"' + node.replace(/[%_"]/g, '') + '"%').all()
+      : await env.DB.prepare(`SELECT ${cols} FROM matrix_intake WHERE lens = ? ORDER BY added_at DESC LIMIT ?`).bind(lens, lim).all();
+    const tot = await env.DB.prepare('SELECT COUNT(*) AS n FROM matrix_intake WHERE lens = ?').bind(lens).first();
+    const lr = await env.DB.prepare('SELECT data FROM app_settings WHERE k = ?').bind('matrix_last_' + lens).first();
+    const last = lr ? JSON.parse(lr.data) : null;
+    if ((!last || Date.now() - Date.parse(last.at) > 2 * 36e5) && ctx && ctx.waitUntil) ctx.waitUntil(matrixSweep(env, lens).catch(() => {}));
+    return { lens, total: tot ? tot.n : 0, last, items: (rs.results || []).map(r => ({ ...r, links: JSON.parse(r.links || '[]') })) };
+  }
+
   // Grey-literature drafts use the same design in their own table (gl_drafts): fields, extracted article and
   // Evidara-hosted upload URLs only; local file bytes never leave the device.
   if (seg[0] === 'xpdrafts' || seg[0] === 'gldrafts') {
@@ -3535,6 +3553,79 @@ function briefFinding(abstract) {
   return clip((out || s).replace(/\s+/g, ' ').trim(), 420);
 }
 
+// ---------- MATRIX research sweep ----------
+// Each run takes the next few parameters of a lens (round robin, cursor in app_settings), asks Europe PMC for recent
+// systematic reviews, meta-analyses and RCTs with the parameter's terms in the TITLE, and stores the top-cited ones,
+// linked to that parameter and to any other parameter whose terms appear in the title/abstract. Links are automatic
+// and labelled as such in the client; nothing here grades evidence.
+const mxCache = {};
+async function mxLens(env, lens) {
+  const c = mxCache[lens]; if (c && Date.now() - c.at < 36e5) return c.d;
+  const base = (env.SITE_URL || 'https://inzy0.github.io/EviDara/').replace(/\/?$/, '/');
+  const r = await fetch(base + 'data/matrix/' + lens + '.json', { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('lens ' + r.status);
+  const d = await r.json(); mxCache[lens] = { at: Date.now(), d }; return d;
+}
+async function mxEnsure(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS matrix_intake (lens TEXT NOT NULL, id TEXT NOT NULL, node TEXT NOT NULL, links TEXT, title TEXT, journal TEXT, year TEXT, design TEXT, doi TEXT, pmid TEXT, pmcid TEXT, cited INTEGER, added_at TEXT NOT NULL, PRIMARY KEY (lens, id))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, data TEXT, updated_at TEXT)').run();
+}
+const mxQ = t => '"' + String(t).replace(/["()\[\]]/g, ' ').replace(/\s+/g, ' ').trim() + '"';
+function mxDesign(rec) {
+  const pt = ((rec.pubTypeList && rec.pubTypeList.pubType) || []).join(' ').toLowerCase(), t = (rec.title || '').toLowerCase();
+  if (/meta-analysis/.test(pt) || /meta-analy/.test(t)) return 'Meta-analysis';
+  if (/systematic review/.test(pt) || /systematic review/.test(t)) return 'Systematic review';
+  if (/randomi[sz]ed controlled trial/.test(pt) || /randomi[sz]ed/.test(t)) return 'RCT';
+  return 'Study';
+}
+function mxMatch(nodes, text, self) {
+  const low = ' ' + text.toLowerCase() + ' ', out = [];
+  for (const n of nodes) {
+    if (n.id === self || n.d === 'LIT') continue;
+    for (const t of n.terms || []) {
+      const w = String(t).toLowerCase(); if (w.length < 5) continue;
+      if (new RegExp('[^a-z0-9]' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^a-z0-9]').test(low)) { out.push(n.id); break; }
+    }
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+async function matrixSweep(env, lens = 'health', count = 4) {
+  await mxEnsure(env);
+  const d = await mxLens(env, lens);
+  const nodes = d.nodes.filter(n => n.d !== 'LIT');
+  const ck = 'matrix_cursor_' + lens, lk = 'matrix_last_' + lens;
+  const row = await env.DB.prepare('SELECT data FROM app_settings WHERE k = ?').bind(ck).first();
+  const cur = row ? (JSON.parse(row.data).i || 0) % nodes.length : 0;
+  const picked = Array.from({ length: Math.min(count, nodes.length) }, (_, j) => nodes[(cur + j) % nodes.length]);
+  // Claim these slots and stamp the run first, so overlapping triggers move on instead of repeating them.
+  const put = (k, v) => env.DB.prepare('INSERT OR REPLACE INTO app_settings (k, data, updated_at) VALUES (?, ?, ?)').bind(k, JSON.stringify(v), now()).run();
+  await put(ck, { i: (cur + picked.length) % nodes.length, of: nodes.length });
+  await put(lk, { at: now(), nodes: picked.map(n => n.id), added: 0, running: true });
+  const from = new Date(Date.now() - 5 * 365 * 864e5).toISOString().slice(0, 10), to = now().slice(0, 10);
+  let added = 0;
+  for (const n of picked) {
+    try {
+      const terms = (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4).map(t => 'TITLE:' + mxQ(t)).join(' OR ');
+      const q = `(${terms})${n.anchor ? ' AND TITLE_ABS:' + mxQ(n.anchor) : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
+      const r = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({ query: q, format: 'json', resultType: 'core', pageSize: '3', sort: 'CITED desc' }),
+        { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) continue;
+      const recs = ((await r.json()).resultList || {}).result || [];
+      for (const rec of recs) {
+        const id = rec.pmcid || (rec.pmid ? 'MED:' + rec.pmid : (rec.source || 'X') + ':' + rec.id);
+        const links = [n.id, ...mxMatch(nodes, (rec.title || '') + ' ' + (rec.abstractText || '').replace(/<[^>]+>/g, ' '), n.id)];
+        const journal = (rec.journalInfo && rec.journalInfo.journal && rec.journalInfo.journal.title) || rec.bookOrReportDetails?.publisher || '';
+        const res = await env.DB.prepare('INSERT OR IGNORE INTO matrix_intake (lens, id, node, links, title, journal, year, design, doi, pmid, pmcid, cited, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .bind(lens, id, n.id, JSON.stringify(links), String(rec.title || '').replace(/<[^>]+>/g, '').slice(0, 400), journal.slice(0, 200), String(rec.pubYear || ''), mxDesign(rec), rec.doi || '', rec.pmid || '', rec.pmcid || '', rec.citedByCount || 0, now()).run();
+        if (res.meta && res.meta.changes) added++;
+      }
+    } catch { /* one parameter failing must not stop the run */ }
+  }
+  await put(lk, { at: now(), nodes: picked.map(n => n.id), added });
+  return added;
+}
+
 // Ranked by Europe PMC relevance (default sort) so on-topic studies come first.
 async function epmcSearch(query, pageSize) {
   const url = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({
@@ -3984,6 +4075,8 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
 
 export default {
   async scheduled(event, env, ctx) {
+    // MATRIX research sweep has its own 2-hourly trigger; everything else below is the daily 02:00 run.
+    if (event.cron === '23 */2 * * *') { ctx.waitUntil(matrixSweep(env, 'health').catch(() => {})); return; }
     // Cloud Cron Trigger: generate today's brief. No owner machine involved.
     const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));
@@ -4001,7 +4094,7 @@ export default {
     if (origin && !okOrigin && !isFile) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
     // Edge-cache public, non-personalised read endpoints so a burst of identical requests (e.g. 1000 people loading the
     // same feed) collapses to one D1 query. Only cached for signed-out GETs; short TTLs keep counts fresh.
-    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30 };
+    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30, '/matrix/intake': 120 };
     const edgeTtl = req.method === 'GET' && !req.headers.get('Authorization') ? CACHEABLE[url.pathname] : 0;
     if (edgeTtl) { try { const hit = await caches.default.match(req); if (hit) { const r = new Response(hit.body, hit); r.headers.set('X-Evidara-Cache', 'hit'); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; } } catch { /* no cache */ } }
     try {

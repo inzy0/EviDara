@@ -9,7 +9,7 @@ binding = "AI"
 # Daily research brief: fire the scheduled handler once a day (02:00 UTC = 07:30 IST)
 # to generate that day's cited sports-science digest. Fully cloud-run; no owner machine.
 [triggers]
-crons = ["0 2 * * *"]
+crons = ["0 2 * * *", "23 */2 * * *"]
 
 [[d1_databases]]
 binding = "DB"

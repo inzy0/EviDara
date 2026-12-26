@@ -40,6 +40,7 @@ const P = {
   volume: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
   mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 4 6M21 9l-4 6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  matrix: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5" opacity=".5"/><path d="M7.5 5.2Q12 12 18.6 9.4M5.6 15.8Q12 12 14.6 20.6M16.4 4.6Q12 12 20.4 14"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h5v16H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v16h5a2 2 0 0 1 2 2z"/>',
