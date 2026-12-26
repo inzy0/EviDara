@@ -77,7 +77,7 @@ import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
 startUnreadBadge();
 loadMe().then(u => { if (u) syncLibrary(); });
 let lastUid = null;
-onAuth(u => { const id = u?.id || null; if (id !== lastUid) { lastUid = id; if (u) syncLibrary(); const r = location.hash.split('/')[0]; if (['#profile', '#admin', '#publish', '#messages', '#member', '#u', '#report'].includes(r)) route(); } });
+onAuth(u => { const id = u?.id || null; if (id !== lastUid) { lastUid = id; if (u) syncLibrary(); const r = location.hash.split('/')[0]; if (['#profile', '#admin', '#publish', '#messages', '#member', '#u', '#report', '#lab'].includes(r)) route(); } });
 startBackground();
 startReveal();
 startTilt();

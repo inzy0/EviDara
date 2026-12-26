@@ -5107,3 +5107,5 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
   .xl-index .xi-card > .xi-h { width: 100%; } .xl-index .xi-rings { margin: 0; } .xl-index .xring.lg { --sz: 92px; --th: 8px; } .xl-index .xi-mini { flex-direction: row; } .xl-index .xi-next { flex: 1 1 220px; }
   .xl-top { padding: 12px; gap: 8px; } }
 .xexp-lead h2 { font-size: clamp(20px, 2.2vw, 28px); line-height: 1.15; }
+.xl-sync { font-size: 12px; color: var(--muted); } .xl-sync[data-st="ok"] { color: var(--ok); } .xl-sync[data-st="err"] { color: var(--bad); } .xl-sync[data-st="partial"] { color: var(--warn); }
+.xl-row.remote { border-style: dashed; } .xl-cloud { width: 62px; text-align: center; font-size: 26px; opacity: .8; }

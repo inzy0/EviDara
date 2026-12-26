@@ -57,11 +57,44 @@ const idbOpen = () => dbp || (dbp = new Promise((res, rej) => {
   r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('xp')) r.result.createObjectStore('xp', { keyPath: 'id' }); };
   r.onsuccess = () => res(r.result); r.onerror = () => { dbp = null; rej(r.error || new Error('Storage is not available in this browser')); };
 }));
-const tx = async (mode, fn) => { const db = await idbOpen(); return new Promise((res, rej) => { const t = db.transaction('xp', mode); const o = fn(t.objectStore('xp')); t.oncomplete = () => res(o?.result ?? o); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Not saved (storage full?)')); }); };
+const tx = async (mode, fn) => { const db = await idbOpen(); return new Promise((res, rej) => { const t = db.transaction('xp', mode); const o = fn(t.objectStore('xp')); t.oncomplete = () => res(o instanceof IDBRequest ? o.result : o); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Not saved (storage full?)')); }); };
 export const putXp = x => tx('readwrite', s => s.put(x));
 export const getXp = id => tx('readonly', s => s.get(id));
 export const delXp = id => tx('readwrite', s => s.delete(id));
 export const listXp = async () => ((await tx('readonly', s => s.getAll())) || []).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+
+// ---------- account sync (signed-in members): text + structure to the worker, media via /pubsupp ----------
+async function cloudB() { try { const B = await import('./backend.js'); if (!B.online()) return null; const me = B.user() || (B.token() ? await B.loadMe() : null); return me ? B : null; } catch { return null; } }
+export async function cloudList() { const B = await cloudB(); if (!B) return null; try { return (await B.api('/xpdrafts')).drafts || []; } catch { return null; } }
+export async function cloudGet(id) { const B = await cloudB(); if (!B) return null; try { const r = await B.api('/xpdrafts/' + id); return r.draft ? { ...r.draft, savedAt: r.savedAt || r.draft.savedAt } : null; } catch { return null; } }
+export async function cloudDel(id) { const B = await cloudB(); if (!B) return; try { await B.api('/xpdrafts/' + id, { method: 'DELETE' }); } catch { /* offline */ } }
+// Merge a copy from the account into the local record, keeping this device's media files for items that match.
+function mergeCloud(local, remote) {
+  const blobs = new Map(); (local?.sections || []).forEach(s => (s.items || []).forEach(it => { if (it.blob) blobs.set(it.id, it.blob); }));
+  remote.sections.forEach(s => (s.items || []).forEach(it => { if (blobs.has(it.id)) it.blob = blobs.get(it.id); }));
+  return remote;
+}
+let pushing = null;
+export async function cloudPush(x, onState = () => {}) {
+  const B = await cloudB(); if (!B) { onState('off'); return; }
+  if (pushing) { pushing.again = x; return; }
+  pushing = { again: null };
+  try {
+    onState('busy');
+    const me = B.user(), canUpload = !!(me?.verified || me?.admin);
+    for (const s of x.sections) for (const it of s.items) {
+      if (it.blob && !it.url && canUpload) {
+        try { const f = new File([it.blob], it.name || `${it.type}-${it.id}`, { type: it.mime || it.blob.type || 'application/octet-stream' }); it.url = (await B.uploadSupp(f)).url; delete it.onDevice; await putXp(x); } catch { it.onDevice = true; }
+      } else if (it.blob && !it.url) it.onDevice = true;
+    }
+    const copy = { ...x, sections: x.sections.map(s => ({ ...s, items: s.items.map(({ blob, ...r }) => r) })) };
+    await B.api('/xpdrafts/' + x.id, { method: 'PUT', body: { draft: copy } });
+    x.syncedAt = x.savedAt; await putXp(x);
+    onState(x.sections.some(s => s.items.some(it => it.onDevice)) ? 'partial' : 'ok');
+  } catch (e) { onState('err', e.message); }
+  const again = pushing.again; pushing = null;
+  if (again) cloudPush(again, onState);
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -267,24 +300,32 @@ export async function labPage(rest = []) {
     h('h2', { class: 'h3x', id: 'xl-kinds' }, 'Choose a format'),
     h('div', { class: 'xl-kinds' }, ...Object.entries(KINDS).map(([k, v]) => h('button', { class: 'xl-kind', type: 'button', onclick: () => start(k) },
       h('span', { class: 'xk-ic' }, v.ic), h('b', {}, v.name), h('span', { class: 'meta' }, v.blurb), h('span', { class: 'xk-secs' }, v.sections.map(s => s[1]).slice(0, 4).join(' · ') + (v.sections.length > 4 ? ' …' : ''))))),
-    h('div', { class: 'card xl-minecard' }, h('div', { class: 'rhead' }, h('h3', {}, 'Your experiments'), h('span', { class: 'meta' }, 'Saved in this browser as you type')), mine),
+    h('div', { class: 'card xl-minecard' }, h('div', { class: 'rhead' }, h('h3', {}, 'Your experiments'), h('span', { class: 'meta xl-mine-note' }, 'Saved in this browser as you type; signed in, also synced to your account')), mine),
     h('div', { class: 'xl-how' }, ...[['1', 'Frame', 'Question, prediction, format and time frame.'], ['2', 'Build', 'Sections with text, voice typing, highlights and the reasoning behind each one.'], ['3', 'Evidence & test', 'Tables and charts, media, links and documents; run tests on your numbers.'], ['4', 'Review & publish', 'Rigor checklist, optional AI review, then submit. An admin screens it before it appears in Explore.']]
       .map(([n, t, d]) => h('div', { class: 'xl-step' }, h('span', { class: 'pn' }, n), h('b', {}, t), h('p', { class: 'meta' }, d))))));
   let list = []; try { list = await listXp(); } catch { /* storage off */ }
   let subs = [];
   try { const B = await import('./backend.js'); if (B.online() && B.user()) subs = ((await B.api('/posts/mine')).posts || []).filter(p => p.track === 'experiment'); } catch { /* signed out */ }
   const subOf = id => subs.find(s => s.id === id);
-  const draw = () => mine.replaceChildren(...(list.length ? list.map(x => {
+  const cl = await cloudList();
+  const inCloud = id => !!cl?.some(c => c.id === id);
+  const remoteOnly = () => (cl || []).filter(c => !list.some(x => x.id === c.id));
+  const draw = () => mine.replaceChildren(...remoteOnly().map(c => h('div', { class: 'xl-row remote' }, h('span', { class: 'xl-cloud' }, '☁'),
+    h('div', { class: 'xl-row-main' }, h('a', { class: 'xl-row-t', href: '#lab/' + c.id }, c.title || 'Untitled experiment'),
+      h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, (KINDS[c.kind] || KINDS.custom).ic + ' ' + (KINDS[c.kind] || KINDS.custom).name), h('span', { class: 'chip ok' }, '☁ On your account · not on this device yet'), h('span', { class: 'meta' }, 'saved ' + fmtD(c.savedAt)))),
+    h('div', { class: 'xl-row-a' }, h('a', { class: 'btn small', href: '#lab/' + c.id }, 'Open here'),
+      h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete “${c.title || 'Untitled experiment'}” from your account?`)) return; await cloudDel(c.id); cl.splice(cl.indexOf(c), 1); draw(); } }, 'Delete')))),
+    ...(list.length || remoteOnly().length ? list.map(x => {
     const fi = fillIndex(x), s = subOf(x.id), k = KINDS[x.kind] || KINDS.custom;
     const st = s ? (s.status === 'published' ? ['ok', 'Published'] : s.status === 'submitted' ? ['', 'In review'] : ['bad', 'Returned']) : ['warn', 'Draft'];
     return h('div', { class: 'xl-row' }, ring(fi.pct, '', 'sm'),
       h('div', { class: 'xl-row-main' }, h('a', { class: 'xl-row-t', href: '#lab/' + x.id }, x.title || 'Untitled experiment'),
-        h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, k.ic + ' ' + k.name), h('span', { class: 'chip ' + st[0] }, st[1]), s?.article_id ? h('span', { class: 'idbadge sm' }, s.article_id) : null,
+        h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, k.ic + ' ' + k.name), h('span', { class: 'chip ' + st[0] }, st[1]), s?.article_id ? h('span', { class: 'idbadge sm' }, s.article_id) : null, cl ? h('span', { class: 'chip ' + (inCloud(x.id) ? 'ok' : '') }, inCloud(x.id) ? '☁ On your account' : 'This device only') : null,
           h('span', { class: 'meta' }, `${x.sections.length} sections · ${fi.items} evidence · saved ${fmtD(x.savedAt)}`)),
         s?.note ? h('div', { class: 'meta' }, 'Editor note: ' + s.note) : null),
       h('div', { class: 'xl-row-a' }, h('a', { class: 'btn small', href: '#lab/' + x.id }, 'Open'), s?.status === 'published' ? h('a', { class: 'btn ghost small', href: '#xp/' + x.id }, 'View') : null,
         h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const c = structuredClone(x); c.id = uid(); c.title = (x.title || 'Untitled') + ' (copy)'; c.savedAt = new Date().toISOString(); delete c.submittedAt; await putXp(c); list.unshift(c); draw(); } }, 'Duplicate'),
-        h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete “${x.title || 'Untitled experiment'}” from this browser? A submitted copy on Evidara is not affected.`)) return; await delXp(x.id); list = list.filter(y => y.id !== x.id); draw(); } }, 'Delete')));
+        h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete “${x.title || 'Untitled experiment'}”${inCloud(x.id) ? ' from this browser and your account' : ' from this browser'}? A submitted copy on Evidara is not affected.`)) return; await delXp(x.id); if (inCloud(x.id)) { await cloudDel(x.id); cl.splice(cl.findIndex(c => c.id === x.id), 1); } list = list.filter(y => y.id !== x.id); draw(); } }, 'Delete')));
   }) : [h('div', { class: 'xl-empty' }, h('span', {}, '🧪'), h('p', {}, 'No experiments yet. Pick a format above — it saves as you go.'))]));
   draw();
 }
@@ -292,15 +333,21 @@ export async function labPage(rest = []) {
 // ---------- Editor ----------
 async function editor(id, tabArg) {
   let x = await getXp(id).catch(() => null);
+  const remote = await cloudGet(id);
+  if (remote && (!x || String(remote.savedAt) > String(x.savedAt))) { x = mergeCloud(x, remote); x.syncedAt = x.savedAt; await putXp(x).catch(() => {}); if (x) setTimeout(() => toast('Opened the newest copy from your account'), 300); }
   if (!x) { view.replaceChildren(h('div', { class: 'empty' }, 'That experiment is not in this browser. ', h('a', { href: '#lab' }, 'Back to the Lab'))); return; }
   // defaults for older records
   Object.assign(x, { tests: x.tests || [], time: x.time || { start: today(), end: addDays(today(), 42), milestones: [] }, log: x.log || [], refs: x.refs || [], rigor: x.rigor || {}, decl: x.decl || {}, ai: x.ai || {}, tags: x.tags || [] });
   let tab = ['build', 'tests', 'time', 'notebook', 'sources', 'review', 'preview'].includes(tabArg) ? tabArg : 'build';
   let timer = null, saving = false;
   const saveLbl = h('span', { class: 'xl-save' }, 'Saved');
-  const save = async () => { saving = true; x.savedAt = new Date().toISOString(); try { await putXp(x); saveLbl.textContent = 'Saved · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); saveLbl.classList.remove('dirty'); } catch (e) { saveLbl.textContent = 'Not saved: ' + e.message; } saving = false; };
+  const syncLbl = h('span', { class: 'xl-sync', title: 'Account sync' });
+  const syncState = (st, msg) => { syncLbl.dataset.st = st; syncLbl.textContent = { off: '☁ This device only — sign in to sync', busy: '☁ Syncing…', ok: '☁ Synced to your account', partial: '☁ Synced · some media only on this device', err: '☁ Not synced: ' + (msg || 'offline') }[st] || ''; syncLbl.title = st === 'partial' ? 'Verified members’ media uploads with the experiment; until then files stay on the device where they were added.' : 'Account sync'; };
+  let syncTimer = null;
+  const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => cloudPush(x, syncState), 4000); };
+  const save = async () => { saving = true; x.savedAt = new Date().toISOString(); try { await putXp(x); saveLbl.textContent = 'Saved · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); saveLbl.classList.remove('dirty'); syncSoon(); } catch (e) { saveLbl.textContent = 'Not saved: ' + e.message; } saving = false; };
   const touch = (light = true) => { saveLbl.textContent = 'Saving…'; saveLbl.classList.add('dirty'); clearTimeout(timer); timer = setTimeout(save, 600); if (light) refreshIndex(); };
-  addEventListener('hashchange', () => { if (timer) { clearTimeout(timer); save(); } }, { once: true });
+  addEventListener('hashchange', () => { if (timer) { clearTimeout(timer); save().then(() => { clearTimeout(syncTimer); cloudPush(x, () => {}); }); } else if (syncTimer) { clearTimeout(syncTimer); cloudPush(x, () => {}); } }, { once: true });
 
   const titleIn = inp(x.title, 'Name your experiment', v => { x.title = v; touch(); }, 'text', { class: 'xl-title', 'aria-label': 'Experiment title' });
   const kindSel = sel(Object.entries(KINDS).map(([k, v]) => [k, v.ic + ' ' + v.name]), x.kind, v => { x.kind = v; touch(); render(); }, 'Format');
@@ -314,7 +361,7 @@ async function editor(id, tabArg) {
   view.replaceChildren(h('section', { class: 'section wide xlab' },
     h('div', { class: 'xl-top' },
       h('a', { class: 'xl-back', href: '#lab', title: 'Back to the Lab' }, icon('back', 18), h('span', {}, 'Lab')),
-      h('div', { class: 'xl-top-main' }, titleIn, h('div', { class: 'xl-top-meta' }, kindSel, h('span', { class: 'chip warn' }, 'Experimental · not peer reviewed'), saveLbl)),
+      h('div', { class: 'xl-top-main' }, titleIn, h('div', { class: 'xl-top-meta' }, kindSel, h('span', { class: 'chip warn' }, 'Experimental · not peer reviewed'), saveLbl, syncLbl)),
       h('div', { class: 'xl-top-act' },
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportMenu() }, 'Export'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { tab = 'review'; drawTabs(); render(); } }, 'Submit for review'))),
@@ -485,7 +532,8 @@ async function editor(id, tabArg) {
         h('details', { class: 'xe-paste' }, h('summary', {}, 'Paste from a spreadsheet'), (() => { const t = h('textarea', { rows: 4, placeholder: 'Paste rows copied from Excel / Sheets / CSV. First row = headers, first column = labels.' });
           return h('div', {}, t, h('button', { class: 'btn ghost small', type: 'button', onclick: () => { const sp = parseGrid(t.value); if (!sp) { toast('Could not read that table'); return; } it.spec = { ...sp, type: it.spec.type || 'column' }; touch(); draw(); } }, 'Use these rows')); })())); };
       draw();
-    } else if (it.type === 'image') content = h('img', { class: 'xe-img', src: srcOf(it), alt: it.caption || '' });
+    } else if (['image', 'audio', 'video', 'doc'].includes(it.type) && !srcOf(it)) content = h('p', { class: 'meta xe-away' }, `📱 ${it.name || 'This file'} is on the device where it was added. It appears here once that device syncs it (media sync needs a verified account).`);
+    else if (it.type === 'image') content = h('img', { class: 'xe-img', src: srcOf(it), alt: it.caption || '' });
     else if (it.type === 'audio') content = h('audio', { controls: true, src: srcOf(it), preload: 'metadata' });
     else if (it.type === 'video') content = h('video', { controls: true, src: srcOf(it), preload: 'metadata', playsinline: true, class: 'xe-vid' });
     else if (it.type === 'doc') content = h('a', { class: 'xe-doc', href: srcOf(it), download: it.name, target: '_blank' }, h('span', {}, '📄'), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)));
@@ -666,6 +714,7 @@ async function editor(id, tabArg) {
     requestAnimationFrame(() => scrollTo(0, y));
   }
   drawTabs(); render();
+  cloudB().then(B => { if (!B) syncState('off'); else if (!x.syncedAt || x.syncedAt !== x.savedAt) cloudPush(x, syncState); else syncState(x.sections.some(s => s.items.some(it => it.onDevice)) ? 'partial' : 'ok'); });
 }
 
 // ---------- serialising ----------
@@ -743,7 +792,7 @@ export function renderXp(src, { local = false, post = null } = {}) {
       : it.type === 'video' && src2 ? h('video', { controls: true, src: src2, preload: 'metadata', playsinline: true, class: 'xe-vid' })
       : it.type === 'doc' && src2 ? h('a', { class: 'xe-doc', href: src2, target: '_blank', rel: 'noopener noreferrer', download: it.name }, h('span', {}, '📄'), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)))
       : it.type === 'link' ? (() => { const d = h('div', {}); linkPrev(d, it.url); return d; })()
-      : it.type === 'note' ? md(it.text) : h('p', { class: 'meta' }, 'File not available');
+      : it.type === 'note' ? md(it.text) : h('p', { class: 'meta' }, it.onDevice ? `${it.name || 'File'} is kept on the device where it was added.` : 'File not available');
     return h('figure', { class: 'xv-ev stance-' + (it.stance || 'context') }, h('div', { class: 'xv-ev-h' }, h('span', { class: 'xe-type' }, (ETYPES.find(e => e[0] === it.type) || ETYPES[6])[2]), h('b', {}, it.caption || it.name || ''), h('span', { class: 'chip st-' + (it.stance || 'context') }, (STANCE.find(s => s[0] === it.stance) || STANCE[0])[1])),
       c, it.note ? h('figcaption', {}, h('span', { class: 'meta' }, 'Why it matters · '), it.note) : null);
   };
