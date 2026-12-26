@@ -213,6 +213,7 @@ export function tableToNode(html) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   const src = doc.querySelector('table');
   if (!src) return null;
+  src.querySelectorAll('script,style,template').forEach(n => n.remove());   // their text must not leak into cells
   const out = document.createElement('table');
   for (const tr of src.querySelectorAll('tr')) {
     const row = document.createElement('tr');

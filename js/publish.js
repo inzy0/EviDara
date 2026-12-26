@@ -307,6 +307,7 @@ export async function publish([draftId, trackArg]) {
 function glTableNode(html) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   const srcT = doc.querySelector('table'); if (!srcT) return null;
+  srcT.querySelectorAll('script,style,template').forEach(n => n.remove());   // their text must not leak into cells
   const out = document.createElement('table');
   for (const tr of srcT.querySelectorAll('tr')) {
     const row = document.createElement('tr');
