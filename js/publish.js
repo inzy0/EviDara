@@ -318,7 +318,7 @@ function glTableNode(html) {
 const docIsPdf = d => (d?.mime || '').includes('pdf') || /\.pdf(\?|$)/i.test(d?.url || '') || !d?.mime;
 
 // Admin: permanently delete this item (grey literature, Evidara or community) by the ID shown on the study.
-async function adminDeletePost(p) {
+export async function adminDeletePost(p) {
   const label = p.articleId || p.id;
   const kind = p.track === 'greylit' ? 'grey-literature item' : p.track === 'evidara' ? 'Evidara study' : 'community post';
   if (!confirm(`Permanently delete this ${kind}?\n\nID: ${label}\nTitle: ${p.title || 'Untitled'}\n\nThis removes the published article, its document and figures, and any attached reviews. This cannot be undone.`)) return;
@@ -418,7 +418,15 @@ export async function renderPost(container, p, { draft = false } = {}) {
 }
 
 export async function postPage([id]) {
-  if (online() && id && !id.startsWith('draft:')) { try { const r = await api('/posts/' + encodeURIComponent(id)); if (r.post) return renderPost(view, r.post, { draft: r.post.status !== 'published' }); } catch { /* fall back to static */ } }
+  // Published grey-lit items with an extracted article open as a full Evidara paper page (tabs, talk, reflect,
+  // reviews). Drafts, non-greylit posts and old grey-lit without an article use the single-page renderer.
+  const openPost = async (p, draft) => {
+    if (!draft && p.track === 'greylit' && p.articleId && p.article) {
+      try { const { greylitPaper } = await import('./greylit_paper.js'); return greylitPaper(view, p); } catch { /* fall back to the simple renderer */ }
+    }
+    return renderPost(view, p, { draft });
+  };
+  if (online() && id && !id.startsWith('draft:')) { try { const r = await api('/posts/' + encodeURIComponent(id)); if (r.post) return openPost(r.post, r.post.status !== 'published'); } catch { /* fall back to static */ } }
   if (id?.startsWith('draft:')) {
     const p = await idb.get('pub:' + id.slice(6));
     if (!p) { view.replaceChildren(h('div', { class: 'empty' }, 'Draft not found on this device.')); return; }
@@ -427,19 +435,25 @@ export async function postPage([id]) {
   const { loadPosts } = await import('./feed.js');
   const p = (await loadPosts()).find(x => x.id === id);
   if (!p) { view.replaceChildren(h('div', { class: 'empty' }, 'Post not found.')); return; }
-  return renderPost(view, p);
+  return openPost(p, false);
 }
 
 // Audio + video for a post, built from its own text and images (same rules as papers: its own words only).
 export function postSections(p) {
   const abs = Object.entries(p.abstract || {}).filter(([, t]) => t?.trim()).map(([k, t]) => ({ title: k[0].toUpperCase() + k.slice(1), text: t }));
+  if (p.track === 'greylit' && p.article) {
+    const a = p.article;
+    const absG = a.abstract ? [{ title: 'Abstract', text: a.abstract }] : abs;
+    const body = (a.body || []).filter(s => (s.text || '').trim()).map(s => ({ title: s.heading || 'Section', text: s.text }));
+    return [...absG, ...body];
+  }
   return [...abs, ...(p.sections || []).filter(s => s.text?.trim()).map(s => ({ title: s.title, text: s.text }))];
 }
 export function postEpisode(p, format = 'short') {
   const s = Audio.buildDocScript({ title: p.title, by: (p.authors || []).map(a => a.name).join(', '), source: 'Evidara' }, postSections(p), format);
   return { key: 'post:' + p.id, title: p.title, journal: 'Evidara', year: p.publishedAt ? new Date(p.publishedAt).getFullYear() : '', format, formatName: Audio.FORMATS[Audio.fmtId(format)].name, lines: s.lines, basis: 'post', cover: (p.images || []).slice(0, 1).map(i => i.src) };
 }
-function postMedia(p) {
+export function postMedia(p) {
   const secs = postSections(p);
   if (!secs.length) return null;
   const sents = secs.flatMap(s => splitSentences(s.text).map(t => ({ t, src: s.title }))).filter(x => x.t.length > 40);
