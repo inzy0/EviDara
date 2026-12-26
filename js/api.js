@@ -505,6 +505,16 @@ export function physioAllWorks(query = '', { page = 1, perPage = 25, cursor = ''
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
   return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},type:article|review${qs}&sort=publication_date:desc&per-page=${perPage}${oaPg(page, cursor)}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
+// Physiotherapy & movement science across ALL journals (open + subscription), by OpenAlex's own topic classification
+// rather than a journal list: any topic in the subfields Physical Therapy, Sports Therapy & Rehabilitation (3612),
+// Orthopedics & Sports Medicine (2732) and Complementary & Manual Therapy (3603) — ~4.1M works — and, separately, the
+// biomechanics topics (lower-extremity, sports, and general biomechanics; ~0.5M). Subscription records show public
+// metadata + abstract with credit; full text opens free only where a legal open copy exists (never bypassed).
+export const MOVE_SCOPES = { movesci: 'topics.subfield.id:3612|2732|3603', biomech: 'topics.id:T11018|T12677|T13752' };
+export function moveSciWorks(scope, query = '', { page = 1, perPage = 25, cursor = '' } = {}) {
+  const qs = query ? `&search=${encodeURIComponent(query)}` : '';
+  return getJSON(`${OA_HOST}/works?filter=${MOVE_SCOPES[scope] || MOVE_SCOPES.movesci}${qs}&sort=publication_date:desc&per-page=${perPage}${oaPg(page, cursor)}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+}
 // Pharmacology & general-medicine journals. These are mostly subscription (NEJM, Lancet, BMJ): titles and abstracts
 // are public metadata shown with credit; full text opens free where a legal open copy exists, else at the publisher.
 export const PHARMA_JOURNALS = [
@@ -713,7 +723,7 @@ export function relevanceTest(expr) { return B.matcher(expr); }
 export function exclusionTest(expr) { return B.excluder(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
-const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal', 'reviews', 'preprints']);
+const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal', 'reviews', 'preprints']);
 function queryFor(id, q) {
   if (!B.hasOperators(q)) return q;
   const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
@@ -730,7 +740,7 @@ export function relevanceTestOld(expr) {
 export const ALL_SOURCES = [
   ['epmc', 'Europe PMC'], ['pubmed', 'PubMed'], ['openalex', 'OpenAlex'], ['openaire', 'OpenAIRE'], ['doaj', 'DOAJ'], ['plos', 'PLOS'],
   ['crossref', 'Crossref CC BY'], ['zenodo', 'Zenodo'], ['sportrxiv', 'SportRxiv'], ['medrxiv', 'medRxiv'],
-  ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
+  ['sportsj', 'Sports & conditioning journals'], ['physioj', 'Physiotherapy & rehab journals'], ['sportspt', 'Sports physiotherapy journals'], ['movesci', 'Physiotherapy & movement science (all journals)'], ['biomech', 'Biomechanics (all journals)'], ['greylit', 'Grey literature (sports science)'], ['greylitpt', 'Grey literature (physiotherapy)'], ['trials', 'ClinicalTrials.gov'],
   ['figshare', 'Figshare (datasets)'], ['s2', 'Semantic Scholar'],
   ['datacite', 'DataCite (datasets)'], ['dryad', 'Dryad (datasets)'], ['jstage', 'J-STAGE'],
   ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'], ['core', 'CORE (290M open access)'],
@@ -744,8 +754,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric', 'core'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 1000, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 200, physioj: 200, sportspt: 200, greylit: 200, greylitpt: 200, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
+const SRC_MAX = { epmc: 1000, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 200, physioj: 200, sportspt: 200, movesci: 200, biomech: 200, greylit: 200, greylitpt: 200, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
+const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -782,10 +792,11 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'zenodo': return { items: (await searchZenodo(q, { size, page })).items.map(x => one(x)) };
     case 'sportrxiv': return { items: ((await searchSportRxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
     case 'medrxiv': return { items: ((await searchMedrxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
-    case 'sportsj': case 'physioj': case 'sportspt': {
+    case 'sportsj': case 'physioj': case 'sportspt': case 'movesci': case 'biomech': {
       // A curated set of OpenAlex journals (sports/strength & conditioning/performance, physiotherapy/rehab, or sports physiotherapy).
       const cur = useCursor ? (cursor || '*') : '';
-      const j = id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
+      const j = (id === 'movesci' || id === 'biomech') ? await moveSciWorks(id, q, { perPage: size, page, cursor: cur })
+        : id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
         : id === 'sportspt' ? await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
         : await physioAllWorks(q, { perPage: size, page, cursor: cur });
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
@@ -839,7 +850,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
 }
 // Sources that page by a cursor token rather than a page number: Europe PMC always; OpenAlex only on a deep first pull
 // (removes its 10,000-record page ceiling). `onPage` reports progress as each page of a deep pull lands.
-const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt']);
+const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt']);
 const HARD_PAGE_CAP = 1000;                // safety net for "all available" so one database can never loop forever
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
@@ -847,7 +858,7 @@ const HARD_PAGE_CAP = 1000;                // safety net for "all available" so 
 // `deadline` (ms timestamp) stops paging cleanly and returns what we have.
 async function fetchSource(id, q, { page = 1, want = 25, onPage, into, deadline = Infinity } = {}) {
   q = queryFor(id, q);
-  const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
+  const base = { movesci: 'Physio & movement science', biomech: 'Biomechanics', oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
@@ -938,6 +949,8 @@ export const DATABASES = [
   { id: 'sportrxiv', name: 'SportRxiv', feed: 'sportrxiv', sum: true },
   { id: 'sportsj', name: `${SPORTS_JOURNALS.length} sports, S&C & performance journals (OpenAlex)`, feed: 'sportsj', sum: false },
   { id: 'sportspt', name: `${SPORTS_PT_JOURNALS.length} sports physiotherapy journals (OpenAlex)`, feed: 'sportspt', sum: false },
+  { id: 'movesci', name: 'Physiotherapy & movement science · all journals (OpenAlex topics: PT & rehab, orthopaedics & sports medicine, manual therapy)', feed: 'movesci', sum: false },
+  { id: 'biomech', name: 'Biomechanics · all journals (OpenAlex topics)', feed: 'biomech', sum: false },
   { id: 'greylit', name: 'Grey literature · sports (theses, preprints, reports)', feed: 'greylit', sum: true },
   { id: 'greylitpt', name: 'Grey literature · physiotherapy (all fields: theses, preprints, reports)', feed: 'greylitpt', sum: true },
   { id: 'physioj', name: '9 physio journals (in OpenAlex)', feed: 'physioj', sum: false },
@@ -983,6 +996,7 @@ async function countOne(id, q) {
     case 'sportrxiv': if (!api) return null; return (await getJSON(`${api}/ext/sportrxiv?q=${enc(q || '')}`)).total;
     case 'sportsj': return (await journalWorks(SPORTS_JOURNALS, q, { perPage: 1 })).meta.count;
     case 'sportspt': return (await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: 1, oa: false })).meta.count;
+    case 'movesci': case 'biomech': return (await moveSciWorks(id, q, { perPage: 1 })).meta.count;
     case 'greylit': return (await searchGreyLit(q, { perPage: 1 })).meta.count;
     case 'greylitpt': return (await searchGreyLit(q, { perPage: 1, scope: 'physio' })).meta.count;
     case 'physioj': return (await journalWorks(PHYSIO_JOURNALS, q, { perPage: 1 })).meta.count;

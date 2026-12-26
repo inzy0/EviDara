@@ -193,6 +193,8 @@ export const FEEDS = [
   { id: 'sportsj', name: 'Sports journals', how: 'Newest articles from 27 open-access sports science and sports medicine journals (BMJ Open Sport & Exercise Medicine, Sports Medicine – Open, Frontiers in Sports and Active Living, Journal of Sport and Health Science, Orthopaedic Journal of Sports Medicine, European Journal of Sport Science and more)' },
   { id: 'physioj', name: 'Physio journals', how: 'Newest articles from 9 open-access physiotherapy journals (International Journal of Sports Physical Therapy, Journal of Physiotherapy, Archives of Physiotherapy, South African and Hong Kong physiotherapy journals and more)' },
   { id: 'sportspt', name: 'Sports physiotherapy', how: 'Newest articles from 27 sports physiotherapy, rehabilitation and clinical sports-biomechanics journals (IJSPT, JOSPT, Physical Therapy in Sport, Sports Health, Journal of Sport Rehabilitation, Journal of Athletic Training, BJSM, Journal of Science and Medicine in Sport, American Journal of Sports Medicine, Knee Surgery Sports Traumatology Arthroscopy, Clinical Biomechanics, Gait & Posture, Manual Therapy and more). Titles and abstracts shown with full credit; full text opens free where a legal open copy exists, otherwise at the publisher' },
+  { id: 'movesci', name: 'Physio & movement science', how: 'Every journal, open and subscription, by OpenAlex\u2019s own topic classification: physical therapy, sports therapy & rehabilitation, orthopaedics & sports medicine, and manual therapy (about 4 million works), newest first. Subscription papers show title, authors and abstract with credit; full text opens free only where a legal open copy exists' },
+  { id: 'biomech', name: 'Biomechanics', how: 'Biomechanics across every journal (lower-extremity, sports and general biomechanics topics in OpenAlex), newest first. Subscription papers show title, authors and abstract with credit; full text opens free only where a legal open copy exists' },
   { id: 'greylit', name: 'Grey literature · sports', how: 'Theses & dissertations, preprints and reports in sports medicine, sports physiotherapy, sports biomechanics and strength & conditioning + performance (OpenAlex), newest first. Grey literature is real and citable but not peer-reviewed journal articles — weigh it accordingly' },
   { id: 'greylitpt', name: 'Grey literature · physiotherapy', how: 'Theses & dissertations, preprints and reports across every physiotherapy field — musculoskeletal, neurological, cardiorespiratory, paediatric, geriatric, women\u2019s/pelvic health, oncology rehabilitation, vestibular, manual therapy and sports physiotherapy (OpenAlex), newest first. Grey literature is real and citable but not peer-reviewed journal articles — weigh it accordingly' },
   { id: 'pharmaj', name: 'Pharma & medicine journals', how: 'Newest articles from 14 pharmacology and general-medicine journals (NEJM, The Lancet, BMJ, British J. Pharmacology, Pharmacological Reviews, Nature Reviews Drug Discovery and more). Mostly subscription: titles and abstracts shown with credit, full text free where a legal open copy exists, else at the publisher' },
@@ -364,7 +366,7 @@ export async function explore() {
       if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
-      if (['liked', 'community', 'evgreylit', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
+      if (['liked', 'community', 'evgreylit', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
       const fq = feedQuery(st, st.feeds);
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
@@ -578,6 +580,16 @@ export async function explore() {
         h('details', { class: 'jlist' }, h('summary', {}, 'see the journals'), h('div', { class: 'chips' }, ...listJ.map(([, n]) => h('span', { class: 'chip sm' }, n)))));
       const card = oa ? oaCard : physioCard;
       list.replaceChildren(...((r.results || []).length ? r.results.map(card) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
+    } else if (kind === 'movesci' || kind === 'biomech') {
+      const A = await import('./api.js');
+      const field = kind === 'biomech' ? 'biomechanics' : 'physiotherapy & movement science';
+      let r;
+      try { r = await A.moveSciWorks(kind, st.q || ''); }
+      catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not load ${field}: ${e.message}`)); return; }
+      if (my !== gen) return;
+      status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} works in ${field} across every journal${st.q ? ` for "${st.q}"` : ''} · `,
+        h('span', { class: 'chip sm' }, 'open + subscription (abstracts; free full text where legal)'));
+      list.replaceChildren(...((r.results || []).length ? r.results.map(physioCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
     } else if (kind === 'greylit' || kind === 'greylitpt') {
       const A = await import('./api.js');
       const scope = kind === 'greylitpt' ? 'physio' : 'sports';

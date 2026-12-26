@@ -40,6 +40,11 @@ export const UMBRELLAS = [
     ['Injury prevention', '"injury prevention" OR "injury risk" OR "load management"'],
   ]],
   ['Physiotherapy & its branches', [
+    ['Physical therapy (PT)', '"physical therapy" OR physiotherapy OR "physical therapist" OR physiotherapist'],
+    ['Kinesiology', 'kinesiology OR "human movement science" OR "movement science"'],
+    ['Kinesiotherapy', 'kinesiotherapy OR "movement therapy" OR "therapeutic movement"'],
+    ['Exercise therapy', '"exercise therapy" OR "therapeutic exercise" OR "exercise rehabilitation" OR "exercise prescription"'],
+    ['Advanced physiotherapy practice', '"advanced practice physiotherapy" OR "advanced physiotherapy practitioner" OR "first contact physiotherapy" OR "extended scope physiotherapy" OR "advanced practice physical therapy"'],
     ['Sports physiotherapy', '"sports physiotherapy" OR "sports physical therapy"'],
     ['Musculoskeletal physiotherapy', '"musculoskeletal physiotherapy" OR "musculoskeletal rehabilitation"'],
     ['Manual therapy', '"manual therapy" OR "spinal manipulation" OR "joint mobilisation"'],
@@ -52,7 +57,7 @@ export const UMBRELLAS = [
     ['Vestibular rehabilitation', '"vestibular rehabilitation"'],
     ['Return to sport', '"return to sport" OR "return to play"'],
     ['Strength & conditioning', '"strength and conditioning" OR "resistance training" OR plyometric'],
-    ['Biomechanics', '"sports biomechanics" OR "running biomechanics" OR "gait analysis"'],
+    ['Biomechanics', 'biomechanics OR biomechanical OR "gait analysis" OR kinematics OR kinetics OR "motion analysis"'],
   ]],
 ];
 

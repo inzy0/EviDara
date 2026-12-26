@@ -33,7 +33,10 @@ export const DOMAINS = [
   ['PALL', 'Palliative care', '"palliative care" OR "end of life" OR hospice'],
   ['PATH', 'Pathology & Lab medicine', 'pathology OR histopathology OR "laboratory medicine"'],
   ['PHAR', 'Pharmacy & Pharmacology', 'pharmacology OR pharmacy OR "adverse drug" OR pharmacovigilance'],
-  ['PHYS', 'Physiotherapy & Rehabilitation (general)', 'physiotherapy OR "physical therapy" OR rehabilitation'],
+  ['PHYS', 'Physiotherapy & Rehabilitation (general)', 'physiotherapy OR "physical therapy" OR "physical therapist" OR physiotherapist OR rehabilitation'],
+  ['KINE', 'Kinesiology & kinesiotherapy', 'kinesiology OR kinesiotherapy OR "human movement science" OR "movement therapy"'],
+  ['BIOM', 'Biomechanics', 'biomechanics OR biomechanical OR "gait analysis" OR kinematics OR "motion analysis"'],
+  ['ADVP', 'Advanced physiotherapy practice', '"advanced practice physiotherapy" OR "advanced physiotherapy practitioner" OR "first contact physiotherapy" OR "extended scope physiotherapy" OR "advanced practice physical therapy"'],
   // Physiotherapy practice areas (WCPT / IFOMPT-recognised specialties and common sub-fields). Sports
   // physiotherapy is SPPT, below. Each is a full domain: valid member-ID prefix, its own Europe PMC feed.
   ['MSKP', 'Musculoskeletal / Orthopaedic physiotherapy', '"musculoskeletal physiotherapy" OR "orthopaedic physical therapy" OR "manual therapy" OR "low back pain" physiotherapy OR "joint mobilization"'],

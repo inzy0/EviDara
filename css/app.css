@@ -4372,3 +4372,10 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
   color:var(--text); background:color-mix(in srgb,var(--accent) 22%, transparent);
   border:1px solid color-mix(in srgb,var(--accent) 45%, transparent); transition:background .2s ease; }
 .rail .rhead a:hover{ background:color-mix(in srgb,var(--accent) 38%, transparent); }
+
+/* Grey-lit form: checkboxes/radios must keep their natural size. The later ".greylit-form input{width:100%}" made each
+   declaration checkbox stretch across the row, floating it mid-row and pushing its sentence to the far right. */
+.greylit-form input[type=checkbox], .greylit-form input[type=radio]{ width:auto; flex:none; }
+.greylit-form .chkline{ justify-content:flex-start; text-align:left; }
+.greylit-form .chkline > span{ flex:1 1 auto; min-width:0; text-align:left; }
+.greylit-form .chkline input[type=checkbox]{ width:18px; height:18px; margin-top:2px; accent-color:var(--accent); }
