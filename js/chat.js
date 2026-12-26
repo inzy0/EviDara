@@ -10,8 +10,16 @@ import { CONFIG } from './config.js';
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/];
-const notReady = () => view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Messages'),
-  h('div', { class: 'card' }, h('p', {}, online() ? 'Sign in to use private messages.' : 'Private messages need Evidara accounts, which are not connected on this site.'), online() ? h('button', { class: 'btn', type: 'button', onclick: openSignIn }, 'Sign in') : null)));
+const notReady = () => view.replaceChildren(h('section', { class: 'section narrow msg-gate' }, h('h2', {}, 'Messages'),
+  h('div', { class: 'card msg-gate-card' },
+    h('span', { class: 'msg-gate-ico' }, icon('chat', 26)),
+    h('h3', {}, online() ? 'Private messages between members' : 'Messages are not connected here'),
+    h('p', { class: 'meta' }, online() ? 'Sign in to talk one-to-one with verified healthcare members and the Evidara admins.' : 'Private messages need Evidara accounts, which are not connected on this site.'),
+    online() ? h('ul', { class: 'msg-gate-list' },
+      h('li', {}, h('b', {}, 'With permission'), ' A chat opens after the other person accepts your request, or straight away if they allow direct messages.'),
+      h('li', {}, h('b', {}, 'Private'), ' Admins do not read members\u2019 chats. You can report a conversation, which shares it with them.'),
+      h('li', {}, h('b', {}, 'Patient-safe'), ' Messages are screened for patient identifiers before they are sent.')) : null,
+    online() ? h('div', { class: 'row msg-gate-cta' }, h('button', { class: 'btn', type: 'button', onclick: openSignIn }, 'Sign in'), h('a', { class: 'btn ghost', href: '#people' }, 'Find people')) : null)));
 
 // ---------- unread badge ----------
 let badgeTimer = 0;

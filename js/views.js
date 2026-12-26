@@ -17,6 +17,10 @@ import { draftFromLibrary } from './publish.js';
 const view = document.getElementById('view');
 
 // ---------------- PEOPLE ----------------
+// A steady, name-derived hue so avatars are told apart at a glance.
+const avHue = n => { let x = 2166136261; for (const c of String(n || '')) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; } return Math.round((x % 1000) * 137.508) % 360; };   // FNV-1a, golden-angle spread
+const avatar = name => h('span', { class: 'av lg ppl-av', style: `--h:${avHue(name)}` }, (name || '?').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase());
+const statLine = r => h('div', { class: 'ppl-stats' }, ...[[r.works, 'works'], [r.cites, 'citations'], [r.h, 'h-index']].map(([n, l]) => h('span', {}, h('b', {}, n == null ? '?' : Number(n).toLocaleString()), ' ', l)));
 export async function people() {
   const pr = profile();
   let dom = store.get('peopleDomain', pr.domain), country = store.get('peopleCountry', '');
@@ -31,11 +35,11 @@ export async function people() {
     return b;
   };
   const card = r => h('a', { class: 'card person-card', href: `#researcher/${r.id}` },
-    h('div', { class: 'pc-top' }, h('span', { class: 'av lg' }, (r.name || '?').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()),
+    h('div', { class: 'pc-top' }, avatar(r.name),
       h('div', { class: 'pc-name' }, h('b', {}, r.name), h('div', { class: 'meta' }, [r.inst, r.country].filter(Boolean).join(' · '))), followBtn('oa:' + r.id, r.name)),
     h('div', { class: 'chips' }, h('span', { class: 'chip warn' }, 'Unclaimed'), r.orcid ? h('span', { class: 'chip ok' }, 'ORCID') : null),
-    h('div', { class: 'meta' }, `${(r.works || 0).toLocaleString()} works · ${(r.cites || 0).toLocaleString()} citations · h-index ${r.h ?? '?'}`),
-    h('div', { class: 'chips' }, ...(r.topics || []).map(t => h('span', { class: 'chip' }, t))));
+    statLine(r),
+    h('div', { class: 'chips ppl-topics' }, ...(r.topics || []).map(t => h('span', { class: 'chip' }, t))));
   const drawCtry = () => ctry.replaceChildren(...[['', 'Worldwide'], ['IN', 'India']].map(([v, l]) => h('button', { type: 'button', class: v === country ? 'on' : '', onclick: () => { country = v; store.set('peopleCountry', v); drawCtry(); loadAuto(); } }, l)));
   drawCtry();
   async function loadAuto() {
@@ -86,18 +90,24 @@ export async function people() {
   };
   drawAccess();
 
-  view.append(h('section', { class: 'section wide' },
+  const mode = store.get('communityAccess', 'public');
+  const memCount = h('span', { class: 'ppl-count' });
+  const searchBox = (input, label, onGo) => h('div', { class: 'ppl-field' }, icon(label === 'Search' ? 'search' : 'profile', 16), input, h('button', { class: 'ppl-go', type: 'button', onclick: onGo }, label));
+  view.append(h('section', { class: 'section wide ppl' },
     h('h2', {}, 'People'),
-    h('p', { class: 'sub' }, 'Verified Evidara members and researchers in your field, listed for you. Follow anyone; connect through paper discussions.'),
-    accessBox,
-    h('div', { class: 'row', style: 'margin-bottom:18px' }, q, h('button', { class: 'btn ghost', type: 'button', onclick: go }, 'Search'), idq, h('button', { class: 'btn ghost', type: 'button', onclick: () => (location.hash = `#id/${encodeURIComponent(idq.value)}`) }, 'Look up ID')),
-    h('h3', { class: 'h3x' }, 'Verified members'), members,
-    h('div', { class: 'rhead', style: 'margin-top:30px' }, h('h3', { class: 'h3x' }, 'Researchers in your field'), h('div', { class: 'row' }, sel, ctry)), autoHead, auto));
-  loadMembers().then(ms => members.replaceChildren(...(ms.length ? ms.map(m => h(online() ? 'a' : 'div', { class: 'card person-card', href: online() ? `#u/${encodeURIComponent(m.id)}` : null },
-    h('div', { class: 'pc-top' }, h('span', { class: 'av lg' }, (m.name || '?').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()),
+    h('p', { class: 'sub' }, 'Verified Evidara members and researchers in your field, listed for you. Follow anyone; connect through paper discussions.',
+      canManage ? null : h('span', { class: 'chip ppl-access ' + (mode === 'public' ? 'ok' : 'warn') }, mode === 'public' ? 'Open community · anyone can request to join' : 'Invite-only community')),
+    h('div', { class: 'ppl-tools' },
+      searchBox(q, 'Search', go),
+      searchBox(idq, 'Look up ID', () => (location.hash = `#id/${encodeURIComponent(idq.value)}`))),
+    h('div', { class: 'rhead ppl-head' }, h('h3', { class: 'h3x' }, 'Verified members'), memCount), members,
+    h('div', { class: 'rhead ppl-head', style: 'margin-top:30px' }, h('h3', { class: 'h3x' }, 'Researchers in your field'), h('div', { class: 'row ppl-filters' }, sel, ctry)), autoHead, auto,
+    canManage ? h('details', { class: 'ppl-admin' }, h('summary', {}, h('span', {}, 'Community access'), h('small', {}, 'Admin setting · how new members join')), accessBox) : null));
+  loadMembers().then(ms => (memCount.textContent = ms.length ? String(ms.length) : '', members.replaceChildren(...(ms.length ? ms.map(m => h(online() ? 'a' : 'div', { class: 'card person-card', href: online() ? `#u/${encodeURIComponent(m.id)}` : null },
+    h('div', { class: 'pc-top' }, avatar(m.name),
       h('div', { class: 'pc-name' }, h('b', {}, m.name), h('div', { class: 'meta' }, [m.role, m.institution].filter(Boolean).join(' · '))), followBtn('m:' + m.id, m.name)),
     h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, 'Verified'), h('span', { class: 'idbadge sm' }, m.id), m.orcid ? h('a', { class: 'chip', href: `https://orcid.org/${m.orcid}`, target: '_blank', rel: 'noopener noreferrer' }, 'ORCID') : null),
-    h('div', { class: 'meta' }, domainByCode(m.id.slice(0, 4))?.[1] || ''))) : [h('div', { class: 'empty' }, 'No verified members yet. Request verification from your Profile; the admin reviews it.')])));
+    h('div', { class: 'meta' }, domainByCode(m.id.slice(0, 4))?.[1] || ''))) : [h('div', { class: 'empty' }, 'No verified members yet. Request verification from your Profile; the admin reviews it.')]))));
   loadAuto();
 }
 
