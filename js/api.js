@@ -710,6 +710,7 @@ const decodeEnt = t => String(t || '').replace(/&nbsp;|&#160;/g, ' ').replace(/&
 // OR alternatives in the title or abstract; an alternative matches when all its words appear (plural-tolerant).
 // AND / OR / NOT / brackets / "phrases": the merged results are filtered by the whole query, NOT included (boolq.js).
 export function relevanceTest(expr) { return B.matcher(expr); }
+export function exclusionTest(expr) { return B.excluder(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
 const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal', 'reviews', 'preprints']);
@@ -881,11 +882,16 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   // stops paging and KEEPS what it gathered — previously a timed-out database lost every record it had fetched.
   const timeout = perWant === Infinity ? 1800000 : Math.min(1800000, 30000 + perWant * 30);
   const map = new Map();
-  const test = relevanceTest(q);
+  const test = relevanceTest(q), excluded = exclusionTest(q);
+  // A record with a usable abstract must match the query in its title/abstract. A record with NO abstract can't be
+  // checked, so it is kept on the database's own match (still honouring every NOT term against its title), flagged
+  // `unchecked`, and ranked below confirmed matches.
+  const keep = it => { const ok = test(`${it.title} ${it.abstract}`); const bare = (it.abstract || '').length < 80;
+    it.unchecked = !ok && bare && !excluded(it.title); return ok || it.unchecked; };
   // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
   const ranked = () => {
-    const uniq = [...new Set(map.values())].filter(it => test(`${it.title} ${it.abstract}`));
-    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
+    const uniq = [...new Set(map.values())].filter(keep);
+    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0) - (it.unchecked ? 10 : 0); }
     return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
   };
   await Promise.all(sources.map(async id => {

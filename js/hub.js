@@ -179,8 +179,9 @@ export async function hubPage() {
     if (bgUnsub) bgUnsub();
     bgUnsub = BG.subscribe(job.id, j => renderJob(j));
   }
-  const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
-  [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => { listLimit = 200; drawList(); }));
+  const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints'),
+    fBare = h('label', { class: 'row tiny', title: 'Records with no abstract are kept on the database\u2019s own match because they can\u2019t be checked against your query' }, h('input', { type: 'checkbox' }), ' Hide records without an abstract');
+  [fDesign, fYear, fPre.querySelector('input'), fBare.querySelector('input')].forEach(el => el.addEventListener('change', () => { listLimit = 200; drawList(); }));
   const listBox = h('div', { class: 'hublist' });
   let listLimit = 200;   // rows drawn at once; "Show more" adds 200 (deep pulls can return 50,000+)
   const cmpBox = h('div', {});
@@ -192,7 +193,7 @@ export async function hubPage() {
     import('./stats.js').then(S => S.track('feature', 'compared studies')).catch(() => {});
     cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint));
+  const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint) && !(fBare.querySelector('input').checked && x.unchecked));
   // Rebuild a filter <select> WITHOUT losing the user's choice. The results panel re-renders repeatedly while the
   // background search streams in more articles; naively replacing the options reset the dropdown to its first entry
   // every time ("renders back to all"). Here: if the set of values is unchanged we only refresh the counts in the
@@ -217,7 +218,7 @@ export async function hubPage() {
     syncSelect(fYear, years.slice(0, 30).map(y => [y]), 'Any year', y => `${y} onwards`);
     results.replaceChildren(
       h('div', { class: 'rhead' }, h('h3', {}, `${items.length.toLocaleString()} unique articles`), h('span', { class: 'meta' }, 'duplicates across databases are merged')),
-      h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre,
+      h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre, fBare,
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => selected.add(x.id)); drawList(); } }, 'Select shown'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
         h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected'),
@@ -236,7 +237,7 @@ export async function hubPage() {
       const link = h('a', { href: articleHref(x) }, x.title);
       return h('div', { class: 'hubitem' }, cb, h('div', {}, h('b', {}, link),
         h('div', { class: 'meta' }, [x.authors.slice(0, 3).join(', ') + (x.authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' · ')),
-        h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)))));
+        h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, x.unchecked ? h('span', { class: 'chip sm', title: 'This record has no abstract, so it could not be checked against your query; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)))));
     }));
     if (vis.length > listLimit) listBox.append(h('div', { class: 'row', style: 'justify-content:center;margin:12px 0' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { listLimit += 200; drawList(); } }, `Show more (${(vis.length - listLimit).toLocaleString()} more)`),

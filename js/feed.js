@@ -856,7 +856,7 @@ function allCard(x) {
   const link = h('a', { class: 'ptitle', href: here }, x.title);
   return h('article', { class: 'pcard oacard' },
     oaCoverEl({ id: x.id, title: x.title, journal: x.journal, year: x.year, keywords: [] }, here, false),
-    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, x.preprint ? 'Open preprint' : x.open === false ? 'Subscription journal · abstract' : 'Open access'), h('span', { class: 'chip' }, x.design), ...x.dbs.slice(0, 4).map(d => h('span', { class: 'chip sm' }, d))),
+    h('div', { class: 'chips' }, h('span', { class: 'oachip' }, x.preprint ? 'Open preprint' : x.open === false ? 'Subscription journal · abstract' : 'Open access'), h('span', { class: 'chip' }, x.design), x.unchecked ? h('span', { class: 'chip', title: 'This record has no abstract, so it could not be checked against your search; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.slice(0, 4).map(d => h('span', { class: 'chip sm' }, d))),
     link,
     x.authors.length ? h('div', { class: 'pmeta' }, x.authors.slice(0, 4).join(', ') + (x.authors.length > 4 ? ' et al.' : '')) : null,
     h('div', { class: 'pmeta' }, `${x.journal || ''}${x.year ? ' \u00b7 ' + x.year : ''}${x.dbs.length > 1 ? ` \u00b7 in ${x.dbs.length} databases` : ''}`),

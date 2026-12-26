@@ -98,6 +98,17 @@ export function matcher(src) {
   };
   return text => test(ast, String(text || '').toLowerCase());
 }
+// Does a text hit any excluded (NOT) term anywhere in the query? Used for records with no abstract, which can't be
+// checked against the whole query but must still honour every exclusion the reader asked for.
+export function excluder(src) {
+  const ast = parse(src);
+  const negs = [];
+  const walk = (n, neg) => { if (!n) return; if (n.t === 'term') { if (neg) negs.push(words(n.v)); return; }
+    if (n.t === 'not') return walk(n.x, true); n.a.forEach(c => walk(c, neg)); };
+  walk(ast, false);
+  if (!negs.length) return () => false;
+  return text => { const t = String(text || '').toLowerCase(); return negs.some(ws => ws.length && ws.every(w => t.includes(w))); };
+}
 // Plain-English reading of the query, shown under the search box.
 export function explain(src) {
   const ast = parse(src); if (!ast) return '';
