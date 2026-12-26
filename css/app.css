@@ -4218,9 +4218,12 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .greylit-form .fld{ display:block; margin:10px 0 }
 .greylit-form .fld-l{ display:block; font-weight:600; margin-bottom:5px }
 .greylit-form .fld-h{ display:block; margin-top:4px }
-.greylit-form input[type=text], .greylit-form textarea, .greylit-form select{
-  width:100%; padding:9px 11px; border:1px solid var(--line,#d8d8e0); border-radius:10px;
-  background:var(--card,#fff); color:inherit; font:inherit; }
+.greylit-form input[type=text], .greylit-form input[type=url], .greylit-form input[type=number],
+.greylit-form input[type=search], .greylit-form textarea, .greylit-form select{
+  width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:10px;
+  background:var(--surface); color:var(--text); font:inherit; }
+.greylit-form input::placeholder, .greylit-form textarea::placeholder{ color:var(--muted); opacity:1 }
+.greylit-form select option{ background:var(--bg); color:var(--text) }
 .greylit-form textarea{ resize:vertical; min-height:96px }
 .greylit-form .authrow input{ flex:1 1 180px }
 .greylit-form .chkline{ display:flex; gap:9px; align-items:flex-start; margin:9px 0; cursor:pointer }
