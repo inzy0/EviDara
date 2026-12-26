@@ -37,6 +37,44 @@ const SOURCES = [
   ]],
 ];
 
+// "Your documents": drafts saved in this browser (complete / incomplete) and submissions sent to Evidara.
+function yourDocuments() {
+  const list = h('div', { class: 'ydocs-list' }, h('div', { class: 'meta' }, 'Loading your documents…'));
+  const card = h('div', { class: 'card ydocs' },
+    h('div', { class: 'rhead' }, h('h3', {}, 'Your documents'), h('a', { class: 'btn small', href: '#greylit' }, '+ New document')),
+    h('p', { class: 'meta' }, 'Drafts are kept in this browser until you submit them. Complete drafts are ready to submit; incomplete ones show what is still needed.'), list);
+  const ago = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  (async () => {
+    const [D, B] = await Promise.all([import('./drafts.js'), import('./backend.js')]);
+    let drafts = [], subs = [];
+    try { drafts = await D.listDrafts(); } catch { /* storage unavailable */ }
+    try { if (B.online() && B.user()) subs = ((await B.api('/posts/mine')).posts || []).filter(p => !p.track || p.track === 'greylit'); } catch { /* signed out or offline */ }
+    const draw = () => {
+      const rows = [
+        ...drafts.map(d => h('div', { class: 'ydoc' },
+          h('span', { class: 'ydoc-ring', style: `--p:${d.pct || 0}` }, h('b', {}, `${d.pct || 0}%`)),
+          h('div', { class: 'ydoc-main' },
+            h('a', { class: 'ydoc-title', href: `#greylit/${encodeURIComponent(d.id)}` }, d.title || 'Untitled document'),
+            h('div', { class: 'ydoc-meta' }, h('span', { class: 'chip ' + (d.complete ? 'ok' : 'warn') }, d.complete ? 'Complete · ready to submit' : 'Incomplete'), h('span', { class: 'chip' }, 'Draft'),
+              h('span', { class: 'meta' }, [d.type, d.fileName, 'saved ' + ago(d.savedAt)].filter(Boolean).join(' · '))),
+            !d.complete && d.missing?.length ? h('div', { class: 'meta ydoc-miss' }, 'Still needed: ' + d.missing.join(', ')) : null),
+          h('div', { class: 'ydoc-act' }, h('a', { class: 'btn small', href: `#greylit/${encodeURIComponent(d.id)}` }, d.complete ? 'Review & submit' : 'Continue'),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the draft "${d.title || 'Untitled'}" from this browser?`)) return; try { await D.deleteDraft(d.id); drafts = drafts.filter(x => x.id !== d.id); draw(); } catch (e) { alert(e.message); } } }, 'Delete')))),
+        ...subs.map(p => h('div', { class: 'ydoc' },
+          h('span', { class: 'ydoc-ring sent', style: '--p:100' }, icon('check', 16)),
+          h('div', { class: 'ydoc-main' },
+            h('a', { class: 'ydoc-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title || 'Untitled document'),
+            h('div', { class: 'ydoc-meta' }, h('span', { class: 'chip ' + (p.status === 'published' ? 'ok' : p.status === 'rejected' || p.status === 'returned' ? 'bad' : '') }, p.status === 'published' ? 'Published' : p.status === 'submitted' ? 'Submitted · in review' : String(p.status || '').replace(/^./, c => c.toUpperCase())),
+              p.article_id ? h('span', { class: 'idbadge sm' }, p.article_id) : null, h('span', { class: 'meta' }, 'sent ' + ago(p.created_at))),
+            p.note ? h('div', { class: 'meta ydoc-miss' }, 'Editor note: ' + p.note) : null))),
+      ];
+      list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'ydocs-empty meta' }, 'No documents yet. Start one with “New document”; it saves as you go.')]));
+    };
+    draw();
+  })();
+  return card;
+}
+
 export async function publishWithUs() {
   const released = (await loadPosts().catch(() => [])).filter(p => p.track === 'greylit').length;
   const step = (n, t, d) => h('li', { class: 'pstep glass' }, h('span', { class: 'pn' }, n), h('div', {}, h('b', {}, t), h('p', { class: 'meta' }, d)));
@@ -48,6 +86,7 @@ export async function publishWithUs() {
         h('div', { class: 'row' }, h('a', { class: 'btn', href: '#greylit' }, 'Contribute a document'), h('a', { class: 'btn ghost', href: '#feed?tab=evgreylit' }, 'See the collection'),
           h('span', { class: 'meta' }, `${released} document${released === 1 ? '' : 's'} published so far`))),
       h('div', { class: 'pwu-badge' }, h('div', { class: 'ring' }, 'EVD'), h('div', { class: 'meta' }, 'Grey-lit ID format', h('br'), h('b', {}, 'EVD-GL-2026-00001')))),
+    yourDocuments(),
     h('div', { class: 'grid pwu-grid' },
       h('div', { class: 'card' }, h('h3', {}, 'What we accept'), h('ul', {}, ...GTYPES.map(t => h('li', {}, t))),
         h('p', { class: 'meta' }, 'Health, research and allied-field documents you have the right to share.')),
@@ -55,7 +94,7 @@ export async function publishWithUs() {
         h('li', {}, 'Anything with patient-identifiable information (every submission is screened)'),
         h('li', {}, 'Work you do not have the right to share'),
         h('li', {}, 'Promotional content or claims without a document behind them'),
-        h('li', {}, 'Files that are not a readable PDF'))),
+        h('li', {}, 'Files that are not a readable PDF or Word (.docx) document'))),
       h('div', { class: 'card' }, h('h3', {}, 'What you get'), h('ul', {},
         h('li', {}, 'The full PDF hosted on Evidara, viewable and downloadable'),
         h('li', {}, 'A deterministic reporting-completeness score shown as a signal'),
@@ -64,8 +103,8 @@ export async function publishWithUs() {
         h('li', {}, 'Verified-author attribution linked to Evidara IDs')))),
     h('h2', { class: 'h3x', style: 'margin-top:30px' }, 'How it works'),
     h('ol', { class: 'psteps' },
-      step('1', 'Prepare', 'Your document as a PDF (up to 25 MB), a plain summary, authors, the producing body, field, licence and keywords. Remove any patient-identifiable details.'),
-      step('2', 'Submit', 'Fill the short form and upload the PDF. A reporting-completeness score and automated checks run before you send it — verified members only.'),
+      step('1', 'Prepare', 'Your document as a PDF or Word file (up to 25 MB), a plain or structured abstract, authors, the producing body, field, licence and keywords. Remove any patient-identifiable details.'),
+      step('2', 'Submit', 'Fill the short form and upload the document (save a draft any time; it autosaves). A reporting-completeness score and automated checks run before you send it — verified members only.'),
       step('3', 'Screening', 'An Evidara admin reviews scope and runs a patient-identifier screen. Limited and selective: not everything is accepted.'),
       step('4', 'Decision', 'Approve or return with reasons. Approved documents are published through Evidara.'),
       step('5', 'Published', 'An Evidara grey-literature ID is issued; the page, the hosted PDF and the score go live in the collection and the community feed.')),

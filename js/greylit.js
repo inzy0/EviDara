@@ -6,12 +6,14 @@
 // submitting. The submission goes to the admin review queue (/posts, track 'greylit'); approved items are
 // published through Evidara (an EVD-GL article id) and appear in the grey-literature collection and the
 // community feed. Nothing here is journal peer review, and that is stated throughout.
-import { h, toast, uid } from './util.js';
+import { h, toast, uid, store } from './util.js';
 import { icon } from './icons.js';
 import { DOMAINS } from './ids.js';
 import { profile } from './core.js';
 import { online, api, requireVerified, user, uploadDoc, uploadFig, uploadSupp, openSignIn, signOut } from './backend.js';
 import { verifyGreylit } from './publish.js';
+import { putDraft, getDraft, deleteDraft, draftChecklist } from './drafts.js';
+import { chartSVG, diagramSVG, svgToPng, CHART_TYPES, DIAGRAM_KINDS, parseChartTable, chartTableText, parseItems, itemsText } from './charts.js';
 import { extractDocument, figuresFromPages, pdfPageCount, articleText, articleWordCount, tableToNode } from './docextract.js';
 
 const view = document.getElementById('view');
@@ -27,7 +29,7 @@ const mb = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1,
 let scorer = null;
 async function getScorer() { if (!scorer) scorer = (await import('./validator.js')).scoreSubmission; return scorer; }
 
-export async function greylitSubmit() {
+export async function greylitSubmit([draftId] = []) {
   if (!requireVerified('contribute grey literature')) {
     view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'card' },
       h('h2', {}, 'Verified members only'),
@@ -50,6 +52,16 @@ export async function greylitSubmit() {
     score: null,
   };
 
+  // Continue a saved draft (#greylit/<draft id>): everything typed, the chosen file, the extracted article and attachments.
+  let restored = null;
+  if (draftId) {
+    try { restored = await getDraft(decodeURIComponent(draftId)); } catch { restored = null; }
+    if (restored?.st) {
+      Object.assign(st, restored.st, { score: null });
+      st.abs ||= { mode: 'plain', text: '', parts: ABS_PARTS.map(label => ({ label, text: '' })) };
+      st.attachments = (st.attachments || []).map(a => a.state === 'up' || a.state === 'idle' ? { ...a, state: 'error', err: 'The upload was interrupted. Retry it.' } : a);
+    } else toast('That draft is not saved in this browser any more. Starting a new document.');
+  }
   const field = (label, control, hint) => h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, label), control, hint ? h('span', { class: 'fld-h meta' }, hint) : null);
   const input = (key, attrs = {}) => { const el = h('input', { type: 'text', value: st[key] || '', ...attrs }); el.addEventListener('input', () => { st[key] = el.value; }); return el; };
 
@@ -60,7 +72,7 @@ export async function greylitSubmit() {
   const licSel = h('select', {}, ...LICENCES.map(l => h('option', { value: l, selected: l === st.licence }, l)));
   licSel.addEventListener('change', () => { st.licence = licSel.value; });
 
-  const kwInput = h('input', { type: 'text', placeholder: 'e.g. ACL rehabilitation, return to sport, criteria' });
+  const kwInput = h('input', { type: 'text', placeholder: 'e.g. ACL rehabilitation, return to sport, criteria', value: (st.keywords || []).join(', ') });
   kwInput.addEventListener('input', () => { st.keywords = kwInput.value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10); });
 
   // Authors (repeatable)
@@ -103,7 +115,7 @@ export async function greylitSubmit() {
         const r = await uploadDoc(f, p => { fill.style.width = Math.round(p * 100) + '%'; });
         st.doc = { url: r.url, name: r.name || f.name, size: r.size || f.size, mime: r.mime || (isPdf ? 'application/pdf' : ''), link: st.link };
         docState.replaceChildren(icon('check', 14), ` ${st.doc.name} · ${(st.doc.size / 1048576).toFixed(1)} MB uploaded`);
-        bar.hidden = true; return true;
+        bar.hidden = true; markDirty(); return true;
       } catch (e) {
         bar.hidden = true;
         // network blips and server errors get one automatic retry; account problems need the reader
@@ -135,11 +147,56 @@ export async function greylitSubmit() {
       art.abstract = absText() || art.abstract || '';
       exState.replaceChildren(icon('check', 14), ` Extracted ${art.body.length} section(s), ${art.tables.length} table(s), ${art.figures.length} figure(s)${art.supplementary.length ? `, ${art.supplementary.length} supplementary item(s)` : ''}.`);
       if (art.patientFlags?.length) exState.append(h('div', { class: 'note bad', style: 'margin-top:6px' }, 'Possible patient identifiers detected: ' + art.patientFlags.join(', ') + '. Remove them from the text before submitting.'));
-      drawEditor(); rescore();
+      drawEditor(); rescore(); markDirty();
     } catch (e) {
       exState.replaceChildren(h('span', { class: 'warn' }, 'Could not extract editable text (' + e.message + '). The document is kept as-is; you can write the abstract under Details.'));
     }
   });
+
+  // ---------- Charts & diagrams (builder dialog) ----------
+  // A figure made here keeps its data (f.chart / f.diagram) so it stays editable; the published figure is the PNG.
+  async function setGfx(f, kind, spec) {
+    const svg = kind === 'chart' ? chartSVG(spec) : diagramSVG(spec);
+    f.dataUrl = await svgToPng(svg); delete f.url;
+    if (kind === 'chart') { f.chart = spec; delete f.diagram; } else { f.diagram = spec; delete f.chart; }
+    if (!f.caption) f.caption = spec.title ? `${kind === 'chart' ? 'Chart' : 'Diagram'}: ${spec.title}` : '';
+  }
+  function openGfx(kind, spec, onDone) {
+    const isChart = kind === 'chart';
+    const cur = spec ? JSON.parse(JSON.stringify(spec)) : isChart
+      ? { type: 'column', title: '', cats: ['Baseline', '6 weeks', '12 weeks'], series: [{ name: 'Intervention', values: [42, 55, 63] }, { name: 'Control', values: [41, 46, 49] }] }
+      : { kind: 'process', title: '', items: [{ text: 'Screening', level: 0 }, { text: 'Baseline assessment', level: 0 }, { text: 'Intervention', level: 0 }, { text: 'Follow-up', level: 0 }] };
+    const preview = h('div', { class: 'gfx-preview' });
+    const title = h('input', { type: 'text', placeholder: isChart ? 'Chart title' : 'Diagram title (optional)', value: cur.title || '' });
+    const typeSel = h('select', { 'aria-label': isChart ? 'Chart type' : 'Diagram layout' }, ...(isChart ? CHART_TYPES : DIAGRAM_KINDS).map(([v, l]) => h('option', { value: v, selected: v === (isChart ? cur.type : cur.kind) }, l)));
+    const data = h('textarea', { rows: 9, spellcheck: 'false', class: 'gfx-data' }, isChart ? chartTableText(cur) : itemsText(cur.items));
+    const err = h('div', { class: 'meta gfx-err' });
+    const build = () => isChart ? { type: typeSel.value, title: title.value.trim(), ...parseChartTable(data.value) } : { kind: typeSel.value, title: title.value.trim(), items: parseItems(data.value) };
+    const draw = () => {
+      const sp = build(); const ok = isChart ? sp.series.length && sp.cats.length : sp.items.length;
+      err.textContent = ok ? '' : isChart ? 'Add a header row (blank, then series names) and at least one row: category, value(s).' : 'Add at least one item, one per line.';
+      preview.innerHTML = '';   // the SVG below is generated from escaped text by charts.js, not from the document's markup
+      const img = h('img', { alt: 'Preview', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(isChart ? chartSVG(sp) : diagramSVG(sp)) }); preview.append(img);
+      return ok ? sp : null;
+    };
+    [title, typeSel, data].forEach(el => el.addEventListener('input', draw)); typeSel.addEventListener('change', draw);
+    const dlg = h('dialog', { class: 'gfx-dialog' },
+      h('div', { class: 'rhead' }, h('h3', {}, isChart ? (spec ? 'Edit chart' : 'Add a chart or graph') : (spec ? 'Edit diagram' : 'Add a diagram')), h('button', { class: 'linkbtn', type: 'button', onclick: () => dlg.close() }, 'Close')),
+      h('div', { class: 'gfx-body' },
+        h('div', { class: 'gfx-form' },
+          h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, isChart ? 'Type' : 'Layout'), typeSel),
+          h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, 'Title'), title),
+          h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, isChart ? 'Data' : 'Items'), data,
+            h('span', { class: 'fld-h meta' }, isChart ? 'First row: a blank cell, then series names. Then one row per category: label, value(s). Separate with commas or tabs; you can paste straight from Excel. For a scatter chart, the first column holds the x values.'
+              : 'One item per line. Indent with two spaces (or start with "-") to place an item under the one above, which builds a hierarchy.')),
+          err),
+        preview),
+      h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:12px' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { const sp = draw(); if (!sp) return; try { await onDone(sp); dlg.close(); } catch (e) { toast(e.message); } } }, spec ? 'Update figure' : 'Add to figures')));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg); dlg.showModal(); draw();
+  }
 
   // ---------- Editor ----------
   const txtArea = (val, rows, oninput) => { const t = h('textarea', { rows: rows || 4 }, val || ''); t.addEventListener('input', () => oninput(t.value)); return t; };
@@ -191,11 +248,19 @@ export async function greylitSubmit() {
     const drawFigs = () => figWrap.replaceChildren(...a.figures.map((f, i) => {
       const cap = h('input', { type: 'text', placeholder: 'Figure caption (optional)', value: f.caption || '' });
       cap.addEventListener('input', () => { f.caption = cap.value; });
-      return h('figure', { class: 'gl-fig' }, h('img', { src: f.dataUrl || f.url, alt: f.caption || 'Figure', loading: 'lazy' }),
-        h('div', { class: 'row', style: 'gap:6px;align-items:center' }, cap, h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { a.figures.splice(i, 1); drawFigs(); } }, 'Remove')));
+      const kindTag = f.chart ? 'Chart' : f.diagram ? 'Diagram' : '';
+      return h('figure', { class: 'gl-fig' + (kindTag ? ' gfx' : '') }, kindTag ? h('span', { class: 'gl-fig-kind' }, kindTag) : null, h('img', { src: f.dataUrl || f.url, alt: f.caption || 'Figure', loading: 'lazy' }),
+        h('div', { class: 'row', style: 'gap:6px;align-items:center' }, cap,
+          kindTag ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openGfx(f.chart ? 'chart' : 'diagram', f.chart || f.diagram, async spec => { await setGfx(f, f.chart ? 'chart' : 'diagram', spec); drawFigs(); markDirty(); }) }, 'Edit') : null,
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { a.figures.splice(i, 1); drawFigs(); markDirty(); } }, 'Remove')));
     }));
     drawFigs();
-    const figTools = [h('span', { class: 'fld-l' }, `Figures (${a.figures.length})`)];
+    const addGfx = kind => openGfx(kind, null, async spec => { const f = { id: uid(), caption: '' }; await setGfx(f, kind, spec); a.figures.push(f); drawFigs(); drawEditor(); markDirty(); });
+    const figTools = [h('span', { class: 'fld-l' }, `Figures, charts & diagrams (${a.figures.length})`),
+      h('div', { class: 'row gl-gfx-tools' },
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => addGfx('chart') }, '+ Chart or graph'),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => addGfx('diagram') }, '+ Diagram (SmartArt style)'),
+        h('span', { class: 'meta' }, 'Charts and SmartArt in a Word file are redrawn here automatically; edit their data any time.'))];
     if (a.kind === 'pdf') {
       const pg = h('input', { type: 'number', min: '1', placeholder: 'page #', style: 'max-width:110px' });
       figTools.push(h('div', { class: 'row', style: 'gap:6px;align-items:center;margin:6px 0' },
@@ -319,7 +384,7 @@ export async function greylitSubmit() {
   };
   const reviewBtn = h('button', { class: 'btn ghost', type: 'button', onclick: runReview }, 'Run editorial review');
 
-  const linkInput = h('input', { type: 'text', placeholder: 'https://doi.org/… or a handle/URL (optional)' });
+  const linkInput = h('input', { type: 'text', placeholder: 'https://doi.org/… or a handle/URL (optional)', value: st.link || '' });
   linkInput.addEventListener('input', () => { st.link = linkInput.value; if (st.doc) st.doc.link = linkInput.value.trim(); });
 
   const submit = async () => {
@@ -346,6 +411,8 @@ export async function greylitSubmit() {
       submitBtn.textContent = 'Submitting…';
       const post = buildPost();
       const r = await api('/posts', { method: 'POST', body: { post, report: { kind: 'greylit', completeness: v.completeness, blockers: v.blockers, warnings: v.warnings, score: st.score } } });
+      try { await deleteDraft(st.id); } catch { /* not saved locally */ }
+      dirty = false; clearTimeout(saveTimer);
       toast('Submitted for review. You will see it here once an admin approves it.');
       view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'card' },
         h('h2', {}, 'Thank you — your document is in review'),
@@ -405,7 +472,7 @@ export async function greylitSubmit() {
     att.state = 'up'; att.pct = 0; att.err = ''; drawAtt();
     try {
       const r = await uploadSupp(att.file, p => { att.pct = Math.round(p * 100); const bar2 = attList.querySelector(`[data-att="${att.id}"] .prog i`); if (bar2) bar2.style.width = att.pct + '%'; });
-      Object.assign(att, { state: 'done', url: r.url, name: r.name || att.file.name, size: r.size || att.file.size, mime: r.mime || att.file.type || '' });
+      Object.assign(att, { state: 'done', url: r.url, name: r.name || att.file.name, size: r.size || att.file.size, mime: r.mime || att.file.type || '' }); markDirty();
     } catch (e) { att.state = 'error'; att.err = e.message + (e.status === 401 ? ' Sign in again, then retry.' : e.status === 428 ? ' Accept the terms, then retry.' : ''); }
     drawAtt();
   };
@@ -446,6 +513,36 @@ export async function greylitSubmit() {
   attDrop.addEventListener('drop', e => { e.preventDefault(); attDrop.classList.remove('over'); addFiles([...(e.dataTransfer?.files || [])]); });
   drawAtt();
 
+  // ---------- Drafts: Save + autosave (this browser) ----------
+  const draftNote = h('span', { class: 'gl-draft-note meta' }, restored ? `Draft restored · saved ${new Date(restored.savedAt).toLocaleString()}` : 'Not saved yet');
+  const draftChip = h('span', { class: 'chip' });
+  let dirty = false, saveTimer = 0, saving = false;
+  const autoOn = () => store.get('glAutosave', true);
+  const drawChip = () => { const c = draftChecklist(st); draftChip.className = 'chip ' + (c.complete ? 'ok' : 'warn'); draftChip.textContent = c.complete ? 'Complete · ready to submit' : `Incomplete · ${c.done}/${c.total}`; draftChip.title = c.complete ? '' : 'Still needed: ' + c.missing.join(', '); };
+  async function saveDraft(manual = false) {
+    if (saving) return; saving = true;
+    st.title = titleInput.value; st.link = linkInput.value;
+    const snap = { ...st, score: null, attachments: st.attachments.map(x => ({ ...x })) };
+    const c = draftChecklist(st);
+    try {
+      await putDraft({ id: st.id, savedAt: new Date().toISOString(), title: st.title.trim() || st.file?.name || 'Untitled document', type: st.type, fileName: st.file?.name || st.doc?.name || '', complete: c.complete, pct: c.pct, missing: c.missing, st: snap });
+      dirty = false; draftNote.textContent = `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${autoOn() ? ' · autosave on' : ''}`;
+      if (manual) toast('Draft saved in this browser. Find it under Publish with us → Your documents.');
+      if (!location.hash.includes(st.id)) history.replaceState(null, '', '#greylit/' + st.id);
+    } catch (e) { draftNote.textContent = 'Not saved: ' + e.message; if (manual) toast('Could not save the draft: ' + e.message); }
+    finally { saving = false; drawChip(); }
+  }
+  function markDirty() { dirty = true; drawChip(); draftNote.textContent = autoOn() ? 'Unsaved changes · saving…' : 'Unsaved changes'; clearTimeout(saveTimer); if (autoOn()) saveTimer = setTimeout(() => { if (dirty && view.contains(draftBar)) saveDraft(); }, 2500); }
+  const autoBox = h('input', { type: 'checkbox', checked: autoOn() });
+  autoBox.addEventListener('change', () => { store.set('glAutosave', autoBox.checked); if (autoBox.checked && dirty) markDirty(); else draftNote.textContent = autoBox.checked ? draftNote.textContent : 'Autosave off'; });
+  const draftBar = h('div', { class: 'gl-draftbar' },
+    h('button', { class: 'btn small', type: 'button', onclick: () => saveDraft(true) }, icon('check', 14), ' Save draft'),
+    h('label', { class: 'gl-auto' }, autoBox, h('span', {}, 'Autosave')), draftChip, draftNote,
+    h('a', { class: 'linkbtn', href: '#publish-with-us' }, 'Your documents'));
+  const leaveSave = () => { if (dirty && view.contains(draftBar)) saveDraft(); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leaveSave(); });
+  addEventListener('hashchange', leaveSave, { once: true });
+
   const titleInput = input('title', { placeholder: 'Document title (at least 10 characters)' });
   titleInput.addEventListener('input', () => rescore());
   const instInput = input('institution', { placeholder: 'University, hospital, society, agency or NGO' });
@@ -455,13 +552,14 @@ export async function greylitSubmit() {
   const submitBtn = h('button', { class: 'btn', type: 'button', onclick: submit }, 'Submit for review');
 
   // Declarations
-  const chk = (key, labelText) => { const c = h('input', { type: 'checkbox' }); c.addEventListener('change', () => { st.decl[key] = c.checked; }); return h('label', { class: 'chkline' }, c, h('span', {}, labelText)); };
+  const chk = (key, labelText) => { const c = h('input', { type: 'checkbox', checked: !!st.decl[key] }); c.addEventListener('change', () => { st.decl[key] = c.checked; }); return h('label', { class: 'chkline' }, c, h('span', {}, labelText)); };
 
   view.replaceChildren(h('section', { class: 'section greylit-form' },
     h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;flex-wrap:wrap' },
       h('div', {}, h('div', { class: 'kicker' }, 'CONTRIBUTE GREY LITERATURE'), h('h1', {}, 'Share a document with Evidara')),
       h('a', { class: 'btn ghost small', href: '#publish-with-us' }, 'What is grey literature?')),
     h('p', { class: 'sub' }, 'Reports, theses, working papers, guidelines, preprints, conference material, white papers and policy briefs. Not peer reviewed — labelled as such throughout — and screened for patient identifiers before an admin reviews it.'),
+    draftBar,
     h('div', { class: 'card' }, h('h3', {}, 'Upload the document'),
       h('p', { class: 'meta' }, 'PDF or Word (.docx), up to 25 MB. We extract the text, tables and figures into an editable article you can tidy up here. The original file stays attached.'),
       fileInput, bar, docState, exState),
@@ -485,4 +583,17 @@ export async function greylitSubmit() {
     reviewCard,
     report,
     h('div', { class: 'row', style: 'gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap' }, checkBtn, reviewBtn, submitBtn, scoreChip)));
+  // Any typing or choice in the form counts as a change for autosave.
+  const formEl = view.querySelector('.greylit-form');
+  formEl.addEventListener('input', e => { if (!e.target.closest('.gl-draftbar, dialog')) markDirty(); });
+  formEl.addEventListener('change', e => { if (!e.target.closest('.gl-draftbar, dialog') && e.target.type !== 'file') markDirty(); });
+  // Restored draft: show its uploaded document, extracted article and attachments again.
+  if (restored?.st) {
+    if (st.doc?.url) docState.replaceChildren(icon('check', 14), ` ${st.doc.name} · ${(st.doc.size / 1048576).toFixed(1)} MB uploaded`);
+    else if (st.file) docState.replaceChildren(h('div', { class: 'gl-upfail' }, h('div', {}, h('b', {}, `${st.file.name} is saved in this draft but not uploaded yet.`)),
+      h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, h('button', { class: 'btn small', type: 'button', onclick: () => uploadOriginal(st.file, /\.pdf$/i.test(st.file.name)).then(ok => ok && markDirty()) }, 'Upload it now'))));
+    if (st.article) { exState.replaceChildren(icon('check', 14), ' Extracted article restored from your draft.'); drawEditor(); }
+    drawAtt(); rescore();
+  }
+  drawChip();
 }

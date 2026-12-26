@@ -1428,7 +1428,7 @@ async function route(req, env, url, u, ctx) {
     const rows = (await env.DB.prepare(`SELECT p.data, p.article_id, p.published_at, p.track, e.target AS ev FROM posts p LEFT JOIN ev_marks e ON e.target = 'post:' || p.id WHERE ${where.join(' AND ')} ORDER BY p.published_at DESC LIMIT ?1`).bind(lim, ...binds).all()).results;
     return { posts: rows.map(r => ({ ...JSON.parse(r.data), track: r.track, articleId: r.article_id || undefined, publishedAt: r.published_at, status: 'published', ev: !!r.ev })) };
   }
-  if (p === '/posts/mine' && M === 'GET') { need(u); const rows = (await env.DB.prepare('SELECT id, title, status, note, article_id, created_at, published_at FROM posts WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results; return { posts: rows }; }
+  if (p === '/posts/mine' && M === 'GET') { need(u); const rows = (await env.DB.prepare('SELECT id, track, title, status, note, article_id, created_at, published_at FROM posts WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results; return { posts: rows }; }
   if (seg[0] === 'posts' && seg[1] && M === 'GET') {
     const r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(seg[1]).first();
     if (!r || (r.status !== 'published' && !(u && (can(u, 'submissions') || u.id === r.user_id)))) fail(404, 'Post not found');

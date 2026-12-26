@@ -5,6 +5,7 @@
 // cleans boilerplate, and reshapes it. Cover pages, certificates, declarations and tables/lists of
 // contents are moved to a "dropped" list (shown to the author, restorable) so only the scholarly content
 // forms the article — "use only research/article related content". Appendices + references → supplementary.
+import { chartSVG, diagramSVG, svgToPng, parseDocxChart, parseSmartArt } from './charts.js';
 import { readPdf, pdfjs, renderPagesAt, screen, words, HEAD } from './nbsrc.js';
 import { uid } from './util.js';
 
@@ -92,15 +93,38 @@ async function parseDocx(file) {
   const clean = t => String(t || '').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
 
   // image relationships
-  const rels = {};
+  const rels = {}, allRels = {};
   const relsXml = await zip.readText('word/_rels/document.xml.rels');
   if (relsXml) {
     const rd = new DOMParser().parseFromString(relsXml, 'application/xml');
     for (const rel of rd.getElementsByTagName('Relationship')) {
       const id = rel.getAttribute('Id'), target = rel.getAttribute('Target') || '';
+      if (id) allRels[id] = target.replace(/^\/+/, '').replace(/^word\//, '');
       if (id && /media\//i.test(target)) rels[id] = target.replace(/^\/+/, '').replace(/^word\//, '');
     }
   }
+  // Charts and SmartArt: redrawn from their data (Word keeps no picture of them), kept as figures you can edit.
+  const seenGfx = new Set(), C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart', DG_NS = 'http://schemas.openxmlformats.org/drawingml/2006/diagram';
+  const rAttr = (el, name) => el.getAttributeNS(R_NS, name) || el.getAttribute('r:' + name);
+  const grabGraphics = async (el) => {
+    for (const ch of el.getElementsByTagNameNS(C_NS, 'chart')) {
+      const rid = rAttr(ch, 'id'); if (!rid || seenGfx.has(rid) || !allRels[rid]) continue; seenGfx.add(rid);
+      try {
+        const xmlc = await zip.readText('word/' + allRels[rid]); const spec = xmlc && parseDocxChart(xmlc); if (!spec) continue;
+        figures.push({ id: uid(), caption: spec.title ? `Chart: ${spec.title}` : 'Chart', dataUrl: await svgToPng(chartSVG(spec)), chart: spec });
+      } catch { /* unreadable chart: the source file keeps it */ }
+    }
+    for (const ri of el.getElementsByTagNameNS(DG_NS, 'relIds')) {
+      const dm = rAttr(ri, 'dm'), lo = rAttr(ri, 'lo'); if (!dm || seenGfx.has(dm) || !allRels[dm]) continue; seenGfx.add(dm);
+      try {
+        const dataXml = await zip.readText('word/' + allRels[dm]); if (!dataXml) continue;
+        const loXml = lo && allRels[lo] ? await zip.readText('word/' + allRels[lo]) : '';
+        const hint = loXml ? ((loXml.match(/uniqueId="([^"]+)"/) || [])[1] || '') + ' ' + ((loXml.match(/<dgm:title[^>]*val="([^"]*)"/) || [])[1] || '') : '';
+        const spec = parseSmartArt(dataXml, hint); if (!spec) continue;
+        figures.push({ id: uid(), caption: 'Diagram', dataUrl: await svgToPng(diagramSVG(spec)), diagram: spec });
+      } catch { /* unreadable SmartArt: the source file keeps it */ }
+    }
+  };
   const figures = [], seenImg = new Set();
   const grabImages = async (el) => {
     for (const blip of el.getElementsByTagNameNS(A_NS, 'blip')) {
@@ -123,6 +147,7 @@ async function parseDocx(file) {
     if (ln === 'tbl') { const html = tableHtmlFromTbl(node); if (html) tables.push({ id: uid(), caption: '', html }); continue; }
     if (ln !== 'p') continue;
     await grabImages(node);
+    await grabGraphics(node);
     const styleEl = node.getElementsByTagNameNS(W_NS, 'pStyle')[0];
     const style = (styleEl && (styleEl.getAttributeNS(W_NS, 'val') || styleEl.getAttribute('w:val'))) || '';
     const t = clean([...node.getElementsByTagNameNS(W_NS, 't')].map(x => x.textContent).join(''));
