@@ -3607,7 +3607,8 @@ async function matrixSweep(env, lens = 'health', count = 4) {
   for (const n of picked) {
     try {
       const terms = (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4).map(t => 'TITLE:' + mxQ(t)).join(' OR ');
-      const q = `(${terms})${n.anchor ? ' AND TITLE_ABS:' + mxQ(n.anchor) : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
+      // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition.
+      const q = n.mesh ? `MESH:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${n.anchor ? ' AND TITLE_ABS:' + mxQ(n.anchor) : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
       const r = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({ query: q, format: 'json', resultType: 'core', pageSize: '3', sort: 'CITED desc' }),
         { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) continue;
@@ -4076,7 +4077,8 @@ ${img ? `<meta property="og:image" content="${briefEsc(img)}">` : ''}
 export default {
   async scheduled(event, env, ctx) {
     // MATRIX research sweep has its own 2-hourly trigger; everything else below is the daily 02:00 run.
-    if (event.cron === '23 */2 * * *') { ctx.waitUntil(matrixSweep(env, 'health').catch(() => {})); return; }
+    // Alternate lenses: even runs sweep the health-system lens, odd runs the conditions lens.
+    if (event.cron === '23 */2 * * *') { const lens = Math.floor(new Date().getUTCHours() / 2) % 2 ? 'conditions' : 'health'; ctx.waitUntil(matrixSweep(env, lens).catch(() => {})); return; }
     // Cloud Cron Trigger: generate today's brief. No owner machine involved.
     const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));

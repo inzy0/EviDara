@@ -7,7 +7,10 @@ import { h, store, toast, copyText } from './util.js';
 import { api, online } from './backend.js';
 import { searchArticles, keyOf } from './api.js';
 
-const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }];
+const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' }];
+// Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
+const shareCol = s => { const t = Math.min(1, (s || 0) / 0.12), a = [158, 216, 207], b = [255, 153, 51]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
+const fmtN = v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : Math.round(v).toLocaleString();
 const C = { fg: '#dcdce0', mute: '#8a8a94', dim: '#55555d', line: '#26262b', lilac: '#c8b7ea', teal: '#9ed8cf', rose: '#ec9aa2', amber: '#e8cb8c', bone: '#f2efe8', live: '#b69cff' };
 const TYPE_COL = { CAUSAL: C.lilac, BIDIR: C.lilac, MEDIATES: C.lilac, MODERATES: C.amber, ASSOC: '#a9a9b2', PROTECTS: C.teal, TREATS: C.teal, MEASURES: '#8fb3e8', HARMS: '#f0a37a', CONFOUND: C.amber, NULL: C.rose, AUTO: C.live };
 const GRADE_COL = { A: C.bone, B: C.teal, C: C.amber, D: '#8a8a93', X: C.rose, L: C.live };
@@ -30,21 +33,67 @@ const TOURS = {
     { k: 'High blood pressure · grade A', t: '1.4 billion people, 1 in 5 controlled', s: 'Diet, obesity → BP → CVD, stroke, CKD; CHWs and protocols treat it', n: 'rsk_bp' },
     { k: 'Research intake · live', t: 'The ring keeps growing', s: 'New reviews and trials are linked to the parameters they name, every two hours', f: 'AUTO' },
   ],
+  conditions: D => {
+    const lead = [...D.nodes].filter(n => n.g > 300).sort((a, b) => b.share - a.share).slice(0, 3);
+    return [
+      { k: `${D.nodes.length} conditions · ${D.domains.length - 1} systems · one ring`, t: 'Every condition, India to global', s: `${D.edges.length} graded links · bars = research volume 2016–26 · colour = India’s share`, f: 'ALL' },
+      { k: 'Filter · causal', t: 'What drives what', s: 'Obesity → diabetes → kidneys, eyes, nerves, heart', f: 'CAUSAL' },
+      { k: 'Diabetes, type 2 · most connected', t: 'One condition, a dozen downstream', s: 'Tuberculosis, CKD, retinopathy, stroke, dementia, mucormycosis', n: 'diabetes-mellitus-type-2' },
+      { k: 'Tuberculosis · India', t: 'NTEP: the world’s largest TB burden', s: 'Driven by undernutrition, diabetes, HIV, silica and tobacco', n: 'tuberculosis' },
+      { k: 'View · India', t: 'Where India leads research', s: lead.map(n => `${n.label} ${(n.share * 100).toFixed(0)}%`).join(' · '), geo: 'in', f: 'ALL' },
+      { k: 'Go deeper', t: 'Superficial to deepest', s: 'Open any condition, then “Open as ring” to drill through the full MeSH hierarchy', f: 'ALL', geo: 'world' },
+      { k: 'Research intake · live', t: 'The ring keeps growing', s: 'New reviews and trials are linked to the conditions they name', f: 'AUTO' },
+    ];
+  },
 };
 
 export async function matrixPage(rest = []) {
   const view = document.getElementById('view');
-  const lensId = LENSES.some(l => l.id === store.get('mxLens', 'health')) ? store.get('mxLens', 'health') : 'health';
+  // #matrix, #matrix/<lens>, #matrix/<lens>/<id>, or the older #matrix/<health id>.
+  let lensId = store.get('mxLens', 'health'), deep = rest[0] || '';
+  if (LENSES.some(l => l.id === rest[0])) { lensId = rest[0]; deep = rest[1] || ''; }
+  else if (deep) lensId = 'health';
+  if (!LENSES.some(l => l.id === lensId)) lensId = 'health';
+  store.set('mxLens', lensId);
   const lens = LENSES.find(l => l.id === lensId);
   const root = h('div', { class: 'mx' }, h('div', { class: 'mx-load' }, h('span', { class: 'spinner' }), ' Loading the matrix…'));
   view.replaceChildren(root);
   let D;
   try { D = await (await fetch(lens.file, { cache: 'no-cache' })).json(); }
   catch (e) { root.replaceChildren(h('div', { class: 'empty' }, 'Could not load the matrix data: ' + e.message)); return; }
-  build(root, D, rest[0] || '');
+  build(root, D, deep);
 }
 
-function build(root, D, deep) {
+// Switch lens (optionally focusing a node there) without leaving the page.
+function openLens(id, node) { location.hash = '#matrix/' + id + (node ? '/' + encodeURIComponent(node) : ''); }
+
+// MeSH hierarchy (data/mesh_tree.json, MeSH 2026): loaded once, only when someone goes deeper.
+let meshP = null;
+function meshTree() {
+  meshP ??= fetch('data/mesh_tree.json').then(r => r.json()).then(j => { const byTree = new Map(); for (const [id, [name, trees]] of Object.entries(j.d)) for (const t of trees.split('|')) byTree.set(t, { id, name, tree: t }); return byTree; });
+  return meshP;
+}
+function meshKids(byTree, tree) { const out = [], depth = tree.split('.').length + 1; for (const [t, v] of byTree) if (t.startsWith(tree + '.') && t.split('.').length === depth) out.push(v); return out.sort((a, b) => a.name.localeCompare(b.name)); }
+function meshSize(byTree, tree) { let n = 0; for (const t of byTree.keys()) if (t.startsWith(tree + '.')) n++; return n; }
+const altTerms = n => { const o = [n]; const m = n.match(/^(.+?), (.+)$/); const inv = m ? `${m[2]} ${m[1]}` : n; if (inv !== n) o.push(inv); if (/Neoplasms$/.test(inv)) o.push(inv.replace(/ Neoplasms$/, ' cancer')); return o; };
+// A sub-ring for one MeSH branch: its children are the domains, their children the points on the ring.
+async function subRing(n, parentD, crumbs) {
+  const byTree = await meshTree(); const kids = meshKids(byTree, n.tree);
+  if (!kids.length) { toast('This is already the deepest level in MeSH'); return; }
+  const domains = [], nodes = [];
+  kids.forEach((k, i) => { const code = 'K' + i; domains.push([code, k.name]); const g = meshKids(byTree, k.tree); const list = g.length ? g : [k];
+    for (const x of list) { if (nodes.length >= 320) break; const size = meshSize(byTree, x.tree); nodes.push({ id: x.id + '@' + x.tree, d: code, label: x.name, mesh: x.name, tree: x.tree, terms: altTerms(x.name), grade: size ? 'B' : 'D', w: Math.min(1, 0.15 + Math.log10(1 + size) / 2.4), desc: `MeSH ${x.tree} · ${size} narrower term${size === 1 ? '' : 's'}` }); } });
+  const D2 = { lens: 'tree', tree: true, title: n.label, center: n.label.toUpperCase().slice(0, 28), sub: `MeSH ${n.tree} · ${kids.length} branches · ${nodes.length} deeper terms`, domains, nodes, edges: [], sourceNote: 'Hierarchy: MeSH 2026 (U.S. National Library of Medicine). Bar length = number of narrower MeSH terms under each heading.' };
+  const root = document.querySelector('#view .mx'); if (root) { build(root, D2, '', [...crumbs, { label: parentD.title, D: parentD }]); root.scrollIntoView({ block: 'start' }); }
+}
+
+function build(root, D, deep, crumbs = []) {
+  const real = LENSES.some(l => l.id === D.lens);
+  let geo = 'world';
+  const bw0 = n => D.metric && n.g != null ? (geo === 'in' ? n.wIn : n.w) : (n.w || 0.4);
+  const colOf = n => D.metric && n.g != null ? (geo === 'in' ? '#ff9933' : shareCol(n.share)) : (GRADE_COL[n.grade] || C.mute);
+  const metaOf = n => n.grade === 'L' ? (n.design || 'live study') + ' · auto-linked' : D.metric && n.g != null ? `${n.g.toLocaleString()} papers 2016–26 · India ${(n.share * 100).toFixed(1)}%` : D.tree ? `MeSH ${n.tree}` : 'grade ' + n.grade;
+  const sumG = D.metric ? D.nodes.reduce((a, n) => a + (n.g || 0), 0) : 0, sumIn = D.metric ? D.nodes.reduce((a, n) => a + (n.in || 0), 0) : 0;
   // ---------- graph
   const domOrder = D.domains.map(d => d[0]), domName = Object.fromEntries(D.domains);
   let nodes = [], edges = [], byId = {}, lit = [];
@@ -77,18 +126,28 @@ function build(root, D, deep) {
   const corner = h('div', { class: 'mx-corner' }, 'hover a parameter · click to open · click a domain to zoom · drag / scroll');
   const legend = h('div', { class: 'mx-legend' }, ...[['CAUSAL', 'causal'], ['TREATS', 'treats / protects'], ['MEASURES', 'measures'], ['HARMS', 'harms'], ['NULL', 'tested: no link'], ['AUTO', 'live study link']].map(([t, l]) => h('span', {}, h('i', { style: `background:${TYPE_COL[t]}` }), l)));
   const stat = (id, label) => h('div', { class: 'mx-stat' }, h('small', {}, label), h('b', { id }, '0'), h('div', { class: 'mx-bar' }, h('i')));
-  const head = h('header', { class: 'mx-head' },
+  // [id, label, value(), max(), format]
+  const STATS = D.metric ? [['mxN', 'Conditions', () => D.nodes.length, () => D.nodes.length], ['mxE', 'Graded links', () => D.edges.length, () => D.edges.length], ['mxD', 'Body systems', () => D.domains.length - 1, () => 30],
+      ['mxX', 'Papers 2016–26', () => sumG, () => sumG, fmtN], ['mxA', 'India share', () => sumG ? 100 * sumIn / sumG : 0, () => 20, v => v.toFixed(1) + '%'], ['mxL', 'Live studies', () => liveTotal, () => Math.max(500, liveTotal)]]
+    : D.tree ? [['mxN', 'Deeper terms', () => D.nodes.length, () => 320], ['mxD', 'Branches', () => D.domains.length, () => 60]]
+    : [['mxN', 'Parameters', () => D.nodes.length, () => D.nodes.length], ['mxE', 'Links', () => D.edges.length, () => D.edges.length], ['mxD', 'Domains', () => D.domains.length, () => 40], ['mxX', 'Non-links', () => D.edges.filter(e => e.type === 'NULL').length, () => 40], ['mxA', 'Grade A', () => D.nodes.filter(n => n.grade === 'A').length, () => D.nodes.length], ['mxL', 'Live studies', () => liveTotal, () => Math.max(500, liveTotal)]];
+  const head = h('header', { class: 'mx-head' + (STATS.length < 6 ? ' few' : '') },
     h('div', { class: 'mx-brand' }, h('small', {}, 'Evidara · MATRIX'), h('b', {}, D.title), h('span', {}, D.sub)),
-    stat('mxN', 'Parameters'), stat('mxE', 'Links'), stat('mxD', 'Domains'), stat('mxX', 'Non-links'), stat('mxA', 'Grade A'), stat('mxL', 'Live studies'));
+    ...STATS.map(([id, label]) => stat(id, label)));
+  if (crumbs.length) head.querySelector('.mx-brand small').textContent = 'Evidara · MATRIX · ' + crumbs.map(c => c.label).join(' › ');
   const q = h('input', { type: 'search', class: 'mx-q', placeholder: 'Find a parameter, e.g. out-of-pocket, ASHA, AMR', list: 'mxList', autocomplete: 'off', 'aria-label': 'Find a parameter' });
   const dl = h('datalist', { id: 'mxList' });
-  const fBtns = FILTERS.map(([f, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': f === 'ALL' ? 'true' : 'false', dataset: { f }, onclick: () => setFilter(f) }, l));
+  const fBtns = FILTERS.filter(([f]) => f === 'ALL' || (f === 'AUTO' ? real : D.edges.some(e => passF(e, f)))).map(([f, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': f === 'ALL' ? 'true' : 'false', dataset: { f }, onclick: () => setFilter(f) }, l));
   const bTour = h('button', { type: 'button', class: 'mx-b', 'aria-pressed': 'false', onclick: () => tour.on ? stopTour() : startTour() }, '▶ Tour');
   const bOrbit = h('button', { type: 'button', class: 'mx-b', 'aria-pressed': reduce() ? 'false' : 'true', onclick: () => { orbit = !orbit; bOrbit.setAttribute('aria-pressed', String(orbit)); } }, 'Orbit');
   const bReset = h('button', { type: 'button', class: 'mx-b', onclick: () => { stopTour(); unlock(); camTo({ zoom: 1, px: 0, py: 0 }); setFilter('ALL'); } }, 'Reset');
   const bFull = h('button', { type: 'button', class: 'mx-b', title: 'Full screen', onclick: () => { const s = stage; document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen?.().catch(() => {}); } }, '⛶');
   const bShare = h('button', { type: 'button', class: 'mx-b', onclick: () => shareMx(lock) }, 'Share');
-  const tools = h('div', { class: 'mx-tools', role: 'toolbar', 'aria-label': 'Matrix filters' }, h('label', {}, 'Find'), q, dl, h('span', { class: 'mx-sep' }), h('label', {}, 'Links'), ...fBtns, h('span', { class: 'mx-sep' }), bTour, bOrbit, bReset, bFull, bShare);
+  const lensSel = h('select', { class: 'mx-q mx-lens', 'aria-label': 'Lens' }, ...LENSES.map(l => h('option', { value: l.id, selected: l.id === D.lens }, l.label)), D.tree ? h('option', { value: '', selected: true }, 'MeSH · ' + D.title) : '');
+  lensSel.addEventListener('change', () => { if (lensSel.value) openLens(lensSel.value); });
+  const geoBtns = D.metric ? [['world', 'World'], ['in', 'India']].map(([g, l]) => h('button', { type: 'button', class: 'mx-b mx-geo', 'aria-pressed': String(g === geo), dataset: { g }, onclick: () => setGeo(g) }, l)) : [];
+  const back = crumbs.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => { const c = crumbs[crumbs.length - 1]; build(root, c.D, '', crumbs.slice(0, -1)); } }, '← ' + crumbs[crumbs.length - 1].label.slice(0, 32)) : '';
+  const tools = h('div', { class: 'mx-tools', role: 'toolbar', 'aria-label': 'Matrix filters' }, back, h('label', {}, 'Lens'), lensSel, ...(geoBtns.length ? [h('label', {}, 'Bars'), ...geoBtns] : []), h('label', {}, 'Find'), q, dl, h('span', { class: 'mx-sep' }), h('label', {}, 'Links'), ...fBtns, h('span', { class: 'mx-sep' }), bTour, bOrbit, bReset, bFull, bShare);
   const zoomBtns = h('div', { class: 'mx-zoom' }, h('button', { type: 'button', class: 'mx-b', 'aria-label': 'Zoom in', onclick: () => camTo({ zoom: Math.min(5, camT.zoom * 1.35) }) }, '+'), h('button', { type: 'button', class: 'mx-b', 'aria-label': 'Zoom out', onclick: () => camTo({ zoom: Math.max(0.7, camT.zoom / 1.35) }) }, '−'));
   const stage = h('div', { class: 'mx-stage' }, cv, tip, cap, corner, legend, zoomBtns);
   const side = h('aside', { class: 'mx-side', 'aria-hidden': 'true', 'aria-label': 'Parameter details' });
@@ -96,15 +155,16 @@ function build(root, D, deep) {
   const foot = h('p', { class: 'mx-note' }, D.sourceNote, ' Live studies are found and linked automatically by title/abstract terms — read the study before citing. Educational reference, not individual medical advice.');
   root.className = 'mx'; root.replaceChildren(head, tools, stage, panels, foot, side);
   D.nodes.forEach(n => dl.append(h('option', { value: n.label })));
+  if (D.metric) q.placeholder = 'Find a condition, e.g. tuberculosis, thalassemia, snake bites';
+  if (D.metric) foot.prepend(h('span', { class: 'mx-key' }, h('i', { style: `background:${shareCol(0)}` }), ' low India share ', h('i', { style: `background:${shareCol(0.12)}` }), ' ≥12% of papers India-affiliated · '));
 
   // ---------- header stats (count-up)
   const setStats = () => {
-    const v = { mxN: D.nodes.length, mxE: D.edges.length, mxD: D.domains.length, mxX: D.edges.filter(e => e.type === 'NULL').length, mxA: D.nodes.filter(n => n.grade === 'A').length, mxL: liveTotal };
-    const mx = { mxN: D.nodes.length, mxE: D.edges.length, mxD: 40, mxX: 40, mxA: D.nodes.length, mxL: Math.max(500, liveTotal) };
-    for (const [k, val] of Object.entries(v)) {
-      const el = root.querySelector('#' + k), bar = el.parentElement.querySelector('.mx-bar i'), from = +el.textContent || 0;
-      let t0 = null; const st = t => { t0 ??= t; const p = reduce() ? 1 : Math.min(1, (t - t0) / 1200); el.textContent = Math.round(from + (val - from) * ease(p)); if (p < 1) requestAnimationFrame(st); };
-      requestAnimationFrame(st); bar.style.width = (100 * Math.min(1, val / mx[k])).toFixed(1) + '%';
+    for (const [k, , vf, mf, fmt = v => String(Math.round(v))] of STATS) {
+      const val = vf(), el = root.querySelector('#' + k), bar = el.parentElement.querySelector('.mx-bar i'), from = +(el.dataset.v || 0);
+      el.dataset.v = val;
+      let t0 = null; const st = t => { t0 ??= t; const p = reduce() ? 1 : Math.min(1, (t - t0) / 1200); el.textContent = fmt(from + (val - from) * ease(p)); if (p < 1) requestAnimationFrame(st); };
+      requestAnimationFrame(st); bar.style.width = (100 * Math.min(1, val / Math.max(1, mf()))).toFixed(1) + '%';
     }
   };
   let liveTotal = 0; setStats();
@@ -116,6 +176,7 @@ function build(root, D, deep) {
   let orbit = !reduce(), filter = 'ALL', hover = null, lock = null, hoverDom = null, W = 0, H = 0, R = 0, L = 46, dpr = 1;
   const born = new Map(); // live node id -> time it appeared (pulse)
 
+  function setGeo(g) { geo = g; root.querySelectorAll('.mx-geo').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.g === g))); }
   const setFilter = f => { filter = f; fBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === f))); };
   const geom = () => {
     const r = stage.getBoundingClientRect(); dpr = Math.min(2, devicePixelRatio || 1);
@@ -132,14 +193,14 @@ function build(root, D, deep) {
     lock = n; hover = null; const z = W < 640 ? 1.9 : 2.3;
     let target = -n.a; while (target - cam.rot > Math.PI) target -= 2 * Math.PI; while (target - cam.rot < -Math.PI) target += 2 * Math.PI;
     camTo({ rot: target, zoom: z, ...focusPos(z, open) }, 1100);
-    if (!quiet) showCap(`${n.d === 'LIT' ? 'Live study' : domName[n.d]} · ${n.grade === 'L' ? n.design : 'grade ' + n.grade}`, n.label, n.desc || '');
+    if (!quiet) showCap(`${n.d === 'LIT' ? 'Live study' : domName[n.d]} · ${metaOf(n)}`, n.label, n.india || n.desc || '');
     if (open) openSide(n);
-    history.replaceState(null, '', '#matrix/' + encodeURIComponent(n.id));
+    if (real) history.replaceState(null, '', '#matrix/' + D.lens + '/' + encodeURIComponent(n.id));
   };
   const focusDom = d => { const g = doms.find(x => x.d === d); if (!g) return; const mid = (g.a0 + g.a1) / 2, z = W < 640 ? 1.7 : 2;
     let target = -mid; while (target - cam.rot > Math.PI) target -= 2 * Math.PI; while (target - cam.rot < -Math.PI) target += 2 * Math.PI;
     camTo({ rot: target, zoom: z, ...focusPos(z, false) }, 1000); showCap(`${g.n} parameters`, domName[d] || d, ''); };
-  const unlock = () => { lock = null; closeSide(); hideCap(); if (location.hash.startsWith('#matrix/')) history.replaceState(null, '', '#matrix'); };
+  const unlock = () => { lock = null; closeSide(); hideCap(); if (real && location.hash.startsWith('#matrix/')) history.replaceState(null, '', '#matrix/' + D.lens); };
 
   // ---------- caption (reel style)
   let capT = 0;
@@ -155,7 +216,7 @@ function build(root, D, deep) {
     if (!tour.on) return; tour.i++;
     if (tour.i >= beats.length) { stopTour(); camTo({ zoom: 1, px: 0, py: 0 }); setFilter('ALL'); lock = null; hideCap(); return; }
     const b = beats[tour.i];
-    setFilter(b.f || 'ALL');
+    setFilter(b.f || 'ALL'); if (b.geo) setGeo(b.geo);
     if (b.n && byId[b.n]) focusNode(byId[b.n], { open: false, quiet: true }); else { lock = null; camTo({ zoom: 1, px: 0, py: 0 }); }
     showCap(b.k, b.t, b.s);
     tour.t = setTimeout(nextBeat, reduce() ? 6000 : 5200);
@@ -212,10 +273,10 @@ function build(root, D, deep) {
     // radial evidence bars + node dots
     const step = nodes.length ? nodes[0].step : 0.01, bw = Math.max(1, Math.min(6, step * R * 0.62));
     for (const n of nodes) {
-      const dim = nb && !nb.has(n.id), len = 6 + (n.w || 0.4) * L, [cx, cy] = [Math.cos(n.a), Math.sin(n.a)];
-      ctx.globalAlpha = dim ? 0.18 : n === focus ? 1 : 0.85; ctx.strokeStyle = GRADE_COL[n.grade] || C.mute; ctx.lineWidth = bw * (n === focus ? 1.6 : 1) / Math.max(1, z * 0.7);
+      const dim = nb && !nb.has(n.id), len = 6 + bw0(n) * L, [cx, cy] = [Math.cos(n.a), Math.sin(n.a)];
+      ctx.globalAlpha = dim ? 0.18 : n === focus ? 1 : 0.85; ctx.strokeStyle = colOf(n); ctx.lineWidth = bw * (n === focus ? 1.6 : 1) / Math.max(1, z * 0.7);
       ctx.beginPath(); ctx.moveTo(cx * (R + 5), cy * (R + 5)); ctx.lineTo(cx * (R + 5 + len), cy * (R + 5 + len)); ctx.stroke();
-      ctx.beginPath(); ctx.arc(cx * R, cy * R, (n === focus ? 3.2 : 1.6) * lw * Math.min(1.6, z), 0, Math.PI * 2); ctx.fillStyle = n === focus ? '#fff' : (GRADE_COL[n.grade] || C.mute); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx * R, cy * R, (n === focus ? 3.2 : 1.6) * lw * Math.min(1.6, z), 0, Math.PI * 2); ctx.fillStyle = n === focus ? '#fff' : colOf(n); ctx.fill();
       const b = born.get(n.id); if (b && now - b < 4000) { const p = (now - b) / 4000; ctx.globalAlpha = 1 - p; ctx.beginPath(); ctx.arc(cx * R, cy * R, (4 + p * 26) * lw, 0, Math.PI * 2); ctx.strokeStyle = C.live; ctx.lineWidth = 1.5 * lw; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
@@ -232,7 +293,7 @@ function build(root, D, deep) {
       if (!(isF || isN || showAll)) continue;
       if (!isF && !isN && !inView(n)) continue;
       const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label;
-      lab(n.a, R + 12 + (n.w || 0.4) * L + 4, t, isF ? '#fff' : isN ? C.fg : C.mute, isF ? 12 : 10, isF);
+      lab(n.a, R + 12 + bw0(n) * L + 4, t, isF ? '#fff' : isN ? C.fg : C.mute, isF ? 12 : 10, isF);
     }
     ctx.restore();
     // centre text (not rotated)
@@ -283,7 +344,7 @@ function build(root, D, deep) {
   }, { passive: false });
   function showTip(n, x, y) {
     const outs = n.out.length + n.inn.length;
-    tip.innerHTML = `<h4>${esc(n.label)}</h4><div class="m">${esc(n.d === 'LIT' ? 'Live study · ' + (n.design || '') : domName[n.d])} · ${n.grade === 'L' ? 'auto-linked' : 'grade ' + esc(n.grade)} · ${outs} link${outs === 1 ? '' : 's'}</div><p>${esc((n.desc || '').slice(0, 220))}</p>${n.ref ? `<div class="m">${esc(n.ref)}</div>` : ''}`;
+    tip.innerHTML = `<h4>${esc(n.label)}</h4><div class="m">${esc(n.d === 'LIT' ? 'Live study' : domName[n.d])} · ${esc(metaOf(n))} · ${outs} link${outs === 1 ? '' : 's'}</div><p>${esc((n.india || n.desc || '').slice(0, 220))}</p>${n.ref ? `<div class="m">${esc(n.ref)}</div>` : ''}`;
     tip.hidden = false; const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.min(W - tw - 8, x + 16) + 'px'; tip.style.top = Math.min(H - th - 8, Math.max(8, y + 12)) + 'px';
   }
@@ -301,21 +362,28 @@ function build(root, D, deep) {
     const liveEv = h('div', { class: 'mx-ev' }, h('p', { class: 'mx-dim' }, 'Loading studies…'));
     const comm = h('div', { class: 'mx-ev' });
     const terms = n.terms && n.terms.length ? n.terms : [n.label.replace(/\(.*?\)/g, '').trim()];
+    const deepBox = h('div', { class: 'mx-deep' }, h('p', { class: 'mx-dim' }, 'Loading the hierarchy…'));
+    const evScope = h('div', { class: 'mx-scen' }, ...[['world', 'Worldwide'], ['in', 'India-affiliated']].map(([v, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': String(v === 'world'), dataset: { v }, onclick: () => { evScope.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); runEv(v); } }, l)));
     side.replaceChildren(
       h('button', { type: 'button', class: 'mx-b mx-x', 'aria-label': 'Close', onclick: () => { unlock(); camTo({ zoom: 1, px: 0, py: 0 }); } }, '✕'),
       h('div', { class: 'mx-eye' }, n.d === 'LIT' ? 'Research intake · live' : domName[n.d]),
       h('h2', {}, n.label),
-      h('div', { class: 'mx-chips' }, h('span', { class: 'mx-g', style: `border-color:${GRADE_COL[n.grade]};color:${GRADE_COL[n.grade]}` }, n.grade === 'L' ? (n.design || 'Study') : 'Grade ' + n.grade), h('span', { class: 'mx-dim' }, GRADE_TXT[n.grade] || ''), n.mod && n.mod !== 'NA' ? h('span', { class: 'mx-dim' }, '· modifiable: ' + n.mod) : '', n.indep && n.indep !== 'NA' ? h('span', { class: 'mx-dim' }, '· ' + n.indep) : ''),
-      n.desc ? h('p', {}, n.desc) : '', n.ref ? h('p', { class: 'mx-dim' }, 'Source: ' + n.ref) : '',
+      D.metric && n.g != null ? h('div', { class: 'mx-chips' }, h('span', { class: 'mx-g', style: `border-color:${shareCol(n.share)};color:${shareCol(n.share)}` }, `India ${(n.share * 100).toFixed(1)}%`), h('span', { class: 'mx-dim' }, `${n.g.toLocaleString()} papers worldwide · ${n.in.toLocaleString()} India-affiliated (2016–26)`), h('span', { class: 'mx-dim' }, '· MeSH ' + n.tree))
+      : D.tree ? h('div', { class: 'mx-chips' }, h('span', { class: 'mx-g' }, 'MeSH ' + n.tree), h('span', { class: 'mx-dim' }, n.desc || ''))
+      : h('div', { class: 'mx-chips' }, h('span', { class: 'mx-g', style: `border-color:${GRADE_COL[n.grade]};color:${GRADE_COL[n.grade]}` }, n.grade === 'L' ? (n.design || 'Study') : 'Grade ' + n.grade), h('span', { class: 'mx-dim' }, GRADE_TXT[n.grade] || ''), n.mod && n.mod !== 'NA' ? h('span', { class: 'mx-dim' }, '· modifiable: ' + n.mod) : '', n.indep && n.indep !== 'NA' ? h('span', { class: 'mx-dim' }, '· ' + n.indep) : ''),
+      n.india ? h('p', { class: 'mx-in' }, h('b', {}, 'India · '), n.india) : '',
+      n.desc && !D.metric && !D.tree ? h('p', {}, n.desc) : '', n.ref ? h('p', { class: 'mx-dim' }, 'Source: ' + n.ref) : '',
+      n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
+      n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
       grp('Drives / acts on →', curOut, 'out'), grp('← Driven / acted on by', curIn, 'in'),
-      n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Live evidence', h('em', {}, 'Europe PMC · reviews & trials, last 5 years')), liveEv) : grp('Linked parameters', n.out, 'out'),
+      n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Live evidence', h('em', {}, 'Europe PMC · reviews & trials, last 5 years')), evScope, liveEv) : grp('Linked parameters', n.out, 'out'),
       n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'On Evidara', h('em', {}, 'community')), comm) : '',
       h('div', { class: 'mx-acts' },
         h('a', { class: 'mx-b', href: `#hub?q=${encodeURIComponent(terms[0])}` }, 'Research hub'),
         h('a', { class: 'mx-b', href: `#feed?q=${encodeURIComponent(terms[0])}` }, 'Explore papers'),
         h('a', { class: 'mx-b', href: `#hub?q=${encodeURIComponent(n.label)}&ask=1` }, 'Ask Evidara AI'),
-        h('button', { type: 'button', class: 'mx-b', onclick: async () => { await copyText(base() + 'app.html#matrix/' + encodeURIComponent(n.id)); toast('Link copied'); } }, 'Copy link'),
+        h('button', { type: 'button', class: 'mx-b', onclick: async () => { await copyText(base() + 'app.html#matrix/' + (real ? D.lens + '/' + encodeURIComponent(n.id) : '')); toast('Link copied'); } }, 'Copy link'),
         h('button', { type: 'button', class: 'mx-b', onclick: () => shareMx(n) }, 'Share')));
     side.scrollTop = 0;
     if (n.d === 'LIT') return;
@@ -324,16 +392,32 @@ function build(root, D, deep) {
     const row = a => h('div', { class: 'mx-st' }, h('a', { href: a.href }, a.title), h('div', { class: 'mx-dim' }, [a.design, a.journal, a.year, a.cited ? a.cited + ' citations' : ''].filter(Boolean).join(' · ')));
     const query = terms.slice(0, 4).map(t => `"${t.replace(/"/g, '')}"`).join(' OR ');
     // Terms must be in the TITLE: abstracts of big trials list conditions (e.g. hypertension as a side effect) in passing.
+    // Conditions use their MeSH heading instead, which indexers assign only when the paper is about it.
     const inTitle = ' AND (' + terms.slice(0, 4).map(t => `TITLE:"${t.replace(/"/g, '')}"`).join(' OR ') + ')';
-    searchArticles({ query, raw: inTitle + (n.anchor ? ` AND TITLE_ABS:"${n.anchor}"` : '') + ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")', days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
+    const design = ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")';
+    const runEv = scope => { liveEv.replaceChildren(h('p', { class: 'mx-dim' }, 'Loading studies…')); const aff = scope === 'in' ? ' AND AFF:"India"' : '';
+    (n.mesh ? searchArticles({ query: `MESH:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
+      : searchArticles({ query, raw: inTitle + (n.anchor ? ` AND TITLE_ABS:"${n.anchor}"` : '') + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' }))
       .then(r => {
         if (!side.classList.contains('open') || lock !== n) return;
         const fresh = r.results.filter(a => !stored.some(s => s.id === keyOf(a))).map(a => ({ title: a.title, href: '#paper/' + encodeURIComponent(keyOf(a)), journal: a.journal, year: a.year, cited: a.citedBy, design: (a.pubTypes || []).find(t => /meta|systematic|random/i.test(t)) || '' }));
-        const all = [...stored.map(s => ({ ...s, design: s.design + ' · linked by sweep' })), ...fresh];
+        const all = [...(scope === 'in' ? [] : stored.map(s => ({ ...s, design: s.design + ' · linked by sweep' }))), ...fresh];
         liveEv.replaceChildren(...(all.length ? all.slice(0, 10).map(row) : [h('p', { class: 'mx-dim' }, 'No recent reviews or trials matched these terms.')]),
           h('p', { class: 'mx-dim' }, `${r.hitCount.toLocaleString()} matching reviews & trials in Europe PMC.`));
-      }).catch(() => liveEv.replaceChildren(...(stored.length ? stored.map(row) : []), h('p', { class: 'mx-dim' }, 'Europe PMC did not answer — try again shortly.')));
+      }).catch(() => liveEv.replaceChildren(...(stored.length ? stored.map(row) : []), h('p', { class: 'mx-dim' }, 'Europe PMC did not answer — try again shortly.'))); };
+    runEv('world');
+    if (n.tree) showDeep(n, deepBox, n);
     communityFor(terms).then(list => { comm.replaceChildren(...(list.length ? list.map(p => h('div', { class: 'mx-st' }, h('a', { href: '#mp/' + encodeURIComponent(p.id) }, p.title), h('div', { class: 'mx-dim' }, p.kind + (p.by ? ' · ' + p.by : '')))) : [h('p', { class: 'mx-dim' }, online() ? 'No Evidara community posts on this yet — ' : 'Community posts need the Evidara server. ', h('a', { href: '#reels' }, 'post one'))])); });
+  }
+  // Inline MeSH explorer: children of a heading as chips; a chip opens that level, with its own evidence search.
+  async function showDeep(x, box, top, trail = []) {
+    let byTree; try { byTree = await meshTree(); } catch { box.replaceChildren(h('p', { class: 'mx-dim' }, 'Could not load MeSH.')); return; }
+    const kids = meshKids(byTree, x.tree);
+    box.replaceChildren(
+      trail.length ? h('div', { class: 'mx-crumb' }, ...[top, ...trail.slice(0, -1)].map((t, i) => h('button', { type: 'button', class: 'mx-chip', onclick: () => showDeep(t, box, top, trail.slice(0, i)) }, t.label || t.name)), h('b', {}, ' › ' + (x.label || x.name))) : '',
+      trail.length ? h('p', {}, h('a', { href: `#hub?q=${encodeURIComponent(x.name)}` }, 'Research hub: ' + x.name), ' · ', h('a', { href: `https://europepmc.org/search?query=${encodeURIComponent('MESH:"' + x.name + '"')}`, target: '_blank', rel: 'noopener' }, 'Europe PMC ↗')) : '',
+      kids.length ? h('div', { class: 'mx-kids' }, ...kids.slice(0, 80).map(k => h('button', { type: 'button', class: 'mx-chip', title: 'MeSH ' + k.tree, onclick: () => showDeep({ ...k, label: k.name }, box, top, [...trail, { ...k, label: k.name }]) }, k.name))) : h('p', { class: 'mx-dim' }, 'Deepest level — no narrower MeSH headings.'),
+      h('div', { class: 'mx-scen' }, kids.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => subRing({ label: x.label || x.name, tree: x.tree }, D, crumbs) }, 'Open as ring ◎') : '', h('span', { class: 'mx-dim' }, `${kids.length} narrower heading${kids.length === 1 ? '' : 's'} · ${meshSize(byTree, x.tree)} in total below`)));
   }
   let commCache = null;
   async function communityFor(terms) {
@@ -350,6 +434,7 @@ function build(root, D, deep) {
   // ---------- live intake (network)
   let poll = 0, seen = new Set(), firstLoad = true;
   async function pullLive() {
+    if (!real) return;
     if (!online()) { liveBox.update(null, 'Live intake needs the Evidara server.'); return; }
     let r; try { r = await api('/matrix/intake?lens=' + encodeURIComponent(D.lens) + '&limit=150'); } catch (e) { liveBox.update(null, 'Could not reach the research loop: ' + e.message); return; }
     liveTotal = r.total || 0;
@@ -410,7 +495,24 @@ function build(root, D, deep) {
   const qa = h('div', { class: 'mx-qa' }, ...(D.cure || []).map(([qq, a, why, g]) => h('div', {}, h('b', {}, qq), h('div', { class: 'ans ' + (/^No/.test(a) ? 'no' : /^Yes/.test(a) ? 'yes' : 'part') }, a), h('p', {}, why, ' ', h('em', {}, 'Grade ' + g)))));
   const path = h('div', { class: 'mx-path' }, ...(D.pathway || []).map(([n, t, d, who]) => h('div', {}, h('small', {}, `STEP ${n} · ${who}`), h('b', {}, t), h('p', {}, d))));
 
-  panels.append(
+  if (D.metric) {
+    const focusBtn = n => h('button', { type: 'button', class: 'mx-rowb', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, h('span', {}, n.label), h('em', {}, `${(n.share * 100).toFixed(1)}% · ${fmtN(n.g)}`));
+    const solid = D.nodes.filter(n => n.g >= 300);
+    const leads = [...solid].sort((a, b) => b.share - a.share).slice(0, 12), gaps = [...D.nodes].sort((a, b) => b.g - a.g).slice(0, 60).sort((a, b) => a.share - b.share).slice(0, 12);
+    const dv = D.domains.filter(d => d[0] !== 'LIT').map(([c, nm]) => { const ns = D.nodes.filter(n => n.d === c), g = ns.reduce((a, n) => a + n.g, 0), i = ns.reduce((a, n) => a + n.in, 0); return { c, nm, g, s: g ? i / g : 0, k: ns.length }; }).sort((a, b) => b.g - a.g);
+    const gmax = Math.max(...dv.map(d => d.g));
+    const hubs = [...D.nodes].map(n => ({ n, d: (byId[n.id]?.out.length || 0) + (byId[n.id]?.inn.length || 0) })).sort((a, b) => b.d - a.d).slice(0, 12);
+    panels.append(
+      pn('Investigation feed', 'graded links · click to trace', feed),
+      pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
+      pn('Where India leads', 'India-affiliated share of papers', h('div', { class: 'mx-scroll' }, ...leads.map(focusBtn)), h('div', { class: 'mx-foot' }, 'Conditions with ≥300 papers, 2016–26')),
+      pn('Biggest India gaps', 'high global attention, low India share', h('div', { class: 'mx-scroll' }, ...gaps.map(focusBtn)), h('div', { class: 'mx-foot' }, 'From the 60 most-researched conditions worldwide')),
+      pn('Body systems', 'research volume · India share', h('div', { class: 'mx-scroll' }, ...dv.map(d => h('button', { type: 'button', class: 'mx-dom', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusDom(d.c); } }, h('span', {}, d.nm), h('i', { style: `width:${(100 * d.g / gmax).toFixed(1)}%;background:${shareCol(d.s)}` }), h('em', {}, `${fmtN(d.g)} · India ${(d.s * 100).toFixed(1)}%`))))),
+      pn('Most connected', 'links in + out', h('div', { class: 'mx-scroll' }, ...hubs.map(({ n, d }) => h('button', { type: 'button', class: 'mx-rowb', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, h('span', {}, n.label), h('em', {}, d + ' links'))))),
+      h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'How to read this lens', h('em', {}, 'honest limits')), h('p', { class: 'mx-dim' }, 'Bar length is research attention (MeSH-indexed papers in Europe PMC, 2016–2026), not how many people have the condition. Switch Bars to India to compare India-affiliated research. Colour shows India’s share of the world’s papers. Links are curated textbook relationships with an evidence grade; live studies are added automatically and labelled as such. Open any condition and choose “Open as ring” to go down the MeSH hierarchy to its deepest terms.')));
+  } else if (D.tree) {
+    panels.append(h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'Branches', h('em', {}, 'click a term to open it')), h('div', { class: 'mx-branches' }, ...D.domains.map(([c, nm]) => h('div', {}, h('b', { onclick: () => focusDom(c) }, nm), h('div', { class: 'mx-kids' }, ...D.nodes.filter(n => n.d === c).slice(0, 40).map(n => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, n.label))))))));
+  } else panels.append(
     pn('Investigation feed', 'typed links · click to trace', feed),
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Determinant × burden field', 'link density', heat, heatRead),
@@ -419,7 +521,7 @@ function build(root, D, deep) {
     pn('Evidence index', 'grade × domain · click a code', h('div', { class: 'mx-scroll' }, idx)),
     pn('Care-continuum levels', 'what each level does', stgBtns, h('div', { class: 'mx-mute' }, stgName), stg),
     h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'Is there an absolute solution?', h('em', {}, 'stated plainly, with the grade')), qa, path));
-  if ((D.stages || []).length) { showStage(1); }
+  if (!D.metric && !D.tree && (D.stages || []).length) { showStage(1); }
 
   function drawHeat(hi) {
     const g = heat.getContext('2d'), w = heat.clientWidth, hh = 300, d2 = Math.min(2, devicePixelRatio || 1); heat.width = w * d2; heat.height = hh * d2; g.setTransform(d2, 0, 0, d2, 0, 0);
@@ -448,5 +550,5 @@ function build(root, D, deep) {
   if (deep && byId[deep]) setTimeout(() => focusNode(byId[deep]), 400);
   else if (!store.get('mxToured', false) && !reduce()) { store.set('mxToured', true); setTimeout(() => { if (cv.isConnected && !lock) startTour(); }, 1600); }
   pullLive().then(() => { if (deep && !byId[deep] && deep.startsWith('lit:')) { /* a live study not in the latest 150 */ } else if (deep && byId[deep] && !lock) focusNode(byId[deep]); });
-  poll = setInterval(() => { if (!document.hidden && cv.isConnected) pullLive(); }, 5 * 60e3);
+  if (real) poll = setInterval(() => { if (!document.hidden && cv.isConnected) pullLive(); }, 5 * 60e3);
 }

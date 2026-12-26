@@ -96,9 +96,10 @@ async function getJSON(url) {
 
 function isoDaysAgo(n) { const d = new Date(Date.now() - n * 864e5); return d.toISOString().slice(0, 10); }
 
-export async function searchArticles({ query, raw = '', days = 30, openOnly = true, pageSize = 24, cursor = '*', sort = 'date' }) {
-  // Title + abstract only: full-text matching pulls in papers that merely mention a term.
-  let q = `TITLE_ABS:(${query})${raw}`;
+export async function searchArticles({ query, raw = '', days = 30, openOnly = true, pageSize = 24, cursor = '*', sort = 'date', field = 'TITLE_ABS' }) {
+  // Title + abstract only: full-text matching pulls in papers that merely mention a term. field: '' = query is already
+  // a full Europe PMC expression (e.g. MESH:"…").
+  let q = field ? `${field}:(${query})${raw}` : `(${query})${raw}`;
   if (openOnly) q += ' AND OPEN_ACCESS:y';
   if (days) q += ` AND FIRST_PDATE:[${isoDaysAgo(days)} TO ${isoDaysAgo(0)}]`;
   const sortParam = sort === 'cited' ? 'CITED desc' : 'FIRST_PDATE_D desc';
