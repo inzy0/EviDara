@@ -11,7 +11,7 @@ import { sheet } from './profiledash.js';
 
 const kindOf = t => /^image\//.test(t) ? 'image' : /^video\//.test(t) ? 'video' : /^audio\//.test(t) ? 'audio' : t === 'application/pdf' ? 'pdf' : 'document';
 const ICON = { image: '🖼', video: '🎬', audio: '🎵', pdf: '📄', document: '📎' };
-const size = n => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+const size = n => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 async function compress(blob, max = 1600) {
   const url = URL.createObjectURL(blob);

@@ -1,5 +1,6 @@
 // People, researcher profile, ID lookup, Studio, Library, Profile views.
 import { h, store, toast, copyText, download, spinner, clearSiteCache } from './util.js';
+import { icon } from './icons.js';
 import { DOMAINS, domainByCode, newId, parseId } from './ids.js';
 import { searchResearchers, getResearcher, domainResearchers } from './api.js';
 import * as P from './prompts.js';
@@ -228,24 +229,45 @@ export function studio() {
 }
 
 // ---------------- LIBRARY ----------------
+// Titles saved from Europe PMC can carry markup such as <sup>; show their text only.
+const plainText = t => { const s = String(t || ''); return /<[a-z/]/i.test(s) ? (new DOMParser().parseFromString(s, 'text/html').body.textContent || s) : s; };
 export function library() {
   const board = h('div', { class: 'lb-board' });
   const boardBar = h('div', { class: 'lb-bar' });
   const shelves = h('div', { class: 'lib-shelves' });
   const q = h('input', { type: 'search', placeholder: 'Search saved articles…', 'aria-label': 'Search saved articles' });
+  const stats = h('div', { class: 'lib-stats' });
+  const drawStats = () => {
+    const reads = Lib.readings(), made = Lib.all().length - reads.length;
+    const nf = new Set([...Lib.folders(), ...reads.map(r => r.folder || 'Saved articles')]).size;
+    const tile = (n, l) => h('div', { class: 'lib-stat' }, h('b', {}, Number(n).toLocaleString()), h('span', {}, l));
+    stats.replaceChildren(tile(reads.length, reads.length === 1 ? 'saved article' : 'saved articles'), tile(reads.length ? nf : Lib.folders().length, 'folders'), tile(made, made === 1 ? 'made item' : 'made items'));
+  };
   const renderShelves = () => {
     let reads = Lib.readings();
     const term = q.value.trim().toLowerCase();
     if (term) reads = reads.filter(r => (r.title || '').toLowerCase().includes(term) || (r.folder || '').toLowerCase().includes(term));
     const names = [...new Set([...Lib.folders(), ...reads.map(r => r.folder || 'Saved articles')])];
-    if (!Lib.readings().length) { shelves.replaceChildren(h('p', { class: 'meta' }, 'Articles you save (tap Save on any paper) gather here in folders.')); return; }
+    drawStats();
+    if (!Lib.readings().length) {
+      shelves.replaceChildren(h('div', { class: 'lib-empty' },
+        h('span', { class: 'lib-empty-ico' }, icon('bookmark', 26)),
+        h('h3', {}, 'Your library is empty'),
+        h('p', {}, 'Tap Save on any paper and it lands here. Similar studies are filed together automatically: reviews with reviews, trials with trials, the rest by field.'),
+        h('ol', { class: 'lib-steps' }, h('li', {}, h('b', {}, 'Find'), ' a paper in Explore or the Research hub'), h('li', {}, h('b', {}, 'Save'), ' it from the card or the paper page'), h('li', {}, h('b', {}, 'Sort'), ' it into folders and back it up any time')),
+        h('div', { class: 'lib-cta' }, h('a', { class: 'btn', href: '#feed' }, 'Explore papers'), h('a', { class: 'btn ghost', href: '#hub' }, 'Open the Research hub'))));
+      return;
+    }
+    if (!reads.length) { shelves.replaceChildren(h('p', { class: 'lib-none' }, `No saved article matches “${q.value.trim()}”.`)); return; }
     shelves.replaceChildren(...names.map(name => {
       const inF = reads.filter(r => (r.folder || 'Saved articles') === name);
       if (!inF.length) return null;
-      return h('details', { class: 'lib-folder', open: true }, h('summary', {}, `📁 ${name} · ${inF.length}`,
-        name !== 'Saved articles' ? h('button', { class: 'linkbtn', type: 'button', onclick: e => { e.preventDefault(); if (confirm(`Delete folder “${name}”? Its articles move to Saved articles.`)) { Lib.deleteFolder(name); renderShelves(); } } }, 'delete') : null),
+      return h('details', { class: 'lib-folder', open: true }, h('summary', {}, h('span', { class: 'lib-fico' }, icon('library', 16)), h('span', { class: 'lib-fname' }, name), h('span', { class: 'lib-fcount' }, String(inF.length)),
+        name !== 'Saved articles' ? h('button', { class: 'linkbtn', type: 'button', onclick: e => { e.preventDefault(); if (confirm(`Delete folder “${name}”? Its articles move to Saved articles.`)) { Lib.deleteFolder(name); renderShelves(); } } }, 'Delete folder') : null),
         ...inF.map(r => h('div', { class: 'lib-read' },
-          h('a', { href: `#paper/${encodeURIComponent(r.source)}` }, r.title || r.source),
+          h('div', { class: 'lib-rmain' },
+            h('a', { class: 'lib-rtitle', href: String(r.source || '').startsWith('#') ? r.source : `#paper/${encodeURIComponent(r.source)}` }, plainText(r.title) || r.source),
+            h('div', { class: 'lib-rmeta' }, r.design ? h('span', { class: 'lib-tag' }, r.design) : null, r.createdAt ? h('span', {}, 'Saved ' + new Date(r.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : null)),
           h('div', { class: 'row' },
             (() => { const sel = h('select', { 'aria-label': 'Move to folder' }, h('option', { value: '' }, 'Move to…'), ...names.filter(n => n !== name).map(n => h('option', { value: n }, n)), h('option', { value: '__new' }, '+ New folder…')); sel.addEventListener('change', () => { let t = sel.value; if (t === '__new') { t = (prompt('New folder name') || '').trim(); if (t) Lib.addFolder(t); } if (t) { Lib.moveToFolder(r.id, t); renderShelves(); } }); return sel; })(),
             h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { Lib.remove(r.id); renderShelves(); } }, 'Remove')))));
@@ -259,12 +281,13 @@ export function library() {
   view.append(h('section', { class: 'section' },
     h('h2', {}, 'My Library'),
     h('p', { class: 'sub' }, 'Articles you save, gathered into folders. Similar studies pile together automatically; make your own folders and move things around. Stored in this browser and synced to your account; export a backup any time.'),
-    h('div', { class: 'row', style: 'margin-bottom:12px;gap:8px;flex-wrap:wrap' }, q,
+    stats,
+    h('div', { class: 'row lib-tools' }, h('label', { class: 'lib-search' }, icon('search', 16), q),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => download('evidara-library.json', JSON.stringify(Lib.all(), null, 2), 'application/json') }, 'Backup (.json)'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Import backup'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { const n = prompt('New folder name'); if (n && n.trim()) { Lib.addFolder(n.trim()); renderShelves(); } } }, '+ New folder'), file),
     shelves,
-    h('details', { class: 'lib-made', style: 'margin-top:20px' }, h('summary', {}, 'Made content & schedule'),
+    h('details', { class: 'lib-made' }, h('summary', {}, h('span', {}, 'Made content & schedule'), h('small', {}, 'Credits, history, your media and the content board')),
       h('div', { class: 'grid2', style: 'margin:12px 0' }, creditsCard(), historyCard()),
       h('div', { style: 'margin:0 0 16px' }, mediaStore()), boardBar, board)));
   render();
