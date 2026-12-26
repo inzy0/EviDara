@@ -10,7 +10,7 @@ import { h, toast, uid } from './util.js';
 import { icon } from './icons.js';
 import { DOMAINS } from './ids.js';
 import { profile } from './core.js';
-import { online, api, requireVerified, user, uploadDoc, uploadFig } from './backend.js';
+import { online, api, requireVerified, user, uploadDoc, uploadFig, uploadSupp, openSignIn, signOut } from './backend.js';
 import { verifyGreylit } from './publish.js';
 import { extractDocument, figuresFromPages, pdfPageCount, articleText, articleWordCount, tableToNode } from './docextract.js';
 
@@ -19,6 +19,11 @@ const view = document.getElementById('view');
 export const GREYLIT_TYPES = ['Report', 'Thesis / dissertation', 'Working paper', 'Preprint', 'Guideline / recommendation', 'Conference abstract / poster', 'White paper', 'Policy brief', 'Technical / data report', 'Government / NGO publication', 'Other'];
 const LICENCES = ['CC BY 4.0', 'CC BY-NC 4.0', 'CC BY-SA 4.0', 'CC BY-NC-SA 4.0', 'CC0 (public domain)', 'Author retains all rights (shared with permission)'];
 
+const ABS_PARTS = ['Background', 'Objective', 'Methods', 'Results', 'Conclusion'];
+// Programs and scripts are refused as attachments (the worker refuses them too).
+const BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'mjs', 'jse', 'wsf', 'wsh', 'hta', 'jar', 'apk', 'app', 'dll', 'sys', 'cpl', 'lnk', 'reg', 'sh', 'msp', 'gadget', 'pif', 'iso', 'dmg'];
+const extOf = n => ((String(n || '').match(/\.([A-Za-z0-9]{1,10})$/) || [, ''])[1]).toLowerCase();
+const mb = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 let scorer = null;
 async function getScorer() { if (!scorer) scorer = (await import('./validator.js')).scoreSubmission; return scorer; }
 
@@ -39,6 +44,9 @@ export async function greylitSubmit() {
     doc: null, file: null,
     article: null,              // { abstract, body[], tables[], figures[], supplementary[], dropped[], kind, pages }
     decl: { rights: false, noPatient: false, notPeer: false },
+    // Abstract, written in Details: plain text, or structured into labelled parts.
+    abs: { mode: 'plain', text: '', parts: ABS_PARTS.map(label => ({ label, text: '' })) },
+    attachments: [],            // [{ id, label, note, file, url, name, size, mime, state: 'idle'|'up'|'done'|'error', err }]
     score: null,
   };
 
@@ -77,21 +85,44 @@ export async function greylitSubmit() {
   const bar = h('div', { class: 'prog', hidden: true }, h('i'));
   const editorCard = h('div', { class: 'card', hidden: true });
 
+  // Why an upload failed, in words, with the action that fixes it.
+  const upFail = (e, retry) => {
+    const s = e?.status, kids = [h('b', {}, 'The document did not upload. '), h('span', {}, e?.message || 'Unknown error.')];
+    const act = [];
+    if (s === 401) act.push(h('button', { class: 'btn small', type: 'button', onclick: () => openSignIn({ onClose: retry }) }, 'Sign in again'));
+    else if (s === 428) act.push(h('button', { class: 'btn small', type: 'button', onclick: async () => { const { ensureTerms } = await import('./terms.js'); ensureTerms({ api, signOut, onDone: retry }); } }, 'Read & accept the terms'));
+    else if (s === 403) act.push(h('a', { class: 'btn small', href: '#u/me' }, 'Open my Profile'));
+    if (s !== 403 && s !== 413 && s !== 415) act.push(h('button', { class: 'btn ghost small', type: 'button', onclick: retry }, 'Try again'));
+    docState.replaceChildren(h('div', { class: 'gl-upfail' }, h('div', {}, ...kids), act.length ? h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, ...act) : null));
+  };
+  async function uploadOriginal(f, isPdf) {
+    const fill = bar.firstChild;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      bar.hidden = false; fill.style.width = '0%'; docState.textContent = attempt ? `Retrying ${f.name}…` : `Uploading ${f.name}…`;
+      try {
+        const r = await uploadDoc(f, p => { fill.style.width = Math.round(p * 100) + '%'; });
+        st.doc = { url: r.url, name: r.name || f.name, size: r.size || f.size, mime: r.mime || (isPdf ? 'application/pdf' : ''), link: st.link };
+        docState.replaceChildren(icon('check', 14), ` ${st.doc.name} · ${(st.doc.size / 1048576).toFixed(1)} MB uploaded`);
+        bar.hidden = true; return true;
+      } catch (e) {
+        bar.hidden = true;
+        // network blips and server errors get one automatic retry; account problems need the reader
+        if (attempt === 0 && (!e.status || e.status >= 500)) { await new Promise(r => setTimeout(r, 1500)); continue; }
+        upFail(e, () => uploadOriginal(f, isPdf)); return false;
+      }
+    }
+    return false;
+  }
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files?.[0]; if (!f) return;
     const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
     const isDocx = /\.docx$/i.test(f.name) || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (!isPdf && !isDocx) { toast('Please choose a PDF or Word (.docx) file'); return; }
     if (f.size > 25 * 1048576) { toast('That file is over 25 MB'); return; }
-    st.file = f;
-    // 1) upload the original to Evidara (hosted + downloadable; PDF also embeds on the page)
-    bar.hidden = false; const fill = bar.firstChild; fill.style.width = '0%'; docState.textContent = `Uploading ${f.name}…`;
-    try {
-      const r = await uploadDoc(f, p => { fill.style.width = Math.round(p * 100) + '%'; });
-      st.doc = { url: r.url, name: r.name || f.name, size: r.size || f.size, mime: r.mime || (isPdf ? 'application/pdf' : ''), link: st.link };
-      docState.replaceChildren(icon('check', 14), ` ${st.doc.name} · ${(st.doc.size / 1048576).toFixed(1)} MB uploaded`);
-    } catch (e) { toast(e.message); docState.textContent = 'Upload failed. Try again.'; bar.hidden = true; return; }
-    finally { bar.hidden = true; }
+    st.file = f; st.doc = null;
+    // 1) upload the original to Evidara (hosted + downloadable; PDF also embeds on the page). If it fails, extraction
+    //    still runs so nothing typed is lost; the reason and a fix are shown, and submit uploads it again.
+    await uploadOriginal(f, isPdf);
     // 2) extract into an editable article
     exState.textContent = 'Reading the document…';
     try {
@@ -100,11 +131,13 @@ export async function greylitSubmit() {
       // prefill empty metadata from the extraction
       if (!st.title && art.title) { st.title = art.title; titleInput.value = art.title; }
       if (art.author && st.authors.length === 1 && !st.authors[0].name) { st.authors[0].name = art.author; drawAuthors(); }
+      if (!absText() && art.abstract) { st.abs.mode = 'plain'; st.abs.text = art.abstract; drawAbs(); absChanged(); }
+      art.abstract = absText() || art.abstract || '';
       exState.replaceChildren(icon('check', 14), ` Extracted ${art.body.length} section(s), ${art.tables.length} table(s), ${art.figures.length} figure(s)${art.supplementary.length ? `, ${art.supplementary.length} supplementary item(s)` : ''}.`);
       if (art.patientFlags?.length) exState.append(h('div', { class: 'note bad', style: 'margin-top:6px' }, 'Possible patient identifiers detected: ' + art.patientFlags.join(', ') + '. Remove them from the text before submitting.'));
       drawEditor(); rescore();
     } catch (e) {
-      exState.replaceChildren(h('span', { class: 'warn' }, 'Could not extract editable text (' + e.message + '). The document is still uploaded and will be shown as-is; you can add a summary below.'));
+      exState.replaceChildren(h('span', { class: 'warn' }, 'Could not extract editable text (' + e.message + '). The document is kept as-is; you can write the abstract under Details.'));
     }
   });
 
@@ -119,9 +152,7 @@ export async function greylitSubmit() {
     kids.push(h('p', { class: 'meta' }, 'This is the text Evidara extracted from your file — edit anything that came through imperfectly. The original file stays attached and downloadable. References and appendices are kept as supplementary resources.'));
 
     // Abstract / summary
-    kids.push(h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, 'Summary / abstract'),
-      txtArea(a.abstract, 5, v => { a.abstract = v; rescore(); }),
-      h('span', { class: 'fld-h meta' }, 'The reporting score is computed from the title, this summary and the body text.')));
+    kids.push(h('p', { class: 'meta gl-absnote' }, 'The abstract is edited under Details below (plain or structured). The reporting score uses the title, the abstract and the body text.'));
 
     // Body sections
     const bodyWrap = h('div', { class: 'gl-sections' });
@@ -210,7 +241,7 @@ export async function greylitSubmit() {
   const rescore = async () => {
     const sc = await getScorer();
     const text = st.article ? articleText(st.article) : '';
-    st.score = sc({ title: st.title || titleInput.value, abstract: st.article?.abstract || '', text, design: st.type });
+    st.score = sc({ title: st.title || titleInput.value, abstract: absText(), text, design: st.type });
     scoreChip.className = `chip ${st.score.tone || ''}`;
     scoreChip.textContent = `Reporting ${st.score.pct}% · ${st.score.band}`;
   };
@@ -220,10 +251,11 @@ export async function greylitSubmit() {
     id: st.id, track: 'greylit', type: st.type, title: st.title.trim(), domain: st.domain,
     keywords: st.keywords, institution: st.institution.trim(), year: st.year.trim(), language: st.language.trim(),
     authors: st.authors.filter(a => a.name.trim()).map(a => ({ name: a.name.trim(), memberId: a.memberId.trim(), affiliation: a.affiliation.trim() })),
-    abstract: { summary: (st.article?.abstract || '').trim() },
+    abstract: { summary: absText(), parts: st.abs.mode === 'structured' ? st.abs.parts.filter(x => x.text.trim()).map(x => ({ label: x.label.trim() || 'Section', text: x.text.trim() })) : [] },
+    attachments: st.attachments.filter(x => x.state === 'done').map(x => ({ url: x.url, label: x.label.trim() || x.name, name: x.name, size: x.size, mime: x.mime, note: x.note.trim() })),
     doc: st.doc ? { ...st.doc, link: st.link.trim() } : null,
     article: st.article ? {
-      abstract: st.article.abstract, body: st.article.body.map(s => ({ heading: s.heading, text: s.text })),
+      abstract: absText() || st.article.abstract, body: st.article.body.map(s => ({ heading: s.heading, text: s.text })),
       figures: st.article.figures.map(f => ({ url: f.url || '', caption: f.caption || '' })),
       tables: st.article.tables.map(t => ({ html: t.html, caption: t.caption || '' })),
       supplementary: st.article.supplementary.map(s => ({ title: s.title, kind: s.kind, text: s.text })),
@@ -293,7 +325,13 @@ export async function greylitSubmit() {
   const submit = async () => {
     st.title = titleInput.value.trim();
     if (st.title.length < 10) { toast('Give a title of at least 10 characters'); return; }
+    if (!st.doc?.url && st.file) { const isPdf = /\.pdf$/i.test(st.file.name) || st.file.type === 'application/pdf'; if (!(await uploadOriginal(st.file, isPdf))) { toast('The document has not uploaded yet: see the message under Upload'); docState.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; } }
     if (!st.doc?.url) { toast('Upload the document first'); return; }
+    if (st.attachments.some(x => x.state === 'up')) { toast('Wait for the attachments to finish uploading'); return; }
+    const badAtt = st.attachments.find(x => x.file && x.state !== 'done');
+    if (badAtt) { toast(`Attachment “${badAtt.label || badAtt.name}” did not upload. Retry or remove it.`); return; }
+    const noName = st.attachments.find(x => x.state === 'done' && !x.label.trim());
+    if (noName) { toast('Give every supplementary attachment a name'); return; }
     if (!st.decl.noPatient || !st.decl.rights || !st.decl.notPeer) { toast('Tick all three declarations to submit'); return; }
     const v = await runCheck();
     if (v.blockers) { toast('Fix the blocker(s) shown, then submit'); return; }
@@ -316,6 +354,97 @@ export async function greylitSubmit() {
         h('div', { class: 'row' }, h('a', { class: 'btn', href: '#feed?tab=evgreylit' }, 'See the grey-literature collection'), h('a', { class: 'btn ghost', href: '#u/me' }, 'My submissions')))));
     } catch (e) { toast(e.message); submitBtn.disabled = false; submitBtn.textContent = 'Submit for review'; }
   };
+
+  // ---------- Abstract (Details) ----------
+  function absText() {
+    const a = st.abs;
+    if (a.mode === 'structured') return a.parts.filter(x => x.text.trim()).map(x => `${(x.label || 'Section').trim()}: ${x.text.trim()}`).join('\n\n');
+    return a.text.trim();
+  }
+  const absWords = h('span', { class: 'meta gl-abswc' });
+  const absBody = h('div', { class: 'gl-abs' });
+  const absChanged = () => { if (st.article) st.article.abstract = absText(); const n = absText().split(/\s+/).filter(Boolean).length; absWords.textContent = `${n} word${n === 1 ? '' : 's'}${n > 400 ? ' · most abstracts are 150–350 words' : ''}`; rescore(); };
+  const modeBtns = h('div', { class: 'gl-seg', role: 'group', 'aria-label': 'Abstract style' });
+  function drawAbs() {
+    const a = st.abs;
+    modeBtns.replaceChildren(...[['plain', 'Plain'], ['structured', 'Structured']].map(([m, l]) => h('button', { type: 'button', class: a.mode === m ? 'on' : '', 'aria-pressed': String(a.mode === m), onclick: () => {
+      if (a.mode === m) return;
+      if (m === 'structured' && a.text.trim() && !a.parts.some(x => x.text.trim())) a.parts[0].text = a.text.trim();   // carry plain text into the first part
+      if (m === 'plain' && !a.text.trim()) a.text = a.parts.filter(x => x.text.trim()).map(x => `${x.label}: ${x.text.trim()}`).join('\n\n');
+      a.mode = m; drawAbs(); absChanged();
+    } }, l)));
+    if (a.mode === 'plain') {
+      const t = h('textarea', { rows: 7, placeholder: 'A short summary of the document: why it was done, what was done, what was found and what it means.' }, a.text);
+      t.addEventListener('input', () => { a.text = t.value; absChanged(); });
+      absBody.replaceChildren(t);
+    } else {
+      absBody.replaceChildren(...a.parts.map((part, i) => {
+        const lab = h('input', { type: 'text', class: 'gl-abs-lab', value: part.label, placeholder: 'Heading', 'aria-label': 'Abstract section heading' });
+        lab.addEventListener('input', () => { part.label = lab.value; absChanged(); });
+        const t = h('textarea', { rows: 3, placeholder: `${part.label || 'Section'} …` }, part.text);
+        t.addEventListener('input', () => { part.text = t.value; absChanged(); });
+        return h('div', { class: 'gl-abs-part' }, h('div', { class: 'row gl-abs-head' }, lab,
+          i > 0 ? h('button', { class: 'linkbtn', type: 'button', title: 'Move up', onclick: () => { a.parts.splice(i - 1, 0, a.parts.splice(i, 1)[0]); drawAbs(); absChanged(); } }, '↑') : null,
+          a.parts.length > 1 ? h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { a.parts.splice(i, 1); drawAbs(); absChanged(); } }, 'Remove') : null), t);
+      }),
+      h('div', { class: 'row gl-abs-add' },
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { a.parts.push({ label: '', text: '' }); drawAbs(); absBody.querySelector('.gl-abs-part:last-of-type .gl-abs-lab')?.focus(); } }, '+ Add section'),
+        ...['Aim', 'Participants', 'Interventions', 'Outcomes', 'Limitations', 'Implications', 'Funding'].filter(x => !a.parts.some(p => p.label.toLowerCase() === x.toLowerCase())).slice(0, 5)
+          .map(x => h('button', { class: 'chip gl-abs-sugg', type: 'button', onclick: () => { a.parts.push({ label: x, text: '' }); drawAbs(); } }, '+ ' + x))));
+    }
+  }
+  drawAbs();
+
+  // ---------- Supplementary attachments ----------
+  const attList = h('div', { class: 'gl-att-list' });
+  const startAtt = async att => {
+    const ext = extOf(att.file.name);
+    if (BLOCKED_EXT.includes(ext)) { att.state = 'error'; att.err = `.${ext} files (programs and scripts) cannot be attached.`; drawAtt(); return; }
+    if (att.file.size > 25 * 1048576) { att.state = 'error'; att.err = 'This file is over 25 MB.'; drawAtt(); return; }
+    if (!att.file.size) { att.state = 'error'; att.err = 'This file is empty.'; drawAtt(); return; }
+    att.state = 'up'; att.pct = 0; att.err = ''; drawAtt();
+    try {
+      const r = await uploadSupp(att.file, p => { att.pct = Math.round(p * 100); const bar2 = attList.querySelector(`[data-att="${att.id}"] .prog i`); if (bar2) bar2.style.width = att.pct + '%'; });
+      Object.assign(att, { state: 'done', url: r.url, name: r.name || att.file.name, size: r.size || att.file.size, mime: r.mime || att.file.type || '' });
+    } catch (e) { att.state = 'error'; att.err = e.message + (e.status === 401 ? ' Sign in again, then retry.' : e.status === 428 ? ' Accept the terms, then retry.' : ''); }
+    drawAtt();
+  };
+  const addFiles = files => {
+    for (const f of files) {
+      if (st.attachments.length >= 20) { toast('Up to 20 attachments'); break; }
+      const att = { id: uid(), label: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(), note: '', file: f, name: f.name, size: f.size, mime: f.type, state: 'idle' };
+      st.attachments.push(att); startAtt(att);
+    }
+    drawAtt();
+  };
+  const attPick = h('input', { type: 'file', multiple: true, hidden: true });
+  attPick.addEventListener('change', () => { addFiles([...attPick.files]); attPick.value = ''; });
+  function drawAtt() {
+    attList.replaceChildren(...st.attachments.map((att, i) => {
+      const lab = h('input', { type: 'text', value: att.label, placeholder: 'Name of this attachment, e.g. Supplementary Table S1: baseline data', 'aria-label': 'Attachment name' });
+      lab.addEventListener('input', () => { att.label = lab.value; });
+      const note = h('input', { type: 'text', value: att.note, placeholder: 'Short description (optional)', 'aria-label': 'Attachment description' });
+      note.addEventListener('input', () => { att.note = note.value; });
+      const ext = extOf(att.name) || 'file';
+      const status = att.state === 'done' ? h('span', { class: 'gl-att-ok' }, icon('check', 13), ' Uploaded')
+        : att.state === 'up' ? h('div', { class: 'prog' }, h('i', { style: `width:${att.pct || 0}%` }))
+        : att.state === 'error' ? h('span', { class: 'gl-att-err' }, att.err || 'Upload failed') : null;
+      return h('div', { class: 'gl-att' + (att.state === 'error' ? ' bad' : ''), 'data-att': att.id },
+        h('span', { class: 'gl-att-ext' }, ext.slice(0, 5).toUpperCase()),
+        h('div', { class: 'gl-att-main' }, h('div', { class: 'gl-att-label' }, h('span', { class: 'fld-l' }, `Attachment ${i + 1}`), lab), note,
+          h('div', { class: 'gl-att-meta meta' }, h('span', {}, `${att.name} · ${mb(att.size || 0)}`), status)),
+        h('div', { class: 'gl-att-act' },
+          att.state === 'error' && att.file && !BLOCKED_EXT.includes(extOf(att.file.name)) ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => startAtt(att) }, 'Retry') : null,
+          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { st.attachments.splice(i, 1); drawAtt(); } }, 'Remove')));
+    }));
+    if (!st.attachments.length) attList.append(h('div', { class: 'gl-att-empty meta' }, 'No attachments yet. Add datasets, questionnaires, spreadsheets, slides, audio, video, images, code or archives: any format except programs and scripts, up to 25 MB each.'));
+  }
+  const attDrop = h('div', { class: 'gl-att-drop', tabindex: '0', role: 'button', onclick: () => attPick.click(), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); attPick.click(); } } },
+    icon('pdf', 20), h('b', {}, 'Add supplementary files'), h('span', { class: 'meta' }, 'Choose or drop one or more files'));
+  attDrop.addEventListener('dragover', e => { e.preventDefault(); attDrop.classList.add('over'); });
+  attDrop.addEventListener('dragleave', () => attDrop.classList.remove('over'));
+  attDrop.addEventListener('drop', e => { e.preventDefault(); attDrop.classList.remove('over'); addFiles([...(e.dataTransfer?.files || [])]); });
+  drawAtt();
 
   const titleInput = input('title', { placeholder: 'Document title (at least 10 characters)' });
   titleInput.addEventListener('input', () => rescore());
@@ -341,10 +470,14 @@ export async function greylitSubmit() {
       field('Title', titleInput),
       h('div', { class: 'grid2' }, field('Type', typeSel), field('Field', domSel)),
       h('div', { class: 'grid2' }, field('Producing body / institution', instInput), field('Year', yearInput)),
+      h('div', { class: 'fld gl-absfld' }, h('div', { class: 'row gl-abs-top' }, h('span', { class: 'fld-l' }, 'Abstract'), modeBtns, absWords), absBody,
+        h('span', { class: 'fld-h meta' }, 'Plain: one paragraph. Structured: labelled parts (Background, Objective, Methods, Results, Conclusion). Add, rename or remove parts as you like.')),
       field('Keywords (comma-separated)', kwInput),
       h('div', { class: 'grid2' }, field('Licence', licSel), field('Language', langInput)),
       field('External link / DOI (optional)', linkInput)),
     h('div', { class: 'card' }, h('h3', {}, 'Authors'), authWrap, addAuthor),
+    h('div', { class: 'card gl-attcard' }, h('div', { class: 'rhead' }, h('h3', {}, 'Supplementary attachments'), h('span', { class: 'meta' }, 'Optional · up to 20')),
+      h('p', { class: 'meta' }, 'Name each file so readers know what it is. Readers download them from your published page.'), attList, attDrop, attPick),
     h('div', { class: 'card' }, h('h3', {}, 'Declarations'),
       chk('noPatient', 'This document contains no patient-identifiable information.'),
       chk('rights', 'I have the right to share this document under the licence I selected.'),

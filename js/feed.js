@@ -948,7 +948,7 @@ export async function loadGreylit() {
   if (!Array.isArray(greylitCache)) greylitCache = [];
   return greylitCache;
 }
-const absText = p => typeof p.abstract === 'string' ? p.abstract : Object.values(p.abstract || {}).filter(Boolean).join(' ');
+const absText = p => typeof p.abstract === 'string' ? p.abstract : Object.values(p.abstract || {}).filter(t => typeof t === 'string').join(' ');
 export function postCard(p) {
   return h('article', { class: 'pcard pubcard' },
     h('div', { class: 'potd-tag' }, icon('check', 14), p.articleId ? ` Published with Evidara · ${p.articleId}` : ' Verified community post', p.localPreview ? ' · local preview (not exported yet)' : ''),

@@ -12,7 +12,7 @@ import { authorChips, share, saveToLibrary, toggleLike, likes, refreshLikeCounts
 import { reflectionCard } from './reflect.js';
 import { commentSection } from './paper.js';
 import { richPara } from './readerfmt.js';
-import { verifyGreylit, postMedia, adminDeletePost } from './publish.js';
+import { verifyGreylit, postMedia, adminDeletePost, abstractNodes, attachmentsCard } from './publish.js';
 import { domainByCode, validOrcid } from './ids.js';
 
 const view = document.getElementById('view');
@@ -27,7 +27,7 @@ function absText(p) {
   const a = p.article || {};
   if (a.abstract) return a.abstract;
   if (typeof p.abstract === 'string') return p.abstract;
-  return p.abstract?.summary || Object.values(p.abstract || {}).filter(Boolean).join('\n\n');
+  return p.abstract?.summary || Object.values(p.abstract || {}).filter(t => typeof t === 'string' && t.trim()).join('\n\n');
 }
 function bodySections(p) { return (p.article?.body || []).filter(s => (s.text || '').trim() || (s.heading || '').trim()); }
 function figures(p) { return (p.article?.figures || []).filter(f => f.url); }
@@ -145,8 +145,10 @@ function citeCard(p, a) {
 function overview(box, ctx) {
   const p = ctx.post;
   const abs = absText(p);
-  box.append(h('div', { class: 'card' }, h('h3', {}, 'Abstract'), abs ? h('div', { class: 'abstract' }, ...paras(abs).map(x => h('p', {}, x))) : h('p', { class: 'meta' }, 'No abstract was provided for this item.')));
+  const partsAbs = Array.isArray(p.abstract?.parts) && p.abstract.parts.some(x => String(x?.text || '').trim());
+  box.append(h('div', { class: 'card' }, h('h3', {}, 'Abstract'), partsAbs ? h('div', { class: 'abstract' }, ...abstractNodes(p)) : abs ? h('div', { class: 'abstract' }, ...paras(abs).map(x => h('p', {}, x))) : h('p', { class: 'meta' }, 'No abstract was provided for this item.')));
   try { const m = postMedia(p); if (m) box.append(m); } catch { /* media optional */ }
+  { const att = attachmentsCard(p); if (att) box.append(att); }
   const figs = figures(p);
   if (figs.length) box.append(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Key figures'), h('button', { class: 'linkbtn', type: 'button', onclick: () => document.querySelectorAll('.seg.wide button')[4]?.click() }, 'All figures ›')),
     h('div', { class: 'gl-figgrid' }, ...figs.slice(0, 4).map((f, i) => h('figure', { class: 'gl-fig' }, h('img', { src: f.url, alt: f.caption || `Figure ${i + 1}`, loading: 'lazy' }), h('figcaption', {}, h('b', {}, `Figure ${i + 1}.`), ' ', f.caption || ''))))));
@@ -189,6 +191,7 @@ function read(box, ctx) {
       h('a', { class: 'btn ghost', href: p.doc.url, download: p.doc.name || 'document' }, 'Download'),
       p.doc.size ? h('span', { class: 'meta' }, `${(p.doc.size / 1048576).toFixed(1)} MB ${docIsPdf(p.doc) ? 'PDF' : 'Word document'}`) : null),
     docIsPdf(p.doc) ? h('iframe', { class: 'pdf-embed', src: p.doc.url, title: 'Source document', loading: 'lazy' }) : h('p', { class: 'meta' }, 'Word document — download to open. The extracted text above is the readable version.')));
+  { const att = attachmentsCard(p); if (att) box.append(att); }
   try { import('./reader.js').then(R => box.querySelector('.readwrap')?.before(R.readerBar(doc, { key: `EVGL:${p.id}`, title: p.title, href: `#post/${encodeURIComponent(p.id)}/read` }))).catch(() => {}); } catch {}
 }
 

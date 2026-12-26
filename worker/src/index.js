@@ -1473,7 +1473,14 @@ async function route(req, env, url, u, ctx) {
         };
       }
     }
-    const clean = { ...post, id, track, doc, article, images, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
+    // Named supplementary attachments (any format, uploaded by this member through /pubsupp).
+    const attPfx = `${pubBase}/files/pub/gls/${u.id}/`;
+    const attachments = track !== 'greylit' ? undefined : (Array.isArray(post.attachments) ? post.attachments : []).slice(0, 20)
+      .map(x => ({ url: String(x?.url || ''), label: clip(x?.label || '', 200), name: clip(x?.name || '', 200), size: Math.max(0, Number(x?.size) || 0), mime: clip(x?.mime || '', 120), note: clip(x?.note || '', 600) }))
+      .filter(x => x.url.startsWith(attPfx));
+    const ab = post.abstract && typeof post.abstract === 'object' ? post.abstract : {};
+    const abstract = { ...ab, summary: clip(ab.summary || '', 20000), parts: (Array.isArray(ab.parts) ? ab.parts : []).slice(0, 12).map(x => ({ label: clip(x?.label || '', 80), text: clip(x?.text || '', 8000) })).filter(x => x.text) };
+    const clean = { ...post, id, track, doc, article, images, abstract, attachments, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
     await env.DB.prepare(`INSERT INTO posts (id, user_id, track, status, title, domain, data, report, created_at) VALUES (?1,?2,?3,'submitted',?4,?5,?6,?7,?8)
       ON CONFLICT(id) DO UPDATE SET track=?3, status='submitted', title=?4, domain=?5, data=?6, report=?7, note=NULL`)
       .bind(id, u.id, track, clip(post.title, 300), DOMAINS.includes(post.domain) ? post.domain : 'CARD', JSON.stringify(clean), JSON.stringify(b.report || {}), now()).run();
@@ -1930,6 +1937,31 @@ async function route(req, env, url, u, ctx) {
     const key = await putBytes(env, `pub/greylit/${u.id}/${uid()}.${ext}`, bin, isPdf ? 'application/pdf' : DOCX);
     return { url: `${pubBase}/files/${key}`, name: clip(url.searchParams.get('name') || `document.${ext}`, 200), size: bin.length, mime: isPdf ? 'application/pdf' : DOCX };
   }
+  // Grey-literature supplementary attachment: any data/document/media format (spreadsheets, datasets, slides, audio,
+  // video, archives, code notebooks…), up to 25 MB each. Programs and scripts are refused. Every file is served as a
+  // download (Content-Disposition: attachment + sandbox CSP, see /files), never rendered on this origin, so an uploaded
+  // HTML/SVG page cannot run here. Stored type is kept only for a short allow-list of inert media; the rest are
+  // application/octet-stream.
+  if (p === '/pubsupp' && M === 'POST') {
+    need(u, 'verified');
+    if (!env.FILES) fail(503, 'Attachment uploads turn on when Evidara storage (R2) is enabled.');
+    await rate(env, 'pubsupp:' + u.id, 80);
+    const raw = clip(url.searchParams.get('name') || 'attachment', 160);
+    const ext = (raw.match(/\.([A-Za-z0-9]{1,10})$/) || [, ''])[1].toLowerCase();
+    const BLOCK = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'mjs', 'jse', 'wsf', 'wsh', 'hta', 'jar', 'apk', 'app', 'dll', 'sys', 'cpl', 'lnk', 'reg', 'sh', 'msp', 'gadget', 'pif', 'iso', 'dmg'];
+    if (BLOCK.includes(ext)) fail(415, `.${ext} files (programs and scripts) cannot be attached. Zip a dataset or export it as CSV, PDF or similar instead.`);
+    const max = 25 * 1048576;
+    if (Number(req.headers.get('Content-Length') || 0) > max) fail(413, 'This attachment is over 25 MB');
+    const bin = new Uint8Array(await req.arrayBuffer());
+    if (!bin.length) fail(400, 'That file is empty');
+    if (bin.length > max) fail(413, 'This attachment is over 25 MB');
+    if (bin[0] === 0x4d && bin[1] === 0x5a) fail(415, 'Programs cannot be attached');   // "MZ" Windows executable
+    const SAFE = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', webm: 'video/webm', csv: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8', tsv: 'text/plain; charset=utf-8' };
+    const mime = SAFE[ext] || 'application/octet-stream';
+    const safeName = raw.replace(/[^\w.\-()]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'attachment';
+    const key = await putBytes(env, `pub/gls/${u.id}/${uid()}/${safeName}`, bin, mime);
+    return { url: `${pubBase}/files/${key}`, name: raw, size: bin.length, mime: req.headers.get('Content-Type') || mime, ext };
+  }
   // Grey-literature figure image upload (extracted from the document, hosted on Evidara).
   if (p === '/pubfig' && M === 'POST') {
     need(u, 'verified'); allowed(u, 'post');
@@ -2081,6 +2113,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const obj = await getFile(env, key, req);
     if (!obj) fail(404, 'Not found');
     const h = new Headers({ 'Content-Type': obj.mime || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': env.FILES ? 'bytes' : 'none', 'X-Content-Type-Options': 'nosniff' });
+    if (key.startsWith('pub/gls/')) {   // supplementary attachments: always a download, never rendered on this origin
+      const fname = key.split('/').pop().replace(/["\\\r\n]/g, '_');
+      h.set('Content-Disposition', `attachment; filename="${fname}"`); h.set('Content-Security-Policy', 'sandbox; default-src \'none\'');
+    }
     if (range && obj.range) { h.set('Content-Range', `bytes ${obj.range.offset}-${obj.range.offset + obj.range.length - 1}/${obj.size}`); h.set('Content-Length', String(obj.range.length)); return new Response(obj.body, { status: 206, headers: h }); }
     h.set('Content-Length', String(obj.size));
     return new Response(obj.body, { headers: h });

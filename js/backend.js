@@ -61,8 +61,26 @@ export function uploadDoc(file, onProgress) {
     if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
     x.setRequestHeader('Content-Type', ctype);
     x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.url) resolve(j); else reject(new Error(j.error || `Upload failed (${x.status})`)); };
-    x.onerror = () => reject(new Error('Upload failed — check your connection'));
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.url) resolve(j); else reject(upErr(j.error || `Upload failed (${x.status})`, x.status)); };
+    x.onerror = () => reject(upErr('The upload could not reach Evidara. Check your connection and try again.', 0));
+    x.send(file);
+  });
+}
+const upErr = (msg, status) => Object.assign(new Error(msg), { status });
+
+// Upload one supplementary attachment (any format except programs/scripts) for a grey-literature submission.
+// Returns { url, name, size, mime, ext }. Errors carry .status (0 = network).
+export function uploadSupp(file, onProgress) {
+  if (!online()) return Promise.reject(upErr('Evidara accounts are not connected', 0));
+  const t = token();
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', base() + '/pubsupp?name=' + encodeURIComponent(file.name || 'attachment'));
+    if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
+    x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.url) resolve(j); else reject(upErr(j.error || `Upload failed (${x.status})`, x.status)); };
+    x.onerror = () => reject(upErr('The upload could not reach Evidara. Check your connection and try again.', 0));
     x.send(file);
   });
 }

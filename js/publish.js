@@ -40,7 +40,7 @@ const blank = (track = 'community') => ({
 export function verifyGreylit(p) {
   const R = []; const add = (state, label, detail) => R.push({ state, label, detail });
   const words = t => (String(t || '').match(/\S+/g) || []).length;
-  const sum = typeof p.abstract === 'string' ? p.abstract : (p.abstract?.summary || Object.values(p.abstract || {}).filter(Boolean).join(' '));
+  const sum = typeof p.abstract === 'string' ? p.abstract : (p.abstract?.summary || Object.values(p.abstract || {}).filter(t => typeof t === 'string').join(' '));
   const all = [p.title, sum, p.institution, (p.keywords || []).join(' '), (p.images || []).map(i => i.caption).join(' ')].join(' ');
   add(p.title?.trim().length >= 10 ? 'ok' : 'bad', 'Title', p.title?.trim() ? `${words(p.title)} words` : 'Missing (at least 10 characters)');
   add(p.type ? 'ok' : 'warn', 'Document type', p.type || 'Not chosen');
@@ -68,7 +68,7 @@ export function verifyPost(p) {
   if (p.track === 'greylit') return verifyGreylit(p);
   const R = []; const add = (state, label, detail) => R.push({ state, label, detail });
   const words = t => (String(t || '').match(/\S+/g) || []).length;
-  const absText = Object.values(p.abstract || {}).join(' ');
+  const absText = Object.values(p.abstract || {}).filter(t => typeof t === 'string').join(' ');
   const body = (p.sections || []).map(s => s.text).join(' ');
   const all = [p.title, absText, body, p.personal, p.suggestions, ...(p.images || []).map(i => i.caption)].join(' ');
   add(p.title?.trim().length >= 10 ? 'ok' : 'bad', 'Title', p.title?.trim() ? `${words(p.title)} words` : 'Missing');
@@ -380,7 +380,7 @@ export async function renderPost(container, p, { draft = false } = {}) {
         h('div', { class: 'achips' }, ...by.map(a => h('span', { class: 'achip' }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), a.name,
           a.memberId ? h('span', { class: 'idbadge sm' }, a.memberId) : null, a.orcid && validOrcid(a.orcid) ? h('a', { class: 'orcid', href: `https://orcid.org/${a.orcid}`, target: '_blank', rel: 'noopener noreferrer', title: 'ORCID' }, icon('check', 12)) : null))),
         h('div', { class: 'chips' }, ...(p.keywords || []).map(k => h('span', { class: 'chip' }, k)))),
-      h('div', { class: 'card' }, h('h3', {}, 'Abstract'), h('div', { class: 'abstract' }, ...Object.entries(p.abstract || {}).filter(([, t]) => t?.trim()).map(([k, t]) => [h('h4', {}, k), h('p', {}, t)]))),
+      h('div', { class: 'card' }, h('h3', {}, 'Abstract'), h('div', { class: 'abstract' }, ...abstractNodes(p))),
       ...(p.track === 'greylit' ? greylitBody(p) : []),
       p.doc?.url ? h('div', { class: 'card greylit-doc' }, h('h3', {}, p.article ? 'Source document' : 'Document'),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center' },
@@ -389,6 +389,7 @@ export async function renderPost(container, p, { draft = false } = {}) {
           p.doc.link && /^https?:\/\//.test(p.doc.link) ? h('a', { class: 'btn ghost', href: p.doc.link, target: '_blank', rel: 'noopener noreferrer' }, 'External link / DOI') : null,
           p.doc.size ? h('span', { class: 'meta' }, `${(p.doc.size / 1048576).toFixed(1)} MB ${docIsPdf(p.doc) ? 'PDF' : 'Word document'}`) : null),
         docIsPdf(p.doc) ? h('iframe', { class: 'pdf-embed', src: p.doc.url, title: 'Document PDF', loading: 'lazy' }) : h('p', { class: 'meta' }, 'Word document — download to open. The extracted text above is the readable version.')) : null,
+      attachmentsCard(p),
       p.greylitScore ? h('div', { class: 'card' }, h('h3', {}, 'Reporting-completeness score'),
         h('div', { class: 'row', style: 'align-items:center;gap:10px;flex-wrap:wrap' }, h('span', { class: `chip ${p.greylitScore.tone || ''}` }, `${p.greylitScore.pct}%`), h('b', {}, p.greylitScore.band), h('span', { class: 'meta' }, `against ${p.greylitScore.type}`)),
         h('p', { class: 'meta' }, 'A deterministic check of how fully this work is reported against its guideline family — a signal of reporting completeness, not a verdict on whether the findings are correct. Grey literature is not peer reviewed.'),
@@ -441,7 +442,7 @@ export async function postPage([id]) {
 
 // Audio + video for a post, built from its own text and images (same rules as papers: its own words only).
 export function postSections(p) {
-  const abs = Object.entries(p.abstract || {}).filter(([, t]) => t?.trim()).map(([k, t]) => ({ title: k[0].toUpperCase() + k.slice(1), text: t }));
+  const abs = Object.entries(p.abstract || {}).filter(([, t]) => typeof t === 'string' && t.trim()).map(([k, t]) => ({ title: k[0].toUpperCase() + k.slice(1), text: t }));
   if (p.track === 'greylit' && p.article) {
     const a = p.article;
     const absG = a.abstract ? [{ title: 'Abstract', text: a.abstract }] : abs;
@@ -469,4 +470,28 @@ export function postMedia(p) {
   return h('div', { class: 'card' }, h('h3', {}, 'Listen & watch'),
     h('div', { class: 'row' }, seg, h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play audio', onclick: () => Pod.enqueueEpisode(postEpisode(p, fmt)) }, icon('play', 24))),
     videoPlayer({ title: p.title, slides, aspect: '16:9', downloadName: 'evidara-article.webm' }));
+}
+
+// Abstract as nodes: structured parts (label + text) when given, else each named string field (summary, background…).
+export function abstractNodes(p) {
+  const a = p.abstract;
+  if (typeof a === 'string') return a.trim() ? [h('p', {}, a)] : [];
+  const parts = Array.isArray(a?.parts) ? a.parts.filter(x => x && String(x.text || '').trim()) : [];
+  if (parts.length) return parts.flatMap(x => [h('h4', {}, x.label || 'Section'), h('p', {}, x.text)]);
+  return Object.entries(a || {}).filter(([, t]) => typeof t === 'string' && t.trim()).flatMap(([k, t]) => k === 'summary' ? [h('p', {}, t)] : [h('h4', {}, k), h('p', {}, t)]);
+}
+// Named supplementary attachments (any format), served by the worker as downloads.
+const attSize = n => !n ? '' : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+export function attachmentsCard(p) {
+  const list = (Array.isArray(p.attachments) ? p.attachments : []).filter(x => /^https:\/\//.test(x?.url || ''));
+  if (!list.length) return null;
+  return h('div', { class: 'card gl-attpub' }, h('h3', {}, `Supplementary attachments (${list.length})`),
+    h('p', { class: 'meta' }, 'Files the authors attached to this document. They download to your device; they are part of the grey literature and are not peer reviewed.'),
+    h('ul', { class: 'gl-attpub-list' }, ...list.map(x => {
+      const ext = ((String(x.name || '').match(/\.([A-Za-z0-9]{1,10})$/) || [, 'file'])[1]).toUpperCase().slice(0, 5);
+      return h('li', {}, h('span', { class: 'gl-att-ext' }, ext),
+        h('div', { class: 'gl-attpub-main' }, h('b', {}, x.label || x.name || 'Attachment'), x.note ? h('span', { class: 'meta' }, x.note) : null,
+          h('span', { class: 'meta' }, [x.name, attSize(x.size)].filter(Boolean).join(' · '))),
+        h('a', { class: 'btn small ghost', href: x.url, download: x.name || '', rel: 'noopener noreferrer' }, 'Download'));
+    })));
 }

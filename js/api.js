@@ -746,6 +746,8 @@ export const ALL_SOURCES = [
   ['hal', 'HAL (France open archive)'], ['arxiv', 'arXiv e-prints'], ['core', 'CORE (290M open access)'],
   ['reviews', 'Systematic reviews & meta-analyses'], ['preprints', 'Preprints (all servers)'], ['eric', 'ERIC (education)'],
   ['oaall', 'OpenAlex (all journals, incl. subscription)'],
+  ['books', 'NCBI Bookshelf'], ['physioall', '35 physio & rehab journals'], ['pharmaj', 'Pharmacology & medicine journals'],
+  ['euopendata', 'EU Open Data Portal'], ['openfda', 'openFDA drug labels'], ['reporter', 'NIH RePORTER projects'],
 ];
 // Sources without boolean search get a plain form: free text (Crossref, OpenAIRE), or for the local copies (all words
 // must match) the first alternative of the expression, e.g. '"Paralympic" OR "para athletes"' -> 'Paralympic'.
@@ -754,8 +756,8 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric', 'core'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 1000, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 200, physioj: 200, sportspt: 200, movesci: 200, biomech: 200, greylit: 200, greylitpt: 200, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
-const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
+const SRC_MAX = { books: 50, physioall: 200, pharmaj: 200, openfda: 50, reporter: 25, epmc: 1000, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 200, physioj: 200, sportspt: 200, movesci: 200, biomech: 200, greylit: 200, greylitpt: 200, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
+const SRC_PAGEABLE = new Set(['books', 'physioall', 'pharmaj', 'openfda', 'reporter', 'epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
 async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
@@ -792,12 +794,13 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'zenodo': return { items: (await searchZenodo(q, { size, page })).items.map(x => one(x)) };
     case 'sportrxiv': return { items: ((await searchSportRxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
     case 'medrxiv': return { items: ((await searchMedrxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
-    case 'sportsj': case 'physioj': case 'sportspt': case 'movesci': case 'biomech': {
+    case 'sportsj': case 'physioj': case 'sportspt': case 'movesci': case 'biomech': case 'physioall': case 'pharmaj': {
       // A curated set of OpenAlex journals (sports/strength & conditioning/performance, physiotherapy/rehab, or sports physiotherapy).
       const cur = useCursor ? (cursor || '*') : '';
       const j = (id === 'movesci' || id === 'biomech') ? await moveSciWorks(id, q, { perPage: size, page, cursor: cur })
         : id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
         : id === 'sportspt' ? await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
+        : id === 'pharmaj' ? await journalWorks(PHARMA_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
         : await physioAllWorks(q, { perPage: size, page, cursor: cur });
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
@@ -819,6 +822,26 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
       return { items: (r.items || []).map(t => one({ title: t.title, authors: t.sponsor ? [t.sponsor] : [], year: String(t.start || '').slice(0, 4),
         journal: 'ClinicalTrials.gov', abstract: t.summary, doi: null, url: `https://clinicaltrials.gov/study/${t.id}` },
         { open: true, trial: { status: t.status, phase: t.phase, start: t.start, sponsor: t.sponsor } })) };
+    }
+    case 'books': {
+      // NCBI Bookshelf: free textbook chapters and reports (link out to the chapter on NCBI).
+      const { searchBooks } = await import('./moresrc.js');
+      return { items: (await searchBooks(q, { size, page: page - 1 })).items.map(b => one({ title: b.part ? `${b.title}: ${b.part}` : b.title, authors: b.publisher ? [b.publisher] : [], year: b.year, journal: `NCBI Bookshelf · ${b.book}`, abstract: '', doi: null, url: b.url }, { open: true, book: true })) };
+    }
+    case 'openfda': {
+      // openFDA drug labels (US prescribing information) — a regulatory record, not a study; link to DailyMed.
+      const words = firstAlt(q).split(' ').filter(w => w.length > 2).slice(0, 4); if (!words.length) return { items: [] };
+      const j = await getJSON(`https://api.fda.gov/drug/label.json?search=${words.map(w => encodeURIComponent(w)).join('+AND+')}&limit=${Math.min(size, 100)}&skip=${(page - 1) * Math.min(size, 100)}`).catch(e => (/404/.test(String(e?.message)) ? { results: [] } : Promise.reject(e)));
+      return { items: (j.results || []).map(l => { const f = l.openfda || {}; const name = [f.brand_name?.[0], f.generic_name?.[0]].filter(Boolean).join(' · ') || 'Drug label';
+        return one({ title: `Drug label: ${name}`, authors: f.manufacturer_name ? [f.manufacturer_name[0]] : [], year: String(l.effective_time || '').slice(0, 4), journal: 'openFDA · US drug label',
+          abstract: String((l.indications_and_usage || l.purpose || [''])[0]).slice(0, 1500), doi: null, url: l.set_id ? `https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=${l.set_id}` : 'https://open.fda.gov/' }, { open: true, regulatory: true }); }) };
+    }
+    case 'reporter': {
+      // NIH RePORTER funded projects (through the Evidara worker) — grants, not publications.
+      const api = CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/$/, '') : ''; const term = plainQ(q).split(' ').slice(0, 6).join(' ');
+      if (!api || !term) return { items: [] };
+      const j = await getJSON(`${api}/ext/reporter?q=${encodeURIComponent(term)}&page=${page}`);
+      return { items: (j.items || []).map(x => one({ ...x, url: x.url || (x.id ? `https://reporter.nih.gov/project-details/${x.id}` : 'https://reporter.nih.gov/') }, { open: true, project: true })) };
     }
     case 'figshare': return { items: (await searchFigshare(q, { perPage: size, page })).items.map(x => one(x, { open: true, dataset: true })) };
     case 's2': return { items: (await searchS2(q, { size, page })).items.map(x => one(x, x.pmcid ? { inside: x.pmcid, url: `#paper/${x.pmcid}` } : {})) };
@@ -850,7 +873,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
 }
 // Sources that page by a cursor token rather than a page number: Europe PMC always; OpenAlex only on a deep first pull
 // (removes its 10,000-record page ceiling). `onPage` reports progress as each page of a deep pull lands.
-const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt']);
+const CURSOR_SOURCES = new Set(['physioall', 'pharmaj', 'epmc', 'openalex', 'oaall', 'reviews', 'preprints', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt']);
 const HARD_PAGE_CAP = 1000;                // safety net for "all available" so one database can never loop forever
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
@@ -858,7 +881,7 @@ const HARD_PAGE_CAP = 1000;                // safety net for "all available" so 
 // `deadline` (ms timestamp) stops paging cleanly and returns what we have.
 async function fetchSource(id, q, { page = 1, want = 25, onPage, into, deadline = Infinity } = {}) {
   q = queryFor(id, q);
-  const base = { movesci: 'Physio & movement science', biomech: 'Biomechanics', oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
+  const base = { books: 'NCBI Bookshelf', physioall: '35 physio & rehab journals', pharmaj: 'Pharmacology & medicine journals', openfda: 'openFDA', reporter: 'NIH RePORTER', euopendata: 'EU Open Data Portal', movesci: 'Physio & movement science', biomech: 'Biomechanics', oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
     journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';

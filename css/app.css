@@ -4524,3 +4524,49 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .lib-made .grid2 { align-items: stretch; }
 .lib-made .grid2 > * { margin: 0; }
 .lib-made .lb-board { max-width: 100%; }
+
+/* ================= Grey-lit form: upload errors, abstract builder, supplementary attachments ================= */
+.gl-upfail { margin-top: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #e0563f 55%, var(--line)); border-radius: 12px; background: color-mix(in srgb, #e0563f 12%, transparent); color: var(--text); font-size: 13.5px; line-height: 1.45; }
+.gl-upfail b { color: #ff9a85; }
+.gl-absfld { display: grid; gap: 8px; }
+.gl-abs-top { align-items: center; gap: 10px; flex-wrap: wrap; }
+.gl-abswc { margin-left: auto; font-size: 12px; }
+.gl-seg { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.gl-seg button { padding: 4px 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.gl-seg button.on { background: var(--accent); color: var(--on-accent, #fff); }
+.gl-abs { display: grid; gap: 10px; }
+.gl-abs textarea { width: 100%; resize: vertical; }
+.gl-abs-part { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.gl-abs-head { gap: 8px; align-items: center; }
+.gl-abs-head .gl-abs-lab { flex: 1; min-width: 0; font-weight: 700; }
+.gl-abs-add { gap: 6px; flex-wrap: wrap; align-items: center; }
+.gl-abs-sugg { cursor: pointer; font-size: 12px; }
+.gl-absnote { margin: 6px 0 10px; }
+.gl-att-list { display: grid; gap: 10px; margin: 10px 0; }
+.gl-att { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.gl-att.bad { border-color: color-mix(in srgb, #e0563f 55%, var(--line)); }
+.gl-att-ext { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.gl-att-main { display: grid; gap: 6px; min-width: 0; }
+.gl-att-label { display: grid; gap: 4px; }
+.gl-att-label .fld-l { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.gl-att-main input { width: 100%; }
+.gl-att-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.gl-att-meta .prog { flex: 1 1 120px; min-width: 120px; }
+.gl-att-ok { display: inline-flex; gap: 4px; align-items: center; color: #5fd3a8; font-weight: 600; }
+.gl-att-err { color: #ff9a85; }
+.gl-att-act { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.gl-att-empty { padding: 4px 2px; }
+.gl-att-drop { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 18px; border: 1.5px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: 14px; color: var(--text); cursor: pointer; text-align: center; }
+.gl-att-drop:hover, .gl-att-drop.over, .gl-att-drop:focus-visible { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
+.gl-attpub-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.gl-attpub-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.gl-attpub-list .gl-att-ext { width: 44px; height: 44px; }
+.gl-attpub-main { display: grid; gap: 2px; min-width: 0; }
+.gl-attpub-main b { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .gl-att { grid-template-columns: 40px minmax(0, 1fr); }
+  .gl-att-ext { width: 40px; height: 40px; }
+  .gl-att-act { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; }
+  .gl-attpub-list li { grid-template-columns: 40px minmax(0, 1fr); }
+  .gl-attpub-list li > a { grid-column: 1 / -1; justify-self: end; }
+}
