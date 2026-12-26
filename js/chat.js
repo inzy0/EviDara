@@ -35,62 +35,97 @@ export function startUnreadBadge() {
 }
 
 // ---------- Messages page ----------
+// Same avatar colour as People (FNV-1a hash, golden-angle hue) so a person looks the same everywhere.
+const avHue = n => { let x = 2166136261; for (const c of String(n || '')) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; } return Math.round((x % 1000) * 137.508) % 360; };
+const av = (name, cls = '') => h('span', { class: 'av lg ppl-av ' + cls, style: `--h:${avHue(name)}` }, initials(name));
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const dayLabel = d => { const now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1); return sameDay(d, now) ? 'Today' : sameDay(d, y) ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
+const hhmm = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const shortWhen = iso => { if (!iso) return ''; const d = new Date(iso); return sameDay(d, new Date()) ? hhmm(d) : (Date.now() - d) < 6 * 864e5 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }); };
+
 export async function messages([withId]) {
   if (!online() || !user()) return notReady();
   const listBox = h('div', { class: 'chatlist' });
   const threadBox = h('section', { class: 'chatthread glass' });
-  const tabs = h('div', { class: 'seg small' });
+  const tabs = h('div', { class: 'msg-tabs', role: 'tablist' });
+  const q = h('input', { type: 'search', placeholder: 'Search conversations', 'aria-label': 'Search conversations' });
   let tab = 'chats', conn = { incoming: [], outgoing: [], connected: [], blocked: [] }, chats = [];
-  view.replaceChildren(h('div', { class: 'chatwrap' },
-    h('aside', { class: 'chatside glass' }, h('div', { class: 'rhead' }, h('h2', {}, 'Messages'), h('a', { class: 'btn small ghost', href: '#messages/admin' }, 'Message admin')), tabs, listBox),
-    threadBox));
+  // phone: list OR thread, never both stacked
+  const wrap = h('div', { class: 'chatwrap' + (withId ? ' has-thread' : '') },
+    h('aside', { class: 'chatside glass' },
+      h('div', { class: 'msg-head' }, h('h2', {}, 'Messages'), h('a', { class: 'btn small ghost', href: '#messages/admin', title: 'Message the Evidara admins' }, icon('shield', 15), ' Admin')),
+      h('label', { class: 'msg-search' }, icon('search', 16), q), tabs, listBox,
+      h('p', { class: 'msg-privacy meta' }, icon('shield', 13), ' Private between members. Screened for patient details before sending.')),
+    threadBox);
+  view.replaceChildren(wrap);
+  q.addEventListener('input', () => drawList());
   const loadLists = async () => {
     try { [chats, conn] = await Promise.all([api('/chats').then(r => r.chats), api('/connections')]); } catch (e) { toast(e.message); }
     drawTabs(); drawList();
   };
-  const drawTabs = () => tabs.replaceChildren(...[['chats', `Chats${chats.some(c => c.unread) ? ' •' : ''}`], ['requests', `Requests (${conn.incoming.length})`], ['people', `Connections (${conn.connected.length})`]].map(([k, l]) =>
-    h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); drawList(); } }, l)));
-  const row = (id, name, sub, extra) => h('a', { class: 'chatrow' + (id === withId ? ' on' : ''), href: `#messages/${encodeURIComponent(id)}` },
-    h('span', { class: 'av lg' }, initials(name)), h('span', { class: 'cr-txt' }, h('b', {}, name), h('span', { class: 'meta' }, sub)), extra || null);
+  const unreadN = () => chats.reduce((s, c) => s + (c.unread || 0), 0);
+  const drawTabs = () => tabs.replaceChildren(...[['chats', 'Chats', unreadN()], ['requests', 'Requests', conn.incoming.length], ['people', 'Connections', conn.connected.length]].map(([k, l, n]) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === tab), class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); drawList(); } }, l, n ? h('span', { class: 'msg-count' + (k === 'people' ? ' soft' : '') }, String(n)) : null)));
+  const match = (...xs) => { const t = q.value.trim().toLowerCase(); return !t || xs.some(x => String(x || '').toLowerCase().includes(t)); };
+  const row = (id, name, sub, when, unread, tag) => h('a', { class: 'chatrow' + (id === withId ? ' on' : '') + (unread ? ' unread' : ''), href: `#messages/${encodeURIComponent(id)}` },
+    av(name), h('span', { class: 'cr-txt' }, h('span', { class: 'cr-top' }, h('b', {}, name), tag ? h('span', { class: 'chip tiny' }, tag) : null, h('span', { class: 'cr-when' }, when || '')),
+      h('span', { class: 'cr-sub' }, h('span', { class: 'cr-last' }, sub || ''), unread ? h('span', { class: 'nbadge' }, String(unread)) : null)));
+  const emptyCard = (ico, title, text, cta) => h('div', { class: 'msg-empty' }, h('span', { class: 'msg-gate-ico sm' }, icon(ico, 20)), h('b', {}, title), h('p', { class: 'meta' }, text), cta || null);
   function drawList() {
-    if (tab === 'chats') listBox.replaceChildren(...(chats.length ? chats.map(c => row(c.with, c.name + (c.admin ? ' · Admin' : ''), c.last, c.unread ? h('span', { class: 'nbadge' }, String(c.unread)) : null))
-      : [h('div', { class: 'empty' }, 'No conversations yet. Open a verified member\'s profile and send a chat request.')]));
-    else if (tab === 'requests') {
+    if (tab === 'chats') {
+      const list = chats.filter(c => match(c.name, c.last));
+      listBox.replaceChildren(...(list.length ? list.map(c => row(c.with, c.name, c.last, shortWhen(c.lastAt), c.unread, c.admin ? 'Admin' : ''))
+        : [chats.length ? h('p', { class: 'meta', style: 'padding:10px' }, 'No conversations match.') : emptyCard('chat', 'No conversations yet', 'Open a verified member’s profile and send a chat request, or message the admins.', h('a', { class: 'btn small', href: '#people' }, 'Find people'))]));
+    } else if (tab === 'requests') {
       const act = async (id, a) => { try { await api(`/connections/${id}/${a}`, { method: 'POST' }); toast(a === 'accept' ? 'Accepted. You can chat now.' : a === 'decline' ? 'Declined' : a === 'block' ? 'Blocked' : 'Withdrawn'); loadLists(); startUnreadBadge(); } catch (e) { toast(e.message); } };
-      listBox.replaceChildren(h('div', { class: 'meta', style: 'margin:6px 2px' }, 'Asking to chat with you'),
-        ...(conn.incoming.length ? conn.incoming.map(r => h('div', { class: 'reqcard' }, h('div', { class: 'row' }, h('span', { class: 'av lg' }, initials(r.name)), h('a', { href: `#member/${r.memberId}` }, h('b', {}, r.name), h('div', { class: 'meta' }, r.memberId))),
-          r.note ? h('p', { class: 'reqnote' }, r.note) : null,
-          h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => act(r.id, 'accept') }, 'I accept to chat'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => act(r.id, 'decline') }, 'Decline'), h('button', { class: 'linkbtn', type: 'button', onclick: () => act(r.id, 'block') }, 'Block'))))
-          : [h('div', { class: 'meta' }, 'No requests.')]),
-        h('div', { class: 'meta', style: 'margin:14px 2px 6px' }, 'You asked'),
-        ...(conn.outgoing.length ? conn.outgoing.map(r => h('div', { class: 'chatrow' }, h('span', { class: 'av lg' }, initials(r.name)), h('span', { class: 'cr-txt' }, h('b', {}, r.name), h('span', { class: 'meta' }, r.status === 'declined' ? 'Declined' : 'Waiting for reply')),
-          r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: () => act(r.id, 'withdraw') }, 'Withdraw') : null)) : [h('div', { class: 'meta' }, 'None.')]));
-    } else listBox.replaceChildren(...(conn.connected.length ? conn.connected.map(c => row(c.memberId, c.name, c.memberId)) : [h('div', { class: 'empty' }, 'No connections yet.')]));
+      const inc = conn.incoming.filter(r => match(r.name, r.note)), out = conn.outgoing.filter(r => match(r.name));
+      listBox.replaceChildren(h('div', { class: 'msg-sub' }, 'Asking to chat with you'),
+        ...(inc.length ? inc.map(r => h('div', { class: 'reqcard' }, h('a', { class: 'req-who', href: `#member/${r.memberId}` }, av(r.name), h('span', {}, h('b', {}, r.name), h('span', { class: 'meta' }, `${r.memberId}${r.at ? ' · ' + shortWhen(r.at) : ''}`))),
+          r.note ? h('p', { class: 'reqnote' }, '“' + r.note + '”') : null,
+          h('div', { class: 'req-act' }, h('button', { class: 'btn small', type: 'button', onclick: () => act(r.id, 'accept') }, 'Accept'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => act(r.id, 'decline') }, 'Decline'), h('button', { class: 'linkbtn danger', type: 'button', onclick: () => act(r.id, 'block') }, 'Block'))))
+          : [h('p', { class: 'meta', style: 'padding:4px 10px' }, 'No requests waiting.')]),
+        h('div', { class: 'msg-sub' }, 'You asked'),
+        ...(out.length ? out.map(r => h('div', { class: 'chatrow static' }, av(r.name), h('span', { class: 'cr-txt' }, h('span', { class: 'cr-top' }, h('b', {}, r.name)), h('span', { class: 'cr-sub' }, h('span', { class: 'cr-last' }, r.status === 'declined' ? 'Declined' : 'Waiting for a reply'),
+          r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: () => act(r.id, 'withdraw') }, 'Withdraw') : null)))) : [h('p', { class: 'meta', style: 'padding:4px 10px' }, 'None.')]));
+    } else {
+      const list = conn.connected.filter(c => match(c.name, c.memberId));
+      listBox.replaceChildren(...(list.length ? list.map(c => row(c.memberId, c.name, c.memberId, '', 0, '')) : [emptyCard('people', 'No connections yet', 'People you connect with appear here, ready to message.', h('a', { class: 'btn small', href: '#people' }, 'Find people'))]));
+    }
   }
-  let pollT = 0, lastAt = '';
+  let pollT = 0, lastAt = '', lastDay = null, lastSender = null;
   async function openThread(id) {
-    clearInterval(pollT); lastAt = '';
-    if (!id) { threadBox.replaceChildren(h('div', { class: 'empty chatempty' }, icon('chat', 28), h('p', {}, 'Choose a conversation, or accept a request to start chatting.'))); return; }
+    clearInterval(pollT); lastAt = ''; lastDay = null; lastSender = null;
+    if (!id) { threadBox.replaceChildren(h('div', { class: 'chatempty' }, emptyCard('chat', 'Your messages', 'Choose a conversation on the left, or accept a request to start chatting. Chats are private between you two.'))); return; }
     let person;
-    try { person = await api('/people/' + encodeURIComponent(id)); } catch (e) { threadBox.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
+    threadBox.replaceChildren(h('div', { class: 'chatempty' }, h('span', { class: 'spinner' })));
+    try { person = await api('/people/' + encodeURIComponent(id)); } catch (e) { threadBox.replaceChildren(h('div', { class: 'chatempty' }, emptyCard('info', 'Could not open this chat', e.message, h('a', { class: 'btn small ghost', href: '#messages' }, 'Back to messages')))); return; }
     const m = person.member, rel = person.relation;
     const msgs = h('div', { class: 'msgs', 'aria-live': 'polite' });
-    const ta = h('textarea', { placeholder: rel.canMessage ? 'Write a message… (never share patient details)' : 'Chat opens after they accept your request', disabled: !rel.canMessage, maxlength: 4000, rows: 2, 'aria-label': 'Message' });
+    const ta = h('textarea', { placeholder: rel.canMessage ? 'Write a message…' : 'Chat opens after they accept your request', disabled: !rel.canMessage, maxlength: 4000, rows: 1, 'aria-label': 'Message' });
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; };
+    ta.addEventListener('input', grow);
+    const markSeen = () => { const mine = msgs.querySelectorAll('.bub.mine'); mine.forEach((b, i) => { const s = b.querySelector('.bub-state'); if (s) s.hidden = i !== mine.length - 1; }); };
     const add = list => {
       if (!list.length) return;
       if (!lastAt) msgs.replaceChildren();
       for (const x of list) {
-        msgs.append(h('div', { class: 'msg' + (x.mine ? ' mine' : '') }, x.text ? h('div', { class: 'mtext' }, linkify(x.text)) : null, ...(x.attachments || []).map(attEl),
-          h('div', { class: 'mmeta' }, new Date(x.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }), x.mine ? (x.read ? ' · Seen' : ' · Sent') : '',
-            x.mine ? h('button', { class: 'linkbtn', type: 'button', onclick: async e => { try { await api('/messages/' + x.id, { method: 'DELETE' }); e.target.closest('.msg').remove(); } catch (er) { toast(er.message); } } }, ' Delete') : null)));
-        lastAt = x.at;
+        const d = new Date(x.at);
+        if (!lastDay || !sameDay(d, lastDay)) { msgs.append(h('div', { class: 'daysep' }, h('span', {}, dayLabel(d)))); lastSender = null; }
+        const cont = lastSender === (x.mine ? 'me' : 'them');
+        const del = x.mine ? h('button', { class: 'bub-del', type: 'button', title: 'Delete for both of you', 'aria-label': 'Delete message', onclick: async e => { if (!confirm('Delete this message for both of you?')) return; try { await api('/messages/' + x.id, { method: 'DELETE' }); e.target.closest('.bub').remove(); markSeen(); } catch (er) { toast(er.message); } } }, icon('close', 12)) : null;
+        msgs.append(h('div', { class: 'bub' + (x.mine ? ' mine' : '') + (cont ? ' cont' : '') },
+          x.text ? h('div', { class: 'bub-text' }, linkify(x.text)) : null, ...(x.attachments || []).map(attEl),
+          h('div', { class: 'bub-meta' }, hhmm(d), x.mine ? h('span', { class: 'bub-state' }, x.read ? ' · Seen' : ' · Sent') : null), del));
+        lastDay = d; lastSender = x.mine ? 'me' : 'them'; lastAt = x.at;
       }
+      markSeen();
       msgs.scrollTop = msgs.scrollHeight;
     };
     const pull = async () => { try { const r = await api(`/chats/${encodeURIComponent(id)}?after=${encodeURIComponent(lastAt)}`); add(r.messages); } catch { /* not open yet */ } };
     const pending = [];
     const pendBox = h('div', { class: 'pend' });
-    const drawPend = () => pendBox.replaceChildren(...pending.map((a, i) => h('span', { class: 'chip pick on' }, a.kind === 'image' ? '🖼 ' : a.kind === 'drive' ? '☁ ' : '📎 ', a.name, h('button', { class: 'linkbtn', type: 'button', 'aria-label': 'Remove', onclick: () => { pending.splice(i, 1); drawPend(); } }, ' ×'))));
+    const drawPend = () => { pendBox.hidden = !pending.length; pendBox.replaceChildren(...pending.map((a, i) => h('span', { class: 'chip pick on' }, a.kind === 'image' ? '🖼 ' : a.kind === 'drive' ? '☁ ' : '📎 ', a.name, h('button', { class: 'linkbtn', type: 'button', 'aria-label': 'Remove', onclick: () => { pending.splice(i, 1); drawPend(); } }, ' ×')))); };
+    drawPend();
     const fileIn = h('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv', onchange: async () => {
       for (const f of fileIn.files) {
         try {
@@ -102,25 +137,37 @@ export async function messages([withId]) {
       }
       fileIn.value = ''; drawPend();
     } });
+    const sendB = h('button', { class: 'btn send-btn', type: 'button', disabled: !rel.canMessage, 'aria-label': 'Send', title: 'Send (Enter). New line: Shift + Enter', onclick: () => send() }, icon('send', 18));
     const send = async () => {
       const text = ta.value.trim(); if (!text && !pending.length) return;
       if (PATIENT.some(re => re.test(text))) { toast('Looks like patient details (ID, phone, date of birth). Remove them before sending.'); return; }
       const links = (text.match(/https?:\/\/[^\s<>"]+/g) || []).slice(0, 3).map(url => ({ kind: 'link', url }));
-      try { await api('/chats/' + encodeURIComponent(id), { method: 'POST', body: { text, attachments: [...pending, ...links] } }); ta.value = ''; pending.length = 0; drawPend(); await pull(); loadLists(); } catch (e) { toast(e.message); }
+      sendB.disabled = true;
+      try { await api('/chats/' + encodeURIComponent(id), { method: 'POST', body: { text, attachments: [...pending, ...links] } }); ta.value = ''; grow(); pending.length = 0; drawPend(); await pull(); loadLists(); } catch (e) { toast(e.message); }
+      sendB.disabled = false; ta.focus();
     };
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    const report = async () => { const reason = prompt('Report this conversation to the Evidara admin. What happened? (The admin will be able to read this conversation.)'); if (reason === null) return; try { await api(`/chats/${encodeURIComponent(id)}/report`, { method: 'POST', body: { reason } }); toast('Reported to the admin'); } catch (e) { toast(e.message); } };
+    const block = async () => { if (!confirm(`Block ${m.name}? They will not be able to message you.`)) return; try { await api(`/connections/${rel.connId}/block`, { method: 'POST' }); toast('Blocked'); openThread(id); } catch (e) { toast(e.message); } };
     threadBox.replaceChildren(
-      h('header', { class: 'chathead' }, h('a', { class: 'row', href: m.admin ? '#messages/admin' : `#member/${m.id}` }, h('span', { class: 'av lg' }, initials(m.name)),
-        h('span', {}, h('b', {}, m.name), h('div', { class: 'meta' }, [m.admin ? 'Evidara admin' : m.role, m.verified ? 'Verified' : '', m.id !== 'admin' ? m.id : ''].filter(Boolean).join(' · ')))),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const reason = prompt('Report this conversation to the Evidara admin. What happened? (The admin will be able to read this conversation.)'); if (reason === null) return; try { await api(`/chats/${encodeURIComponent(id)}/report`, { method: 'POST', body: { reason } }); toast('Reported to the admin'); } catch (e) { toast(e.message); } } }, 'Report'),
-          rel.connId && !m.admin ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { if (!confirm(`Block ${m.name}? They will not be able to message you.`)) return; try { await api(`/connections/${rel.connId}/block`, { method: 'POST' }); toast('Blocked'); openThread(id); } catch (e) { toast(e.message); } } }, 'Block') : null)),
-      ...(rel.canMessage ? [] : [h('div', { class: 'note' }, relText(rel, m))]),
+      h('header', { class: 'chathead' },
+        h('a', { class: 'iconbtn chat-back', href: '#messages', 'aria-label': 'Back to conversations' }, icon('back', 20)),
+        h('a', { class: 'chat-who', href: m.admin ? '#messages/admin' : `#member/${m.id}` }, av(m.name),
+          h('span', { class: 'chat-who-txt' }, h('b', {}, m.name, m.verified ? h('span', { class: 'chat-ver', title: 'Verified healthcare member' }, icon('check', 12)) : null),
+            h('span', { class: 'meta' }, [m.admin ? 'Evidara admin' : m.role, m.id !== 'admin' ? m.id : ''].filter(Boolean).join(' · ')))),
+        h('div', { class: 'chat-acts' },
+          h('button', { class: 'iconbtn', type: 'button', title: 'Report this conversation', 'aria-label': 'Report this conversation', onclick: report }, icon('flag', 17)),
+          rel.connId && !m.admin ? h('button', { class: 'iconbtn', type: 'button', title: `Block ${m.name}`, 'aria-label': `Block ${m.name}`, onclick: block }, icon('block', 17)) : null)),
+      ...(rel.canMessage ? [] : [h('div', { class: 'note chat-note' }, relText(rel, m))]),
       msgs,
       pendBox,
-      h('div', { class: 'composer chatcomposer' }, h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Attach images or files', title: 'Attach images, PDFs, documents (large files go to your Google Drive)', disabled: !rel.canMessage, onclick: () => fileIn.click() }, '📎'), fileIn, ta, h('button', { class: 'btn', type: 'button', disabled: !rel.canMessage, onclick: send }, 'Send')));
-    msgs.replaceChildren(h('div', { class: 'meta', style: 'text-align:center;padding:20px' }, rel.canMessage ? 'Say hello. Messages are private between you two.' : ''));
+      h('div', { class: 'chatcomposer2' + (rel.canMessage ? '' : ' off') },
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Attach images or files', title: 'Attach images, PDFs, documents (large files go to your Google Drive)', disabled: !rel.canMessage, onclick: () => fileIn.click() }, icon('clip', 19)), fileIn,
+        ta, sendB),
+      h('p', { class: 'chat-hint meta' }, 'Enter to send · Shift + Enter for a new line · never share patient details'));
+    msgs.replaceChildren(h('div', { class: 'chat-hello' }, av(m.name, 'xl'), h('b', {}, m.name), h('span', { class: 'meta' }, rel.canMessage ? 'Say hello. Messages are private between you two.' : relText(rel, m))));
     await pull(); startUnreadBadge();
+    if (rel.canMessage && matchMedia('(pointer:fine)').matches) ta.focus();
     pollT = setInterval(() => { if (!document.body.contains(msgs)) { clearInterval(pollT); return; } pull(); }, 5000);
   }
   await loadLists();
