@@ -690,6 +690,61 @@ export async function editProfileCards() {
 }
 
 // Instagram-style card for the Explore → Members feed
+// Reels as a research-paper-width card: portrait player + scrollable write-up + player tools and actions.
+export function reelPaperCard(x) {
+  const a = x.author || {};
+  const vid = (x.media || []).find(m => m.type === 'video' || m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime || ''))) || (x.media || []).find(m => m.type !== 'file');
+  const link = `${location.origin}${location.pathname}#mp/${x.id}`;
+  const title = (x.extra?.title || String(x.caption || '').split('\n').find(l => l.trim()) || 'Reel').replace(/[#*_>`]/g, '').trim().slice(0, 140);
+  const words = String(x.caption || '').trim().split(/\s+/).filter(Boolean).length;
+  // player
+  let player = null;
+  if (vid?.type === 'video') {
+    player = h('video', { class: 'rp-video', src: vid.src || vid.dataUrl, controls: true, playsinline: true, muted: true, loop: true, preload: 'metadata' });
+    player.muted = true;
+    if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      new IntersectionObserver(es => es.forEach(e => { if (e.intersectionRatio > 0.6) player.play().catch(() => {}); else player.pause(); }), { threshold: [0, 0.6] }).observe(player);
+    }
+  } else if (vid) player = mediaEl(vid, { thumb: false });
+  const stage = h('div', { class: 'rp-stage' }, player || h('div', { class: 'rp-empty' }, 'No video'));
+  const tools = player?.tagName === 'VIDEO' ? h('div', { class: 'rp-tools' },
+    ...[0.75, 1, 1.25, 1.5, 2].map(r => h('button', { type: 'button', class: 'rp-rate' + (r === 1 ? ' on' : ''), onclick: e => { player.playbackRate = r; e.currentTarget.parentNode.querySelectorAll('.rp-rate').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, r + '×')),
+    document.pictureInPictureEnabled ? h('button', { type: 'button', class: 'rp-tool', title: 'Picture in picture', onclick: () => (document.pictureInPictureElement ? document.exitPictureInPicture() : player.requestPictureInPicture()).catch(() => toast('Picture in picture is not available here')) }, '⧉ PiP') : null,
+    h('button', { type: 'button', class: 'rp-tool', title: 'Full screen', onclick: () => (player.requestFullscreen?.() || player.webkitEnterFullscreen?.()) }, '⛶ Full screen')) : null;
+  // write-up
+  let capEl = x.caption ? captionEl(x.caption, { max: 100000, cls: 'pblurb cap' }) : h('span');
+  const capBox = h('div', { class: 'rp-cap', tabindex: '0', 'aria-label': 'Reel description (scrolls)' }, capEl);
+  const more = h('button', { class: 'linkbtn rp-expand', type: 'button', onclick: () => { const on = capBox.classList.toggle('full'); more.textContent = on ? 'Collapse ▴' : 'Read all ▾'; } }, 'Read all ▾');
+  const likeB = h('button', { class: 'act', type: 'button', dataset: { like: 'mp:' + x.id }, onclick: () => toggleLike('mp:' + x.id, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
+  const titleEl = h('h3', { class: 'rp-title' }, title);
+  const editB = canEditPost(x) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => { const n = x.caption ? captionEl(x.caption, { max: 100000, cls: 'pblurb cap' }) : h('span'); capEl.replaceWith(n); capEl = n; }) }, '✎', h('span', {}, 'Edit')) : null;
+  const shareB = h('button', { class: 'act', type: 'button', onclick: async () => {
+    const S = await import('./sharecard.js');
+    S.openShare({ target: 'reel', extra: [{ id: 'reel', label: title.slice(0, 48), line: `A reel by ${a.name || 'an Evidara member'}`, url: link }] });
+  } }, icon('share', 18), h('span', {}, 'Share'));
+  const tags = (x.tags || []).length ? h('div', { class: 'rp-tags' }, ...x.tags.slice(0, 8).map(t => h('a', { class: 'chip sm', href: `#feed?q=${encodeURIComponent(t)}` }, '#' + t))) : null;
+  const card = h('article', { class: 'pcard rpcard' },
+    stage,
+    h('div', { class: 'rp-main' },
+      h('div', { class: 'rp-head' },
+        h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}` }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null,
+          h('div', { class: 'meta' }, `Reel · ${new Date(x.at).toLocaleDateString()}${words ? ` · ${Math.max(1, Math.round(words / 200))} min read` : ''}`)),
+          x.ev ? h('span', { class: 'evmark inline', title: 'Verified & liked by Evidara' }, 'EV') : null),
+        h('span', { class: 'rp-badge' }, '🎬 Reel')),
+      titleEl,
+      x.caption ? capBox : null,
+      x.caption && String(x.caption).length > 420 ? more : null,
+      postExtra(x.extra?.title ? { ...x, extra: { ...x.extra, title: '' } } : x, { compact: true }),
+      tags,
+      x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
+      tools,
+      h('div', { class: 'actions' }, likeB,
+        h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Comment')),
+        shareB,
+        h('button', { class: 'act', type: 'button', onclick: () => { copyText(link); } }, icon('external', 18), h('span', {}, 'Copy link')),
+        editB)));
+  return card;
+}
 export function memberPostCard(x) {
   const a = x.author || {};
   const likeB = h('button', { class: 'act', type: 'button', dataset: { like: 'mp:' + x.id }, onclick: () => toggleLike('mp:' + x.id, likeB) }, icon('heart', 18), h('span', {}, 'Like'));

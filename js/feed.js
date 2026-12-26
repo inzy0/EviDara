@@ -549,7 +549,7 @@ export async function explore() {
   // (digests -> Posts, takes & open questions -> Thoughts & ideas), with member uploads beneath.
   const COMM = {
     post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Today\u2019s evidence, quoted \u2014 plus photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
-    reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reels' },
+    reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reelpaper' },
     thought: { kind: 'thought', icon: '🧠', title: 'Community ideas', sub: 'Members\u2019 questions, hypotheses and reflections. (Evidara\u2019s own daily thinking now lives in the Thoughts & Ideas exploration.)', cta: '+ Share a thought or idea', layout: 'text' },
   };
   // The strip of daily-brief content that opens the Posts / Thoughts & ideas domains.
@@ -610,7 +610,7 @@ export async function explore() {
   async function loadCommunity(which, my) {
     done = true; status.textContent = '';
     const c = COMM[which];
-    const { createPost, memberPostCard } = await import('./profiledash.js');
+    const { createPost, memberPostCard, reelPaperCard } = await import('./profiledash.js');
     const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, c.icon), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
       h('button', { class: 'btn', type: 'button', onclick: () => { if (!online()) { toast('Posting needs Evidara accounts'); return; } createPost(() => load(true), c.kind); } }, c.cta));
     const sections = [head];
@@ -638,7 +638,7 @@ export async function explore() {
     try { ps = (await api(`/mposts/feed?limit=48&kind=${c.kind}`)).posts || []; } catch (e) { if (my !== gen) return; memberWrap.replaceChildren(memberHead(which, ''), h('div', { class: 'empty' }, `Could not load member posts: ${e.message}`)); return; }
     if (my !== gen) return;
     memberWrap.replaceChildren(memberHead(which, `${ps.length} recent`),
-      ps.length ? h('div', { class: 'comm-list comm-' + c.layout }, ...ps.map(memberPostCard)) : h('div', { class: 'empty' }, `No member ${c.title.toLowerCase()} yet. Be the first: ${c.cta.replace('+ ', '')}.`));
+      ps.length ? h('div', { class: 'comm-list comm-' + c.layout }, ...ps.map(x => x.kind === 'reel' ? reelPaperCard(x) : memberPostCard(x))) : h('div', { class: 'empty' }, `No member ${c.title.toLowerCase()} yet. Be the first: ${c.cta.replace('+ ', '')}.`));
     refreshLikeCounts(list);
   }
   async function loadLocal(kind, my) {
@@ -725,11 +725,11 @@ export async function explore() {
       list.replaceChildren(...(r.items.length ? r.items.map(doajCard) : [h('div', { class: 'empty' }, 'No DOAJ articles found. Try a search term or another domain.')]));
     } else if (kind === 'members') {
       if (!online()) { list.replaceChildren(h('div', { class: 'empty' }, 'Member posts appear when Evidara accounts are connected.')); status.textContent = ''; return; }
-      const { memberPostCard } = await import('./profiledash.js');
+      const { memberPostCard, reelPaperCard } = await import('./profiledash.js');
       const ps = (await api('/mposts/feed?limit=40')).posts || [];
       if (my !== gen) return;
       status.textContent = `${ps.length} recent member posts`;
-      list.replaceChildren(...(ps.length ? ps.map(memberPostCard) : [h('div', { class: 'empty' }, 'No member posts yet. Verified members can post from their profile.')]));
+      list.replaceChildren(...(ps.length ? ps.map(x => x.kind === 'reel' ? reelPaperCard(x) : memberPostCard(x)) : [h('div', { class: 'empty' }, 'No member posts yet. Verified members can post from their profile.')]));
       refreshLikeCounts(list);
     } else if (kind === 'top') {
       if (!online()) { list.replaceChildren(h('div', { class: 'empty' }, 'Community likes appear when Evidara accounts are connected.')); status.textContent = ''; return; }
