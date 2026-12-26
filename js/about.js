@@ -42,12 +42,13 @@ function yourDocuments() {
   const list = h('div', { class: 'ydocs-list' }, h('div', { class: 'meta' }, 'Loading your documents…'));
   const card = h('div', { class: 'card ydocs' },
     h('div', { class: 'rhead' }, h('h3', {}, 'Your documents'), h('a', { class: 'btn small', href: '#greylit' }, '+ New document')),
-    h('p', { class: 'meta' }, 'Drafts are kept in this browser until you submit them. Complete drafts are ready to submit; incomplete ones show what is still needed.'), list);
+    h('p', { class: 'meta' }, 'Drafts save in this browser as you go and, when you are signed in, to your account too, so you can continue on another device. Complete drafts are ready to submit; incomplete ones show what is still needed.'), list);
   const ago = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   (async () => {
     const [D, B] = await Promise.all([import('./drafts.js'), import('./backend.js')]);
     let drafts = [], subs = [];
     try { drafts = await D.listDrafts(); } catch { /* storage unavailable */ }
+    let remote = []; try { remote = ((await D.cloudList()) || []).filter(r => !drafts.some(d => d.id === r.id)); } catch { /* signed out */ }
     let xps = [], X = null;
     try { X = await import('./experiment.js'); xps = await X.listXp(); } catch { /* storage unavailable */ }
     try { if (B.online() && B.user()) subs = ((await B.api('/posts/mine')).posts || []).filter(p => !p.track || p.track === 'greylit' || p.track === 'experiment'); } catch { /* signed out or offline */ }
@@ -61,7 +62,14 @@ function yourDocuments() {
               h('span', { class: 'meta' }, [d.type, d.fileName, 'saved ' + ago(d.savedAt)].filter(Boolean).join(' · '))),
             !d.complete && d.missing?.length ? h('div', { class: 'meta ydoc-miss' }, 'Still needed: ' + d.missing.join(', ')) : null),
           h('div', { class: 'ydoc-act' }, h('a', { class: 'btn small', href: `#greylit/${encodeURIComponent(d.id)}` }, d.complete ? 'Review & submit' : 'Continue'),
-            h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the draft "${d.title || 'Untitled'}" from this browser?`)) return; try { await D.deleteDraft(d.id); drafts = drafts.filter(x => x.id !== d.id); draw(); } catch (e) { alert(e.message); } } }, 'Delete')))),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the draft "${d.title || 'Untitled'}" from this browser and your account?`)) return; try { await D.deleteDraft(d.id); D.cloudDel(d.id); drafts = drafts.filter(x => x.id !== d.id); draw(); } catch (e) { alert(e.message); } } }, 'Delete')))),
+        ...remote.filter(r => !subs.some(p => p.id === r.id)).map(r => h('div', { class: 'ydoc' },
+          h('span', { class: 'ydoc-ring', style: '--p:0' }, h('b', {}, '☁')),
+          h('div', { class: 'ydoc-main' },
+            h('a', { class: 'ydoc-title', href: `#greylit/${encodeURIComponent(r.id)}` }, r.title || 'Untitled document'),
+            h('div', { class: 'ydoc-meta' }, h('span', { class: 'chip' }, 'Draft · in your account'), h('span', { class: 'meta' }, [r.kind, 'saved ' + ago(r.savedAt) + ' on another device'].filter(Boolean).join(' · ')))),
+          h('div', { class: 'ydoc-act' }, h('a', { class: 'btn small', href: `#greylit/${encodeURIComponent(r.id)}` }, 'Continue here'),
+            h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the draft "${r.title || 'Untitled'}" from your account?`)) return; await D.cloudDel(r.id); remote = remote.filter(x => x.id !== r.id); draw(); } }, 'Delete')))),
         ...xps.filter(x => !subs.some(p => p.id === x.id)).map(x => { const pct = Math.round(X.fillIndex(x).pct); return h('div', { class: 'ydoc' },
           h('span', { class: 'ydoc-ring', style: `--p:${pct}` }, h('b', {}, `${pct}%`)),
           h('div', { class: 'ydoc-main' }, h('a', { class: 'ydoc-title', href: `#lab/${x.id}` }, x.title || 'Untitled experiment'),

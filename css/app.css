@@ -5120,3 +5120,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .evc-relhead>span:first-child{font-weight:600;margin-right:4px}
 .evc-relhead .chip{text-transform:none;letter-spacing:0}
 @media(max-width:600px){.evc-rel{margin-left:6px;padding-left:10px}}
+
+/* grey-literature draft sync label */
+.gl-sync:empty{display:none}
+.gl-sync[data-s="ok"]{color:var(--ok)}.gl-sync[data-s="err"]{color:var(--bad)}.gl-sync[data-s="partial"]{color:var(--warn)}

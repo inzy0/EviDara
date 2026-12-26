@@ -12,7 +12,7 @@ import { DOMAINS } from './ids.js';
 import { profile } from './core.js';
 import { online, api, requireVerified, user, uploadDoc, uploadFig, uploadSupp, openSignIn, signOut } from './backend.js';
 import { verifyGreylit } from './publish.js';
-import { putDraft, getDraft, deleteDraft, draftChecklist } from './drafts.js';
+import { putDraft, getDraft, deleteDraft, draftChecklist, cloudPush, cloudGet, cloudDel, mergeCloud } from './drafts.js';
 import { chartSVG, diagramSVG, svgToPng, CHART_TYPES, DIAGRAM_KINDS, parseChartTable, chartTableText, parseItems, itemsText } from './charts.js';
 import { extractDocument, figuresFromPages, pdfPageCount, articleText, articleWordCount, tableToNode } from './docextract.js';
 
@@ -68,14 +68,23 @@ export async function greylitSubmit([draftId] = []) {
   // Continue a saved draft (#greylit/<draft id>): everything typed, the chosen file, the extracted article and attachments.
   let restored = null;
   if (draftId) {
-    try { restored = await getDraft(decodeURIComponent(draftId)); } catch { restored = null; }
+    const did = decodeURIComponent(draftId);
+    try { restored = await getDraft(did); } catch { restored = null; }
+    // A newer copy in the member's account (saved on another device) wins; this device's files are kept.
+    const remote = /^[a-f0-9]{16,32}$/.test(did) ? await cloudGet(did) : null;
+    if (remote?.st && (!restored?.st || String(remote.savedAt) > String(restored.savedAt))) {
+      if (restored?.st) toast('Opened the newer copy of this draft from your account.');
+      restored = mergeCloud(restored, remote);
+      try { await putDraft(restored); } catch { /* still usable in memory */ }
+    }
     if (restored?.st) {
       Object.assign(st, restored.st, { score: null });
       st.file = unpackFile(st.file);
       st.attachments = (st.attachments || []).map(a => ({ ...a, file: unpackFile(a.file) }));
       st.abs ||= { mode: 'plain', text: '', parts: ABS_PARTS.map(label => ({ label, text: '' })) };
-      st.attachments = (st.attachments || []).map(a => a.state === 'up' || a.state === 'idle' ? { ...a, state: 'error', err: 'The upload was interrupted. Retry it.' } : a);
-    } else toast('That draft is not saved in this browser any more. Starting a new document.');
+      st.attachments = (st.attachments || []).map(a => a.away && !a.file && !a.url ? { ...a, state: 'error', err: 'This file was added on another device and is not uploaded yet. Remove it and add it again here.' } : a.state === 'up' || a.state === 'idle' ? { ...a, state: 'error', err: 'The upload was interrupted. Retry it.' } : a);
+      if (st.fileAway && !st.file && !st.doc?.url) toast(`Your document "${st.fileAway}" was chosen on another device. Choose it again here to upload it.`);
+    } else toast('That draft is not saved in this browser or your account. Starting a new document.');
   }
   const field = (label, control, hint) => h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, label), control, hint ? h('span', { class: 'fld-h meta' }, hint) : null);
   const input = (key, attrs = {}) => { const el = h('input', { type: 'text', value: st[key] || '', ...attrs }); el.addEventListener('input', () => { st[key] = el.value; }); return el; };
@@ -427,7 +436,7 @@ export async function greylitSubmit([draftId] = []) {
       const post = buildPost();
       const r = await api('/posts', { method: 'POST', body: { post, report: { kind: 'greylit', completeness: v.completeness, blockers: v.blockers, warnings: v.warnings, score: st.score } } });
       try { await deleteDraft(st.id); } catch { /* not saved locally */ }
-      dirty = false; clearTimeout(saveTimer);
+      dirty = false; clearTimeout(saveTimer); clearTimeout(syncTimer); lastRec = null; cloudDel(st.id);
       toast('Submitted for review. You will see it here once an admin approves it.');
       view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'card' },
         h('h2', {}, 'Thank you — your document is in review'),
@@ -532,6 +541,16 @@ export async function greylitSubmit([draftId] = []) {
   // ---------- Drafts: Save + autosave (this browser) ----------
   const draftNote = h('span', { class: 'gl-draft-note meta' }, restored ? `Draft restored · saved ${new Date(restored.savedAt).toLocaleString()}` : 'Not saved yet');
   const draftChip = h('span', { class: 'chip' });
+  const syncNote = h('span', { class: 'gl-sync meta', title: 'Account copy: lets you continue this draft on another device. Local files stay on this device until uploaded.' });
+  let syncTimer = 0, lastRec = null;
+  const syncNow = async () => {
+    if (!lastRec) return;
+    syncNote.textContent = '☁ Syncing…'; syncNote.dataset.s = 'busy';
+    const r = await cloudPush(lastRec);
+    const t = { off: ['', 'off'], ok: ['☁ Synced to your account', 'ok'], stale: ['☁ A newer copy is in your account (reopen to load it)', 'partial'], big: ['☁ Too large to sync · saved on this device', 'partial'], err: ['☁ Not synced: ' + (r.msg || 'offline'), 'err'] }[r.state] || ['', 'off'];
+    syncNote.textContent = t[0]; syncNote.dataset.s = t[1];
+  };
+  const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 4000); };
   let dirty = false, saveTimer = 0, saving = false;
   const autoOn = () => store.get('glAutosave', true);
   const drawChip = () => { const c = draftChecklist(st); draftChip.className = 'chip ' + (c.complete ? 'ok' : 'warn'); draftChip.textContent = c.complete ? 'Complete · ready to submit' : `Incomplete · ${c.done}/${c.total}`; draftChip.title = c.complete ? '' : 'Still needed: ' + c.missing.join(', '); };
@@ -545,6 +564,7 @@ export async function greylitSubmit([draftId] = []) {
     const c = draftChecklist(st);
     try {
       const rec = { id: st.id, savedAt: new Date().toISOString(), title: st.title.trim() || st.file?.name || 'Untitled document', type: st.type, fileName: st.file?.name || st.doc?.name || '', complete: c.complete, pct: c.pct, missing: c.missing, st: snap };
+      lastRec = rec; syncSoon();
       try { await putDraft(rec); }
       catch (e1) {
         // last resort: keep every field and leave the file bytes out, so the writing is never lost
@@ -562,7 +582,7 @@ export async function greylitSubmit([draftId] = []) {
   autoBox.addEventListener('change', () => { store.set('glAutosave', autoBox.checked); if (autoBox.checked && dirty) markDirty(); else draftNote.textContent = autoBox.checked ? draftNote.textContent : 'Autosave off'; });
   const draftBar = h('div', { class: 'gl-draftbar' },
     h('button', { class: 'btn small', type: 'button', onclick: () => saveDraft(true) }, icon('check', 14), ' Save draft'),
-    h('label', { class: 'gl-auto' }, autoBox, h('span', {}, 'Autosave')), draftChip, draftNote,
+    h('label', { class: 'gl-auto' }, autoBox, h('span', {}, 'Autosave')), draftChip, draftNote, syncNote,
     h('a', { class: 'linkbtn', href: '#publish-with-us' }, 'Your documents'));
   const leaveSave = () => { if (dirty && view.contains(draftBar)) saveDraft(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaveSave(); });

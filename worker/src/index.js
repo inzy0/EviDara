@@ -1430,29 +1430,32 @@ async function route(req, env, url, u, ctx) {
   }
   // Experiment Lab drafts synced to the member's account (private to them; never listed publicly). Text and
   // structure only — media is referenced by Evidara-hosted URLs uploaded through /pubsupp.
-  if (seg[0] === 'xpdrafts') {
+  // Grey-literature drafts use the same design in their own table (gl_drafts): fields, extracted article and
+  // Evidara-hosted upload URLs only; local file bytes never leave the device.
+  if (seg[0] === 'xpdrafts' || seg[0] === 'gldrafts') {
     need(u);
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS xp_drafts (user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, kind TEXT, data TEXT NOT NULL, saved_at TEXT NOT NULL, PRIMARY KEY (user_id, id))`).run();
+    const GL = seg[0] === 'gldrafts', T = GL ? 'gl_drafts' : 'xp_drafts';
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS ${T} (user_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT, kind TEXT, data TEXT NOT NULL, saved_at TEXT NOT NULL, PRIMARY KEY (user_id, id))`).run();
     const did = seg[1] && /^[a-f0-9]{16,32}$/.test(seg[1]) ? seg[1] : null;
     if (!seg[1] && M === 'GET') {
-      const rows = (await env.DB.prepare('SELECT id, title, kind, saved_at AS savedAt, length(data) AS bytes FROM xp_drafts WHERE user_id = ?1 ORDER BY saved_at DESC LIMIT 200').bind(u.id).all()).results;
+      const rows = (await env.DB.prepare(`SELECT id, title, kind, saved_at AS savedAt, length(data) AS bytes FROM ${T} WHERE user_id = ?1 ORDER BY saved_at DESC LIMIT 200`).bind(u.id).all()).results;
       return { drafts: rows };
     }
     if (!did) fail(400, 'Bad draft id');
-    if (M === 'GET') { const r = await env.DB.prepare('SELECT data, saved_at FROM xp_drafts WHERE user_id = ?1 AND id = ?2').bind(u.id, did).first(); if (!r) fail(404, 'Draft not found'); return { draft: JSON.parse(r.data), savedAt: r.saved_at }; }
-    if (M === 'DELETE') { await env.DB.prepare('DELETE FROM xp_drafts WHERE user_id = ?1 AND id = ?2').bind(u.id, did).run(); return { ok: true }; }
+    if (M === 'GET') { const r = await env.DB.prepare(`SELECT data, saved_at FROM ${T} WHERE user_id = ?1 AND id = ?2`).bind(u.id, did).first(); if (!r) fail(404, 'Draft not found'); return { draft: JSON.parse(r.data), savedAt: r.saved_at }; }
+    if (M === 'DELETE') { await env.DB.prepare(`DELETE FROM ${T} WHERE user_id = ?1 AND id = ?2`).bind(u.id, did).run(); return { ok: true }; }
     if (M === 'PUT') {
-      await rate(env, 'xpdraft:' + u.id, 1500);
+      await rate(env, (GL ? 'gldraft:' : 'xpdraft:') + u.id, 1500);
       const t = await req.text();
-      if (t.length > 1.6e6) fail(413, 'This experiment is too large to sync (over 1.6 MB of text). Split it, or keep it on this device.');
+      if (t.length > 1.6e6) fail(413, GL ? 'This draft is too large to sync (over 1.6 MB of text). It stays saved on this device.' : 'This experiment is too large to sync (over 1.6 MB of text). Split it, or keep it on this device.');
       let d; try { d = JSON.parse(t || '{}').draft; } catch { fail(400, 'Bad JSON'); }
-      if (!d || typeof d !== 'object' || !Array.isArray(d.sections)) fail(400, 'Not an experiment');
+      if (!d || typeof d !== 'object' || (GL ? !d.st || typeof d.st !== 'object' : !Array.isArray(d.sections))) fail(400, GL ? 'Not a document draft' : 'Not an experiment');
       if (screenText(t)) fail(400, 'Possible patient identifiers found, so this was not synced. Remove them first.');
       const savedAt = /^\d{4}-\d\d-\d\dT/.test(String(d.savedAt || '')) ? String(d.savedAt).slice(0, 40) : now();
-      const prev = await env.DB.prepare('SELECT saved_at FROM xp_drafts WHERE user_id = ?1 AND id = ?2').bind(u.id, did).first();
+      const prev = await env.DB.prepare(`SELECT saved_at FROM ${T} WHERE user_id = ?1 AND id = ?2`).bind(u.id, did).first();
       if (prev && prev.saved_at > savedAt) return { ok: true, stale: true, savedAt: prev.saved_at };   // a newer copy from another device wins
-      await env.DB.prepare(`INSERT INTO xp_drafts (user_id, id, title, kind, data, saved_at) VALUES (?1,?2,?3,?4,?5,?6)
-        ON CONFLICT(user_id, id) DO UPDATE SET title=?3, kind=?4, data=?5, saved_at=?6`).bind(u.id, did, clip(d.title || '', 300), clip(d.kind || '', 20), JSON.stringify({ ...d, id: did }), savedAt).run();
+      await env.DB.prepare(`INSERT INTO ${T} (user_id, id, title, kind, data, saved_at) VALUES (?1,?2,?3,?4,?5,?6)
+        ON CONFLICT(user_id, id) DO UPDATE SET title=?3, kind=?4, data=?5, saved_at=?6`).bind(u.id, did, clip(d.title || '', 300), clip((GL ? d.type : d.kind) || '', 60), JSON.stringify({ ...d, id: did }), savedAt).run();
       return { ok: true, savedAt };
     }
     fail(405, 'Method not allowed');
