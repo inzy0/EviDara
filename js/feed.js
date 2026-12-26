@@ -296,6 +296,37 @@ export async function explore() {
     tabs);
 
   const status = h('div', { class: 'meta', style: 'margin:6px 2px 10px' });
+  // Shuffle: fresh, random articles from the selected database — the same domains, a random domain (from the reader's
+  // selection when several are picked, else any), or a random domain AND database. It never changes the selection.
+  const SHUF_TABS = ['foryou', 'trending', 'mustread', 'gems', 'preprints', 'oa', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'pharmaj', 'greylit', 'greylitpt', 'doaj', 'zenodo', 'plos', 'crossref', 'openaire'];
+  const tabName = id => FEEDS.find(f => f.id === id)?.name || id;
+  const shufMode = h('select', { class: 'shuf-mode', 'aria-label': 'What to shuffle', onchange: e => store.set('shufMode', e.target.value) },
+    ...[['keep', 'Same domains & database'], ['domain', 'Random domain'], ['both', 'Random domain & database']].map(([v, l]) => h('option', { value: v }, l)));
+  shufMode.value = store.get('shufMode', 'keep');
+  const shufNote = h('span', { class: 'shuf-note', 'aria-live': 'polite' });
+  const shufBtn = h('button', { class: 'shuf-btn', type: 'button', title: 'Show a fresh random set of articles', onclick: () => doShuffle() }, icon('shuffle', 16), h('span', {}, 'Shuffle'));
+  const shufBox = h('div', { class: 'shuf', role: 'group', 'aria-label': 'Shuffle articles' }, shufNote, shufMode, shufBtn);
+  const feedRow = h('div', { class: 'feedrow' }, status, shufBox);
+  const pickOne = (arr, not) => { const c = arr.filter(x => x !== not); const pool = c.length ? c : arr; return pool[Math.floor(Math.random() * pool.length)]; };
+  function doShuffle() {
+    const mode = shufMode.value;
+    if (!SHUF_TABS.includes(st.tab) && mode !== 'both') { st.tab = 'foryou'; save(); drawTabs(); }
+    if (mode === 'keep') shuffleFeeds = null;
+    else {
+      // 'Student' is a member role in the list (its search is medical education), so it is left out of random picks.
+      const sel = st.feeds.length > 1 && st.feeds.length < DOMAINS.length ? st.feeds : DOMAINS.map(d => d[0]).filter(c => c !== 'STUD');
+      shuffleFeeds = [pickOne(sel, shuffleFeeds?.[0])];
+      if (mode === 'both') { st.tab = pickOne(SHUF_TABS, st.tab); save(); drawTabs(); }
+    }
+    const dn = shuffleFeeds ? (domainByCode(shuffleFeeds[0])?.[1] || shuffleFeeds[0]) : (st.feeds.length >= DOMAINS.length ? 'All domains' : st.feeds.length === 1 ? (domainByCode(st.feeds[0])?.[1] || st.feeds[0]) : `${st.feeds.length} domains`);
+    shufNote.textContent = `${dn} \u00b7 ${tabName(st.tab)}`;
+    shufBtn.classList.remove('spin'); void shufBtn.offsetWidth; shufBtn.classList.add('spin');
+    pendingShuffle = true; load(true);
+    list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const shuffleArr = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // Any other feed: put what loaded into a random order (cards only; reel strips stay where they are).
+  const shuffleListDom = () => { const cards = [...list.children].filter(el => !el.matches('.reelstrip, .empty, .skeleton')); shuffleArr(cards).forEach(el => list.append(el)); };
   const newPill = h('button', { class: 'newpill', type: 'button', hidden: true, onclick: () => { newPill.hidden = true; load(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
   const list = h('div', { class: 'plist' });
   import('./translate.js').then(T => T.watchTitles(list)).catch(() => {});
@@ -338,12 +369,14 @@ export async function explore() {
   const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
     h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
-  center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, status, list, sentinel);
+  center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, feedRow, list, sentinel);
   drawFoundIn();
   paperOfTheDay(potd, st.feeds);
   communityBlock(potd, st.feeds);
 
   let cursor = '*', busy = false, done = false, topId = null, gen = 0, count = 0, reelBuf = [], page = 0, pool = [], deep = 1, emptyPages = 0;
+  let pendingShuffle = false, shuffleOn = false, shuffleFeeds = null, shuffledHere = false;
+  const feedsNow = () => shuffleFeeds || st.feeds;   // a shuffle's random domain, without touching the reader's selection
   const addReelStrip = () => {
     const items = reelBuf.splice(0, 8);
     if (items.length < 3) { reelBuf.unshift(...items); return; }
@@ -353,12 +386,13 @@ export async function explore() {
   async function load(reset) {
     if (busy && !reset) return;
     const my = ++gen;
+    if (reset) { shuffleOn = pendingShuffle; pendingShuffle = false; shuffledHere = false; if (!shuffleOn) { shuffleFeeds = null; shufNote.textContent = ''; } }
     if (reset) { cursor = '*'; done = false; count = 0; reelBuf = []; page = 0; pool = []; list.replaceChildren(...[1, 2, 3].map(() => h('div', { class: 'pcard skeleton' }))); }
     busy = true; sentinel.hidden = false;
     try {
       { const comm = st.tab.startsWith('c-'); const brief = st.tab.startsWith('b-'); const expl = st.tab.startsWith('x-'); const full = brief || expl; const special = comm || full;
         // Briefs and the Thoughts & Ideas exploration get a full-window surface: hide the paper search/stories/tabs and the rail, keep the doors.
-        hero.el.hidden = special; potd.hidden = special; foundIn.hidden = special || !st.q;
+        hero.el.hidden = special; potd.hidden = special; foundIn.hidden = special || !st.q; shufBox.hidden = special;
         stories.hidden = full; toolbar.hidden = full; how.hidden = full; searchRow.hidden = full; filt.hidden = filt.hidden || full; newPill.hidden = newPill.hidden || full;
         document.querySelector('.cols')?.classList.toggle('briefs-full', full);
         commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', expl ? b.classList.contains('comm-ideas') : brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
@@ -367,14 +401,21 @@ export async function explore() {
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'evgreylit', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
-      const fq = feedQuery(st, st.feeds);
+      const fq = feedQuery(st, feedsNow());
       let raw = fq.raw || '';
       if (!['mustread', 'gems'].includes(st.tab)) raw += DESIGN_Q[st.design] || '';
       if (!st.preprints && st.tab !== 'preprints') raw += ' NOT SRC:PPR';
-      const r = await searchArticles({ query: fq.query, raw, days: fq.days, cursor, sort: fq.sort, pageSize: 12, openOnly: fq.openOnly !== false });
+      let days = fq.days;
+      if (shuffleOn && st.tab !== 'gems') {   // gems already has its own fixed window; its order is shuffled below
+        const back = 14 + Math.floor(Math.random() * (st.tab === 'preprints' ? 720 : 1800)), span = ['trending', 'mustread'].includes(st.tab) ? 180 : 75;
+        raw += ` AND FIRST_PDATE:[${isoAgo(back + span)} TO ${isoAgo(back)}]`; days = 0;
+      }
+      const r0 = await searchArticles({ query: fq.query, raw, days, cursor, sort: fq.sort, pageSize: 12, openOnly: fq.openOnly !== false });
+      const r = shuffleOn ? { ...r0, results: shuffleArr(r0.results) } : r0;
+      if (shuffleOn) shuffledHere = true;
       if (my !== gen) return;
       if (reset) { list.replaceChildren(); topId = r.results[0]?.id || null; hero.set(r.results.slice(0, 6)); }
-      status.textContent = `${r.hitCount.toLocaleString()} papers in this feed`;
+      status.textContent = shuffleOn ? `${r.hitCount.toLocaleString()} papers in this shuffled window \u00b7 shuffled order` : `${r.hitCount.toLocaleString()} papers in this feed`;
       for (const a of r.results) {
         list.append(paperCard(a)); count++;
         if (reuse(a).derivatives) reelBuf.push(a);
@@ -393,17 +434,17 @@ export async function explore() {
       const retry = h('button', { class: 'btn small', type: 'button', onclick: () => { err.remove(); load(reset); } }, 'Retry');
       const err = h('div', { class: 'empty' }, `Could not load papers: ${e.message}. `, retry);
       if (reset) list.replaceChildren(err); else list.append(err);
-    } finally { if (my === gen) { busy = false; sentinel.hidden = done; } }
+    } finally { if (my === gen) { busy = false; sentinel.hidden = done; if (reset && shuffleOn && !shuffledHere) shuffleListDom(); } }
   }
   // Feeds that keep loading as you scroll: PubMed, Bookshelf and Commons fetch the next page; "All databases" shows
   // its merged list as soon as the first database answers, then reveals 24 more each time you near the end.
-  const domQuery = () => { const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean); return st.q || (doms.length ? doms.slice(0, 3).map(d => `(${d[2]})`).join(' OR ') : 'medicine'); };
-  const plainDom = () => { const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean); return st.q || doms.slice(0, 2).map(d => d[1].replace(/[&/()]/g, ' ')).join(' ') || 'medicine'; };
+  const domQuery = () => { const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean); return st.q || (doms.length ? doms.slice(0, 3).map(d => `(${d[2]})`).join(' OR ') : 'medicine'); };
+  const plainDom = () => { const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean); return st.q || doms.slice(0, 2).map(d => d[1].replace(/[&/()]/g, ' ')).join(' ') || 'medicine'; };
   async function loadPaged(kind, reset, my) {
     const A = await import('./api.js'), M = await import('./moresrc.js');
     if (kind === 'everything') {
       if (reset) {
-        const query = st.q || st.feeds.map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
+        const query = st.q || feedsNow().map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
         const answered = new Map(); let shown = 0, timer = null;
         const paint = (items) => {
           pool = items; if (my !== gen) return; clearTimeout(timer);
@@ -421,7 +462,7 @@ export async function explore() {
       }
       if (page < pool.length) { const more = pool.slice(page, page + 24); page += more.length; list.append(...more.map(allCard)); return; }
       // Pool shown: go one page deeper in every database that can page, and add only studies not already listed.
-      const query = st.q || st.feeds.map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
+      const query = st.q || feedsNow().map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
       deep++; status.textContent = `Loading page ${deep} from ${A.PAGED_SOURCES.length} databases…`;
       const seen = new Set(pool.map(x => (x.doi ? 'd' + x.doi.toLowerCase() : 's' + A.studyKey(x.title))));
       const next = await A.searchAll(query, { page: deep });
@@ -547,7 +588,7 @@ export async function explore() {
     done = true;
     if (kind === 'oa') {
       const { getSubfield, oaUrl } = await import('./api.js');
-      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean);
       const sfs = (await Promise.all(doms.slice(0, 3).map(d => getSubfield(d[1]).catch(() => null)))).filter(Boolean);
       const topic = sfs.length ? `topics.subfield.id:${sfs.map(s => s.id).join('|')}` : 'topics.domain.id:4';
       const qs = st.q ? `&search=${encodeURIComponent(st.q)}` : '';
@@ -558,7 +599,7 @@ export async function explore() {
       list.replaceChildren(...(ws.length ? ws.map(oaCard) : [h('div', { class: 'empty' }, 'No open-access works found. Try All fields or another domain.')]));
     } else if (kind === 'everything') {
       const A = await import('./api.js');
-      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean);
       const query = st.q || doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
       const done = new Map();
       status.textContent = 'Searching every database…';
@@ -573,7 +614,7 @@ export async function explore() {
       const oa = kind !== 'pharmaj' && kind !== 'sportspt';
       const label = kind === 'sportsj' ? 'sports' : kind === 'physioj' ? 'physiotherapy' : kind === 'sportspt' ? 'sports physiotherapy' : 'pharmacology & medicine';
       let r;
-      try { r = await A.journalWorks(listJ, st.q || '', { oa }); }
+      try { r = await A.journalWorks(listJ, st.q || '', { oa, page: shuffleOn ? 1 + Math.floor(Math.random() * 20) : 1 }); if (shuffleOn && !(r.results || []).length) r = await A.journalWorks(listJ, st.q || '', { oa }); if (shuffleOn) { r = { ...r, results: shuffleArr(r.results || []) }; shuffledHere = true; } }
       catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not load the journals: ${e.message}`)); return; }
       if (my !== gen) return;
       status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} ${oa ? 'open-access ' : ''}articles in ${listJ.length} ${label} journals${st.q ? ` for "${st.q}"` : ''} · `,
@@ -584,7 +625,7 @@ export async function explore() {
       const A = await import('./api.js');
       const field = kind === 'biomech' ? 'biomechanics' : 'physiotherapy & movement science';
       let r;
-      try { r = await A.moveSciWorks(kind, st.q || ''); }
+      try { r = await A.moveSciWorks(kind, st.q || '', { page: shuffleOn ? 1 + Math.floor(Math.random() * 20) : 1 }); if (shuffleOn && !(r.results || []).length) r = await A.moveSciWorks(kind, st.q || ''); if (shuffleOn) { r = { ...r, results: shuffleArr(r.results || []) }; shuffledHere = true; } }
       catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not load ${field}: ${e.message}`)); return; }
       if (my !== gen) return;
       status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} works in ${field} across every journal${st.q ? ` for "${st.q}"` : ''} · `,
@@ -595,7 +636,7 @@ export async function explore() {
       const scope = kind === 'greylitpt' ? 'physio' : 'sports';
       const field = kind === 'greylitpt' ? 'physiotherapy (every sub-specialty)' : 'sports science';
       let r;
-      try { r = await A.searchGreyLit(st.q || '', { scope }); }
+      try { r = await A.searchGreyLit(st.q || '', { scope, page: shuffleOn ? 1 + Math.floor(Math.random() * 20) : 1 }); if (shuffleOn && !(r.results || []).length) r = await A.searchGreyLit(st.q || '', { scope }); if (shuffleOn) { r = { ...r, results: shuffleArr(r.results || []) }; shuffledHere = true; } }
       catch (e) { if (my !== gen) return; status.textContent = ''; list.replaceChildren(h('div', { class: 'empty' }, `Could not load grey literature: ${e.message}`)); return; }
       if (my !== gen) return;
       status.replaceChildren(`${(r.meta?.count || 0).toLocaleString()} theses, preprints & reports in ${field}${st.q ? ` for "${st.q}"` : ''} · `,
@@ -603,8 +644,8 @@ export async function explore() {
       list.replaceChildren(...((r.results || []).length ? r.results.map(oaCard) : [h('div', { class: 'empty' }, 'No grey literature found. Try a search term.')]));
     } else if (['sportrxiv', 'trials', 'zenodo', 'medrxiv', 'openaire', 'plos', 'crossref'].includes(kind)) {
       const A = await import('./api.js');
-      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
-      const sportsy = st.feeds.some(c => ['PHYS', 'SPRT', 'SPPT', 'SSCI', 'ORTH'].includes(c));
+      const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean);
+      const sportsy = feedsNow().some(c => ['PHYS', 'SPRT', 'SPPT', 'SSCI', 'ORTH'].includes(c));
       const query = st.q || (['sportrxiv', 'medrxiv'].includes(kind) ? '' : doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || (sportsy ? 'physiotherapy' : ''));
       const label = { sportrxiv: 'SportRxiv', trials: 'ClinicalTrials.gov', zenodo: 'Zenodo', medrxiv: 'medRxiv', openaire: 'OpenAIRE', plos: 'PLOS', crossref: 'Crossref' }[kind];
       let r;
@@ -617,7 +658,7 @@ export async function explore() {
       list.replaceChildren(...(r.items.length ? r.items.map(card) : [h('div', { class: 'empty' }, `Nothing found in ${label}. Try a search term.`)]));
     } else if (kind === 'doaj') {
       const { searchDOAJ } = await import('./api.js');
-      const doms = st.feeds.map(c => domainByCode(c)).filter(Boolean);
+      const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean);
       const query = st.q || doms.slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
       let r;
       try { r = await searchDOAJ(query, { pageSize: 30 }); }
@@ -667,7 +708,7 @@ export async function explore() {
     if (!document.body.contains(list)) { clearInterval(poll); return; }
     if (!['foryou', 'all', 'preprints', 'india'].includes(st.tab)) return;
     try {
-      const fq = feedQuery(st, st.feeds);
+      const fq = feedQuery(st, feedsNow());
       const r = await searchArticles({ query: fq.query, raw: fq.raw || '', days: 3, pageSize: 5, openOnly: fq.openOnly !== false });
       const idx = r.results.findIndex(x => x.id === topId);
       const fresh = idx < 0 ? r.results.length : idx;
