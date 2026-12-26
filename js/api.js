@@ -33,8 +33,15 @@ export function whoUrl(url) {
 }
 const withKey = url => epmcUrl(oaUrl(url));
 // Fetch with a timeout; when the relay cannot be reached or is rate-limited, try the original host directly.
+// OpenAlex goes through the keyed relay first (deep pulls included); if the relay refuses (its site-wide deep-pull
+// allowance or the key budget is used up, 429) or fails, the browser continues on its own keyless OpenAlex
+// allowance. After a refusal the relay is skipped for OpenAlex for 10 minutes so a deep pull doesn't double every page.
+let oaRelayRestUntil = 0;
 async function fetchVia(url, ms) {
-  const tries = [...new Set([withKey(url), url.startsWith(EPMC) ? url : withKey(url)])];
+  const isOA = url.startsWith(OA_HOST);
+  const relayed = withKey(url);
+  const tries = isOA && relayed !== url && Date.now() < oaRelayRestUntil ? [url]
+    : [...new Set([relayed, url.startsWith(EPMC) || isOA ? url : relayed])];
   let last;
   for (const u of tries) {
     const isLast = u === tries.at(-1);
@@ -44,6 +51,7 @@ async function fetchVia(url, ms) {
       const r = await fetch(u, { signal: ctl.signal });
       // A relay rate limit or relay/upstream server error: try the direct route. A 4xx (not found) would just repeat.
       if (isLast || (r.status !== 429 && r.status < 500)) return r;
+      if (isOA && r.status === 429) oaRelayRestUntil = Date.now() + 600000;
       last = new Error(`HTTP ${r.status}`);
     } catch (e) { last = e; if (isLast) throw e; }
     finally { clearTimeout(timer); }

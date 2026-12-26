@@ -477,7 +477,7 @@ export async function hubPage() {
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'),
         h('span', { class: 'meta' }, 'Depth:'), depthSel,
-        h('span', { class: 'meta tiny' }, 'Minimum 1,000 records per database. 20,000 / 50,000 / “All available” page each database deeply (the sports-physio, physio, Europe PMC and OpenAlex sources go past 10,000) and run in the background — it can take several minutes; each database keeps what it gathered even if it runs out of time. Europe PMC has no daily limit; OpenAlex-based sources share a free daily allowance per network (roughly 20,000 records a day), so a very deep pull may stop early there.'), progress)),
+        h('span', { class: 'meta tiny' }, 'Minimum 1,000 records per database. 20,000 / 50,000 / “All available” page each database deeply (the sports-physio, physio, Europe PMC and OpenAlex sources go past 10,000) and run in the background — it can take several minutes; each database keeps what it gathered even if it runs out of time. Europe PMC has no daily limit. OpenAlex-based sources (including the sports-physio and physio journals) run on Evidara’s OpenAlex key with a shared daily deep-pull allowance, then continue on your own free allowance, so a very large pull late in the day may stop early there.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
   // When the hub view is navigated away, stop watching the job (it keeps running in the background and will pop up

@@ -525,12 +525,19 @@ async function route(req, env, url, u, ctx) {
     const hit = await cache.match(ckey);
     if (hit) return new Response(hit.body, { status: hit.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'hit' } });
     await rate(env, 'oa:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.OA_PER_IP || 3000));
+    // Deep pulls (cursor pages after the first, from the hub's 20,000 / 50,000 / "all" depths) share one site-wide
+    // daily allowance, so a single huge pull can never spend the whole key budget and starve everyday searches.
+    // When it is used up the relay answers 429 and the browser continues on its own keyless OpenAlex allowance.
+    const cur = qs.get('cursor');
+    if (cur && cur !== '*') await rate(env, 'oa:deep', Number(env.OA_DEEP_PER_DAY || 600));
     const keyed = env.OPENALEX_KEY ? upstream + (upstream.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(env.OPENALEX_KEY) : upstream;
     const r = await fetch(keyed, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' } });
     const text = await r.text();
     const res = new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } });
     if (r.ok) await cache.put(ckey, res.clone());
-    return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss' } });
+    // Pass OpenAlex's remaining key budget through (for the owner's monitoring; not cached).
+    const left = r.headers.get('X-RateLimit-Remaining-USD');
+    return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'X-Evidara-Cache': 'miss', ...(left ? { 'X-OA-Remaining-USD': left } : {}) } });
   }
 
   // WHO Global Health Observatory (GHO) relay. The GHO data API (ghoapi.azureedge.net) serves real burden/mortality
