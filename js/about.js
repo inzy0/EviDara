@@ -48,7 +48,9 @@ function yourDocuments() {
     const [D, B] = await Promise.all([import('./drafts.js'), import('./backend.js')]);
     let drafts = [], subs = [];
     try { drafts = await D.listDrafts(); } catch { /* storage unavailable */ }
-    try { if (B.online() && B.user()) subs = ((await B.api('/posts/mine')).posts || []).filter(p => !p.track || p.track === 'greylit'); } catch { /* signed out or offline */ }
+    let xps = [], X = null;
+    try { X = await import('./experiment.js'); xps = await X.listXp(); } catch { /* storage unavailable */ }
+    try { if (B.online() && B.user()) subs = ((await B.api('/posts/mine')).posts || []).filter(p => !p.track || p.track === 'greylit' || p.track === 'experiment'); } catch { /* signed out or offline */ }
     const draw = () => {
       const rows = [
         ...drafts.map(d => h('div', { class: 'ydoc' },
@@ -60,12 +62,17 @@ function yourDocuments() {
             !d.complete && d.missing?.length ? h('div', { class: 'meta ydoc-miss' }, 'Still needed: ' + d.missing.join(', ')) : null),
           h('div', { class: 'ydoc-act' }, h('a', { class: 'btn small', href: `#greylit/${encodeURIComponent(d.id)}` }, d.complete ? 'Review & submit' : 'Continue'),
             h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the draft "${d.title || 'Untitled'}" from this browser?`)) return; try { await D.deleteDraft(d.id); drafts = drafts.filter(x => x.id !== d.id); draw(); } catch (e) { alert(e.message); } } }, 'Delete')))),
+        ...xps.filter(x => !subs.some(p => p.id === x.id)).map(x => { const pct = Math.round(X.fillIndex(x).pct); return h('div', { class: 'ydoc' },
+          h('span', { class: 'ydoc-ring', style: `--p:${pct}` }, h('b', {}, `${pct}%`)),
+          h('div', { class: 'ydoc-main' }, h('a', { class: 'ydoc-title', href: `#lab/${x.id}` }, x.title || 'Untitled experiment'),
+            h('div', { class: 'ydoc-meta' }, h('span', { class: 'chip warn' }, 'Experiment · draft'), h('span', { class: 'meta' }, `${(X.KINDS[x.kind] || X.KINDS.custom).name} · filling index ${pct}% · saved ${ago(x.savedAt)}`))),
+          h('div', { class: 'ydoc-act' }, h('a', { class: 'btn small', href: `#lab/${x.id}` }, 'Continue'))); }),
         ...subs.map(p => h('div', { class: 'ydoc' },
           h('span', { class: 'ydoc-ring sent', style: '--p:100' }, icon('check', 16)),
           h('div', { class: 'ydoc-main' },
-            h('a', { class: 'ydoc-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title || 'Untitled document'),
+            h('a', { class: 'ydoc-title', href: p.track === 'experiment' ? `#lab/${encodeURIComponent(p.id)}` : `#post/${encodeURIComponent(p.id)}` }, p.title || 'Untitled document'),
             h('div', { class: 'ydoc-meta' }, h('span', { class: 'chip ' + (p.status === 'published' ? 'ok' : p.status === 'rejected' || p.status === 'returned' ? 'bad' : '') }, p.status === 'published' ? 'Published' : p.status === 'submitted' ? 'Submitted · in review' : String(p.status || '').replace(/^./, c => c.toUpperCase())),
-              p.article_id ? h('span', { class: 'idbadge sm' }, p.article_id) : null, h('span', { class: 'meta' }, 'sent ' + ago(p.created_at))),
+              p.track === 'experiment' ? h('span', { class: 'chip' }, '🧪 Experiment') : null, p.article_id ? h('span', { class: 'idbadge sm' }, p.article_id) : null, h('span', { class: 'meta' }, 'sent ' + ago(p.created_at))),
             p.note ? h('div', { class: 'meta ydoc-miss' }, 'Editor note: ' + p.note) : null))),
       ];
       list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'ydocs-empty meta' }, 'No documents yet. Start one with “New document”; it saves as you go.')]));
@@ -84,9 +91,16 @@ export async function publishWithUs() {
       h('div', {}, h('div', { class: 'kicker' }, 'CONTRIBUTE TO EVIDARA'), h('h1', {}, 'Grey literature,', h('br'), 'shared and searchable.'),
         h('p', { class: 'sub' }, 'Grey literature is research that lives outside journals — reports, theses, working papers, guidelines, preprints, conference material, white papers and policy briefs. Verified members can contribute these to Evidara: the full PDF is hosted here, with a reporting-completeness score, and — once an admin approves it — an Evidara grey-literature ID and a citable page. It is not peer reviewed, and we label it so.'),
         h('div', { class: 'row' }, h('a', { class: 'btn', href: '#greylit' }, 'Contribute a document'), h('a', { class: 'btn ghost', href: '#feed?tab=evgreylit' }, 'See the collection'),
-          h('span', { class: 'meta' }, `${released} document${released === 1 ? '' : 's'} published so far`))),
+          h('span', { class: 'meta' }, `${released} document${released === 1 ? '' : 's'} published so far`),
+          h('a', { class: 'pwu-xp', href: '#lab' }, h('span', { class: 'pwu-xp-ic' }, '🧪'), h('span', { class: 'pwu-xp-t' }, h('b', {}, 'Contribute an experiment'), h('small', {}, 'Case review · guideline test · N-of-1 · PDSA · pilot idea')), h('span', { class: 'pwu-new' }, 'New')))),
       h('div', { class: 'pwu-badge' }, h('div', { class: 'ring' }, 'EVD'), h('div', { class: 'meta' }, 'Grey-lit ID format', h('br'), h('b', {}, 'EVD-GL-2026-00001')))),
     yourDocuments(),
+    h('div', { class: 'pwu-lab glass' },
+      h('div', { class: 'pwu-lab-c' }, h('div', { class: 'kicker' }, 'NEW · EXPERIMENT LAB'), h('h2', {}, 'Not a study yet? Run it as an experiment.'),
+        h('p', { class: 'sub' }, 'A patient review, an evidence-based guideline tried in your setting, a self-experiment, a quality-improvement cycle or an idea of your own. Build it in sections with the reasoning behind each one, attach tables, images, audio, video, links and documents, test it on your numbers, keep a time frame, talk to write, and let AI make it clearer. Submit it for review to publish it in Explore → Experiments.'),
+        h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('a', { class: 'btn', href: '#lab' }, 'Open the Experiment Lab'), h('a', { class: 'btn ghost', href: '#feed?tab=c-exp' }, 'Browse experiments'))),
+      h('div', { class: 'pwu-lab-f' }, ...[['◎', 'Frame', 'Question, prediction, time frame'], ['✎', 'Sections', 'Highlights, status, reasoning'], ['▦', 'Evidence', 'Tables, media, links, docs'], ['Σ', 'Tests', 'Live statistics on your data'], ['🎙', 'Talk to write', 'Voice typing & voice notes'], ['✦', 'AI assist', 'Clearer text, reviewer questions']]
+        .map(([i, t, d]) => h('div', { class: 'pwu-lab-i' }, h('span', {}, i), h('b', {}, t), h('small', {}, d))))),
     h('div', { class: 'grid pwu-grid' },
       h('div', { class: 'card' }, h('h3', {}, 'What we accept'), h('ul', {}, ...GTYPES.map(t => h('li', {}, t))),
         h('p', { class: 'meta' }, 'Health, research and allied-field documents you have the right to share.')),

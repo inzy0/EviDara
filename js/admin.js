@@ -355,15 +355,15 @@ async function adminOnline() {
             try { const r = await api('/admin/posts/' + encodeURIComponent(id), { method: 'DELETE' }); toast(`Deleted ${r.deleted?.articleId || r.deleted?.id || id}${r.deleted?.title ? ' — ' + r.deleted.title : ''}`); delId.value = ''; } catch (e) { toast(e.message); }
           } }, 'Delete item')));
       body.replaceChildren(delCard, ...(q.posts.length ? q.posts.map(pq => {
-        const p = pq.data; const v = verifyPost(p); const prev = h('div', { class: 'admin-preview', hidden: true });
+        const p = pq.data; const isXp = pq.track === 'experiment'; const v = isXp ? { completeness: p.experiment?.index ?? 0, blockers: 0, warnings: 0 } : verifyPost(p); const prev = h('div', { class: 'admin-preview', hidden: true });
         const note = h('input', { type: 'text', placeholder: 'Reason / requested changes' });
         const gl = pq.track === 'greylit'; const score = p.greylitScore || pq.report?.score;
         return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, p.title), h('span', { class: `chip ${v.blockers ? 'bad' : v.warnings ? 'warn' : 'ok'}` }, `${v.completeness}% · ${v.blockers} blockers · ${v.warnings} warnings`)),
-          h('div', { class: 'meta' }, `${gl ? 'Grey literature · ' : pq.track === 'evidara' ? 'Publish with Evidara · ' : ''}${p.type} · ${pq.email} · ${new Date(pq.created_at).toLocaleString()}`),
+          h('div', { class: 'meta' }, `${gl ? 'Grey literature · ' : isXp ? 'Experiment Lab · ' : pq.track === 'evidara' ? 'Publish with Evidara · ' : ''}${p.type} · ${pq.email} · ${new Date(pq.created_at).toLocaleString()}`),
           gl && score ? h('div', { class: 'meta' }, h('span', { class: `chip ${score.tone || ''}` }, `Reporting ${score.pct}%`), ' ', score.band, score.type ? ` · ${score.type}` : '') : null,
           h('div', { class: 'row', style: 'margin-top:10px;flex-wrap:wrap' },
             gl && p.doc?.url ? h('a', { class: 'btn ghost', href: p.doc.url, target: '_blank', rel: 'noopener noreferrer' }, 'View PDF') : null,
-            h('button', { class: 'btn ghost', type: 'button', onclick: async () => { prev.hidden = !prev.hidden; if (!prev.hidden) await renderPost(prev, p, { draft: true }); } }, 'Preview'),
+            h('button', { class: 'btn ghost', type: 'button', onclick: async () => { prev.hidden = !prev.hidden; if (!prev.hidden) { if (isXp) { const X = await import('./experiment.js'); prev.replaceChildren(X.renderXp(p.experiment || {}, { post: p })); } else await renderPost(prev, p, { draft: true }); } } }, 'Preview'),
             h('button', { class: 'btn', type: 'button', disabled: v.blockers > 0, onclick: () => act('/admin/posts/' + pq.id, 'approve') }, 'Approve & publish'), note,
             h('button', { class: 'btn ghost', type: 'button', onclick: () => act('/admin/posts/' + pq.id, 'reject', note.value) }, 'Reject')), prev);
       }) : [h('div', { class: 'empty' }, 'No submissions waiting.')]));

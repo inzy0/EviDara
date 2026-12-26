@@ -423,6 +423,7 @@ export async function postPage([id]) {
   // Published grey-lit items with an extracted article open as a full Evidara paper page (tabs, talk, reflect,
   // reviews). Drafts, non-greylit posts and old grey-lit without an article use the single-page renderer.
   const openPost = async (p, draft) => {
+    if (p.track === 'experiment' && p.experiment) { try { const X = await import('./experiment.js'); return X.renderPublic(view, p); } catch { /* fall back */ } }
     if (!draft && p.track === 'greylit' && p.articleId && p.article) {
       try { const { greylitPaper } = await import('./greylit_paper.js'); return greylitPaper(view, p); } catch { /* fall back to the simple renderer */ }
     }

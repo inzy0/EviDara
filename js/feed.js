@@ -206,6 +206,7 @@ export const FEEDS = [
   { id: 'plos', name: 'PLOS', how: 'PLOS journals (PLOS One, PLOS Medicine and more): every article CC BY, newest first' },
   { id: 'crossref', name: 'Crossref CC BY', how: 'Crossref journal articles published under CC BY 4.0 (so every one is open), newest first' },
   { id: 'doaj', name: 'Open journals (DOAJ)', how: 'Directory of Open Access Journals — every article fully open access; newest first. Great for physiotherapy, sports physiotherapy and sports science journals' },
+  { id: 'c-exp', name: 'Experiments', how: 'Experiments from verified members: ideas run with evidence, data, reasoning and a time frame. Experimental, not peer reviewed' },
   { id: 'c-post', name: 'Posts', how: 'Community posts: photos, PDFs and documents shared by verified members' },
   { id: 'c-reel', name: 'Reels', how: 'Community reels: short videos from verified members' },
   { id: 'c-thought', name: 'Thoughts & ideas', how: 'Community thoughts and ideas: questions, hypotheses and reflections from verified members' },
@@ -233,7 +234,7 @@ function feedQuery(st, domains) {
 export async function explore() {
   const pr = profile();
   const st = store.get('explore', {});
-  { const qp = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (qp) st.q = qp; }
+  { const sp = new URLSearchParams(location.hash.split('?')[1] || ''); const qp = sp.get('q'); if (qp) st.q = qp; const tp = sp.get('tab'); if (tp && FEEDS.some(f => f.id === tp)) { st.tab = tp; store.set('explore', { ...store.get('explore', {}), tab: tp }); } }
   Object.assign(st, { tab: st.tab || 'foryou', design: st.design || 'any', preprints: st.preprints ?? true, days: st.days ?? 30, feeds: st.feeds?.length ? st.feeds : [pr.domain] });
   // The standalone Daily-briefs door was removed; its surface is retired from nav (briefs still flow into Posts),
   // so any lingering b-* tab now falls back to the default feed. The Thoughts & Ideas (x-) surface stays.
@@ -366,7 +367,7 @@ export async function explore() {
   const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : k === 'ideas' ? 'x-today' : 'c-' + k;
   const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : k === 'ideas' ? st.tab.startsWith('x-') : st.tab === 'c-' + k;
   let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
-  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
+  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['exp', '🧪', 'Experiments', 'Ideas run with evidence'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
     h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab)) lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, feedRow, list, sentinel);
@@ -398,6 +399,7 @@ export async function explore() {
         commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', expl ? b.classList.contains('comm-ideas') : brief ? b.classList.contains('comm-brief') : comm ? b.classList.contains('comm-' + st.tab.slice(2)) : b.classList.contains('comm-papers'))); }
       if (st.tab.startsWith('x-')) { await loadExplorations(my); return; }
       if (st.tab.startsWith('b-')) { await loadBriefs(st.tab.slice(2), my); return; }
+      if (st.tab === 'c-exp') { done = true; const X = await import('./experiment.js'); const r = await X.exploreExperiments(); if (my !== gen) return; status.textContent = `${r.count} experiment${r.count === 1 ? '' : 's'} published on Evidara · experimental, not peer reviewed`; list.replaceChildren(...r.nodes); return; }
       if (st.tab.startsWith('c-')) { await loadCommunity(st.tab.slice(2), my); return; }
       if (['pubmed', 'books', 'media', 'everything', 'physioall'].includes(st.tab)) { await loadPaged(st.tab, reset, my); return; }
       if (['liked', 'community', 'evgreylit', 'top', 'members', 'oa', 'doaj', 'sportrxiv', 'trials', 'zenodo', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'pharmaj', 'openaire', 'plos', 'crossref'].includes(st.tab)) { await loadLocal(st.tab, my); return; }
@@ -702,7 +704,7 @@ export async function explore() {
       status.textContent = `${posts.length} grey-literature document${posts.length === 1 ? '' : 's'} published on Evidara · not peer reviewed`;
       list.replaceChildren(...(posts.length ? posts.map(postCard) : [h('div', { class: 'empty' }, 'No grey literature published yet. Verified members can contribute a document from Publish with us.')]));
     } else {
-      const posts = await loadPosts();
+      const posts = (await loadPosts()).filter(p => p.track !== 'experiment');
       if (my !== gen) return;
       status.textContent = `${posts.length} verified community post${posts.length === 1 ? '' : 's'}`;
       list.replaceChildren(...(posts.length ? posts.map(postCard) : [h('div', { class: 'empty' }, 'No published community posts yet. Write one in Publish; it appears here after admin verification.')]));

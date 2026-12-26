@@ -10,7 +10,7 @@
      anchors (top/features/how/numbers/start) are left alone. -->
 <script>
 (function(){
-  var SELF = {top:1, features:1, how:1, numbers:1, start:1};
+  var SELF = {top:1, features:1, how:1, experiments:1, platform:1, numbers:1, start:1};
   var h = location.hash;
   if (h && h.length > 1) {
     var route = h.slice(1).split(/[\/?]/)[0];
@@ -278,7 +278,96 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 .nav-links a::after{content:"";position:absolute;left:14px;right:14px;bottom:5px;height:1.5px;background:linear-gradient(90deg,rgb(var(--accent)),rgb(var(--accent2)));transform:scaleX(0);transform-origin:0 50%;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .nav-links a:hover::after{transform:scaleX(1)}
 
+/* ---------- 2026-12 additions: experiment scrollytelling, split text, tilt + glare, spotlight grid ---------- */
+.newdot{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-left:6px;padding:2px 6px;border-radius:99px;background:rgb(var(--accent2));color:#fff;vertical-align:2px}
+.nav-links a.on{color:var(--ink)}.nav-links a.on::after{transform:scaleX(1)}
+[data-split] .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.08em}
+[data-split] .w>span{display:inline-block;transform:translateY(105%) rotate(4deg);opacity:0;transition:transform .9s cubic-bezier(.16,.84,.3,1),opacity .9s;transition-delay:calc(var(--wi)*55ms)}
+[data-split].split-in .w>span{transform:none;opacity:1}
+.gtext{background:linear-gradient(100deg,#ff9a7a,rgb(var(--accent)),rgb(var(--accent2)));-webkit-background-clip:text;background-clip:text;color:transparent}
+[data-tilt-group]>*{transform-style:preserve-3d}
+.glare{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;opacity:0;transition:opacity .3s;background:radial-gradient(420px circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.18),transparent 45%)}
+[data-tilt-group]>*:hover .glare{opacity:1}
+.marq .track{transform:skewX(var(--skew,0deg));transition:transform .35s}
+
+.xsec{height:420vh;position:relative}
+.xsticky{position:sticky;top:0;height:100vh;display:flex;align-items:center;overflow:hidden}
+.xgrid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:56px;align-items:center;width:100%}
+.xcopy .k{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:rgb(var(--accent3));font-weight:600;margin-bottom:14px}
+.xcopy h2{font-size:clamp(30px,4.2vw,54px)}
+.xlead{color:var(--muted);font-size:17px;margin:16px 0 22px;max-width:46ch}
+.xsteps{list-style:none;padding:0;margin:0 0 26px;display:grid;gap:4px;counter-reset:xs}
+.xsteps li{counter-increment:xs;display:grid;grid-template-columns:34px 1fr;column-gap:12px;padding:10px 12px;border-radius:14px;opacity:.42;transition:opacity .5s,background .5s,transform .5s cubic-bezier(.2,.8,.2,1)}
+.xsteps li::before{content:counter(xs,decimal-leading-zero);grid-row:span 2;font-family:var(--font-m);font-size:12px;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--glass-bd);color:var(--muted);transition:.5s}
+.xsteps li b{font-size:16px}.xsteps li span{color:var(--muted);font-size:14px;line-height:1.45;max-height:0;overflow:hidden;transition:max-height .6s}
+.xsteps li.on{opacity:1;background:var(--glass);transform:translateX(6px)}
+.xsteps li.on::before{background:rgb(var(--accent));border-color:rgb(var(--accent));color:#fff;box-shadow:0 0 22px rgba(var(--accent),.6)}
+.xsteps li.on span,.xsteps li.done span{max-height:80px}.xsteps li.done{opacity:.75}
+.xcta{display:flex;gap:12px;flex-wrap:wrap}
+.xmock{position:relative;border-radius:22px;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid var(--glass-bd);backdrop-filter:blur(18px);box-shadow:0 50px 120px rgba(0,0,0,.55),0 0 0 1px rgba(var(--accent),.08) inset;overflow:hidden;transform:perspective(1400px) rotateY(calc((var(--mx) - .5)*-6deg)) rotateX(calc((var(--my) - .5)*4deg));transition:transform .2s}
+.xm-bar{display:flex;gap:7px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-family:var(--font-m);font-size:11px;color:var(--faint)}
+.xm-bar i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.14)}.xm-bar i:first-child{background:rgb(var(--accent))}.xm-bar span{margin-left:10px}
+.xm-body{display:grid;grid-template-columns:170px 1fr;min-height:400px}
+.xm-side{border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:16px;align-items:center}
+.xm-ring{position:relative;width:112px;height:112px;display:grid;place-content:center;text-align:center}
+.xm-ring svg{position:absolute;inset:0;transform:rotate(-90deg)}.xm-ring circle{fill:none;stroke-width:9}.xm-ring .trk{stroke:rgba(255,255,255,.08)}
+.xm-ring .val{stroke:url(#xmGrad);stroke:rgb(var(--accent));stroke-linecap:round;stroke-dasharray:314;stroke-dashoffset:314;transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1)}
+.xm-ring b{font-family:var(--font-d);font-size:26px;position:relative}.xm-ring small{font-size:10px;color:var(--muted);position:relative}
+.xm-out{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:6px}
+.xm-out li{font-size:11.5px;color:var(--muted);padding:6px 8px;border-radius:8px;border-left:3px solid transparent;background:rgba(255,255,255,.03);transition:.5s}
+[data-s="1"] .xm-out .hl-a,[data-s="2"] .xm-out .hl-a,[data-s="3"] .xm-out .hl-a,[data-s="4"] .xm-out .hl-a{border-color:rgb(var(--accent));color:var(--ink)}
+[data-s="1"] .xm-out .hl-b,[data-s="2"] .xm-out .hl-b,[data-s="3"] .xm-out .hl-b,[data-s="4"] .xm-out .hl-b{border-color:rgb(var(--accent2));color:var(--ink)}
+[data-s="2"] .xm-out .hl-c,[data-s="3"] .xm-out .hl-c,[data-s="4"] .xm-out .hl-c{border-color:rgb(var(--accent3));color:var(--ink)}
+.xm-main{position:relative;padding:22px}
+.xm-panel{position:absolute;inset:22px;opacity:0;transform:translateY(24px) scale(.98);filter:blur(8px);transition:opacity .6s,transform .7s cubic-bezier(.2,.8,.2,1),filter .6s;pointer-events:none}
+[data-s="0"] .p0,[data-s="1"] .p1,[data-s="2"] .p2,[data-s="3"] .p3,[data-s="4"] .p4{opacity:1;transform:none;filter:none}
+.xm-lbl{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:6px 0 6px}
+.xm-type{font-family:var(--font-d);font-size:19px;min-height:2.5em;line-height:1.3;border-left:2px solid rgba(var(--accent),.6);padding-left:12px;margin-bottom:12px}
+.xm-type.typing::after{content:'';display:inline-block;width:2px;height:1em;background:rgb(var(--accent));margin-left:2px;vertical-align:-2px;animation:pulse 1s infinite}
+.xm-tl{display:flex;gap:6px;margin-top:18px}.xm-tl span{height:10px;width:var(--w);border-radius:6px;background:linear-gradient(90deg,rgb(var(--accent)),rgb(var(--accent2)));opacity:.75}
+.xm-sec{padding:14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-left:4px solid;margin-bottom:10px}
+.xm-sec.hl-a{border-left-color:rgb(var(--accent))}.xm-sec.hl-b{border-left-color:rgb(var(--accent2))}
+.xm-sec b{display:block;font-size:13px;margin-bottom:9px}.xm-sec i{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:6px}.xm-sec i.s{width:62%}
+.xm-why{display:flex;flex-wrap:wrap;gap:6px}.xm-why span{font-size:11px;padding:5px 10px;border-radius:99px;border:1px solid rgba(var(--accent2),.5);background:rgba(var(--accent2),.1)}
+.xm-chart{height:150px;display:flex;align-items:flex-end;gap:14px;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.xm-chart i{flex:1;height:0;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,rgb(var(--accent3)),rgba(var(--accent),.6));transition:height 1s cubic-bezier(.2,.8,.2,1)}
+[data-s="2"] .xm-chart i{height:var(--h)}[data-s="2"] .xm-chart i:nth-child(2){transition-delay:.1s}[data-s="2"] .xm-chart i:nth-child(3){transition-delay:.2s}[data-s="2"] .xm-chart i:nth-child(4){transition-delay:.3s}
+.xm-ev{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.xm-ev span{font-size:11.5px;padding:5px 10px;border-radius:9px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.xm-mic{display:flex;gap:4px;align-items:center;height:28px}.xm-mic em{width:4px;border-radius:3px;background:rgb(var(--accent));animation:xmw 1s ease-in-out infinite}
+.xm-mic em:nth-child(2){animation-delay:.15s}.xm-mic em:nth-child(3){animation-delay:.3s}.xm-mic em:nth-child(4){animation-delay:.45s}.xm-mic em:nth-child(5){animation-delay:.6s}
+.xm-mic span{margin-left:10px;font-size:12.5px;font-style:italic;color:var(--muted)}
+@keyframes xmw{0%,100%{height:6px}50%{height:24px}}
+.xm-dots{display:grid;gap:14px;padding:14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.xm-dots>div{display:grid;grid-template-columns:60px 1fr;align-items:center;gap:10px}.xm-dots span{font-size:12px;color:var(--muted)}
+.xm-dots p{position:relative;height:26px;margin:0;border-bottom:1px solid var(--line)}
+.xm-dots i{position:absolute;top:50%;left:var(--x);width:11px;height:11px;border-radius:50%;background:rgb(var(--accent));transform:translate(-50%,-50%) scale(0);transition:transform .5s cubic-bezier(.3,1.6,.5,1)}
+.xm-dots>div:nth-child(2) i{background:rgb(var(--accent3))}
+[data-s="3"] .xm-dots i{transform:translate(-50%,-50%) scale(1)}[data-s="3"] .xm-dots i:nth-child(2){transition-delay:.06s}[data-s="3"] .xm-dots i:nth-child(3){transition-delay:.12s}[data-s="3"] .xm-dots i:nth-child(4){transition-delay:.18s}[data-s="3"] .xm-dots i:nth-child(5){transition-delay:.24s}
+.xm-verdict{margin-top:14px;padding:12px 14px;border-radius:12px;font-weight:600;font-size:14px;color:rgb(var(--accent3));background:rgba(var(--accent3),.1);border:1px solid rgba(var(--accent3),.4)}
+.xm-check{display:grid;gap:8px}.xm-check span{font-size:13.5px;padding:9px 12px 9px 36px;border-radius:10px;background:rgba(255,255,255,.04);position:relative}
+.xm-check span::before{content:'✓';position:absolute;left:11px;top:50%;transform:translateY(-50%) scale(0);width:16px;height:16px;border-radius:5px;display:grid;place-items:center;font-size:11px;background:rgb(var(--accent3));color:#04120d;font-weight:900;transition:transform .4s cubic-bezier(.3,1.6,.5,1)}
+[data-s="4"] .xm-check span::before{transform:translateY(-50%) scale(1)}[data-s="4"] .xm-check span:nth-child(2)::before{transition-delay:.1s}[data-s="4"] .xm-check span:nth-child(3)::before{transition-delay:.2s}[data-s="4"] .xm-check span:nth-child(4)::before{transition-delay:.3s}
+.xm-pub{margin-top:14px;padding:14px;border-radius:14px;background:linear-gradient(120deg,rgba(var(--accent),.2),rgba(var(--accent2),.16));border:1px solid var(--glass-bd)}.xm-pub b{display:block}.xm-pub small{color:var(--muted);font-size:12px}
+.xm-prog{height:3px;background:rgba(255,255,255,.06)}.xm-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,rgb(var(--accent)),rgb(var(--accent2)),rgb(var(--accent3)))}
+
+.spot{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.scard{position:relative;display:block;padding:28px 24px;border-radius:20px;background:var(--glass);border:1px solid var(--glass-bd);overflow:hidden;isolation:isolate;transition:transform .5s cubic-bezier(.2,.8,.2,1),border-color .3s}
+.scard::before{content:'';position:absolute;inset:0;z-index:-1;opacity:0;transition:opacity .35s;background:radial-gradient(360px circle at var(--gx,50%) var(--gy,50%),rgba(var(--accent),.22),transparent 60%)}
+.scard:hover::before{opacity:1}.scard:hover{border-color:rgba(var(--accent),.5)}
+.sic{font-size:26px;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;background:rgba(10,8,16,.5);border:1px solid var(--glass-bd);margin-bottom:16px}
+.scard h3{font-size:22px;margin-bottom:8px}.scard p{color:var(--muted);font-size:14.5px;margin:0}
+.scard em{position:absolute;top:18px;right:18px;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 9px;border-radius:99px;background:rgb(var(--accent2));color:#fff}
+@media(max-width:980px){.spot{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:900px){
+  .xsec{height:auto}.xsticky{position:relative;height:auto;padding:100px 0}
+  .xgrid{grid-template-columns:1fr;gap:34px}.xsteps li{opacity:1}.xsteps li span{max-height:80px}
+  .xm-body{grid-template-columns:1fr}.xm-side{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);justify-content:flex-start}.xm-out{display:none}
+  .xm-main{min-height:330px}}
+@media(max-width:600px){.spot{grid-template-columns:1fr}.xm-ring{width:90px;height:90px}}
+
 @media(prefers-reduced-motion:reduce){
+  [data-split] .w>span{transform:none!important;opacity:1!important}
+  .xsec{height:auto}.xsticky{position:relative;height:auto;padding:100px 0}.xsteps li{opacity:1}.xsteps li span{max-height:80px}
   .grain{display:none}
   .curtain{display:none!important}
   .hr-draw{transform:scaleX(1)!important;opacity:.6!important}
@@ -307,6 +396,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   <div class="nav-links">
     <a href="#features">Platform</a>
     <a href="#how">How it works</a>
+    <a href="#experiments">Experiments <em class="newdot">new</em></a>
     <a href="#numbers">Open science</a>
     <a href="#start">Community</a>
   </div>
@@ -360,7 +450,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 <!-- image bento -->
 <section class="band" style="padding-top:40px">
   <div class="wrap">
-    <div class="bento" id="bento" data-stagger>
+    <div class="bento" id="bento" data-stagger data-tilt-group>
       <div class="icard c-xl" data-img="bento-library"><img alt="Library shelves" loading="lazy"><div class="body"><div class="ico">🔎</div><h3>Research hub</h3><p>One query sweeps PubMed, Europe PMC, OpenAlex and more — then builds a combined study chapter across dozens of papers, every figure counted, every quote verbatim.</p></div></div>
       <div class="icard c-lg" data-img="bento-data"><img alt="Data on a screen" loading="lazy"><div class="body"><div class="ico">✅</div><h3>Validator</h3><p>Appraise any study against CONSORT, STROBE or PRISMA — an honest-scope signal, never a verdict.</p></div></div>
       <div class="icard c-md" data-img="bento-specimen"><img alt="Specimen under a microscope" loading="lazy"><div class="body"><div class="ico">🎧</div><h3>Reels &amp; Podcasts</h3><p>Short cited explainers and audio.</p></div></div>
@@ -374,7 +464,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   <div class="bg" data-pbg="band-lab"></div>
   <div class="inner" data-reveal>
     <div class="k">How it works</div>
-    <h2>From a question to an answer you can trust</h2>
+    <h2 data-split>From a question to an answer you can trust</h2>
     <p>Ask once, verify from the source, then go deeper. No single-database blind spots, no AI-written conclusions.</p>
   </div>
 </section>
@@ -439,12 +529,78 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 
 <div class="hr-draw"></div>
 
+<!-- EXPERIMENT LAB: pinned scrollytelling with a live mock editor -->
+<section class="xsec" id="experiments">
+  <div class="xsticky">
+    <div class="wrap xgrid">
+      <div class="xcopy">
+        <div class="k">New · Experiment Lab</div>
+        <h2 data-split>Not a study yet? <span class="gtext">Run it as an experiment.</span></h2>
+        <p class="xlead">A case review, a guideline tried in your clinic, an N-of-1, a PDSA cycle or an idea of your own — built with the evidence, the data and the reasoning in view.</p>
+        <ol class="xsteps" id="xsteps">
+          <li data-step="0"><b>Frame it</b><span>Question, prediction and a time frame — written before the data.</span></li>
+          <li data-step="1"><b>Build in sections</b><span>Highlight what matters; every section carries its justification, reasoning and how you got there.</span></li>
+          <li data-step="2"><b>Attach the evidence</b><span>Tables and charts, images, audio, video, links and documents. Talk to write.</span></li>
+          <li data-step="3"><b>Test it</b><span>Live statistics on your own numbers, with an honest verdict.</span></li>
+          <li data-step="4"><b>Review &amp; publish</b><span>Filling index, rigor checklist, optional AI review — then Explore → Experiments.</span></li>
+        </ol>
+        <div class="xcta"><a class="btn solid" href="app.html#lab" data-magnetic><span class="sheen"></span>Open the Experiment Lab</a><a class="btn ghost" href="app.html#feed?tab=c-exp" data-magnetic>Browse experiments</a></div>
+      </div>
+      <div class="xmock" id="xmock" data-s="0" aria-hidden="true">
+        <div class="xm-bar"><i></i><i></i><i></i><span>Experiment Lab · example</span></div>
+        <div class="xm-body">
+          <div class="xm-side">
+            <div class="xm-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="trk"/><circle cx="60" cy="60" r="50" class="val" id="xmRing"/></svg><b id="xmPct">0%</b><small>Filling index</small></div>
+            <ul class="xm-out"><li class="hl-a">Idea &amp; rationale</li><li class="hl-b">Hypothesis</li><li>Method</li><li class="hl-c">Data</li><li>Interpretation</li></ul>
+          </div>
+          <div class="xm-main">
+            <div class="xm-panel p0"><div class="xm-lbl">Question</div><div class="xm-type" data-text="Does eccentric loading reduce tendon pain in recreational runners?"></div>
+              <div class="xm-lbl">Prediction</div><div class="xm-type" data-text="Pain (0–10) will be lower after 6 weeks than at baseline."></div>
+              <div class="xm-tl"><span style="--w:30%"></span><span style="--w:45%"></span><span style="--w:25%"></span></div></div>
+            <div class="xm-panel p1"><div class="xm-sec hl-a"><b>01 · Idea &amp; rationale</b><i></i><i class="s"></i></div><div class="xm-sec hl-b"><b>02 · Hypothesis</b><i></i></div>
+              <div class="xm-why"><span>Justification</span><span>Reasoning</span><span>Thoughts</span><span>How I came to it</span></div></div>
+            <div class="xm-panel p2"><div class="xm-chart"><i style="--h:82%"></i><i style="--h:64%"></i><i style="--h:47%"></i><i style="--h:31%"></i></div>
+              <div class="xm-ev"><span>▦ Table</span><span>🖼 Image</span><span>🎙 Voice note</span><span>🎬 Video</span><span>🔗 Link</span><span>📄 PDF</span></div>
+              <div class="xm-mic"><em></em><em></em><em></em><em></em><em></em><span>“…pain dropped by week four…”</span></div></div>
+            <div class="xm-panel p3"><div class="xm-dots"><div><span>Before</span><p><i style="--x:62%"></i><i style="--x:70%"></i><i style="--x:58%"></i><i style="--x:75%"></i><i style="--x:66%"></i></p></div><div><span>After</span><p><i style="--x:30%"></i><i style="--x:38%"></i><i style="--x:26%"></i><i style="--x:44%"></i><i style="--x:35%"></i></p></div></div>
+              <div class="xm-verdict">Example result · consistent with the prediction</div></div>
+            <div class="xm-panel p4"><div class="xm-check"><span>Clear question</span><span>Baseline</span><span>Prediction stated first</span><span>Limits stated</span></div>
+              <div class="xm-pub"><b>Submitted for review</b><small>Published in Explore → Experiments once approved · not peer reviewed</small></div></div>
+          </div>
+        </div>
+        <div class="xm-prog"><i id="xmProg"></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- spotlight feature grid -->
+<section class="band" id="platform">
+  <div class="wrap">
+    <div class="shead" data-reveal>
+      <div class="k">Everything in one place</div>
+      <h2 data-split>Read it, test it, share it</h2>
+      <p>Every surface built on the same open sources, with AI kept to helping — never writing the science.</p>
+    </div>
+    <div class="spot" data-stagger data-tilt-group>
+      <a class="scard" href="app.html#lab"><span class="sic">🧪</span><h3>Experiment Lab</h3><p>Run an idea with evidence, data, a time frame and visible reasoning. Publish it for review.</p><em>New</em></a>
+      <a class="scard" href="app.html#hub"><span class="sic">🔎</span><h3>Research hub</h3><p>One question across every open database, combined into a cited chapter.</p></a>
+      <a class="scard" href="app.html#validate"><span class="sic">✅</span><h3>Validator</h3><p>CONSORT, STROBE, PRISMA and more: an honest reporting signal.</p></a>
+      <a class="scard" href="app.html#publish-with-us"><span class="sic">📄</span><h3>Publish with us</h3><p>Grey literature with an Evidara ID and a citable page.</p></a>
+      <a class="scard" href="app.html#podcasts"><span class="sic">🎧</span><h3>Reels &amp; podcasts</h3><p>Audio and short video made from a paper's own words.</p></a>
+      <a class="scard" href="app.html#map"><span class="sic">🌍</span><h3>Map &amp; people</h3><p>Who researches what, and where — and a verified community.</p></a>
+    </div>
+  </div>
+</section>
+
+<div class="hr-draw"></div>
+
 <!-- numbers -->
 <section class="band" id="numbers">
   <div class="wrap">
     <div class="shead" data-reveal>
       <div class="k">Open science, at scale</div>
-      <h2>The whole library, quoted from the source</h2>
+      <h2 data-split>The whole library, quoted from the source</h2>
     </div>
     <div class="stats" data-stagger>
       <div class="stat"><div class="n" data-count="42" data-suffix="M+">0</div><div class="l">open-access studies</div></div>
@@ -460,7 +616,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   <div class="bg" data-pbg="band-library"></div>
   <div class="wrap">
     <div class="finalcta" data-reveal>
-      <h2>Start reading the evidence today</h2>
+      <h2 data-split>Start reading the evidence today</h2>
       <p>Free, open, and quoted from the source. Join the professionals and researchers already making sense of the literature on Evidara.</p>
       <div class="cta">
         <a class="btn solid" href="app.html#feed" data-magnetic><span class="sheen"></span>Open Evidara free</a>
@@ -657,6 +813,60 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   size();seed();if(!reduce)draw();
   addEventListener('resize',()=>{size();seed();measurePanels();},{passive:true});
   if(matchMedia('(pointer:fine)').matches&&!reduce) document.body.style.cursor='none'; else cursor.style.display='none';
+
+  /* split headings into words that rise in, staggered, when scrolled to */
+  document.querySelectorAll('[data-split]').forEach(el=>{
+    let wi=0;
+    const walk=node=>{[...node.childNodes].forEach(n=>{
+      if(n.nodeType===3){const frag=document.createDocumentFragment();n.textContent.split(/(\s+)/).forEach(t=>{if(!t)return;if(/^\s+$/.test(t)){frag.append(' ');return;}const w=document.createElement('span');w.className='w';const s=document.createElement('span');s.textContent=t;s.style.setProperty('--wi',wi++);w.append(s);frag.append(w);});n.replaceWith(frag);}
+      else if(n.nodeType===1&&n.tagName!=='BR') walk(n);
+    });};
+    walk(el);
+  });
+  if(!reduce){
+    const sio=new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting) en.target.classList.add('split-in'); else if(en.boundingClientRect.top>0) en.target.classList.remove('split-in'); }),{threshold:.3});
+    document.querySelectorAll('[data-split]').forEach(el=>sio.observe(el));
+  } else document.querySelectorAll('[data-split]').forEach(el=>el.classList.add('split-in'));
+
+  /* 3D tilt + glare on card groups, and a pointer spotlight */
+  if(!reduce && matchMedia('(pointer:fine)').matches){
+    document.querySelectorAll('[data-tilt-group]>*').forEach(card=>{
+      if(!card.querySelector('.glare')){const g=document.createElement('span');g.className='glare';card.append(g);}
+      card.addEventListener('pointermove',e=>{const r=card.getBoundingClientRect(),px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;
+        card.style.transform=`perspective(1100px) rotateX(${(.5-py)*7}deg) rotateY(${(px-.5)*9}deg) translateY(-4px)`;
+        card.style.setProperty('--gx',(px*100)+'%');card.style.setProperty('--gy',(py*100)+'%');});
+      card.addEventListener('pointerleave',()=>{card.style.transform='';});
+    });
+  }
+
+  /* experiment scrollytelling: scroll progress drives the step, the mock editor, the ring and typing */
+  const xsec=document.getElementById('experiments'),xmock=document.getElementById('xmock'),steps=[...document.querySelectorAll('#xsteps li')];
+  const ring=document.getElementById('xmRing'),pct=document.getElementById('xmPct'),xprog=document.getElementById('xmProg');
+  const types=[...document.querySelectorAll('.xm-type')];let typed=false,curStep=-1,shown=0;
+  function typeAll(){ if(typed)return; typed=true; types.forEach((el,k)=>{const t=el.dataset.text;if(reduce){el.textContent=t;return;}let i=0;setTimeout(()=>{el.classList.add('typing');const iv=setInterval(()=>{el.textContent=t.slice(0,++i);if(i>=t.length){clearInterval(iv);el.classList.remove('typing');}},26);},k*1500);}); }
+  function setStep(s,prog){
+    if(s!==curStep){curStep=s;xmock.dataset.s=s;steps.forEach((li,i)=>{li.classList.toggle('on',i===s);li.classList.toggle('done',i<s);}); if(s===0) typeAll();}
+    const target=Math.round([18,42,66,84,96][s]*(.85+.15*prog));
+    if(target!==shown){shown=target;ring.style.strokeDashoffset=314-314*target/100;pct.textContent=target+'%';}
+  }
+  function xscroll(){
+    if(!xsec) return;
+    if(innerWidth<=900||reduce){ setStep(4,1); typeAll(); return; }
+    const r=xsec.getBoundingClientRect(),p=clamp(-r.top/(r.height-innerHeight),0,1);
+    xprog.style.width=(p*100)+'%';
+    const s=Math.min(4,Math.floor(p*5)); setStep(s,(p*5)-s);
+  }
+  addEventListener('scroll',()=>requestAnimationFrame(xscroll),{passive:true}); addEventListener('resize',xscroll,{passive:true}); xscroll();
+  if(xsec) new IntersectionObserver(es=>{if(es[0].isIntersecting) typeAll();},{threshold:.2}).observe(xsec);
+
+  /* marquee skews with scroll velocity */
+  if(!reduce){ const tr=document.querySelector('.marq .track'); let lastS=scrollY,vel=0;
+    (function sk(){const d=scrollY-lastS;lastS=scrollY;vel+=(d-vel)*.15;tr&&tr.style.setProperty('--skew',clamp(-vel*.25,-10,10).toFixed(2)+'deg');requestAnimationFrame(sk);})(); }
+
+  /* scrollspy: highlight the nav link for the section in view */
+  const links=[...document.querySelectorAll('.nav-links a')];
+  const spy=new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+en.target.id)); } }),{rootMargin:'-45% 0px -50% 0px'});
+  links.forEach(a=>{const t=document.querySelector(a.getAttribute('href')); if(t) spy.observe(t);});
 
   if('serviceWorker' in navigator) addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
 })();

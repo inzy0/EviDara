@@ -1424,7 +1424,7 @@ async function route(req, env, url, u, ctx) {
     const lim = Math.min(100, Number(url.searchParams.get('limit') || 50));
     const where = ["p.status = 'published'"]; const binds = [];
     if (d) { binds.push(d); where.push(`p.domain = ?${binds.length + 1}`); }
-    if (['greylit', 'evidara', 'community'].includes(tr)) { binds.push(tr); where.push(`p.track = ?${binds.length + 1}`); }
+    if (['greylit', 'evidara', 'community', 'experiment'].includes(tr)) { binds.push(tr); where.push(`p.track = ?${binds.length + 1}`); }
     const rows = (await env.DB.prepare(`SELECT p.data, p.article_id, p.published_at, p.track, e.target AS ev FROM posts p LEFT JOIN ev_marks e ON e.target = 'post:' || p.id WHERE ${where.join(' AND ')} ORDER BY p.published_at DESC LIMIT ?1`).bind(lim, ...binds).all()).results;
     return { posts: rows.map(r => ({ ...JSON.parse(r.data), track: r.track, articleId: r.article_id || undefined, publishedAt: r.published_at, status: 'published', ev: !!r.ev })) };
   }
@@ -1440,7 +1440,7 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'post:' + u.id, 10);
     const b = await body(16e6);
     const post = b.post || {};
-    const all = [post.title, JSON.stringify(post.abstract || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions, post.institution, (post.keywords || []).join(' '), JSON.stringify(post.article || {})].join(' ');
+    const all = [post.title, JSON.stringify(post.abstract || {}), JSON.stringify(post.experiment || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions, post.institution, (post.keywords || []).join(' '), JSON.stringify(post.article || {})].join(' ');
     if (screenText(all)) fail(400, 'Possible patient identifiers found. Remove them before submitting.');
     if (!post.title || String(post.title).length < 10) fail(400, 'Title is required');
     const id = /^[a-f0-9]{16,32}$/.test(post.id || '') ? post.id : uid();
@@ -1452,7 +1452,7 @@ async function route(req, env, url, u, ctx) {
       const src = String(im.src || '');
       images.push({ src: src.startsWith('data:') ? `${pubBase}/files/${await putDataUrl(env, `pub/posts/${id}/${i}-${uid().slice(0, 6)}`, src, 3e6)}` : clip(src, 500), caption: clip(im.caption, 600), alt: clip(im.alt, 300) });
     }
-    const track = ['evidara', 'greylit'].includes(post.track) ? post.track : 'community';
+    const track = ['evidara', 'greylit', 'experiment'].includes(post.track) ? post.track : 'community';
     let doc, article;
     if (track === 'greylit') {
       const durl = String(post.doc?.url || '');
@@ -1483,9 +1483,44 @@ async function route(req, env, url, u, ctx) {
     const attachments = track !== 'greylit' ? undefined : (Array.isArray(post.attachments) ? post.attachments : []).slice(0, 20)
       .map(x => ({ url: String(x?.url || ''), label: clip(x?.label || '', 200), name: clip(x?.name || '', 200), size: Math.max(0, Number(x?.size) || 0), mime: clip(x?.mime || '', 120), note: clip(x?.note || '', 600) }))
       .filter(x => x.url.startsWith(attPfx));
+    // Experiment Lab write-up (track 'experiment'): structured, text-only apart from media this member uploaded via /pubsupp.
+    let experiment;
+    if (track === 'experiment') {
+      const x = post.experiment && typeof post.experiment === 'object' ? post.experiment : {};
+      const S = (v, n) => clip(String(v ?? ''), n), A = (v, n) => (Array.isArray(v) ? v : []).slice(0, n);
+      const one = (v, list, d) => list.includes(v) ? v : d;
+      const D = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? String(s) : '';
+      const num = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+      const spec = d => { if (!d || typeof d !== 'object') return undefined;
+        const cats = A(d.cats, 80).map(c => S(c, 80));
+        return { type: S(d.type || 'column', 16), title: S(d.title, 160), cats, series: A(d.series, 12).map(se => ({ name: S(se?.name, 80), values: A(se?.values, 80).map(num) })) }; };
+      const item = it => { if (!it || typeof it !== 'object') return null;
+        const type = one(it.type, ['table', 'image', 'audio', 'video', 'doc', 'link', 'note'], null); if (!type) return null;
+        const base = { id: S(it.id, 40), type, caption: S(it.caption, 300), note: S(it.note, 4000), stance: one(it.stance, ['context', 'supports', 'contradicts'], 'context') };
+        if (type === 'table') return { ...base, spec: spec(it.spec) };
+        if (type === 'note') return { ...base, text: S(it.text, 8000) };
+        if (type === 'link') { const u = S(it.url, 600); return /^https?:\/\//i.test(u) ? { ...base, url: u } : null; }
+        const u = String(it.url || ''); if (!u.startsWith(attPfx)) return null;
+        return { ...base, url: u, name: S(it.name, 200), mime: S(it.mime, 120), size: Math.max(0, Number(it.size) || 0) }; };
+      experiment = {
+        kind: one(x.kind, ['hypo', 'case', 'guideline', 'nof1', 'qi', 'protocol', 'custom'], 'custom'), question: S(x.question, 2000), hypothesis: S(x.hypothesis, 2000), summary: S(x.summary, 4000),
+        tags: A(x.tags, 12).map(t => S(t, 60)), index: Math.max(0, Math.min(100, Math.round(Number(x.index) || 0))),
+        time: { start: D(x.time?.start), end: D(x.time?.end), milestones: A(x.time?.milestones, 40).map(m => ({ id: S(m?.id, 40), label: S(m?.label, 200), date: D(m?.date), to: D(m?.to), done: !!m?.done })) },
+        sections: A(x.sections, 40).map(s => ({ id: S(s?.id, 40), key: S(s?.key, 40), title: S(s?.title, 200), body: S(s?.body, 40000), hl: one(s?.hl, ['', 'key', 'idea', 'doubt', 'evidence', 'ok'], ''),
+          status: one(s?.status, ['draft', 'testing', 'supported', 'refuted', 'revised'], 'draft'),
+          why: Object.fromEntries(['just', 'reason', 'thought', 'explain', 'journey'].map(k => [k, S(s?.why?.[k], 6000)]).filter(([, v]) => v)),
+          items: A(s?.items, 40).map(item).filter(Boolean) })),
+        tests: A(x.tests, 20).map(t => ({ id: S(t?.id, 40), name: S(t?.name, 200), design: one(t?.design, ['two', 'paired', 'one', 'prop'], 'two'), dir: one(t?.dir, ['higher', 'lower', 'different'], 'different'),
+          alpha: [0.01, 0.05, 0.1].includes(Number(t?.alpha)) ? Number(t.alpha) : 0.05, aLabel: S(t?.aLabel, 80), bLabel: S(t?.bLabel, 80), a: S(t?.a, 20000), b: S(t?.b, 20000), mu: S(t?.mu, 40), prediction: S(t?.prediction, 2000), notes: S(t?.notes, 4000) })),
+        refs: A(x.refs, 80).map(r => ({ id: S(r?.id, 40), value: S(r?.value, 600), title: S(r?.title, 600), stance: one(r?.stance, ['context', 'supports', 'contradicts'], 'context'), note: S(r?.note, 2000) })),
+        rigor: Object.fromEntries(['question', 'compare', 'prestated', 'measure', 'bias', 'size', 'ethics', 'limits'].map(k => [k, { on: !!x.rigor?.[k]?.on, note: S(x.rigor?.[k]?.note, 400) }])),
+        log: A(x.log, 200).map(e => ({ id: S(e?.id, 40), at: S(e?.at, 40), tag: one(e?.tag, ['observation', 'decision', 'problem', 'idea', 'data'], 'observation'), text: S(e?.text, 4000) })),
+      };
+      if (experiment.sections.filter(s => s.body.trim().length >= 40).length < 2) fail(400, 'Write at least two sections before submitting.');
+    }
     const ab = post.abstract && typeof post.abstract === 'object' ? post.abstract : {};
     const abstract = { ...ab, summary: clip(ab.summary || '', 20000), parts: (Array.isArray(ab.parts) ? ab.parts : []).slice(0, 12).map(x => ({ label: clip(x?.label || '', 80), text: clip(x?.text || '', 8000) })).filter(x => x.text) };
-    const clean = { ...post, id, track, doc, article, images, abstract, attachments, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
+    const clean = { ...post, id, track, doc, article, images, abstract, attachments, experiment, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
     await env.DB.prepare(`INSERT INTO posts (id, user_id, track, status, title, domain, data, report, created_at) VALUES (?1,?2,?3,'submitted',?4,?5,?6,?7,?8)
       ON CONFLICT(id) DO UPDATE SET track=?3, status='submitted', title=?4, domain=?5, data=?6, report=?7, note=NULL`)
       .bind(id, u.id, track, clip(post.title, 300), DOMAINS.includes(post.domain) ? post.domain : 'CARD', JSON.stringify(clean), JSON.stringify(b.report || {}), now()).run();
@@ -1748,9 +1783,9 @@ async function route(req, env, url, u, ctx) {
       const r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(seg[2]).first(); if (!r) fail(404, 'Not found');
       if (action === 'approve') {
         let articleId = null;
-        if (r.track === 'evidara' || r.track === 'greylit') {
+        if (r.track === 'evidara' || r.track === 'greylit' || r.track === 'experiment') {
           const yr = new Date().getFullYear();
-          const pre = r.track === 'greylit' ? `EVD-GL-${yr}` : `EVD-${yr}`;
+          const pre = r.track === 'greylit' ? `EVD-GL-${yr}` : r.track === 'experiment' ? `EVD-EX-${yr}` : `EVD-${yr}`;
           const n = (await env.DB.prepare('SELECT COUNT(*) n FROM posts WHERE article_id LIKE ?1').bind(`${pre}-%`).first()).n || 0;
           articleId = `${pre}-${String(n + 1).padStart(5, '0')}`;
         }
@@ -2066,7 +2101,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       need(u, 'verified'); allowed(u, 'comment');
       await rate(env, 'glhreview:' + u.id, 20);
       const post = await env.DB.prepare(`SELECT user_id, status, track FROM posts WHERE id = ?1`).bind(postId).first();
-      if (!post || post.status !== 'published' || post.track !== 'greylit') fail(404, 'Grey-literature article not found');
+      if (!post || post.status !== 'published' || !['greylit', 'experiment'].includes(post.track)) fail(404, 'Published contribution not found');
       if (post.user_id === u.id) fail(403, 'You cannot review your own contribution');
       const b = await body(60000);
       const strengths = (Array.isArray(b.strengths) ? b.strengths : []).slice(0, 12).map(x => clip(x, 400)).filter(Boolean);
