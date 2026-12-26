@@ -6,6 +6,7 @@
 import { h, store, toast, copyText } from './util.js';
 import { api, online } from './backend.js';
 import { searchArticles, keyOf } from './api.js';
+import { renderFocus, arrange } from './matrixfocus.js';
 
 const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' }];
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
@@ -147,13 +148,16 @@ function build(root, D, deep, crumbs = []) {
   lensSel.addEventListener('change', () => { if (lensSel.value) openLens(lensSel.value); });
   const geoBtns = D.metric ? [['world', 'World'], ['in', 'India']].map(([g, l]) => h('button', { type: 'button', class: 'mx-b mx-geo', 'aria-pressed': String(g === geo), dataset: { g }, onclick: () => setGeo(g) }, l)) : [];
   const back = crumbs.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => { const c = crumbs[crumbs.length - 1]; build(root, c.D, '', crumbs.slice(0, -1)); } }, '← ' + crumbs[crumbs.length - 1].label.slice(0, 32)) : '';
-  const tools = h('div', { class: 'mx-tools', role: 'toolbar', 'aria-label': 'Matrix filters' }, back, h('label', {}, 'Lens'), lensSel, ...(geoBtns.length ? [h('label', {}, 'Bars'), ...geoBtns] : []), h('label', {}, 'Find'), q, dl, h('span', { class: 'mx-sep' }), h('label', {}, 'Links'), ...fBtns, h('span', { class: 'mx-sep' }), bTour, bOrbit, bReset, bFull, bShare);
+  const tools = h('div', { class: 'mx-tools', role: 'toolbar', 'aria-label': 'Matrix filters' }, back, h('label', {}, 'Lens'), lensSel, ...(geoBtns.length ? [h('label', {}, 'Bars'), ...geoBtns] : []), h('label', {}, 'Find'), q, dl, h('span', { class: 'mx-sep' }), h('label', {}, 'Links'), ...fBtns, h('span', { class: 'mx-sep' }), bTour, bOrbit, bReset, bFull);
   const zoomBtns = h('div', { class: 'mx-zoom' }, h('button', { type: 'button', class: 'mx-b', 'aria-label': 'Zoom in', onclick: () => camTo({ zoom: Math.min(5, camT.zoom * 1.35) }) }, '+'), h('button', { type: 'button', class: 'mx-b', 'aria-label': 'Zoom out', onclick: () => camTo({ zoom: Math.max(0.7, camT.zoom / 1.35) }) }, '−'));
-  const stage = h('div', { class: 'mx-stage' }, cv, tip, cap, corner, legend, zoomBtns);
+  const bCentre = h('button', { type: 'button', class: 'mx-b mx-centre', hidden: true, onclick: () => goBoard() }, '◎ Centred dashboard ↓');
+  const stage = h('div', { class: 'mx-stage' }, cv, tip, cap, corner, legend, zoomBtns, bCentre);
   const side = h('aside', { class: 'mx-side', 'aria-hidden': 'true', 'aria-label': 'Parameter details' });
   const panels = h('div', { class: 'mx-grid' });
+  const focusBox = h('div', { class: 'mx-focus', hidden: true, 'aria-live': 'polite' });
+  const bottom = h('div', { class: 'mx-bottom' }, h('span', { class: 'mx-dim' }, 'Share this view'), bShare, h('button', { type: 'button', class: 'mx-b', onclick: async () => { await copyText(base() + 'app.html#matrix/' + (real ? D.lens + (lock ? '/' + encodeURIComponent(lock.id) : '') : '')); toast('Link copied'); } }, 'Copy link'));
   const foot = h('p', { class: 'mx-note' }, D.sourceNote, ' Live studies are found and linked automatically by title/abstract terms — read the study before citing. Educational reference, not individual medical advice.');
-  root.className = 'mx'; root.replaceChildren(head, tools, stage, panels, foot, side);
+  root.className = 'mx'; root.replaceChildren(head, tools, stage, focusBox, panels, foot, bottom, side);
   D.nodes.forEach(n => dl.append(h('option', { value: n.label })));
   if (D.metric) q.placeholder = 'Find a condition, e.g. tuberculosis, thalassemia, snake bites';
   if (D.metric) foot.prepend(h('span', { class: 'mx-key' }, h('i', { style: `background:${shareCol(0)}` }), ' low India share ', h('i', { style: `background:${shareCol(0.12)}` }), ' ≥12% of papers India-affiliated · '));
@@ -195,12 +199,18 @@ function build(root, D, deep, crumbs = []) {
     camTo({ rot: target, zoom: z, ...focusPos(z, open) }, 1100);
     if (!quiet) showCap(`${n.d === 'LIT' ? 'Live study' : domName[n.d]} · ${metaOf(n)}`, n.label, n.india || n.desc || '');
     if (open) openSide(n);
+    if (n.d !== 'LIT') { renderFocus(focusBox, n, FX); bCentre.hidden = false; }
     if (real) history.replaceState(null, '', '#matrix/' + D.lens + '/' + encodeURIComponent(n.id));
   };
   const focusDom = d => { const g = doms.find(x => x.d === d); if (!g) return; const mid = (g.a0 + g.a1) / 2, z = W < 640 ? 1.7 : 2;
     let target = -mid; while (target - cam.rot > Math.PI) target -= 2 * Math.PI; while (target - cam.rot < -Math.PI) target += 2 * Math.PI;
     camTo({ rot: target, zoom: z, ...focusPos(z, false) }, 1000); showCap(`${g.n} parameters`, domName[d] || d, ''); };
-  const unlock = () => { lock = null; closeSide(); hideCap(); if (real && location.hash.startsWith('#matrix/')) history.replaceState(null, '', '#matrix/' + D.lens); };
+  const unlock = () => { lock = null; closeSide(); hideCap(); focusBox.hidden = true; focusBox.replaceChildren(); bCentre.hidden = true; if (real && location.hash.startsWith('#matrix/')) history.replaceState(null, '', '#matrix/' + D.lens); };
+  // Context for the centred dashboard (matrixfocus.js). Clicking a point there re-centres without the side panel.
+  const goBoard = () => { closeSide(); focusBox.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'start' }); };
+  const FX = { D, get byId() { return byId; }, domName, get lit() { return lit; }, C, TYPE_COL, GRADE_COL, GRADE_TXT, shareCol, real,
+    focus: o => { const t = byId[o.id] || o; focusNode(t, { open: false }); goBoard(); }, openLens, subRing: x => subRing({ label: x.label, tree: x.tree }, D, crumbs),
+    meshTree, meshKids, meshSize, communityFor: t => communityFor(t) };
 
   // ---------- caption (reel style)
   let capT = 0;
@@ -373,6 +383,7 @@ function build(root, D, deep, crumbs = []) {
       : h('div', { class: 'mx-chips' }, h('span', { class: 'mx-g', style: `border-color:${GRADE_COL[n.grade]};color:${GRADE_COL[n.grade]}` }, n.grade === 'L' ? (n.design || 'Study') : 'Grade ' + n.grade), h('span', { class: 'mx-dim' }, GRADE_TXT[n.grade] || ''), n.mod && n.mod !== 'NA' ? h('span', { class: 'mx-dim' }, '· modifiable: ' + n.mod) : '', n.indep && n.indep !== 'NA' ? h('span', { class: 'mx-dim' }, '· ' + n.indep) : ''),
       n.india ? h('p', { class: 'mx-in' }, h('b', {}, 'India · '), n.india) : '',
       n.desc && !D.metric && !D.tree ? h('p', {}, n.desc) : '', n.ref ? h('p', { class: 'mx-dim' }, 'Source: ' + n.ref) : '',
+      n.d !== 'LIT' ? h('p', {}, h('button', { type: 'button', class: 'mx-b mx-open', onclick: () => goBoard() }, '◎ Open the centred dashboard — every layer, superficial → deepest')) : '',
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
       n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
@@ -454,7 +465,8 @@ function build(root, D, deep, crumbs = []) {
   }
 
   // ---------- panels
-  const pn = (title, em, ...kids) => h('section', { class: 'mx-pn' }, h('h3', {}, title, h('em', {}, em)), ...kids);
+  const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const pn = (title, em, ...kids) => h('section', { class: 'mx-pn', dataset: { k: slug(title) } }, h('h3', {}, title, h('em', {}, em)), ...kids);
   // 1 investigation feed
   const feed = h('div', { class: 'mx-feed' });
   const feedRows = () => D.edges.filter(e => e.type !== 'ASSOC').map(e => h('div', { onclick: () => byId[e.s] && focusNode(byId[e.s]) }, h('span', { class: 'mx-ty', style: `color:${TYPE_COL[e.type]}` }, e.type.toLowerCase()), ' ', h('b', {}, byId[e.s]?.label || e.s), ' → ', byId[e.t]?.label || e.t, ' ', h('em', {}, e.grade)));
@@ -509,9 +521,9 @@ function build(root, D, deep, crumbs = []) {
       pn('Biggest India gaps', 'high global attention, low India share', h('div', { class: 'mx-scroll' }, ...gaps.map(focusBtn)), h('div', { class: 'mx-foot' }, 'From the 60 most-researched conditions worldwide')),
       pn('Body systems', 'research volume · India share', h('div', { class: 'mx-scroll' }, ...dv.map(d => h('button', { type: 'button', class: 'mx-dom', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusDom(d.c); } }, h('span', {}, d.nm), h('i', { style: `width:${(100 * d.g / gmax).toFixed(1)}%;background:${shareCol(d.s)}` }), h('em', {}, `${fmtN(d.g)} · India ${(d.s * 100).toFixed(1)}%`))))),
       pn('Most connected', 'links in + out', h('div', { class: 'mx-scroll' }, ...hubs.map(({ n, d }) => h('button', { type: 'button', class: 'mx-rowb', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, h('span', {}, n.label), h('em', {}, d + ' links'))))),
-      h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'How to read this lens', h('em', {}, 'honest limits')), h('p', { class: 'mx-dim' }, 'Bar length is research attention (MeSH-indexed papers in Europe PMC, 2016–2026), not how many people have the condition. Switch Bars to India to compare India-affiliated research. Colour shows India’s share of the world’s papers. Links are curated textbook relationships with an evidence grade; live studies are added automatically and labelled as such. Open any condition and choose “Open as ring” to go down the MeSH hierarchy to its deepest terms.')));
+      h('section', { class: 'mx-pn mx-wide', dataset: { k: 'how-to-read' } }, h('h3', {}, 'How to read this lens', h('em', {}, 'honest limits')), h('p', { class: 'mx-dim' }, 'Bar length is research attention (MeSH-indexed papers in Europe PMC, 2016–2026), not how many people have the condition. Switch Bars to India to compare India-affiliated research. Colour shows India’s share of the world’s papers. Links are curated textbook relationships with an evidence grade; live studies are added automatically and labelled as such. Open any condition and choose “Open as ring” to go down the MeSH hierarchy to its deepest terms.')));
   } else if (D.tree) {
-    panels.append(h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'Branches', h('em', {}, 'click a term to open it')), h('div', { class: 'mx-branches' }, ...D.domains.map(([c, nm]) => h('div', {}, h('b', { onclick: () => focusDom(c) }, nm), h('div', { class: 'mx-kids' }, ...D.nodes.filter(n => n.d === c).slice(0, 40).map(n => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, n.label))))))));
+    panels.append(h('section', { class: 'mx-pn mx-wide', dataset: { k: 'branches' } }, h('h3', {}, 'Branches', h('em', {}, 'click a term to open it')), h('div', { class: 'mx-branches' }, ...D.domains.map(([c, nm]) => h('div', {}, h('b', { onclick: () => focusDom(c) }, nm), h('div', { class: 'mx-kids' }, ...D.nodes.filter(n => n.d === c).slice(0, 40).map(n => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[n.id]); } }, n.label))))))));
   } else panels.append(
     pn('Investigation feed', 'typed links · click to trace', feed),
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
@@ -520,8 +532,9 @@ function build(root, D, deep, crumbs = []) {
     pn('Policy dispatch', 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),
     pn('Evidence index', 'grade × domain · click a code', h('div', { class: 'mx-scroll' }, idx)),
     pn('Care-continuum levels', 'what each level does', stgBtns, h('div', { class: 'mx-mute' }, stgName), stg),
-    h('section', { class: 'mx-pn mx-wide' }, h('h3', {}, 'Is there an absolute solution?', h('em', {}, 'stated plainly, with the grade')), qa, path));
+    h('section', { class: 'mx-pn mx-wide', dataset: { k: 'solution' } }, h('h3', {}, 'Is there an absolute solution?', h('em', {}, 'stated plainly, with the grade')), qa, path));
   if (!D.metric && !D.tree && (D.stages || []).length) { showStage(1); }
+  { const lay = arrange(panels, 'mxLayout:' + D.lens, 'Dashboard layout'); panels.before(lay.bar); }
 
   function drawHeat(hi) {
     const g = heat.getContext('2d'), w = heat.clientWidth, hh = 300, d2 = Math.min(2, devicePixelRatio || 1); heat.width = w * d2; heat.height = hh * d2; g.setTransform(d2, 0, 0, d2, 0, 0);
