@@ -44,7 +44,7 @@ export function verifyGreylit(p) {
   const all = [p.title, sum, p.institution, (p.keywords || []).join(' '), (p.images || []).map(i => i.caption).join(' ')].join(' ');
   add(p.title?.trim().length >= 10 ? 'ok' : 'bad', 'Title', p.title?.trim() ? `${words(p.title)} words` : 'Missing (at least 10 characters)');
   add(p.type ? 'ok' : 'warn', 'Document type', p.type || 'Not chosen');
-  add(p.doc?.url ? 'ok' : 'bad', 'Document (PDF)', p.doc?.url ? `${p.doc.name || 'document.pdf'}${p.doc.size ? ` · ${(p.doc.size / 1048576).toFixed(1)} MB` : ''}` : 'Upload the full document PDF');
+  add(p.doc?.url ? 'ok' : 'bad', 'Document (PDF / Word)', p.doc?.url ? `${p.doc.name || 'document'}${p.doc.size ? ` · ${(p.doc.size / 1048576).toFixed(1)} MB` : ''}` : 'Upload the full document (PDF or .docx)');
   const aw = words(sum);
   add(aw >= 40 ? 'ok' : aw ? 'warn' : 'bad', 'Summary / abstract', aw ? `${aw} words (40+ recommended)` : 'Missing');
   const named = (p.authors || []).filter(a => a.name?.trim()).length;
@@ -302,6 +302,40 @@ export async function publish([draftId, trackArg]) {
   drawReport();
 }
 
+// Render stored table HTML safely (text cells only — no attributes, no scripts). Kept local so the paper
+// view does not statically import the extraction engine.
+function glTableNode(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const srcT = doc.querySelector('table'); if (!srcT) return null;
+  const out = document.createElement('table');
+  for (const tr of srcT.querySelectorAll('tr')) {
+    const row = document.createElement('tr');
+    for (const cell of tr.querySelectorAll('th,td')) { const c = document.createElement(cell.tagName.toLowerCase() === 'th' ? 'th' : 'td'); c.textContent = (cell.textContent || '').replace(/\s+/g, ' ').trim(); row.appendChild(c); }
+    if (row.children.length) out.appendChild(row);
+  }
+  return out.rows.length ? out : null;
+}
+const docIsPdf = d => (d?.mime || '').includes('pdf') || /\.pdf(\?|$)/i.test(d?.url || '') || !d?.mime;
+
+// Grey-literature extracted article: body sections, figures, tables, supplementary resources.
+function greylitBody(p) {
+  const a = p.article; if (!a) return [];
+  const out = [];
+  const body = (a.body || []).filter(s => (s.text || '').trim() || (s.heading || '').trim());
+  if (body.length) out.push(h('article', { class: 'reader greylit-reader' }, ...body.map(s => h('section', {}, s.heading ? h('h2', {}, s.heading) : null, ...String(s.text || '').split(/\n{2,}/).filter(Boolean).map(par => h('p', {}, par))))));
+  const figs = (a.figures || []).filter(f => f.url);
+  if (figs.length) out.push(h('div', { class: 'card' }, h('h3', {}, `Figures (${figs.length})`),
+    h('div', { class: 'gl-figgrid' }, ...figs.map((f, i) => h('figure', { class: 'gl-fig' }, h('img', { src: f.url, alt: f.caption || `Figure ${i + 1}`, loading: 'lazy' }), h('figcaption', {}, h('b', {}, `Figure ${i + 1}.`), ' ', f.caption || ''))))));
+  const tbls = (a.tables || []).filter(t => t.html);
+  if (tbls.length) out.push(h('div', { class: 'card' }, h('h3', {}, `Tables (${tbls.length})`),
+    ...tbls.map((t, i) => { const node = glTableNode(t.html); return node ? h('figure', { class: 'gl-table' }, h('figcaption', {}, h('b', {}, `Table ${i + 1}.`), ' ', t.caption || ''), h('div', { class: 'tbl-scroll' }, node)) : null; })));
+  const supp = (a.supplementary || []).filter(s => (s.text || '').trim() || (s.title || '').trim());
+  if (supp.length) out.push(h('div', { class: 'card greylit-supp' }, h('h3', {}, 'Supplementary resources'),
+    h('p', { class: 'meta' }, 'References, appendices and supporting material kept alongside the document.'),
+    ...supp.map(s => h('details', {}, h('summary', {}, s.title || (s.kind === 'references' ? 'References' : 'Appendix')), ...String(s.text || '').split(/\n{2,}/).filter(Boolean).map(par => h('p', {}, par))))));
+  return out;
+}
+
 // ---------- render a post (published or draft preview) ----------
 export async function renderPost(container, p, { draft = false } = {}) {
   const v = verifyPost(p);
@@ -317,13 +351,14 @@ export async function renderPost(container, p, { draft = false } = {}) {
           a.memberId ? h('span', { class: 'idbadge sm' }, a.memberId) : null, a.orcid && validOrcid(a.orcid) ? h('a', { class: 'orcid', href: `https://orcid.org/${a.orcid}`, target: '_blank', rel: 'noopener noreferrer', title: 'ORCID' }, icon('check', 12)) : null))),
         h('div', { class: 'chips' }, ...(p.keywords || []).map(k => h('span', { class: 'chip' }, k)))),
       h('div', { class: 'card' }, h('h3', {}, 'Abstract'), h('div', { class: 'abstract' }, ...Object.entries(p.abstract || {}).filter(([, t]) => t?.trim()).map(([k, t]) => [h('h4', {}, k), h('p', {}, t)]))),
-      p.doc?.url ? h('div', { class: 'card greylit-doc' }, h('h3', {}, 'Document'),
+      ...(p.track === 'greylit' ? greylitBody(p) : []),
+      p.doc?.url ? h('div', { class: 'card greylit-doc' }, h('h3', {}, p.article ? 'Source document' : 'Document'),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center' },
-          h('a', { class: 'btn', href: p.doc.url, target: '_blank', rel: 'noopener noreferrer' }, icon('pdf', 16), ' Open PDF'),
-          h('a', { class: 'btn ghost', href: p.doc.url, download: p.doc.name || 'document.pdf' }, 'Download'),
+          h('a', { class: 'btn', href: p.doc.url, target: '_blank', rel: 'noopener noreferrer' }, icon('pdf', 16), docIsPdf(p.doc) ? ' Open PDF' : ' Open document'),
+          h('a', { class: 'btn ghost', href: p.doc.url, download: p.doc.name || 'document' }, 'Download'),
           p.doc.link && /^https?:\/\//.test(p.doc.link) ? h('a', { class: 'btn ghost', href: p.doc.link, target: '_blank', rel: 'noopener noreferrer' }, 'External link / DOI') : null,
-          p.doc.size ? h('span', { class: 'meta' }, `${(p.doc.size / 1048576).toFixed(1)} MB PDF`) : null),
-        h('iframe', { class: 'pdf-embed', src: p.doc.url, title: 'Document PDF', loading: 'lazy' })) : null,
+          p.doc.size ? h('span', { class: 'meta' }, `${(p.doc.size / 1048576).toFixed(1)} MB ${docIsPdf(p.doc) ? 'PDF' : 'Word document'}`) : null),
+        docIsPdf(p.doc) ? h('iframe', { class: 'pdf-embed', src: p.doc.url, title: 'Document PDF', loading: 'lazy' }) : h('p', { class: 'meta' }, 'Word document — download to open. The extracted text above is the readable version.')) : null,
       p.greylitScore ? h('div', { class: 'card' }, h('h3', {}, 'Reporting-completeness score'),
         h('div', { class: 'row', style: 'align-items:center;gap:10px;flex-wrap:wrap' }, h('span', { class: `chip ${p.greylitScore.tone || ''}` }, `${p.greylitScore.pct}%`), h('b', {}, p.greylitScore.band), h('span', { class: 'meta' }, `against ${p.greylitScore.type}`)),
         h('p', { class: 'meta' }, 'A deterministic check of how fully this work is reported against its guideline family — a signal of reporting completeness, not a verdict on whether the findings are correct. Grey literature is not peer reviewed.'),

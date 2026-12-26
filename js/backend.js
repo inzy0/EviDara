@@ -47,20 +47,36 @@ export function uploadMedia(file, onProgress) {
   });
 }
 
-// Upload a grey-literature document (PDF only) straight to R2 via the worker, with progress. Returns { url, name, size }.
+// Upload a grey-literature document (PDF or Word .docx) straight to R2 via the worker, with progress.
+// Returns { url, name, size, mime }.
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export function uploadDoc(file, onProgress) {
   if (!online()) return Promise.reject(new Error('Evidara accounts are not connected'));
   const t = token();
+  const isDocx = /\.docx$/i.test(file.name || '') || file.type === DOCX_MIME;
+  const ctype = isDocx ? DOCX_MIME : 'application/pdf';
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', base() + '/pubdoc?name=' + encodeURIComponent(file.name || 'document.pdf'));
+    x.open('POST', base() + '/pubdoc?name=' + encodeURIComponent(file.name || (isDocx ? 'document.docx' : 'document.pdf')));
     if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
-    x.setRequestHeader('Content-Type', 'application/pdf');
+    x.setRequestHeader('Content-Type', ctype);
     x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch {} if (x.status >= 200 && x.status < 300 && j.url) resolve(j); else reject(new Error(j.error || `Upload failed (${x.status})`)); };
     x.onerror = () => reject(new Error('Upload failed — check your connection'));
     x.send(file);
   });
+}
+
+// Upload one extracted figure image (data URL) to R2 via the worker. Returns { url }.
+export async function uploadFig(dataUrl) {
+  if (!online()) throw new Error('Evidara accounts are not connected');
+  const m = /^data:([\w/+.-]+);base64,(.+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('bad figure data');
+  const bin = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0));
+  const r = await fetch(base() + '/pubfig', { method: 'POST', headers: { ...(token() ? { Authorization: 'Bearer ' + token() } : {}), 'Content-Type': m[1] }, body: bin });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.url) throw new Error(j.error || `Figure upload failed (${r.status})`);
+  return j;
 }
 
 export async function loadMe(force = false) {

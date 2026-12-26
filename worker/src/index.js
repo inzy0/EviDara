@@ -1433,7 +1433,7 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'post:' + u.id, 10);
     const b = await body(16e6);
     const post = b.post || {};
-    const all = [post.title, JSON.stringify(post.abstract || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions, post.institution, (post.keywords || []).join(' ')].join(' ');
+    const all = [post.title, JSON.stringify(post.abstract || {}), (post.sections || []).map(s => s.text).join(' '), post.personal, post.suggestions, post.institution, (post.keywords || []).join(' '), JSON.stringify(post.article || {})].join(' ');
     if (screenText(all)) fail(400, 'Possible patient identifiers found. Remove them before submitting.');
     if (!post.title || String(post.title).length < 10) fail(400, 'Title is required');
     const id = /^[a-f0-9]{16,32}$/.test(post.id || '') ? post.id : uid();
@@ -1446,13 +1446,27 @@ async function route(req, env, url, u, ctx) {
       images.push({ src: src.startsWith('data:') ? `${pubBase}/files/${await putDataUrl(env, `pub/posts/${id}/${i}-${uid().slice(0, 6)}`, src, 3e6)}` : clip(src, 500), caption: clip(im.caption, 600), alt: clip(im.alt, 300) });
     }
     const track = ['evidara', 'greylit'].includes(post.track) ? post.track : 'community';
-    let doc;
+    let doc, article;
     if (track === 'greylit') {
       const durl = String(post.doc?.url || '');
-      if (!durl.startsWith(`${pubBase}/files/pub/greylit/`)) fail(400, 'Attach the document PDF (upload it first).');
-      doc = { url: durl, name: clip(post.doc?.name || 'document.pdf', 200), size: Math.max(0, Number(post.doc?.size) || 0), link: clip(post.doc?.link || '', 500) };
+      if (!durl.startsWith(`${pubBase}/files/pub/greylit/`)) fail(400, 'Attach the document (upload it first).');
+      doc = { url: durl, name: clip(post.doc?.name || 'document', 200), size: Math.max(0, Number(post.doc?.size) || 0), mime: clip(post.doc?.mime || '', 120), link: clip(post.doc?.link || '', 500) };
+      // Extracted, editable article content (optional). Figure/source URLs must be Evidara-hosted greylit files.
+      const a = post.article || null;
+      if (a && typeof a === 'object') {
+        const figPfx = `${pubBase}/files/pub/greylit/`;
+        article = {
+          abstract: clip(a.abstract || '', 20000),
+          body: (Array.isArray(a.body) ? a.body : []).slice(0, 200).map(s => ({ heading: clip(s.heading || '', 300), text: clip(s.text || '', 80000) })).filter(s => s.text || s.heading),
+          figures: (Array.isArray(a.figures) ? a.figures : []).slice(0, 80).map(f => ({ url: String(f.url || ''), caption: clip(f.caption || '', 600) })).filter(f => f.url.startsWith(figPfx)),
+          tables: (Array.isArray(a.tables) ? a.tables : []).slice(0, 60).map(t => ({ html: clip(t.html || '', 40000), caption: clip(t.caption || '', 600) })).filter(t => t.html),
+          supplementary: (Array.isArray(a.supplementary) ? a.supplementary : []).slice(0, 60).map(s => ({ title: clip(s.title || '', 300), kind: clip(s.kind || 'appendix', 40), text: clip(s.text || '', 120000) })).filter(s => s.text || s.title),
+          review: a.review && typeof a.review === 'object' ? a.review : undefined,
+          kind: clip(a.kind || '', 10), pages: Math.max(0, Number(a.pages) || 0),
+        };
+      }
     }
-    const clean = { ...post, id, track, doc, images, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
+    const clean = { ...post, id, track, doc, article, images, authors: (post.authors || []).slice(0, 30), status: 'submitted', submittedBy: u.profile?.member_id || '' };
     await env.DB.prepare(`INSERT INTO posts (id, user_id, track, status, title, domain, data, report, created_at) VALUES (?1,?2,?3,'submitted',?4,?5,?6,?7,?8)
       ON CONFLICT(id) DO UPDATE SET track=?3, status='submitted', title=?4, domain=?5, data=?6, report=?7, note=NULL`)
       .bind(id, u.id, track, clip(post.title, 300), DOMAINS.includes(post.domain) ? post.domain : 'CARD', JSON.stringify(clean), JSON.stringify(b.report || {}), now()).run();
@@ -1854,21 +1868,45 @@ async function route(req, env, url, u, ctx) {
     const name = clip(url.searchParams.get('name') || (isVid ? 'video' : isAud ? 'audio' : 'image'), 160);
     return { type: isVid ? 'video' : isAud ? 'audio' : 'image', src: `${pubBase}/files/${key}`, mime: type, name, size: bin.length };
   }
-  // Grey-literature document upload (PDF only). The returned URL is attached to a /posts submission (track 'greylit').
+  // Grey-literature document upload (PDF or Word .docx). The returned URL is attached to a /posts
+  // submission (track 'greylit'). PDFs embed inline on the page; .docx is kept as a downloadable source.
   if (p === '/pubdoc' && M === 'POST') {
     need(u, 'verified');
     if (!env.FILES) fail(503, 'Document uploads turn on when Evidara storage (R2) is enabled.');
     await rate(env, 'pubdoc:' + u.id, 40);
     const type = (req.headers.get('Content-Type') || '').split(';')[0];
-    if (type !== 'application/pdf') fail(415, 'Only PDF documents can be uploaded here');
+    const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const isPdf = type === 'application/pdf';
+    const isDocx = type === DOCX;
+    if (!isPdf && !isDocx) fail(415, 'Only PDF or Word (.docx) documents can be uploaded here');
     const max = 25 * 1048576;
     if (Number(req.headers.get('Content-Length') || 0) > max) fail(413, 'This document is over 25 MB');
     const bin = new Uint8Array(await req.arrayBuffer());
     if (bin.length > max) fail(413, 'This document is over 25 MB');
-    // Must be a real PDF: "%PDF-" magic bytes.
-    if (!(bin[0] === 0x25 && bin[1] === 0x50 && bin[2] === 0x44 && bin[3] === 0x46 && bin[4] === 0x2d)) fail(415, 'That file is not a valid PDF');
-    const key = await putBytes(env, `pub/greylit/${u.id}/${uid()}.pdf`, bin, 'application/pdf');
-    return { url: `${pubBase}/files/${key}`, name: clip(url.searchParams.get('name') || 'document.pdf', 200), size: bin.length, mime: 'application/pdf' };
+    if (isPdf) {
+      // Must be a real PDF: "%PDF-" magic bytes.
+      if (!(bin[0] === 0x25 && bin[1] === 0x50 && bin[2] === 0x44 && bin[3] === 0x46 && bin[4] === 0x2d)) fail(415, 'That file is not a valid PDF');
+    } else {
+      // .docx is a ZIP: "PK\x03\x04" magic bytes.
+      if (!(bin[0] === 0x50 && bin[1] === 0x4b && (bin[2] === 0x03 || bin[2] === 0x05 || bin[2] === 0x07))) fail(415, 'That file is not a valid Word (.docx) document');
+    }
+    const ext = isPdf ? 'pdf' : 'docx';
+    const key = await putBytes(env, `pub/greylit/${u.id}/${uid()}.${ext}`, bin, isPdf ? 'application/pdf' : DOCX);
+    return { url: `${pubBase}/files/${key}`, name: clip(url.searchParams.get('name') || `document.${ext}`, 200), size: bin.length, mime: isPdf ? 'application/pdf' : DOCX };
+  }
+  // Grey-literature figure image upload (extracted from the document, hosted on Evidara).
+  if (p === '/pubfig' && M === 'POST') {
+    need(u, 'verified'); allowed(u, 'post');
+    if (!env.FILES) fail(503, 'Figure uploads turn on when Evidara storage (R2) is enabled.');
+    await rate(env, 'pubfig:' + u.id, 300);
+    const type = (req.headers.get('Content-Type') || '').split(';')[0];
+    if (!/^image\/(jpeg|png|gif|webp|bmp)$/.test(type)) fail(415, 'Figures must be JPEG, PNG, GIF, WebP or BMP images');
+    const max = 8 * 1048576;
+    if (Number(req.headers.get('Content-Length') || 0) > max) fail(413, 'This figure is over 8 MB');
+    const bin = new Uint8Array(await req.arrayBuffer());
+    if (bin.length > max) fail(413, 'This figure is over 8 MB');
+    const key = await putBytes(env, `pub/greylit/${u.id}/fig-${uid()}`, bin, type);
+    return { url: `${pubBase}/files/${key}`, size: bin.length, mime: type };
   }
   if (seg[0] === 'videos' && seg[1] && M === 'GET' && seg[1] !== 'id') {
     const rows = (await env.DB.prepare(`SELECT v.id, v.name, v.size, v.mime, v.created_at AS at, v.r2_key, p.name AS byName, p.member_id AS memberId, v.user_id
