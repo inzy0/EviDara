@@ -61,6 +61,10 @@ export async function hasOpenAlexKey() {
 }
 async function getJSON(url) {
   if (cache.has(url)) return cache.get(url);
+  // Deep-pull pages (big pages, or cursor pages after the first) are never re-requested and can be several MB each:
+  // keep them out of the in-memory cache so a 50,000-record pull does not hold hundreds of MB.
+  const big = /[?&](?:pageSize|per-page)=(\d+)/.exec(url);
+  const noCache = (big && +big[1] >= 500) || /[?&]cursor(?:Mark)?=(?!\*|%2A)/i.test(url);
   const slow = url.startsWith(EPMC) ? 90000 : 60000;
   let r;
   try {
@@ -75,8 +79,10 @@ async function getJSON(url) {
     throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
   }
   const j = await r.json();
-  if (cache.size > 300) cache.delete(cache.keys().next().value); // cap memory on long sessions
-  cache.set(url, j);
+  if (!noCache) {
+    if (cache.size > 300) cache.delete(cache.keys().next().value); // cap memory on long sessions
+    cache.set(url, j);
+  }
   return j;
 }
 
@@ -484,10 +490,12 @@ export const PHYSIO_PLUS = [
   ['S172146955', 'Physiotherapy Research International'], ['S74384676', 'Clinical Biomechanics'], ['S156006901', 'Gait & Posture'], ['S4873485', 'Neurorehabilitation and Neural Repair'], ['S159316321', 'Manual Therapy'],
 ];
 // Every physio / rehab / sports journal above (open and subscription), newest first, with abstracts. page: 1-based.
-export function physioAllWorks(query = '', { page = 1, perPage = 25 } = {}) {
+// OpenAlex paging: page numbers stop at 10,000 records; a cursor (deep pulls) has no ceiling.
+const oaPg = (page, cursor) => cursor ? `&cursor=${encodeURIComponent(cursor)}` : `&page=${page}`;
+export function physioAllWorks(query = '', { page = 1, perPage = 25, cursor = '' } = {}) {
   const ids = [...PHYSIO_JOURNALS, ...PHYSIO_PLUS].map(x => x[0]).join('|');
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
-  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},type:article|review${qs}&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids},type:article|review${qs}&sort=publication_date:desc&per-page=${perPage}${oaPg(page, cursor)}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // Pharmacology & general-medicine journals. These are mostly subscription (NEJM, Lancet, BMJ): titles and abstracts
 // are public metadata shown with credit; full text opens free where a legal open copy exists, else at the publisher.
@@ -496,10 +504,10 @@ export const PHARMA_JOURNALS = [
   ['S13842274', 'British Journal of Clinical Pharmacology'], ['S102125482', 'J. Pharmacology & Experimental Therapeutics'], ['S145039780', 'Drug Metabolism and Disposition'], ['S186543748', 'Nature Reviews Drug Discovery'],
   ['S2736993989', 'Acta Pharmaceutica Sinica B'], ['S62468778', 'New England Journal of Medicine'], ['S49861241', 'The Lancet'], ['S4393917726', 'BMJ'], ['S79054089', 'BMJ Open'], ['S197939330', 'PLoS Medicine'],
 ];
-export async function journalWorks(list, query = '', { perPage = 30, oa = true, page = 1 } = {}) {
+export async function journalWorks(list, query = '', { perPage = 30, oa = true, page = 1, cursor = '' } = {}) {
   const ids = list.map(x => x[0]).join('|');
   const qs = query ? `&search=${encodeURIComponent(query)}` : '';
-  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids}${oa ? ',is_oa:true' : ',type:article|review'}${qs}&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+  return getJSON(`${OA_HOST}/works?filter=primary_location.source.id:${ids}${oa ? ',is_oa:true' : ',type:article|review'}${qs}&sort=publication_date:desc&per-page=${perPage}${oaPg(page, cursor)}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // Sports physiotherapy & rehabilitation: the journals that publish sports-injury prevention, rehab, return-to-sport,
 // manual therapy and clinical sports-biomechanics work (OpenAlex source IDs, each already verified in the lists above).
@@ -525,9 +533,9 @@ const SPORTS_GREY_Q = '"sports medicine" OR "sports physiotherapy" OR "sports ph
 // women's/pelvic health, oncology rehab, vestibular, manual therapy and sports physiotherapy.
 const PHYSIO_GREY_Q = '"physiotherapy" OR "physical therapy" OR "musculoskeletal physiotherapy" OR "neurological physiotherapy" OR "neurorehabilitation" OR "cardiorespiratory physiotherapy" OR "pulmonary rehabilitation" OR "paediatric physiotherapy" OR "pediatric physical therapy" OR "geriatric physiotherapy" OR "pelvic floor" OR "women\'s health physiotherapy" OR "vestibular rehabilitation" OR "sports physiotherapy" OR "manual therapy" OR "rehabilitation"';
 export const GREY_SCOPES = { sports: SPORTS_GREY_Q, physio: PHYSIO_GREY_Q };
-export async function searchGreyLit(query = '', { perPage = 30, page = 1, scope = 'sports' } = {}) {
+export async function searchGreyLit(query = '', { perPage = 30, page = 1, scope = 'sports', cursor = '' } = {}) {
   const q = (query && query.trim()) || GREY_SCOPES[scope] || SPORTS_GREY_Q;
-  return getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:dissertation|preprint|report&sort=publication_date:desc&per-page=${perPage}&page=${page}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
+  return getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:dissertation|preprint|report&sort=publication_date:desc&per-page=${perPage}${oaPg(page, cursor)}&select=id,display_name,doi,ids,publication_year,publication_date,primary_location,best_oa_location,open_access,authorships,cited_by_count,type,abstract_inverted_index`);
 }
 // ---------- More open databases ----------
 const stripTags = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -727,7 +735,7 @@ const firstAlt = q => plainQ(String(q).split(/\)\s+AND\s+\(/)[0].split(/\s+OR\s+
 // Sources that can page deeper when the reader keeps scrolling the merged list.
 export const PAGED_SOURCES = ['pubmed', 'openalex', 'oaall', 'doaj', 'preprints', 'eric', 'core'];
 // Largest number of records to pull from one database in a single request, and whether the source can page deeper.
-const SRC_MAX = { epmc: 100, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 100, physioj: 100, sportspt: 100, greylit: 100, greylitpt: 100, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
+const SRC_MAX = { epmc: 1000, openalex: 200, oaall: 200, pubmed: 100, doaj: 100, plos: 100, crossref: 100, openaire: 100, zenodo: 25, sportrxiv: 50, medrxiv: 50, sportsj: 200, physioj: 200, sportspt: 200, greylit: 200, greylitpt: 200, trials: 100, figshare: 100, s2: 100, datacite: 50, euopendata: 50, dryad: 50, jstage: 20, hal: 100, arxiv: 20, reviews: 100, preprints: 200, eric: 50, core: 100 };
 const SRC_PAGEABLE = new Set(['epmc', 'openalex', 'oaall', 'pubmed', 'doaj', 'plos', 'crossref', 'zenodo', 'sportrxiv', 'medrxiv', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt', 'figshare', 's2', 'datacite', 'euopendata', 'dryad', 'jstage', 'hal', 'arxiv', 'reviews', 'preprints', 'eric', 'core']);
 // One page from a database. Returns { items, next } — `next` (cursor) is used by Europe PMC and, for deep pulls,
 // by OpenAlex (useCursor removes OpenAlex's 10,000-record page ceiling so "all available" really means all).
@@ -767,22 +775,23 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'medrxiv': return { items: ((await searchMedrxiv(firstAlt(q), { page })).items || []).map(x => one(x, { preprint: true })) };
     case 'sportsj': case 'physioj': case 'sportspt': {
       // A curated set of OpenAlex journals (sports/strength & conditioning/performance, physiotherapy/rehab, or sports physiotherapy).
-      const j = id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page })
-        : id === 'sportspt' ? await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: size, oa: false, page })
-        : await physioAllWorks(q, { perPage: size, page });
+      const cur = useCursor ? (cursor || '*') : '';
+      const j = id === 'sportsj' ? await journalWorks(SPORTS_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
+        : id === 'sportspt' ? await journalWorks(SPORTS_PT_JOURNALS, q, { perPage: size, oa: false, page, cursor: cur })
+        : await physioAllWorks(q, { perPage: size, page, cursor: cur });
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
-          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
+          { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'greylit': case 'greylitpt': {
       // Grey literature (theses, preprints, reports) — real, citable, not peer-reviewed. Sports or all-physiotherapy scope.
-      const j = await searchGreyLit(q, { perPage: size, page, scope: id === 'greylitpt' ? 'physio' : 'sports' });
+      const j = await searchGreyLit(q, { perPage: size, page, scope: id === 'greylitpt' ? 'physio' : 'sports', cursor: useCursor ? (cursor || '*') : '' });
       const kind = { dissertation: 'Thesis / dissertation', preprint: 'Preprint', report: 'Report' };
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name || kind[w.type] || 'Grey literature',
           abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
-          { open: oa, preprint: w.type === 'preprint', ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }) };
+          { open: oa, preprint: w.type === 'preprint', ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'trials': {
       // Registered clinical trials (sports, rehab, strength & conditioning interventions) from ClinicalTrials.gov.
@@ -821,11 +830,13 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
 }
 // Sources that page by a cursor token rather than a page number: Europe PMC always; OpenAlex only on a deep first pull
 // (removes its 10,000-record page ceiling). `onPage` reports progress as each page of a deep pull lands.
-const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints']);
-const HARD_PAGE_CAP = 400;                 // safety net for "all available" so one database can never loop forever
+const CURSOR_SOURCES = new Set(['epmc', 'openalex', 'oaall', 'reviews', 'preprints', 'sportsj', 'physioj', 'sportspt', 'greylit', 'greylitpt']);
+const HARD_PAGE_CAP = 1000;                // safety net for "all available" so one database can never loop forever
 // Pull `want` records from one database (want = Infinity means every record available), paging internally where the
 // source supports it. 1000 is the smallest the hub asks for; "all available" pages until the database is exhausted.
-async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
+// `into` is filled as pages arrive, so a caller that gives up at its time limit still keeps what was gathered;
+// `deadline` (ms timestamp) stops paging cleanly and returns what we have.
+async function fetchSource(id, q, { page = 1, want = 25, onPage, into, deadline = Infinity } = {}) {
   q = queryFor(id, q);
   const base = { oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
@@ -835,9 +846,9 @@ async function fetchSource(id, q, { page = 1, want = 25, onPage } = {}) {
   const size = SRC_MAX[id] || 50;
   const maxPages = all ? HARD_PAGE_CAP : Math.min(HARD_PAGE_CAP, Math.ceil(want / size) + 2);
   const useCursor = CURSOR_SOURCES.has(id) && page === 1;   // cursor only on an initial deep pull, not on scroll paging
-  const acc = []; const seen = new Set();
+  const acc = into || []; const seen = new Set();
   let cursor = '*', prevCursor = '';
-  for (let p = page, guard = 0; acc.length < want && guard < maxPages; p++, guard++) {
+  for (let p = page, guard = 0; acc.length < want && guard < maxPages && Date.now() < deadline; p++, guard++) {
     let res;
     try { res = await fetchSourcePage(id, q, p, Math.min(size, all ? size : want), cursor, one, useCursor); }
     catch (e) { if (!acc.length) throw e; break; }     // a mid-pull failure keeps what we already have
@@ -858,18 +869,22 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   const allWant = want === Infinity || want === 0 || want === 'all';
   want = allWant ? Infinity : Math.max(25, Number(want) || 100);
   const perWant = page > 1 ? 60 : want;                       // scroll fetches a page; first search honours the depth
-  const timeout = perWant === Infinity ? 240000 : Math.min(180000, 25000 + perWant * 40);   // deeper pulls need more time
+  // Deeper pulls get more time (up to 30 min for "all"; they run as a background job). At the deadline a database
+  // stops paging and KEEPS what it gathered — previously a timed-out database lost every record it had fetched.
+  const timeout = perWant === Infinity ? 1800000 : Math.min(1800000, 30000 + perWant * 30);
   const map = new Map();
   const test = relevanceTest(q);
   // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
   const ranked = () => {
     const uniq = [...new Set(map.values())].filter(it => test(`${it.title} ${it.abstract}`));
-    for (const it of uniq) { it.design = designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
+    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0); }
     return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
   };
   await Promise.all(sources.map(async id => {
     try {
-      const items = await Promise.race([fetchSource(id, q, { page, want: perWant, onPage: n => onSource?.(id, n, null) }), new Promise((_, rej) => setTimeout(() => rej(new Error('took too long')), timeout))]);
+      const got = []; const deadline = Date.now() + timeout;
+      const items = await Promise.race([fetchSource(id, q, { page, want: perWant, onPage: n => onSource?.(id, n, null), into: got, deadline }),
+        new Promise((res, rej) => setTimeout(() => got.length ? res(got.slice()) : rej(new Error('took too long')), timeout + 60000))]);
       for (const it of items) {
         if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);

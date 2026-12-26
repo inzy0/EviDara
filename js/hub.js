@@ -125,10 +125,10 @@ export async function hubPage() {
   const picked = new Set();
   let mode = 'any', items = [], selected = new Set(), aiPanel = null;
   let depth = localStorage.getItem('evd:hubDepth') || '1000';
-  if (!['1000', '2500', '5000', '10000', 'all'].includes(depth)) depth = '1000';
+  if (!['1000', '2500', '5000', '10000', '20000', '50000', 'all'].includes(depth)) depth = '1000';
   const depthSel = h('select', { class: 'btn small ghost', 'aria-label': 'Results per database',
     onchange: e => { depth = e.target.value; localStorage.setItem('evd:hubDepth', depth); } },
-    ...[['1000', '1000 per database (minimum)'], ['2500', '2500 per database'], ['5000', '5000 per database'], ['10000', '10000 per database'], ['all', 'All available (load everything)']].map(([v, l]) => h('option', { value: v, selected: v === depth }, l)));
+    ...[['1000', '1000 per database (minimum)'], ['2500', '2,500 per database'], ['5000', '5,000 per database'], ['10000', '10,000 per database'], ['20000', '20,000 per database'], ['50000', '50,000 per database (deep pull)'], ['all', 'All available (load everything)']].map(([v, l]) => h('option', { value: v, selected: v === depth }, l)));
   const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Your topic, e.g. "hamstring injury" or "concussion in rugby" (or pick umbrella topics below)', value: params.get('q') || '', 'aria-label': 'Topic' });
   const srcBoxes = A.ALL_SOURCES.map(([id, name]) => { const c = h('input', { type: 'checkbox', checked: true, value: id }); return [c, h('label', { class: 'chip pick' }, c, ' ' + name)]; });
   const umb = h('div', { class: 'umbrellas' }, ...UMBRELLAS.map(([group, list]) => h('div', { class: 'umbgroup' }, h('b', {}, group),
@@ -168,7 +168,7 @@ export async function hubPage() {
     const srcs = srcBoxes.filter(([c]) => c.checked).map(([c]) => c.value);
     import('./history.js').then(H => H.addSearch(q.value.trim() || expr.slice(0, 200), 'hub'));
     import('./stats.js').then(S => S.track('search', q.value.trim() || expr.slice(0, 80))).catch(() => {});
-    analysis.replaceChildren(); ai.replaceChildren(); selected = new Set();
+    analysis.replaceChildren(); ai.replaceChildren(); selected = new Set(); listLimit = 200;
     const want = depth === 'all' ? Infinity : Number(depth);
     const label = q.value.trim() || expr.replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
     lastLabel = label;   // remember the topic of this search, so the combined chapter can name it even if the box is later cleared
@@ -180,8 +180,9 @@ export async function hubPage() {
     bgUnsub = BG.subscribe(job.id, j => renderJob(j));
   }
   const fDesign = h('select', { 'aria-label': 'Study design' }), fYear = h('select', { 'aria-label': 'From year' }), fPre = h('label', { class: 'row tiny' }, h('input', { type: 'checkbox' }), ' Hide preprints');
-  [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => drawList()));
+  [fDesign, fYear, fPre.querySelector('input')].forEach(el => el.addEventListener('change', () => { listLimit = 200; drawList(); }));
   const listBox = h('div', { class: 'hublist' });
+  let listLimit = 200;   // rows drawn at once; "Show more" adds 200 (deep pulls can return 50,000+)
   const cmpBox = h('div', {});
   async function compareSel() {
     const sel = items.filter(x => selected.has(x.id));
@@ -228,14 +229,18 @@ export async function hubPage() {
   }
   function drawList() {
     const vis = visible();
-    listBox.replaceChildren(h('div', { class: 'meta' }, `${selected.size} selected · showing ${vis.length}`), ...vis.slice(0, 200).map(x => {
+    const shown = Math.min(vis.length, listLimit);
+    listBox.replaceChildren(h('div', { class: 'meta' }, `${selected.size} selected · ${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`), ...vis.slice(0, listLimit).map(x => {
       const cb = h('input', { type: 'checkbox', checked: selected.has(x.id), 'aria-label': 'Select article' });
-      cb.addEventListener('change', () => { cb.checked ? selected.add(x.id) : selected.delete(x.id); listBox.firstChild.textContent = `${selected.size} selected · showing ${vis.length}`; });
+      cb.addEventListener('change', () => { cb.checked ? selected.add(x.id) : selected.delete(x.id); listBox.firstChild.textContent = `${selected.size} selected · ${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`; });
       const link = h('a', { href: articleHref(x) }, x.title);
       return h('div', { class: 'hubitem' }, cb, h('div', {}, h('b', {}, link),
         h('div', { class: 'meta' }, [x.authors.slice(0, 3).join(', ') + (x.authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' · ')),
         h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)))));
     }));
+    if (vis.length > listLimit) listBox.append(h('div', { class: 'row', style: 'justify-content:center;margin:12px 0' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => { listLimit += 200; drawList(); } }, `Show more (${(vis.length - listLimit).toLocaleString()} more)`),
+      vis.length - listLimit > 200 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { listLimit += 1000; drawList(); } }, '+1,000') : null));
   }
   let level = 'intermediate';
   function analyse() {
@@ -472,7 +477,7 @@ export async function hubPage() {
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'),
         h('span', { class: 'meta' }, 'Depth:'), depthSel,
-        h('span', { class: 'meta tiny' }, 'Minimum 1000 records per database; “All available” pages each database until it is exhausted. A deeper search pulls far more and takes longer.'), progress)),
+        h('span', { class: 'meta tiny' }, 'Minimum 1,000 records per database. 20,000 / 50,000 / “All available” page each database deeply (the sports-physio, physio, Europe PMC and OpenAlex sources go past 10,000) and run in the background — it can take several minutes; each database keeps what it gathered even if it runs out of time. Europe PMC has no daily limit; OpenAlex-based sources share a free daily allowance per network (roughly 20,000 records a day), so a very deep pull may stop early there.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
     results, analysis, ai));
   // When the hub view is navigated away, stop watching the job (it keeps running in the background and will pop up
