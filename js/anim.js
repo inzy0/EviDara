@@ -31,7 +31,7 @@ export function startReveal() {
 // ---------- living background ----------
 // Styles: aurora (flowing ribbons), orbs (drifting colour fields), particles (constellation that reacts to the cursor),
 // mesh (slow gradient wave). A soft glow follows the pointer. Settings live in Theme → Effects.
-const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
+const FX_DEFAULT = { look: 'modern', style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
 export function fxSettings() { try { return { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { return { ...FX_DEFAULT }; } }
 export function setFx(patch) { const v = { ...fxSettings(), ...patch }; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} applyFx(v); return v; }
@@ -46,6 +46,10 @@ function applyFx(v = fxSettings()) {
   const par = Math.max(0, Math.min(2.5, Number(v.parallax ?? 1)));
   parAmp = motion === 'off' ? 0 : 34 * par;
   root.style.setProperty('--fx-par', String(par));
+  // Look: Modern (3D glass backdrop, glossy tilting cards, spiral page transitions) or Classic (the flat original).
+  const look = v.look === 'classic' ? 'classic' : 'modern'; root.dataset.look = look;
+  if (look === 'modern' && motion !== 'off') import('./ambient3d.js').then(M => M.startAmbient()).catch(() => {});
+  else import('./ambient3d.js').then(M => M.stopAmbient()).catch(() => {});
   particlesOn = v.style === 'particles' && motion !== 'off';
   if (particlesOn) startParticles();
 }

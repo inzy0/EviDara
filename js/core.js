@@ -70,6 +70,8 @@ function renderThemePanel() {
   const fontSel = h('select', {}, ...Object.entries(FONT_PAIRS).map(([k, v]) => h('option', { value: k, selected: c.font === k }, v[2]))); fontSel.addEventListener('change', () => setCustom({ font: fontSel.value }));
 
   panel.replaceChildren(
+    h('div', { class: 'tb-section' }, 'Look'),
+    seg('Style', 'look', [['modern', 'Modern 3D'], ['classic', 'Classic']]),
     h('div', { class: 'tb-section' }, 'Theme templates'),
     h('div', { class: 'tb-presets' }, ...THEMES.map(([id, name, desc, sw]) => h('button', { class: 'tb-preset' + (cur === id ? ' on' : ''), type: 'button', title: desc, onclick: () => { applyTheme(id); renderThemePanel(); } },
       h('span', { class: 'sw', style: `background:${sw}` }), h('span', {}, h('b', {}, name))))),

@@ -420,6 +420,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 .stage3d .scrolldown{z-index:6}
 .stage3d.no-gl .st-sticky{background:#07060b url(assets/landing/hero-lab.jpg) center/cover}
 .stage3d.no-gl .st-hint{display:none}
+.lookbtn{background:none;border:1px solid currentColor;border-radius:999px;color:inherit;font:inherit;font-size:12px;padding:2px 10px;cursor:pointer;opacity:.8}.lookbtn:hover{opacity:1}
 @media(hover:none){.st-hint{display:none}}
 @media(max-width:760px){.hero.stage3d{height:300vh}.st-hint{display:none}}
 @media(prefers-reduced-motion:reduce){.hero.stage3d{height:100vh}.st-cap,.st-hint{display:none}}
@@ -698,7 +699,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
       <a class="brand" href="#top" style="font-size:17px"><span class="mark"></span> Evidara</a>
       <div>Read · Verify · Discuss · Learn — everything quoted from the source.</div>
       <div style="display:flex;gap:18px">
-        <a href="app.html#about">About</a><a href="app.html#hub">Research hub</a><a href="app.html#feed">Open app</a>
+        <a href="app.html#about">About</a><a href="app.html#hub">Research hub</a><a href="app.html#feed">Open app</a><a href="app.html#matrix">MATRIX</a><button type="button" id="lookBtn" class="lookbtn" title="Switch between the Modern 3D look and the Classic look (applies to the whole site)"></button>
       </div>
     </div>
     <div class="credit">3D engine: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (MIT). Photography via <a href="https://www.pexels.com/license/" target="_blank" rel="noopener">Pexels</a> (Pexels License) — runner, strength, laboratory, microscope, DNA, library, physiotherapy and data imagery by their respective Pexels contributors.</div>
@@ -950,6 +951,13 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
      =========================================================== -->
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <script type="module" src="js/landing3d.js"></script>
+<script>
+  (() => { const b = document.getElementById('lookBtn'); if (!b) return;
+    const get = () => { try { return JSON.parse(localStorage.getItem('evd:fx') || '{}'); } catch { return {}; } };
+    const paint = () => { b.textContent = 'Look: ' + (get().look === 'classic' ? 'Classic' : 'Modern 3D'); };
+    b.onclick = () => { const v = get(); v.look = v.look === 'classic' ? 'modern' : 'classic'; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} location.reload(); };
+    paint(); })();
+</script>
 <script type="module">
   import { mountShare, openShare } from './js/sharecard.js';
   const mount = document.getElementById('shareMount');

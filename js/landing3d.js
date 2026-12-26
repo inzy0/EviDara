@@ -12,8 +12,11 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 
+// Look: Classic (set in the app's Theme panel or the footer switch) shows the still hero instead of the 3D stage.
+const classic = (() => { try { return JSON.parse(localStorage.getItem('evd:fx') || '{}').look === 'classic'; } catch { return false; } })();
 let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); }
+if (classic) stage?.classList.add('no-gl');
+else try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); }
 catch { stage?.classList.add('no-gl'); }
 if (renderer) run();
 

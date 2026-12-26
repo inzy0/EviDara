@@ -5255,3 +5255,30 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 @media (max-width:1100px){.mx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mx-head{grid-template-columns:repeat(3,1fr)}.mx-brand{grid-column:1/-1}.mx-qa{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){.mx{padding:8px;border-radius:0}.mx-grid{grid-template-columns:1fr}.mx-head{grid-template-columns:repeat(3,1fr)}.mx-qa{grid-template-columns:1fr}.mx-stage{height:64vh;min-height:420px}.mx-legend,.mx-corner{display:none}.mx-cap{max-width:calc(100% - 30px)}.mx-q{width:100%}}
 @media (prefers-reduced-motion:reduce){.mx-side,.mx-cap,.mx-bar i{transition:none}.mx-feed-in,.mx-pulse{animation:none}}
+
+/* ---------- Look: Modern 3D (default) vs Classic. Modern = 3D glass backdrop (js/ambient3d.js), glossy glass cards
+   that tilt toward the pointer with a moving glare, and a spiral roll/zoom between pages. Classic = none of these. ---------- */
+.amb3d{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.9}
+html[data-look="classic"] .amb3d{display:none}
+html[data-look="modern"] .shell{position:relative;z-index:1}
+html[data-look="modern"] :is(.pcard,.card,.rcard,.person,.pubcard){
+  background-color:color-mix(in srgb,var(--surface) 72%,transparent);
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
+  border-color:color-mix(in srgb,var(--line) 70%,rgba(255,255,255,.35));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(0,0,0,.06),0 18px 40px -22px rgba(0,0,0,.45)}
+html[data-look="modern"] :is(.pcard,.card,.rcard,.person,.pubcard).rv.in:hover,
+html[data-look="modern"] :is(.pcard,.card,.rcard,.person,.pubcard):not(.rv):hover{
+  transform:perspective(1000px) rotateX(var(--rx,0)) rotateY(var(--ry,0)) translateY(-3px);
+  background-image:radial-gradient(420px circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.16),transparent 45%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 28px 60px -26px color-mix(in srgb,var(--accent) 45%,rgba(0,0,0,.5));
+  transition:transform .18s ease-out,box-shadow .3s,background-image .3s}
+html[data-look="modern"] .side{-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
+/* spiral page transition: only the page content rolls; the frame stays put */
+html[data-look="modern"] #view{view-transition-name:page}
+html[data-look="modern"]::view-transition-old(root),html[data-look="modern"]::view-transition-new(root){animation:none}
+html[data-look="modern"]::view-transition-old(page){animation:mx-spiral-out .42s cubic-bezier(.55,0,.8,.2) both;transform-origin:50% 40%}
+html[data-look="modern"]::view-transition-new(page){animation:mx-spiral-in .7s cubic-bezier(.16,.84,.3,1) both;transform-origin:50% 40%}
+@keyframes mx-spiral-out{to{opacity:0;transform:perspective(1400px) rotateZ(-7deg) rotateY(16deg) scale(.8);filter:blur(8px)}}
+@keyframes mx-spiral-in{from{opacity:0;transform:perspective(1400px) rotateZ(6deg) rotateY(-14deg) scale(1.16);filter:blur(10px)}60%{opacity:1;filter:blur(0)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){html[data-look="modern"]::view-transition-old(page),html[data-look="modern"]::view-transition-new(page){animation:none}
+  html[data-look="modern"] :is(.pcard,.card,.rcard,.person,.pubcard):hover{transform:none}}
