@@ -149,14 +149,16 @@ export async function podcasts() {
       railScroller(h('div', { class: 'hscroll' }, ...posts.slice(0, 12).map(p => { const c = getCustom(); return h('div', { class: 'ep' },
         h('div', { class: 'cover md' }, p.images?.[0] ? h('img', { src: p.images[0].src, alt: '' }) : bloomSVG(), h('span', { class: 'cover-tag' }, p.articleId || 'Community'),
           h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play', onclick: () => Pod.enqueueEpisode(postEpisode(p, c.length === 'short' ? 'short' : 'long')) }, icon('play', 22))),
-        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, p.title), h('div', { class: 'meta' }, p.type)); })))));
+        h('a', { class: 'ep-title', href: `#post/${encodeURIComponent(p.id)}` }, plainTitle(p.title)), h('div', { class: 'meta' }, p.type)); })))));
   } catch { /* community studies optional */ }
 }
 
+// Titles from Europe PMC can carry inline markup (<sup>, <i>, &amp;): show them as plain text, never as raw tags.
+const plainTitle = t => (new DOMParser().parseFromString(String(t || ''), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
 function episodeCard(a) {
   return h('div', { class: 'ep' },
-    h('div', { class: 'cover md' }, bloomSVG(), h('span', { class: 'cover-tag' }, 'Customised'),
-      h('button', { class: 'ep-play', type: 'button', 'aria-label': 'Play your customised episode', onclick: () => { const c = getCustom(); Pod.enqueue(a, 'custom', { parts: c.parts, length: c.length, playNow: true }); } }, icon('play', 22))),
-    h('a', { class: 'ep-title', href: `#paper/${encodeURIComponent(keyOf(a))}` }, a.title),
-    h('div', { class: 'meta' }, `${studyDesign(a)} · ${a.journal}`));
+    h('div', { class: 'cover md' }, bloomSVG(), h('span', { class: 'cover-tag' }, studyDesign(a)),
+      h('button', { class: 'ep-play', type: 'button', 'aria-label': `Play your customised episode: ${plainTitle(a.title)}`, onclick: () => { const c = getCustom(); Pod.enqueue(a, 'custom', { parts: c.parts, length: c.length, playNow: true }); } }, icon('play', 22))),
+    h('a', { class: 'ep-title', href: `#paper/${encodeURIComponent(keyOf(a))}`, title: plainTitle(a.title) }, plainTitle(a.title)),
+    h('div', { class: 'meta' }, [a.journal, a.year].filter(Boolean).join(' \u00b7 ')));
 }
