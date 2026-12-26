@@ -379,6 +379,27 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   .aurora{opacity:.4}
   html{scroll-behavior:auto}
 }
+
+/* ===== 3D glass stage (landing3d.js) ===== */
+.hero.stage3d{height:360vh;min-height:0;overflow:visible;z-index:2}
+.st-sticky{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:#07060b;perspective:900px}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.st-vignette{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(60% 50% at 50% 42%,rgba(5,4,10,.42),transparent 70%),radial-gradient(130% 100% at 50% 50%,transparent 50%,rgba(5,4,10,.78) 100%)}
+.stage3d .hero-c{transform-origin:50% 45%}
+.st-cap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:0;text-align:center;z-index:5;width:min(92vw,880px);pointer-events:none;will-change:opacity,transform}
+.st-cap h2{font-family:var(--font-d);font-size:clamp(36px,6.4vw,88px);line-height:1.02;letter-spacing:-.03em;font-weight:600;margin:14px 0 0;text-shadow:0 4px 40px rgba(0,0,0,.6)}
+.st-cap h2 em{font-style:normal;color:transparent;background:linear-gradient(100deg,#ff9a7a,rgb(var(--accent)),rgb(var(--accent2)),#9ff3ff);-webkit-background-clip:text;background-clip:text;background-size:220% auto;animation:gshift 7s linear infinite}
+.st-cap p{color:#d8d4e2;max-width:46ch;margin:18px auto 0;font-size:clamp(15px,1.9vw,19px);text-shadow:0 2px 18px rgba(0,0,0,.7)}
+.st-nums{display:flex;justify-content:center;gap:clamp(14px,4vw,48px);margin:28px 0 26px;flex-wrap:wrap}
+.st-nums span{display:flex;flex-direction:column;font-size:12.5px;color:#cfc9dc;letter-spacing:.04em}
+.st-nums b{font-family:var(--font-d);font-size:clamp(28px,4vw,46px);font-weight:600;color:#fff;letter-spacing:-.02em}
+.st-hint{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);z-index:5;font-size:12px;color:#e8e4f2;padding:8px 16px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);white-space:nowrap;pointer-events:none}
+.stage3d .scrolldown{z-index:6}
+.stage3d.no-gl .st-sticky{background:#07060b url(assets/landing/hero-lab.jpg) center/cover}
+.stage3d.no-gl .st-hint{display:none}
+@media(hover:none){.st-hint{display:none}}
+@media(max-width:760px){.hero.stage3d{height:300vh}.st-hint{display:none}}
+@media(prefers-reduced-motion:reduce){.hero.stage3d{height:100vh}.st-cap,.st-hint{display:none}}
 </style>
 </head>
 <body>
@@ -403,16 +424,12 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   <a class="btn solid" href="app.html#feed" data-magnetic><span class="sheen"></span>Open Evidara</a>
 </nav>
 
-<!-- HERO: image panels -->
-<header class="hero" id="top">
-  <div class="panels" id="panels">
-    <div class="hpanel" data-depth="10"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>01</b> Sprint &amp; power</div></div>
-    <div class="hpanel" data-depth="22"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>02</b> Strength</div></div>
-    <div class="hpanel" data-depth="16"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>03</b> In the lab</div></div>
-    <div class="hpanel" data-depth="26"><div class="ken blur"></div><div class="ken sharp"></div><div class="tag"><b>04</b> Under the scope</div></div>
-  </div>
-  <div class="hero-scrim"></div>
-  <div class="hero-c">
+<!-- HERO: 3D glass evidence stage (js/landing3d.js); falls back to a still image without WebGL -->
+<header class="hero stage3d" id="top">
+ <div class="st-sticky">
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <div class="st-vignette"></div>
+  <div class="hero-c st-l1">
     <span class="eyebrow"><span class="dot"></span> A living home for research</span>
     <h1>Read the evidence.<br>Feel the <span class="flip"><span class="word" id="flipword">research</span></span>.</h1>
     <p class="sub">Millions of open-access healthcare and sports-science studies you can read, verify, discuss and learn from — with reels, audio, a world map and a verified community. AI only helps you search; it never writes the science.</p>
@@ -421,7 +438,11 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
       <a class="btn ghost" href="#how" data-magnetic>See how it works</a>
     </div>
   </div>
+  <div class="st-cap st-l2"><span class="eyebrow">Every study, a building block</span><h2>Evidence <em>stacks up.</em></h2><p>Each paper you read, verify and discuss adds to something bigger than itself.</p></div>
+  <div class="st-cap st-l3"><span class="eyebrow">Zoom out</span><h2>Millions of studies, <em>one spiral of evidence.</em></h2><div class="st-nums"><span><b>42M+</b>open-access studies</span><span><b>33</b>open databases</span><span><b>0</b>paywalls</span></div><a class="btn solid" href="app.html#feed" data-magnetic><span class="sheen"></span>Step inside</a></div>
+  <div class="st-hint">Move your mouse to close the gaps · click to drop more</div>
   <a class="scrolldown" href="#features" aria-label="Scroll down"><span>Scroll</span><i></i></a>
+ </div>
 </header>
 
 <!-- marquee -->
@@ -635,7 +656,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
         <a href="app.html#about">About</a><a href="app.html#hub">Research hub</a><a href="app.html#feed">Open app</a>
       </div>
     </div>
-    <div class="credit">Photography via <a href="https://www.pexels.com/license/" target="_blank" rel="noopener">Pexels</a> (Pexels License) — runner, strength, laboratory, microscope, DNA, library, physiotherapy and data imagery by their respective Pexels contributors.</div>
+    <div class="credit">3D engine: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (MIT). Photography via <a href="https://www.pexels.com/license/" target="_blank" rel="noopener">Pexels</a> (Pexels License) — runner, strength, laboratory, microscope, DNA, library, physiotherapy and data imagery by their respective Pexels contributors.</div>
   </div>
 </footer>
 
@@ -880,5 +901,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
        band-lab 3735711 · feature-dna 25626515 · bento-library 13695499 · bento-physio 20860622
        bento-data 3861957 · bento-specimen 8770717 · band-library 38323235
      =========================================================== -->
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<script type="module" src="js/landing3d.js"></script>
 </body>
 </html>
