@@ -440,6 +440,13 @@ export async function explore() {
   // its merged list as soon as the first database answers, then reveals 24 more each time you near the end.
   const domQuery = () => { const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean); return st.q || (doms.length ? doms.slice(0, 3).map(d => `(${d[2]})`).join(' OR ') : 'medicine'); };
   const plainDom = () => { const doms = feedsNow().map(c => domainByCode(c)).filter(Boolean); return st.q || doms.slice(0, 2).map(d => d[1].replace(/[&/()]/g, ' ')).join(' ') || 'medicine'; };
+  // Sources for the merged feed: the databases ticked in the rail's "By database" list (all of them if none saved).
+  // Extra merged-only sources not listed in the rail (Figshare, Semantic Scholar, OpenAlex-all) join only when every listed one is ticked.
+  const pickedSources = A => {
+    const p = store.get('dbSel', {}) || {}, all = A.ALL_SOURCES.map(x => x[0]), listed = new Set(A.DATABASES.map(d => d.id));
+    const mine = all.filter(id => listed.has(id) && p[id] !== false), full = all.filter(id => listed.has(id)).every(id => p[id] !== false);
+    const ids = full ? all : mine; return ids.length ? ids : all;
+  };
   async function loadPaged(kind, reset, my) {
     const A = await import('./api.js'), M = await import('./moresrc.js');
     if (kind === 'everything') {
@@ -451,11 +458,12 @@ export async function explore() {
           timer = setTimeout(() => { if (my !== gen) return; const first = pool.slice(0, Math.max(24, shown)); shown = first.length; if (first.length) list.replaceChildren(...first.map(allCard)); }, shown ? 600 : 0);
         };
         status.textContent = 'Searching every database…';
-        const items = await A.searchAll(query, { onItems: paint, onSource: (id, n, err) => { answered.set(id, err ? 'unavailable' : n); if (my === gen) status.textContent = `${pool.length.toLocaleString()} articles so far · ${answered.size} of ${A.ALL_SOURCES.length} databases answered…`; } });
+        const srcs = pickedSources(A);
+        const items = await A.searchAll(query, { sources: srcs, onItems: paint, onSource: (id, n, err) => { answered.set(id, err ? 'unavailable' : n); if (my === gen) status.textContent = `${pool.length.toLocaleString()} articles so far · ${answered.size} of ${srcs.length} databases answered…`; } });
         if (my !== gen) return;
         clearTimeout(timer); pool = items;
         const failed = [...answered].filter(([, v]) => v === 'unavailable').map(([k]) => A.ALL_SOURCES.find(s => s[0] === k)[1]);
-        status.textContent = `${items.length.toLocaleString()} unique articles for ${query} from ${answered.size - failed.length} databases${failed.length ? ` (${failed.join(', ')} did not answer)` : ''} · duplicates merged`;
+        status.textContent = `${items.length.toLocaleString()} unique articles for ${query} from ${answered.size - failed.length}${srcs.length < A.ALL_SOURCES.length ? ` of your ${srcs.length} selected` : ''} databases${failed.length ? ` (${failed.join(', ')} did not answer)` : ''} · duplicates merged`;
         const first = items.slice(0, Math.max(24, shown));
         list.replaceChildren(...(first.length ? first.map(allCard) : [h('div', { class: 'empty' }, 'Nothing found. Try another search.')]));
         page = first.length; deep = 1; emptyPages = 0; done = false; return;
@@ -465,7 +473,7 @@ export async function explore() {
       const query = st.q || feedsNow().map(c => domainByCode(c)).filter(Boolean).slice(0, 3).map(d => `"${d[1]}"`).join(' OR ') || 'physiotherapy';
       deep++; status.textContent = `Loading page ${deep} from ${A.PAGED_SOURCES.length} databases…`;
       const seen = new Set(pool.map(x => (x.doi ? 'd' + x.doi.toLowerCase() : 's' + A.studyKey(x.title))));
-      const next = await A.searchAll(query, { page: deep });
+      const next = await A.searchAll(query, { page: deep, sources: pickedSources(A) });
       if (my !== gen) return;
       const fresh = next.filter(x => { const k = x.doi ? 'd' + x.doi.toLowerCase() : 's' + A.studyKey(x.title); const k2 = 's' + A.studyKey(x.title); if (seen.has(k) || seen.has(k2)) return false; seen.add(k); seen.add(k2); return true; });
       pool = pool.concat(fresh); list.append(...fresh.map(allCard)); page = pool.length;
@@ -981,14 +989,50 @@ function buildRail(rail, list) {
   const total = h('b', {}, '…');
   const dbList = h('div', { class: 'dblist' });
   const dbCount = h('span', {});
-  import('./api.js').then(({ DATABASES, databaseCounts }) => {
+  // Pick databases for the merged "All databases" feed. Saved as { id: true|false }; an id not saved yet counts as picked.
+  const picks = store.get('dbSel', {}) || {};
+  const boxes = new Map();
+  const isPicked = id => picks[id] !== false;
+  const selNote = h('span', { class: 'dbsel-n' });
+  const goSel = h('button', { type: 'button', class: 'dbsel-go', onclick: () => { store.set('dbSel', picks); dispatchEvent(new CustomEvent('evd:feedtab', { detail: 'everything' })); } }, 'Show articles');
+  const setAll = on => { boxes.forEach((b, id) => { b.checked = on; picks[id] = on; }); syncSel(); };   // hidden (unkeyed) rows too, so Clear really clears
+  function syncSel() {
+    const live = [...boxes].filter(([, b]) => !b.closest('.dbrow').hidden), on = live.filter(([, b]) => b.checked).length;
+    selNote.textContent = `${on} of ${live.length} selected`;
+    goSel.disabled = !on; goSel.textContent = on === live.length ? 'Show articles from all databases' : `Show articles from ${on} database${on === 1 ? '' : 's'}`;
+    store.set('dbSel', picks);
+  }
+  // Quick groups: tick just the databases related to one kind of study.
+  const GROUPS = [
+    ['Medicine', ['epmc', 'pubmed', 'openalex', 'openaire', 'doaj', 'crossref', 'plos', 'trials', 'reviews', 'jstage']],
+    ['Physio & sport', ['epmc', 'pubmed', 'physioj', 'sportspt', 'sportsj', 'movesci', 'biomech', 'sportrxiv', 'medrxiv', 'greylit', 'greylitpt']],
+    ['Preprints & grey lit', ['medrxiv', 'sportrxiv', 'preprints', 'arxiv', 'greylit', 'greylitpt', 'zenodo', 'hal']],
+    ['Datasets', ['datacite', 'dryad', 'zenodo']],
+  ];
+  const setGroup = ids => { boxes.forEach((b, id) => { b.checked = ids.includes(id); picks[id] = b.checked; }); syncSel(); };
+  const selBar = h('div', { class: 'dbsel' },
+    h('div', { class: 'dbsel-row dbsel-groups', role: 'group', 'aria-label': 'Select a group of related databases' },
+      ...GROUPS.map(([label, ids]) => h('button', { type: 'button', class: 'dbsel-btn grp', title: `Tick only: ${label}`, onclick: () => setGroup(ids) }, label))),
+    h('div', { class: 'dbsel-row' }, h('button', { type: 'button', class: 'dbsel-btn', onclick: () => setAll(true) }, 'Select all'),
+      h('button', { type: 'button', class: 'dbsel-btn', onclick: () => setAll(false) }, 'Clear'), selNote),
+    goSel, h('div', { class: 'meta dbsel-hint' }, 'Ticked databases are searched together for your topic or search, with duplicates merged. Tap a name to open that database on its own.'));
+  let mergeIds = new Set();
+  import('./api.js').then(({ DATABASES, databaseCounts, ALL_SOURCES }) => {
+    mergeIds = new Set(ALL_SOURCES.map(s => s[0]));
     const rows = new Map(); let sum = 0, answered = 0;
     dbList.replaceChildren(...DATABASES.map(db => {
       const n = h('b', {}, '…');
-      const row = h('button', { type: 'button', class: 'dbrow' + (db.sum ? '' : ' sub'), title: `Open the ${db.name} feed`, onclick: () => dispatchEvent(new CustomEvent('evd:feedtab', { detail: db.feed })) }, h('span', {}, db.name), n);
+      // Databases the merged search can query get a tick box; the name still opens that database's own feed.
+      const can = mergeIds.has(db.id);
+      const box = h('input', { type: 'checkbox', class: 'dbchk', 'aria-label': `Include ${db.name} in the merged feed`, disabled: !can,
+        title: can ? 'Include in the merged feed' : 'Has its own feed only (not part of the merged search)', onchange: () => { picks[db.id] = box.checked; syncSel(); } });
+      if (can) { box.checked = isPicked(db.id); boxes.set(db.id, box); }
+      const row = h('div', { class: 'dbrow' + (db.sum ? '' : ' sub') + (can ? '' : ' solo') }, box,
+        h('button', { type: 'button', class: 'dbname', title: `Open the ${db.name} feed`, onclick: () => dispatchEvent(new CustomEvent('evd:feedtab', { detail: db.feed })) }, db.name), n);
       if (db.dormant) row.hidden = true;   // owner-keyed source (CORE): hidden until keyed
       rows.set(db.id, { n, row }); return row;
     }));
+    syncSel();
     dbCount.textContent = `${DATABASES.filter(d => d.sum).length} open databases`;
     databaseCounts('', (db, n) => {
       const r = rows.get(db.id); if (!r) return;
@@ -1019,7 +1063,7 @@ function buildRail(rail, list) {
     (() => { try { return followCard(); } catch (e) { console.warn('follow card', e); return null; } })(),
     h('div', { class: 'rcard searchable' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total),
       h('div', { class: 'meta' }, 'records across ', dbCount, ', counted live. Each database counts its own records, so one paper can be counted in more than one.'),
-      h('details', { class: 'dbdetails' }, h('summary', {}, 'By database'), dbList)),
+      h('details', { class: 'dbdetails' }, h('summary', {}, 'By database'), selBar, dbList)),
     h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Researchers in your feed'), h('a', { href: '#people' }, 'See all')), people,
       h('div', { class: 'meta', style: 'margin-top:10px' }, 'Are you a researcher? ', h('a', { href: '#profile' }, 'Create your profile →'))),
     h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Explore more')),
