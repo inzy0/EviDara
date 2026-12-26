@@ -3559,6 +3559,8 @@ function briefFinding(abstract) {
 // linked to that parameter and to any other parameter whose terms appear in the title/abstract. Links are automatic
 // and labelled as such in the client; nothing here grades evidence.
 const mxCache = {};
+// Lenses the 2-hourly cron rotates through (each gets a turn every 8 h).
+const MX_LENSES = ['health', 'conditions', 'sports', 'oa'];
 async function mxLens(env, lens) {
   const c = mxCache[lens]; if (c && Date.now() - c.at < 36e5) return c.d;
   const base = (env.SITE_URL || 'https://inzy0.github.io/EviDara/').replace(/\/?$/, '/');
@@ -3608,7 +3610,7 @@ async function matrixSweep(env, lens = 'health', count = 4) {
     try {
       const terms = (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4).map(t => 'TITLE:' + mxQ(t)).join(' OR ');
       // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition.
-      const q = n.mesh ? `MESH:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${n.anchor ? ' AND TITLE_ABS:' + mxQ(n.anchor) : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
+      const q = n.mesh ? `MESH:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${[].concat(n.anchor || []).length ? ' AND (' + [].concat(n.anchor).map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + mxQ(x)).join(' OR ') + ')' : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
       const r = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({ query: q, format: 'json', resultType: 'core', pageSize: '3', sort: 'CITED desc' }),
         { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) continue;
@@ -4078,7 +4080,7 @@ export default {
   async scheduled(event, env, ctx) {
     // MATRIX research sweep has its own 2-hourly trigger; everything else below is the daily 02:00 run.
     // Alternate lenses: even runs sweep the health-system lens, odd runs the conditions lens.
-    if (event.cron === '23 */2 * * *') { const lens = Math.floor(new Date().getUTCHours() / 2) % 2 ? 'conditions' : 'health'; ctx.waitUntil(matrixSweep(env, lens).catch(() => {})); return; }
+    if (event.cron === '23 */2 * * *') { const lens = MX_LENSES[Math.floor(new Date().getUTCHours() / 2) % MX_LENSES.length]; ctx.waitUntil(matrixSweep(env, lens).catch(() => {})); return; }
     // Cloud Cron Trigger: generate today's brief. No owner machine involved.
     const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));

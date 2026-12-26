@@ -8,7 +8,10 @@ import { api, online } from './backend.js';
 import { searchArticles, keyOf } from './api.js';
 import { renderFocus, arrange } from './matrixfocus.js';
 
-const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' }];
+const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' },
+  { id: 'sports', label: 'Sports physio · S&C · biomechanics', file: 'data/matrix/sports.json' }, { id: 'oa', label: 'Osteoarthritis', file: 'data/matrix/oa.json' }];
+// Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
+const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
 const shareCol = s => { const t = Math.min(1, (s || 0) / 0.12), a = [158, 216, 207], b = [255, 153, 51]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`; };
 const fmtN = v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : Math.round(v).toLocaleString();
@@ -25,6 +28,13 @@ const ease = t => 1 - Math.pow(1 - t, 3);
 
 // Story beats for the tour (the reel's captions), per lens. Each can filter links and/or focus a parameter.
 const TOURS = {
+  // Any lens without its own script: overview → what works → what does not → the strongest points → live intake.
+  generic: D => { const top = [...D.nodes].filter(n => n.grade === 'A').sort((a, b) => (b.w || 0) - (a.w || 0)).slice(0, 3);
+    return [{ k: `${D.domains.length} domains · one ring`, t: D.title, s: `${D.nodes.length} parameters, ${D.edges.length} typed, evidence-graded links`, f: 'ALL' },
+      { k: 'Filter · treats & protects', t: 'What actually works', s: (D.treatment || []).filter(x => x.g === 'A').slice(0, 4).map(x => x.n).join(' · '), f: 'TREATS' },
+      { k: 'Filter · non-linking', t: 'What the evidence says does not work', s: D.edges.filter(e => e.type === 'NULL').slice(0, 3).map(e => e.note).filter(Boolean).join(' · '), f: 'NULL' },
+      ...top.map(n => ({ k: `${n.label} · grade A`, t: n.label, s: (n.desc || '').slice(0, 140), n: n.id })),
+      { k: 'Research intake · live', t: 'The ring keeps growing', s: 'New reviews and trials are linked to the parameters they name, every few hours', f: 'AUTO' }]; },
   health: D => [
     { k: `${D.domains.length} domains · one ring`, t: 'Determinants → risks → burden → care → outcomes', s: `${D.nodes.length} parameters, ${D.edges.length} typed, evidence-graded links`, f: 'ALL' },
     { k: 'Filter · treats & protects', t: 'What actually improves health', s: D.treatment.filter(x => x.g === 'A').slice(0, 4).map(x => x.n).join(' · '), f: 'TREATS' },
@@ -160,6 +170,7 @@ function build(root, D, deep, crumbs = []) {
   root.className = 'mx'; root.replaceChildren(head, tools, stage, focusBox, panels, foot, bottom, side);
   D.nodes.forEach(n => dl.append(h('option', { value: n.label })));
   if (D.metric) q.placeholder = 'Find a condition, e.g. tuberculosis, thalassemia, snake bites';
+  else if (D.findHint) q.placeholder = 'Find a parameter, ' + D.findHint;
   if (D.metric) foot.prepend(h('span', { class: 'mx-key' }, h('i', { style: `background:${shareCol(0)}` }), ' low India share ', h('i', { style: `background:${shareCol(0.12)}` }), ' ≥12% of papers India-affiliated · '));
 
   // ---------- header stats (count-up)
@@ -210,7 +221,7 @@ function build(root, D, deep, crumbs = []) {
   const goBoard = () => { closeSide(); focusBox.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'start' }); };
   const FX = { D, get byId() { return byId; }, domName, get lit() { return lit; }, C, TYPE_COL, GRADE_COL, GRADE_TXT, shareCol, real,
     focus: o => { const t = byId[o.id] || o; focusNode(t, { open: false }); goBoard(); }, openLens, subRing: x => subRing({ label: x.label, tree: x.tree }, D, crumbs),
-    meshTree, meshKids, meshSize, communityFor: t => communityFor(t) };
+    meshTree, meshKids, meshSize, communityFor: t => communityFor(t), LENSES };
 
   // ---------- caption (reel style)
   let capT = 0;
@@ -218,7 +229,7 @@ function build(root, D, deep, crumbs = []) {
   function hideCap() { cap.classList.remove('in'); }
 
   // ---------- tour
-  const beats = (TOURS[D.lens] || (() => []))(D);
+  const beats = (TOURS[D.lens] || TOURS.generic)(D);
   const tour = { on: false, i: 0, t: 0 };
   function startTour() { stage.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'nearest' }); tour.on = true; tour.i = -1; bTour.setAttribute('aria-pressed', 'true'); bTour.textContent = '■ Stop'; nextBeat(); }
   function stopTour() { if (!tour.on) return; tour.on = false; clearTimeout(tour.t); bTour.setAttribute('aria-pressed', 'false'); bTour.textContent = '▶ Tour'; }
@@ -408,7 +419,7 @@ function build(root, D, deep, crumbs = []) {
     const design = ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")';
     const runEv = scope => { liveEv.replaceChildren(h('p', { class: 'mx-dim' }, 'Loading studies…')); const aff = scope === 'in' ? ' AND AFF:"India"' : '';
     (n.mesh ? searchArticles({ query: `MESH:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
-      : searchArticles({ query, raw: inTitle + (n.anchor ? ` AND TITLE_ABS:"${n.anchor}"` : '') + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' }))
+      : searchArticles({ query, raw: inTitle + anchorQ(n) + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' }))
       .then(r => {
         if (!side.classList.contains('open') || lock !== n) return;
         const fresh = r.results.filter(a => !stored.some(s => s.id === keyOf(a))).map(a => ({ title: a.title, href: '#paper/' + encodeURIComponent(keyOf(a)), journal: a.journal, year: a.year, cited: a.citedBy, design: (a.pubTypes || []).find(t => /meta|systematic|random/i.test(t)) || '' }));
@@ -527,11 +538,11 @@ function build(root, D, deep, crumbs = []) {
   } else panels.append(
     pn('Investigation feed', 'typed links · click to trace', feed),
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
-    pn('Determinant × burden field', 'link density', heat, heatRead),
-    pn('Care cascades', 'where people are lost', cBtns, casc, cascNote),
-    pn('Policy dispatch', 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),
+    pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
+    cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
+    pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),
     pn('Evidence index', 'grade × domain · click a code', h('div', { class: 'mx-scroll' }, idx)),
-    pn('Care-continuum levels', 'what each level does', stgBtns, h('div', { class: 'mx-mute' }, stgName), stg),
+    pn(D.stageTitle || 'Care-continuum levels', D.stageEm || 'what each level does', stgBtns, h('div', { class: 'mx-mute' }, stgName), stg),
     h('section', { class: 'mx-pn mx-wide', dataset: { k: 'solution' } }, h('h3', {}, 'Is there an absolute solution?', h('em', {}, 'stated plainly, with the grade')), qa, path));
   if (!D.metric && !D.tree && (D.stages || []).length) { showStage(1); }
   { const lay = arrange(panels, 'mxLayout:' + D.lens, 'Dashboard layout'); panels.before(lay.bar); }
@@ -542,11 +553,11 @@ function build(root, D, deep, crumbs = []) {
     g.font = '9px ui-monospace, monospace'; g.textBaseline = 'middle';
     cols.forEach((c, j) => { g.save(); g.translate(lx + cw * (j + 0.5), top - 4); g.rotate(-Math.PI / 3); g.fillStyle = hi && hi[1] === j ? C.bone : C.mute; g.fillText((byId[c]?.label || c).slice(0, 14), 0, 0); g.restore(); });
     rows.forEach((r, i) => { g.fillStyle = hi && hi[0] === i ? C.bone : C.mute; g.fillText((byId[r]?.label || r).slice(0, 20), 0, top + ch * (i + 0.5));
-      cols.forEach((c, j) => { const v = D.heat?.[i]?.[j] || 0; g.fillStyle = v ? (hi && hi[0] === i && hi[1] === j ? C.bone : C.lilac) : '#1b1b20'; g.globalAlpha = v ? 0.85 : 1; g.fillRect(lx + cw * j + 1, top + ch * i + 1, cw - 2, ch - 2); g.globalAlpha = 1; }); });
+      cols.forEach((c, j) => { const v = D.heat?.[i]?.[j] || 0; g.fillStyle = v ? (hi && hi[0] === i && hi[1] === j ? C.bone : v < 0 ? C.rose : C.lilac) : '#1b1b20'; g.globalAlpha = v ? 0.85 : 1; g.fillRect(lx + cw * j + 1, top + ch * i + 1, cw - 2, ch - 2); g.globalAlpha = 1; }); });
     heat._geo = { lx, top, cw, ch, rows, cols };
   }
   heat.addEventListener('mousemove', e => { const G = heat._geo; if (!G) return; const r = heat.getBoundingClientRect(), j = Math.floor((e.clientX - r.left - G.lx) / G.cw), i = Math.floor((e.clientY - r.top - G.top) / G.ch);
-    if (i >= 0 && j >= 0 && i < G.rows.length && j < G.cols.length) { drawHeat([i, j]); const v = D.heat?.[i]?.[j]; heatRead.textContent = `${byId[G.rows[i]]?.label} → ${byId[G.cols[j]]?.label}: ${v ? 'direct link in the atlas' : 'no direct link'}`; } });
+    if (i >= 0 && j >= 0 && i < G.rows.length && j < G.cols.length) { drawHeat([i, j]); const v = D.heat?.[i]?.[j]; heatRead.textContent = `${byId[G.rows[i]]?.label} → ${byId[G.cols[j]]?.label}: ${v < 0 ? 'tested — no link' : v ? 'direct link in the atlas' : 'no direct link'}`; } });
   heat.addEventListener('click', e => { const G = heat._geo; const r = heat.getBoundingClientRect(), i = Math.floor((e.clientY - r.top - G.top) / G.ch); if (G.rows[i] && byId[G.rows[i]]) { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[G.rows[i]]); } });
   function drawCasc() {
     const g = casc.getContext('2d'), w = casc.clientWidth, hh = 200, d2 = Math.min(2, devicePixelRatio || 1); casc.width = w * d2; casc.height = hh * d2; g.setTransform(d2, 0, 0, d2, 0, 0);

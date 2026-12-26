@@ -34,8 +34,10 @@ const ot = (query, variables) => fetch(OT, { method: 'POST', headers: { 'content
 // title, because a heading search also returns loosely indexed papers (an eye-imaging review under "Tuberculosis").
 // Every clause in its own brackets: Europe PMC misreads (MESH:"x" OR TITLE:"x") — 457k hits instead of 68k.
 const tClauses = n => (n.terms?.length ? n.terms : [n.label.replace(/\(.*?\)/g, '').trim()]).slice(0, 4).map(t => `(TITLE:"${t.replace(/"/g, '')}")`);
-const titleQ = n => '(' + tClauses(n).join(' OR ') + ')';
-const baseQ = n => n.mesh ? '(' + [`(MESH:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : titleQ(n);
+// Lens anchors (e.g. "osteoarthritis" for every Osteoarthritis-lens point) keep generic labels like "Age" on topic.
+const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `(${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}")`).join(' OR ') + ')' : ''; };
+const titleQ = n => '(' + tClauses(n).join(' OR ') + ')' + anchorQ(n);
+const baseQ = n => n.mesh ? '(' + [`(MESH:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : '(' + titleQ(n) + ')';
 const dates = (a = `${FROM}-01-01`, b = today()) => ` AND FIRST_PDATE:[${a} TO ${b}]`;
 const IN = ' AND AFF:"India"';
 const TYPES = [['Systematic reviews', 'PUB_TYPE:"systematic review"'], ['Meta-analyses', 'PUB_TYPE:"meta-analysis"'], ['Randomised trials', 'PUB_TYPE:"randomized controlled trial"'], ['All clinical trials', 'PUB_TYPE:"clinical trial"'],
@@ -103,6 +105,10 @@ export function arrange(grid, key, label = 'Layout') {
   return { bar, apply };
 }
 
+// Every lens file, loaded once per page when a board first needs them.
+let lensP = null;
+function lensIndex(LENSES) { lensP ??= Promise.all(LENSES.map(l => fetch(l.file).then(r => r.json()).then(D => ({ l, D })).catch(() => null))); return lensP; }
+
 // ---------------------------------------------------------------------------------------------- focus board
 let curTok = 0;
 export function renderFocus(box, n, X) {
@@ -123,6 +129,7 @@ export function renderFocus(box, n, X) {
   const egoTip = h('div', { class: 'mx-tip', hidden: true });
   const egoWrap = h('div', { class: 'mx-egow' }, egoCv, egoTip);
   const conn = h('div', { class: 'mx-conn' });
+  const cross = h('div', { class: 'mx-conn' }, loading('Matching the other lenses…'));
   // L3 research
   const types = h('div', { class: 'mx-types' }, loading());
   const trend = h('div', { class: 'mx-trend' }, loading());
@@ -147,6 +154,7 @@ export function renderFocus(box, n, X) {
     tile('centre', 'Centred', `${curated.length} curated link${curated.length === 1 ? '' : 's'} · ${studies.length} live studies · click a point to re-centre`, egoWrap),
     tile('snap', 'L1 · Snapshot', 'research attention, India → global', snap),
     tile('conn', 'L2 · Connections', 'by body system · type · grade', conn),
+    tile('cross', 'L2 · Across Evidara lenses', 'same subject in other atlases', cross),
     tile('types', 'L3 · Study types', `papers ${FROM}–${NOW_Y} · world vs India`, types),
     tile('trend', 'L3 · Trend', 'papers per year · India share', trend),
     tile('ladder', 'L4 · Evidence, superficial → deepest', 'Europe PMC · most-cited, last 10 years', angBtns, scopeBtns, angOut),
@@ -158,7 +166,7 @@ export function renderFocus(box, n, X) {
     tile('evd', 'On Evidara', 'community · research loop · tools', evd));
   grid.querySelector('[data-k="centre"]').classList.add('mx-wide');
   grid.querySelector('[data-k="ladder"]').classList.add('mx-wide');
-  const jump = h('div', { class: 'mx-jump' }, ...[['centre', 'Centre'], ['snap', 'L1 Snapshot'], ['conn', 'L2 Links'], ['types', 'L3 Research'], ['ladder', 'L4 Evidence'], ['treat', 'L5 Treatment'], ['trials', 'L6 Trials'], ['genes', 'L7 Genes'], ['gaps', 'L8 Gaps']].map(([k, l]) => h('button', { type: 'button', class: 'mx-chip', onclick: () => { const t = grid.querySelector(`[data-k="${k}"]`); if (t && !t.hidden) { t.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'center' }); t.classList.remove('mx-flash'); void t.offsetWidth; t.classList.add('mx-flash'); } else toast('That tile is hidden — use Edit to show it'); } }, l)));
+  const jump = h('div', { class: 'mx-jump' }, ...[['centre', 'Centre'], ['snap', 'L1 Snapshot'], ['conn', 'L2 Links'], ['cross', 'L2 Other lenses'], ['types', 'L3 Research'], ['ladder', 'L4 Evidence'], ['treat', 'L5 Treatment'], ['trials', 'L6 Trials'], ['genes', 'L7 Genes'], ['gaps', 'L8 Gaps']].map(([k, l]) => h('button', { type: 'button', class: 'mx-chip', onclick: () => { const t = grid.querySelector(`[data-k="${k}"]`); if (t && !t.hidden) { t.scrollIntoView({ behavior: reduce() ? 'auto' : 'smooth', block: 'center' }); t.classList.remove('mx-flash'); void t.offsetWidth; t.classList.add('mx-flash'); } else toast('That tile is hidden — use Edit to show it'); } }, l)));
   const lay = arrange(grid, 'mxFocusLayout', 'Focus layout');
   box.replaceChildren(
     h('div', { class: 'mx-fhead' },
@@ -179,8 +187,30 @@ export function renderFocus(box, n, X) {
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => X.openLens('health', n.xref) }, 'Health-system lens: ' + (n.xref.replace(/^[a-z]+_/, '').replace(/_/g, ' ')) + ' →')) : '');
   }
 
+  // ---- across lenses: the same subject in the other atlases (labels/terms matched as whole words), plus a lens whose
+  // whole topic this point is (e.g. Osteoarthritis in the Conditions lens → the Osteoarthritis atlas).
+  lensIndex(X.LENSES || []).then(all => {
+    if (!alive()) return;
+    const mine = [...new Set([n.label, ...(n.terms || [])].map(t => t.replace(/\(.*?\)/g, '').trim().toLowerCase()).filter(t => t.length >= 4))];
+    const wb = t => new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)');
+    const res = mine.map(wb);
+    const groups = all.filter(x => x && x.l.id !== D.lens).map(({ l, D: O }) => {
+      const whole = (O.topic || []).some(t => res.some(r => r.test(t.toLowerCase())) || mine.some(m => wb(t.toLowerCase()).test(m)));
+      const hits = [];
+      for (const o of O.nodes) { if (o.d === 'LIT') continue; const ts = [o.label, ...(o.terms || [])].map(t => t.toLowerCase());
+        const exact = ts.some(t => mine.includes(t)), part = !exact && (ts.some(t => res.some(r => r.test(t))) || mine.some(m => ts.some(t => t.length >= 5 && wb(t).test(m))));
+        if (exact || part) hits.push({ o, exact }); }
+      hits.sort((a, b) => b.exact - a.exact);
+      return { l, O, whole, hits: hits.slice(0, 10), more: Math.max(0, hits.length - 10) };
+    }).filter(g => g.whole || g.hits.length);
+    cross.replaceChildren(...(groups.length ? groups.map(g => h('div', { class: 'mx-cg' }, h('b', {}, g.l.label, h('em', {}, ` ${g.hits.length}${g.more ? '+' + g.more : ''}`)),
+      g.whole ? h('p', {}, h('button', { type: 'button', class: 'mx-b mx-open', onclick: () => X.openLens(g.l.id) }, `Open the whole ${g.O.title || g.l.label} →`)) : '',
+      h('div', { class: 'mx-kids' }, ...g.hits.map(({ o, exact }) => h('button', { type: 'button', class: 'mx-chip', title: (o.desc || '').slice(0, 160), onclick: () => X.openLens(g.l.id, o.id) }, o.label, exact ? '' : h('em', {}, ' ~')))))) : [h('p', { class: 'mx-dim' }, 'No other lens names this subject yet.')]),
+      h('p', { class: 'mx-dim' }, 'Matched on names and search terms; “~” = partial match. Opening one switches lens and centres it.'));
+  });
+
   // ---- counts (cached 12 h)
-  const ckey = `mxf3:${D.lens}:${n.id}`;
+  const ckey = `mxf4:${D.lens}:${n.id}`;
   const bq = baseQ(n);
   const counts = (async () => {
     const c = store.get(ckey, null);
@@ -208,10 +238,10 @@ export function renderFocus(box, n, X) {
     const rankG = peers.length && n.g != null ? 1 + peers.filter(x => x.g > n.g).length : null, rankS = peers.length && n.g != null ? 1 + peers.filter(x => x.share > n.share).length : null;
     const big = (v, l, s) => h('div', { class: 'mx-big' }, h('b', {}, v), h('small', {}, l), s ? h('span', { class: 'mx-dim' }, s) : '');
     snap.replaceChildren(
-      big(fmt(c.g), 'papers worldwide', `${FROM}–${NOW_Y} · MeSH heading or title${n.g != null ? ` (ring bar: heading only, ${fmt(n.g)})` : ''}`),
+      big(fmt(c.g), 'papers worldwide', `${FROM}–${NOW_Y} · ${n.mesh ? 'MeSH heading or title' : 'name in title' + ([].concat(n.anchor || []).length ? ' + ' + [].concat(n.anchor)[0] : '')}${n.g != null ? ` (ring bar: heading only, ${fmt(n.g)})` : ''}`),
       big(fmt(c.in), 'India-affiliated', share != null ? `${pct(share)} of the world’s papers` : ''),
-      big(avg != null ? pct(avg) : '—', 'lens average India share', share != null && avg != null ? (share >= avg ? 'this point is above average' : 'this point is below average') : ''),
-      rankG ? big('#' + rankG, `of ${peers.length} by research volume`, `#${rankS} by India share`) : big(String(curated.length), 'curated links', ''),
+      avg == null ? big(String(Object.keys(curated.reduce((m, c) => (m[c.o.d] = 1, m), {})).length), 'body systems / domains linked', '') : big(pct(avg), 'lens average India share', share != null && avg != null ? (share >= avg ? 'this point is above average' : 'this point is below average') : ''),
+      rankG ? big('#' + rankG, `of ${peers.length} by research volume`, `#${rankS} by India share`) : big(n.grade ? 'Grade ' + n.grade : '—', 'evidence grade of this point', X.GRADE_TXT?.[n.grade] || ''),
       big(String(studies.length), 'studies linked by the sweep', 'refreshed every 2 h'),
       big(String(curated.length), 'curated links', [...new Set(curated.map(x => x.o.d))].length + ' body systems'));
   }
@@ -248,10 +278,17 @@ export function renderFocus(box, n, X) {
   runAngle(0);
 
   // ---- L5 + L7 Open Targets
+  let otVia = '';
+  const otFind = async (q, loose) => {
+    const s = await ot('query($q:String!){ search(queryString:$q, entityNames:["disease"], page:{index:0,size:5}){ hits { id name } } }', { q });
+    const hits = s.search?.hits || [], want = q.toLowerCase(), wb = w => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+    return hits.find(x => x.name.toLowerCase() === want) || (loose ? hits.find(x => wb(x.name.toLowerCase()).test(want) || wb(want.split(',')[0]).test(x.name.toLowerCase())) : null) || null;
+  };
   const otP = (async () => {
-    const s = await ot('query($q:String!){ search(queryString:$q, entityNames:["disease"], page:{index:0,size:5}){ hits { id name } } }', { q: n.mesh || n.label });
-    const hits = s.search?.hits || []; const want = (n.mesh || n.label).toLowerCase();
-    const hit = hits.find(x => x.name.toLowerCase() === want) || hits.find(x => want.includes(x.name.toLowerCase()) || x.name.toLowerCase().includes(want.split(',')[0])) || null;
+    // A MeSH condition may match loosely; other points (e.g. "Age" in the Osteoarthritis lens) only by exact name,
+    // otherwise the lens's own disease is shown, and said so.
+    let hit = await otFind(n.mesh || n.label.replace(/\(.*?\)/g, '').trim(), !!n.mesh);
+    if (!hit && D.topic?.length) { hit = await otFind(D.topic[0], false); if (hit) otVia = D.topic[0]; }
     if (!hit) return null;
     const d = await ot('query($id:String!){ disease(efoId:$id){ id name drugAndClinicalCandidates { count rows { maxClinicalStage drug { id name drugType mechanismsOfAction { rows { mechanismOfAction } } } } } associatedTargets(page:{index:0,size:10}){ count rows { score target { id approvedSymbol approvedName } } } } }', { id: hit.id });
     return d.disease;
@@ -264,6 +301,7 @@ export function renderFocus(box, n, X) {
     const byStage = STAGE_ORD.map(s => [STAGE[s], rows.filter(r => r.maxClinicalStage === s).length]).filter(x => x[1]);
     treat.replaceChildren(
       h('div', { class: 'mx-stagebar' }, ...byStage.map(([l, k]) => h('span', { style: `flex:${k}` }, h('b', {}, k), ' ' + l))),
+      otVia ? h('p', { class: 'mx-in' }, `“${n.label}” is not a disease entry in Open Targets, so this shows the lens topic: ${d.name}.`) : '',
       h('p', { class: 'mx-dim' }, `${rows.length} drugs or candidates linked to “${d.name}” · ${appr} approved or post-approval for an indication here.`),
       h('div', { class: 'mx-scroll mx-drugs' }, ...rows.slice(0, 30).map(r => h('div', { class: 'mx-drug' }, h('b', {}, r.drug.name.toLowerCase()), h('span', { class: 'mx-g' }, STAGE[r.maxClinicalStage]), h('small', { class: 'mx-dim' }, [r.drug.drugType, r.drug.mechanismsOfAction?.rows?.[0]?.mechanismOfAction].filter(Boolean).join(' · '))))),
       ...curated.filter(c => /TREATS|PROTECTS/.test(c.e.type)).length ? [h('p', {}, h('b', {}, 'Curated in this atlas: '), ...curated.filter(c => /TREATS|PROTECTS/.test(c.e.type)).map(c => h('button', { type: 'button', class: 'mx-chip', onclick: () => X.focus(c.o) }, c.o.label + ' · ' + c.e.grade)))] : [],
@@ -275,8 +313,10 @@ export function renderFocus(box, n, X) {
   function txLinks(id) { return h('div', { class: 'mx-scen' }, h('a', { class: 'mx-b', href: `#hub?q=${encodeURIComponent(n.label + ' treatment')}` }, 'Treatment research'), h('a', { class: 'mx-b', href: `#hub?q=${encodeURIComponent(n.label + ' guideline')}` }, 'Guidelines'), id ? h('a', { class: 'mx-b', href: `https://platform.opentargets.org/disease/${encodeURIComponent(id)}`, target: '_blank', rel: 'noopener' }, 'Open Targets ↗') : ''); }
 
   // ---- L6 trials
-  const cond = n.mesh || n.label.replace(/\(.*?\)/g, '').trim();
-  const ctq = extra => fetch(CTG + new URLSearchParams({ 'query.cond': cond, countTotal: 'true', ...extra })).then(r => r.ok ? r.json() : Promise.reject(new Error('ClinicalTrials.gov ' + r.status)));
+  // Conditions: the MeSH name. Lenses about one disease (ctCond, e.g. osteoarthritis): that disease + this point. Others: the point itself.
+  const cond = n.mesh || D.ctCond || n.terms?.[0] || n.label.replace(/\(.*?\)/g, '').trim();
+  const ctTerm = !n.mesh && D.ctCond ? (n.terms?.[0] || n.label) : '';
+  const ctq = extra => fetch(CTG + new URLSearchParams({ 'query.cond': cond, ...(ctTerm ? { 'query.term': ctTerm } : {}), countTotal: 'true', ...extra })).then(r => r.ok ? r.json() : Promise.reject(new Error('ClinicalTrials.gov ' + r.status)));
   const trP = Promise.all([
     ctq({ 'filter.overallStatus': 'RECRUITING', pageSize: '1', fields: 'NCTId' }),
     ctq({ 'filter.overallStatus': 'RECRUITING', 'query.locn': 'India', pageSize: '6', fields: 'NCTId,BriefTitle,Phase,LeadSponsorName,OverallStatus,StartDate', sort: 'StartDate:desc' }),
@@ -287,7 +327,8 @@ export function renderFocus(box, n, X) {
     const big = (v, l) => h('div', { class: 'mx-big' }, h('b', {}, fmt(v)), h('small', {}, l));
     trials.replaceChildren(h('div', { class: 'mx-snap s4' }, big(rw.totalCount, 'recruiting worldwide'), big(ri.totalCount, 'recruiting with an Indian site'), big(aw.totalCount, 'registered ever'), big(ai.totalCount, 'ever with an Indian site')),
       ...(ri.studies || []).length ? [h('h4', {}, 'Recruiting in India, newest first'), ...ri.studies.map(row)] : [h('p', { class: 'mx-dim' }, 'No trial with an Indian site is recruiting for this right now on ClinicalTrials.gov.')],
-      h('p', { class: 'mx-dim' }, 'Many Indian trials are registered only on ', h('a', { href: 'https://ctri.nic.in/', target: '_blank', rel: 'noopener' }, 'CTRI ↗'), ', so these India numbers are a floor. ', h('a', { href: `https://clinicaltrials.gov/search?cond=${encodeURIComponent(cond)}&locStr=India&country=India`, target: '_blank', rel: 'noopener' }, 'All on ClinicalTrials.gov ↗')));
+      h('p', { class: 'mx-dim' }, 'Many Indian trials are registered only on ', h('a', { href: 'https://ctri.nic.in/', target: '_blank', rel: 'noopener' }, 'CTRI ↗'), ', so these India numbers are a floor. ', h('a', { href: `https://clinicaltrials.gov/search?cond=${encodeURIComponent(cond)}${ctTerm ? '&term=' + encodeURIComponent(ctTerm) : ''}&locStr=India&country=India`, target: '_blank', rel: 'noopener' }, 'All on ClinicalTrials.gov ↗')),
+      ctTerm ? h('p', { class: 'mx-dim' }, `Searched “${cond}” trials mentioning “${ctTerm}”.`) : '');
     return { rw: rw.totalCount, ri: ri.totalCount };
   }).catch(e => { if (alive()) trials.replaceChildren(h('p', { class: 'mx-dim' }, 'ClinicalTrials.gov did not answer: ' + e.message)); });
 
@@ -317,7 +358,7 @@ export function renderFocus(box, n, X) {
     if (avg != null && share > avg * 1.5) G.push(`India leads relative to its average here (${pct(share)} vs ${pct(avg)}) — a strength to build on.`);
     if ((rct.g || 0) >= 20 && (rct.in || 0) < Math.max(3, rct.g * 0.03)) G.push(`Few India-affiliated randomised trials: ${fmt(rct.in)} of ${fmt(rct.g)} (${pct((rct.in || 0) / rct.g)}).`);
     if ((t['Systematic reviews']?.g || 0) >= 20 && (t['Systematic reviews']?.in || 0) === 0) G.push('No India-affiliated systematic review found since ' + FROM + '.');
-    if ((gl.g || 0) === 0) G.push('No guideline-type papers indexed under this heading since ' + FROM + ' (guidelines may sit under a broader heading).');
+    if ((gl.g || 0) === 0) G.push(`No guideline-type papers matched since ${FROM} (guidelines may sit under a broader ${n.mesh ? 'heading' : 'topic'}).`);
     else if ((gl.in || 0) === 0) G.push(`Guidelines exist (${fmt(gl.g)}) but none India-affiliated in this index.`);
     if (tr && tr.rw > 0 && tr.ri === 0) G.push(`${fmt(tr.rw)} trials recruiting worldwide, none with an Indian site on ClinicalTrials.gov (check CTRI).`);
     if (c.g != null && c.g < 200) G.push(`Small literature overall (${fmt(c.g)} papers since ${FROM}): conclusions rest on few studies.`);
