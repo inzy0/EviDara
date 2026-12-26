@@ -14,6 +14,8 @@ import * as Pod from './podcast.js';
 import { profile, bloomSVG } from './core.js';
 import { likes, share, saveToLibrary, loadPosts, toggleLike } from './feed.js';
 import { postSections, postEpisode } from './publish.js';
+// Shorten text at a word boundary with an ellipsis (never mid-word). Text under the limit is unchanged.
+const clipWords = (t, n) => { t = String(t || '').trim(); if (t.length <= n) return t; const c = t.slice(0, n); const sp = c.lastIndexOf(' '); return (sp > n * 0.6 ? c.slice(0, sp) : c).replace(/[\s,;:.\u2013\u2014-]+$/, '') + '\u2026'; };
 
 const view = document.getElementById('view');
 const SLIDE_MS = 4200;
@@ -42,9 +44,9 @@ function reelEl(a) {
 
   const slideDefs = () => [
     { k: studyDesign(a), t: a.title, s: `${a.journal} · ${a.year}`, cls: 'title' },
-    data.fig ? { k: data.fig.label || 'Figure', t: (data.fig.caption || '').slice(0, 220), s: 'Caption written by the authors', cls: 'fig' } : null,
+    data.fig ? { k: data.fig.label || 'Figure', t: clipWords(data.fig.caption, 220), s: 'Caption written by the authors', cls: 'fig' } : null,
     data.finding ? { k: 'What they found', t: data.finding, s: 'Read word for word from the paper', cls: 'quote' } : null,
-    (data.conclusion && data.conclusion.length) ? { k: 'Bottom line', t: data.conclusion.join(' ').slice(0, 320), s: 'The authors’ conclusion, word for word', cls: 'quote concl' } : null,
+    (data.conclusion && data.conclusion.length) ? { k: 'Bottom line', t: clipWords(data.conclusion.join(' '), 320), s: 'The authors’ conclusion, word for word', cls: 'quote concl' } : null,
     { k: 'Limitation', t: data.limitation || 'No explicit limitation statement in the text available.', s: data.limitation ? 'Read word for word from the paper' : '', cls: 'quote' },
     data.sc ? { k: 'Evidara evidence score', t: `${scoreStars(data.sc)} ${data.sc.score}/100`, s: `${data.sc.band} · ${data.sc.met}/${data.sc.total} reporting checks · ${data.sc.design}. A transparent signal from design & reporting — not a verdict on the findings.`, cls: 'score' } : null,
     { k: 'Source', t: a.doi ? `doi.org/${a.doi}` : (a.pmcid || `PMID ${a.pmid}`), s: `Licence ${reuse(a).label} · open the paper to read it all`, cls: 'cite' },
@@ -75,7 +77,7 @@ function reelEl(a) {
   const likeB = h('button', { class: 'rbtn' + (likes.has(key) ? ' on' : ''), type: 'button', 'aria-label': 'Like', dataset: { like: key }, onclick: () => toggleLike(key, likeB) }, icon('heart', 26), h('span', {}, 'Like'));
   el.append(h('div', { class: 'rside' }, likeB,
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Listen', onclick: () => Pod.enqueue(a, 'brief', { playNow: true }) }, icon('volume', 26), h('span', {}, 'Listen')),
-    (() => { const b = h('button', { class: 'rbtn' + (sfxOn() ? ' on' : ''), type: 'button', 'aria-label': 'Sound effects', title: 'Reel sound effects', onclick: () => b.classList.toggle('on', sfxToggle()) }, icon('reels', 24), h('span', {}, 'SFX')); return b; })(),
+    (() => { const b = h('button', { class: 'rbtn sfx' + (sfxOn() ? ' on' : ''), type: 'button', 'aria-label': 'Sound effects', title: 'Reel sound effects', onclick: () => b.classList.toggle('on', sfxToggle()) }, icon('reels', 24), h('span', {}, 'SFX')); return b; })(),
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Save', onclick: () => saveToLibrary(a) }, icon('bookmark', 26), h('span', {}, 'Save')),
     h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Share', onclick: () => share(a) }, icon('share', 26), h('span', {}, 'Share')),
     h('a', { class: 'rbtn', href: `#paper/${encodeURIComponent(key)}/discuss`, 'aria-label': 'Discuss' }, icon('chat', 26), h('span', {}, 'Discuss'))),
@@ -150,7 +152,7 @@ export function conclusionReel(a, full) {
   const key = keyOf(a);
   const { conclusion, finding } = pickLines(a, full);
   const sc = (() => { try { return evidaraScore(a, full); } catch { return null; } })();
-  const lines = (conclusion && conclusion.length ? conclusion : (finding ? [finding] : [])).join(' ').slice(0, 320);
+  const lines = clipWords((conclusion && conclusion.length ? conclusion : (finding ? [finding] : [])).join(' '), 320);
   const defs = [
     { k: studyDesign(a), t: 'In conclusion', s: `${a.journal || ''}${a.year ? ' · ' + a.year : ''}`, cls: 'title' },
     lines ? { k: 'Bottom line', t: lines, s: 'The authors’ own words', cls: 'quote concl' } : null,

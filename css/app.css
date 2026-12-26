@@ -4379,3 +4379,22 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .greylit-form .chkline{ justify-content:flex-start; text-align:left; }
 .greylit-form .chkline > span{ flex:1 1 auto; min-width:0; text-align:left; }
 .greylit-form .chkline input[type=checkbox]{ width:18px; height:18px; margin-top:2px; accent-color:var(--accent); }
+
+/* ======================================================================
+   REELS pass — the action rail stays legible on any figure (white icons
+   vanished on light diagrams): each icon sits in a small dark glass
+   circle; "on" shows as an accent-tinted circle + coloured icon while the
+   label stays white; the SFX film icon is never solid-filled (it became a
+   pink square with a pink, unreadable label).
+   ====================================================================== */
+.rbtn{ color:#fff; filter:none; }
+.rbtn svg{ box-sizing:content-box; padding:9px; border-radius:50%;
+  background:rgba(12,14,24,.46); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.16); box-shadow:0 6px 18px -8px rgba(0,0,0,.6); transition:background .2s ease, transform .15s ease; }
+.rbtn span{ color:#fff; font-weight:600; text-shadow:0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); }
+.rbtn:hover svg{ background:rgba(12,14,24,.66); transform:scale(1.06); }
+.rbtn.on{ color:#fff; }
+.rbtn.on svg{ color:#ff5c7a; background:rgba(255,92,122,.24); border-color:rgba(255,92,122,.6); }
+.rbtn.sfx.on svg{ fill:none; }
+.rside{ gap:12px; }
+@media (prefers-reduced-motion: reduce){ .rbtn:hover svg{ transform:none; } }
