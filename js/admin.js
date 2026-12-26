@@ -345,7 +345,16 @@ async function adminOnline() {
             h('button', { class: 'btn ghost', type: 'button', onclick: () => act('/admin/verifications/' + v.id, 'reject', note.value, { face: faceOk.checked ? 'matched' : 'not matched' }) }, 'Reject')));
       }) : [h('div', { class: 'empty' }, 'No pending verification requests.')]));
     } else if (tab === 'posts') {
-      body.replaceChildren(...(q.posts.length ? q.posts.map(pq => {
+      const delId = h('input', { type: 'text', placeholder: 'Post ID or article ID, e.g. EVD-GL-2026-00001' });
+      const delCard = h('div', { class: 'card' }, h('h3', {}, 'Remove a published item'),
+        h('p', { class: 'meta' }, 'Permanently delete any submission or published item — grey literature, Evidara or community — by its post ID or article ID (the ID shown on the study itself). This also removes the hosted document, extracted figures and any attached reviews. It cannot be undone.'),
+        h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' }, delId,
+          h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => {
+            const id = delId.value.trim(); if (!id) { toast('Enter a post ID or article ID'); return; }
+            if (!confirm(`Permanently delete the item with ID "${id}"?\n\nThis removes the published article, its document, figures and reviews. It cannot be undone.`)) return;
+            try { const r = await api('/admin/posts/' + encodeURIComponent(id), { method: 'DELETE' }); toast(`Deleted ${r.deleted?.articleId || r.deleted?.id || id}${r.deleted?.title ? ' — ' + r.deleted.title : ''}`); delId.value = ''; } catch (e) { toast(e.message); }
+          } }, 'Delete item')));
+      body.replaceChildren(delCard, ...(q.posts.length ? q.posts.map(pq => {
         const p = pq.data; const v = verifyPost(p); const prev = h('div', { class: 'admin-preview', hidden: true });
         const note = h('input', { type: 'text', placeholder: 'Reason / requested changes' });
         const gl = pq.track === 'greylit'; const score = p.greylitScore || pq.report?.score;

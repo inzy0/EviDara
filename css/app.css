@@ -4266,3 +4266,5 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .gl-hr-form{ border:1px dashed var(--line,#d8d8e0); border-radius:10px; padding:8px 12px; margin-top:12px }
 .gl-hr-form summary{ cursor:pointer; font-weight:600 }
 .gl-hr-form textarea, .gl-hr-form select{ width:100% }
+.admin-del{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0 10px; padding:7px 10px; border:1px dashed color-mix(in srgb,var(--bad) 45%,transparent); border-radius:10px; background:color-mix(in srgb,var(--bad) 7%,transparent) }
+.admin-del .meta{ font-family:var(--mono,monospace) }

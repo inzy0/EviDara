@@ -1741,6 +1741,35 @@ async function route(req, env, url, u, ctx) {
       await env.DB.prepare(`UPDATE posts SET status = 'rejected', note = ?2 WHERE id = ?1`).bind(r.id, clip(note, 500)).run();
       return { ok: true };
     }
+    // Delete a submission or a published item (grey literature, Evidara or community) by its post id OR its
+    // article id (e.g. EVD-GL-2026-00001). Removes the row, the hosted document, extracted figures and post
+    // images, and any attached reviews / marks. Destructive and not reversible.
+    if (seg[1] === 'posts' && seg[2] && M === 'DELETE') {
+      needPerm(u, 'submissions');
+      const who = decodeURIComponent(seg[2]).trim();
+      let r = await env.DB.prepare('SELECT * FROM posts WHERE id = ?1').bind(who).first();
+      if (!r) r = await env.DB.prepare('SELECT * FROM posts WHERE article_id = ?1 COLLATE NOCASE').bind(who.toUpperCase()).first();
+      if (!r) fail(404, 'No submission or published item has that ID');
+      let post = {}; try { post = JSON.parse(r.data || '{}'); } catch {}
+      const fp = `${pubBase}/files/`; const keys = new Set();
+      const addKey = s => { if (typeof s === 'string' && s.startsWith(fp)) keys.add(s.slice(fp.length)); };
+      addKey(post.doc?.url); (post.article?.figures || []).forEach(f => addKey(f?.url)); (post.images || []).forEach(im => addKey(im?.src));
+      let bytes = 0, files = 0;
+      for (const key of keys) {
+        try {
+          if (env.FILES) { const o = await env.FILES.head(key); if (o) { bytes += o.size; files++; } await env.FILES.delete(key); }
+          else await env.DB.prepare('DELETE FROM files WHERE key = ?1').bind(key).run();
+        } catch {}
+      }
+      if (bytes) await r2Add(env, -bytes);
+      await env.DB.prepare('DELETE FROM posts WHERE id = ?1').bind(r.id).run();
+      const target = 'post:' + r.id;
+      try { await env.DB.prepare('DELETE FROM greylit_reviews WHERE post_id = ?1').bind(r.id).run(); } catch {}
+      try { await env.DB.prepare('DELETE FROM ev_marks WHERE target = ?1').bind(target).run(); } catch {}
+      try { await env.DB.prepare('DELETE FROM likes WHERE key = ?1 OR key = ?2').bind(r.id, target).run(); } catch {}
+      try { await env.DB.prepare('DELETE FROM comments WHERE thread = ?1 OR thread = ?2').bind(r.id, target).run(); } catch {}
+      return { ok: true, deleted: { id: r.id, articleId: r.article_id || null, title: r.title || post.title || '', track: r.track, files } };
+    }
     fail(404, 'Not found');
   }
 

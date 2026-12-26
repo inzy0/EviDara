@@ -8,7 +8,7 @@ import { checkDoi } from './api.js';
 import { lint } from './prompts.js';
 import { idb } from './idb.js';
 import { profile } from './core.js';
-import { online, api, requireVerified } from './backend.js';
+import { online, api, requireVerified, user } from './backend.js';
 import * as Audio from './audio.js';
 import * as Pod from './podcast.js';
 import { videoPlayer } from './vplayer.js';
@@ -317,6 +317,19 @@ function glTableNode(html) {
 }
 const docIsPdf = d => (d?.mime || '').includes('pdf') || /\.pdf(\?|$)/i.test(d?.url || '') || !d?.mime;
 
+// Admin: permanently delete this item (grey literature, Evidara or community) by the ID shown on the study.
+async function adminDeletePost(p) {
+  const label = p.articleId || p.id;
+  const kind = p.track === 'greylit' ? 'grey-literature item' : p.track === 'evidara' ? 'Evidara study' : 'community post';
+  if (!confirm(`Permanently delete this ${kind}?\n\nID: ${label}\nTitle: ${p.title || 'Untitled'}\n\nThis removes the published article, its document and figures, and any attached reviews. This cannot be undone.`)) return;
+  try {
+    const r = await api('/admin/posts/' + encodeURIComponent(p.id), { method: 'DELETE' });
+    toast(`Deleted ${r.deleted?.articleId || r.deleted?.id || label}`);
+    try { const F = await import('./feed.js'); F.resetGreylit?.(); F.resetPosts?.(); } catch { /* caches optional */ }
+    location.hash = p.track === 'greylit' ? '#greylit' : '#explore';
+  } catch (e) { toast(e.message); }
+}
+
 // Grey-literature extracted article: body sections, figures, tables, supplementary resources.
 function greylitBody(p) {
   const a = p.article; if (!a) return [];
@@ -357,6 +370,10 @@ export async function renderPost(container, p, { draft = false } = {}) {
       h('header', { class: 'phead' },
         p.articleId ? h('div', { class: 'potd-tag' }, icon('check', 14), ` Published with Evidara · ${p.articleId}`) : null,
         p.ev ? h('div', { class: 'evbanner' }, h('span', { class: 'evmark inline' }, 'EV'), ' Verified & liked by Evidara') : null,
+        (!draft && user()?.admin) ? h('div', { class: 'row admin-del' },
+          h('span', { class: 'chip warn' }, 'Admin'),
+          h('span', { class: 'meta' }, `ID ${p.articleId || p.id}`),
+          h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => adminDeletePost(p) }, 'Delete this item')) : null,
         h('div', { class: 'chips' }, h('span', { class: `chip ${draft ? 'warn' : 'ok'}` }, draft ? 'Draft preview' : p.track === 'evidara' ? 'Peer-verified study' : p.track === 'greylit' ? 'Grey literature · not peer reviewed' : 'Verified community post'), h('span', { class: 'chip' }, p.type), h('span', { class: 'chip' }, domainByCode(p.domain)?.[1] || ''), h('span', { class: 'chip' }, p.decl?.licence || '')),
         h('h1', { class: 'ptitle-xl' }, p.title || 'Untitled'),
         h('div', { class: 'achips' }, ...by.map(a => h('span', { class: 'achip' }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), a.name,
