@@ -587,11 +587,20 @@ export async function explore() {
     let found = 0;
     for (const { p, rel } of slots) {
       const terms = termsOf(p); if (!terms.length) continue;
-      const q = terms.map(t => `"${t.replace(/"/g, '')}"`).join(' OR ');
-      const mesh = ' AND (' + terms.map(t => `MESH:"${t.replace(/"/g, '')}" OR KW:"${t.replace(/"/g, '')}"`).join(' OR ') + ')';
+      // Strictest first: every term (MeSH/keyword or title-abstract), then the two lead terms together, then any one term.
+      const qt = t => `"${t.replace(/"/g, '')}"`;
+      const lead = terms.slice(0, 2), anyQ = terms.map(qt).join(' OR ');
+      const tries = [
+        { query: anyQ, raw: ' AND ' + lead.map(t => `(MESH:${qt(t)} OR KW:${qt(t)})`).join(' AND ') },   // indexed MeSH / author keywords
+        { query: terms.map(qt).join(' AND ') },
+        terms.length > 2 ? { query: lead.map(qt).join(' AND ') } : null,
+        { query: anyQ }].filter(Boolean);
       let res = [];
-      try { res = (await searchArticles({ query: q, raw: mesh, days: 0, pageSize: 8, sort: 'cited' })).results; } catch { /* fall back below */ }
-      if (!res.length) { try { res = (await searchArticles({ query: q, days: 0, pageSize: 8, sort: 'cited' })).results; } catch { res = []; } }
+      for (const t of tries) {
+        try { res = (await searchArticles({ ...t, days: 0, pageSize: 8, sort: 'cited' })).results.filter(a => !shown.has(keyOf(a))); } catch { res = []; }
+        if (my !== gen) return;
+        if (res.length >= 2) break;
+      }
       if (my !== gen) return;
       const pick = res.filter(a => { const k = keyOf(a); if (shown.has(k)) return false; shown.add(k); return true; }).slice(0, 2);
       if (!pick.length) continue;
