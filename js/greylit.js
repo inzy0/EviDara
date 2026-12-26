@@ -22,6 +22,19 @@ export const GREYLIT_TYPES = ['Report', 'Thesis / dissertation', 'Working paper'
 const LICENCES = ['CC BY 4.0', 'CC BY-NC 4.0', 'CC BY-SA 4.0', 'CC BY-NC-SA 4.0', 'CC0 (public domain)', 'Author retains all rights (shared with permission)'];
 
 const ABS_PARTS = ['Background', 'Objective', 'Methods', 'Results', 'Conclusion'];
+// Drafts store file *bytes*, not the picked File: Chrome refuses to put a disk-backed File into IndexedDB
+// ("Failed to write blobs (InvalidBlob)") when it can no longer re-read it, e.g. the .docx is still open in Word or
+// changed after it was chosen. Bytes are read once per file and cached; a file that cannot be read is left out
+// of the draft (everything else still saves) and the reason is shown.
+const fileBytes = new WeakMap();
+const packFile = async f => {
+  if (!f) return null;
+  if (f.__packed) return f.__packed;
+  if (!fileBytes.has(f)) fileBytes.set(f, f.arrayBuffer().catch(() => null));
+  const bytes = await fileBytes.get(f);
+  return bytes ? { __file: true, name: f.name, type: f.type || '', lastModified: f.lastModified || Date.now(), bytes } : null;
+};
+const unpackFile = x => (x && x.__file && x.bytes ? new File([x.bytes], x.name, { type: x.type, lastModified: x.lastModified }) : x instanceof Blob ? x : null);
 // Programs and scripts are refused as attachments (the worker refuses them too).
 const BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'mjs', 'jse', 'wsf', 'wsh', 'hta', 'jar', 'apk', 'app', 'dll', 'sys', 'cpl', 'lnk', 'reg', 'sh', 'msp', 'gadget', 'pif', 'iso', 'dmg'];
 const extOf = n => ((String(n || '').match(/\.([A-Za-z0-9]{1,10})$/) || [, ''])[1]).toLowerCase();
@@ -58,6 +71,8 @@ export async function greylitSubmit([draftId] = []) {
     try { restored = await getDraft(decodeURIComponent(draftId)); } catch { restored = null; }
     if (restored?.st) {
       Object.assign(st, restored.st, { score: null });
+      st.file = unpackFile(st.file);
+      st.attachments = (st.attachments || []).map(a => ({ ...a, file: unpackFile(a.file) }));
       st.abs ||= { mode: 'plain', text: '', parts: ABS_PARTS.map(label => ({ label, text: '' })) };
       st.attachments = (st.attachments || []).map(a => a.state === 'up' || a.state === 'idle' ? { ...a, state: 'error', err: 'The upload was interrupted. Retry it.' } : a);
     } else toast('That draft is not saved in this browser any more. Starting a new document.');
@@ -131,7 +146,7 @@ export async function greylitSubmit([draftId] = []) {
     const isDocx = /\.docx$/i.test(f.name) || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (!isPdf && !isDocx) { toast('Please choose a PDF or Word (.docx) file'); return; }
     if (f.size > 25 * 1048576) { toast('That file is over 25 MB'); return; }
-    st.file = f; st.doc = null;
+    st.file = f; st.doc = null; packFile(f);
     // 1) upload the original to Evidara (hosted + downloadable; PDF also embeds on the page). If it fails, extraction
     //    still runs so nothing typed is lost; the reason and a fix are shown, and submit uploads it again.
     await uploadOriginal(f, isPdf);
@@ -479,6 +494,7 @@ export async function greylitSubmit([draftId] = []) {
   const addFiles = files => {
     for (const f of files) {
       if (st.attachments.length >= 20) { toast('Up to 20 attachments'); break; }
+      packFile(f);
       const att = { id: uid(), label: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(), note: '', file: f, name: f.name, size: f.size, mime: f.type, state: 'idle' };
       st.attachments.push(att); startAtt(att);
     }
@@ -522,11 +538,20 @@ export async function greylitSubmit([draftId] = []) {
   async function saveDraft(manual = false) {
     if (saving) return; saving = true;
     st.title = titleInput.value; st.link = linkInput.value;
-    const snap = { ...st, score: null, attachments: st.attachments.map(x => ({ ...x })) };
+    const lost = [];
+    const mainFile = await packFile(st.file); if (st.file && !mainFile) lost.push(st.file.name);
+    const atts = await Promise.all(st.attachments.map(async x => { const f = x.file ? await packFile(x.file) : null; if (x.file && !f && x.state !== 'done') lost.push(x.name); return { ...x, file: f }; }));
+    const snap = { ...st, score: null, file: mainFile, attachments: atts };
     const c = draftChecklist(st);
     try {
-      await putDraft({ id: st.id, savedAt: new Date().toISOString(), title: st.title.trim() || st.file?.name || 'Untitled document', type: st.type, fileName: st.file?.name || st.doc?.name || '', complete: c.complete, pct: c.pct, missing: c.missing, st: snap });
-      dirty = false; draftNote.textContent = `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${autoOn() ? ' · autosave on' : ''}`;
+      const rec = { id: st.id, savedAt: new Date().toISOString(), title: st.title.trim() || st.file?.name || 'Untitled document', type: st.type, fileName: st.file?.name || st.doc?.name || '', complete: c.complete, pct: c.pct, missing: c.missing, st: snap };
+      try { await putDraft(rec); }
+      catch (e1) {
+        // last resort: keep every field and leave the file bytes out, so the writing is never lost
+        if (st.file) lost.push(st.file.name);
+        await putDraft({ ...rec, st: { ...snap, file: null, attachments: atts.map(x => ({ ...x, file: null })) } });
+      }
+      dirty = false; draftNote.textContent = `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${autoOn() ? ' · autosave on' : ''}${lost.length ? ` · ${lost.length === 1 ? 'one file' : lost.length + ' files'} could not be read and ${lost.length === 1 ? 'was' : 'were'} not kept in the draft (close it in Word, then choose it again)${st.doc?.url ? '; your uploaded document is safe' : ''}` : ''}`;
       if (manual) toast('Draft saved in this browser. Find it under Publish with us → Your documents.');
       if (!location.hash.includes(st.id)) history.replaceState(null, '', '#greylit/' + st.id);
     } catch (e) { draftNote.textContent = 'Not saved: ' + e.message; if (manual) toast('Could not save the draft: ' + e.message); }
