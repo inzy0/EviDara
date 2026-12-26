@@ -28,6 +28,28 @@ export const BRIEF_LENSES = [
 // ---- data (cached for the session; a manual refresh busts it) ----
 let briefsCache = null;
 export function resetBriefs() { briefsCache = null; }
+// Only the newest day's brief(s) open highlighted; older ones start folded to their headline, with a down/up toggle.
+let newestDate = '';
+const opened = new Map();   // slug -> open/closed chosen by the reader in this session
+const isDaily = b => !!b.date && String(b.date) === newestDate;
+function foldable(card, b, longParts) {
+  const n = (b.papers || []).length;
+  const inner = h('div', { class: 'brf-fold-in' }, ...longParts.filter(Boolean));
+  const fold = h('div', { class: 'brf-fold' }, inner);
+  const label = h('span', {});
+  const btn = h('button', { class: 'brf-toggle', type: 'button' }, label, h('span', { class: 'brf-chev', 'aria-hidden': 'true' }, '▾'));
+  const set = (open, user) => {
+    card.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open));
+    label.textContent = open ? 'Show less' : `Show ${n ? n + ' stud' + (n === 1 ? 'y' : 'ies') : 'the evidence'}`;
+    if (user) opened.set(b.slug, open);
+  };
+  btn.addEventListener('click', e => { e.preventDefault(); const open = !card.classList.contains('open'); set(open, true); if (!open) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+  const daily = isDaily(b);
+  if (daily) { card.classList.add('brf-daily'); card.prepend(h('span', { class: 'brf-dailytag' }, '★ Today’s brief')); }
+  card.classList.add('brf-foldable');
+  set(opened.has(b.slug) ? opened.get(b.slug) : daily, false);
+  return [btn, fold];
+}
 export async function fetchBriefs() {
   if (briefsCache) return briefsCache;
   if (!apiBase()) return (briefsCache = []);
@@ -36,6 +58,7 @@ export async function fetchBriefs() {
     const d = r.ok ? await r.json() : null;
     briefsCache = (d && Array.isArray(d.briefs)) ? d.briefs : [];
   } catch { briefsCache = []; }
+  newestDate = briefsCache.reduce((m, b) => (String(b.date || '') > m ? String(b.date) : m), '');
   return briefsCache;
 }
 
@@ -114,18 +137,16 @@ export function briefOpinionCard(b, kind) { return opinionCard(b, kind); }
 
 // POST — the evidence, forward-facing, made to promote work in its domain. Editable by the owner.
 function postCard(b) {
-  return h('article', { class: 'brf-card brf-post' },
-    media(b, 'post'),
+  const card = h('article', { class: 'brf-card brf-post' });
+  const [btn, fold] = foldable(card, b, [angleCallout(b), h('div', { class: 'brf-sec-l' }, 'What the recent studies report'), refList(b.papers), promoteRow(b), moreRow(b)]);
+  card.append(media(b, 'post'),
     h('div', { class: 'brf-body' },
       cardTop(b, 'post'),
       h('h3', { class: 'brf-title' }, b.title),
       b.dek ? h('p', { class: 'brf-dek' }, b.dek) : null,
-      angleCallout(b),
-      h('div', { class: 'brf-sec-l' }, 'What the recent studies report'),
-      refList(b.papers),
-      promoteRow(b),
-      moreRow(b)),
-    ownerTools(b, 'post'));
+      fold, btn),
+    ownerTools(b, 'post') || '');
+  return card;
 }
 // THOUGHT — a quiet reflection. No image, a pull-quote, understated. Just a thought.
 function thoughtCard(b) {
@@ -166,19 +187,17 @@ function bundle(b) {
     h('div', { class: 'brf-panel-l' }, icon('studio', 13), ' What if\u2026 \u00b7 an open question, not a finding'),
     h('p', { class: 'brf-op-text' }, b.idea),
     h('a', { class: 'brf-chase sm', href: '#hub?q=' + topicQuery(b) + '&ask=1' }, 'Chase this ', icon('external', 12))));
-  return h('article', { class: 'brf-card brf-bundle' },
-    media(b, 'post'),
+  const card = h('article', { class: 'brf-card brf-bundle' });
+  const [btn, fold] = foldable(card, b, [angleCallout(b), h('div', { class: 'brf-sec-l' }, 'What the recent studies report'), refList(b.papers),
+    panels.length ? h('div', { class: 'brf-panels' }, ...panels) : null, promoteRow(b), moreRow(b)]);
+  card.append(media(b, 'post'),
     h('div', { class: 'brf-body' },
       cardTop(b, 'post'),
       h('h3', { class: 'brf-title' }, b.title),
       b.dek ? h('p', { class: 'brf-dek' }, b.dek) : null,
-      angleCallout(b),
-      h('div', { class: 'brf-sec-l' }, 'What the recent studies report'),
-      refList(b.papers),
-      panels.length ? h('div', { class: 'brf-panels' }, ...panels) : null,
-      promoteRow(b),
-      moreRow(b)),
-    ownerTools(b, 'post'));
+      fold, btn),
+    ownerTools(b, 'post') || '');
+  return card;
 }
 
 // Owner-only per-card tools: edit the brief's framing (Post lens) and remove it.

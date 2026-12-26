@@ -10,7 +10,7 @@
      anchors (top/features/how/numbers/start) are left alone. -->
 <script>
 (function(){
-  var SELF = {top:1, features:1, how:1, experiments:1, platform:1, numbers:1, start:1};
+  var SELF = {top:1, features:1, how:1, experiments:1, platform:1, numbers:1, start:1, share:1};
   var h = location.hash;
   if (h && h.length > 1) {
     var route = h.slice(1).split(/[\/?]/)[0];
@@ -69,7 +69,7 @@ section{position:relative;z-index:2}
 
 /* nav */
 .nav{position:fixed;top:14px;left:50%;translate:-50% 0;z-index:50;width:min(1120px,calc(100% - 28px));display:flex;align-items:center;justify-content:space-between;padding:11px 14px 11px 20px;border-radius:18px;background:rgba(10,8,16,.55);border:1px solid var(--glass-bd);backdrop-filter:blur(16px) saturate(1.3);box-shadow:0 10px 40px rgba(0,0,0,.4);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
-.nav.hide{transform:translate(-50%,-150%)}
+.nav.hide{transform:translateY(-150%)}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--font-d);font-weight:600;font-size:20px}
 .brand .mark{width:26px;height:26px;border-radius:8px;background:conic-gradient(from 0deg,rgb(var(--accent)),rgb(var(--accent2)),rgb(var(--accent3)),rgb(var(--accent)));box-shadow:0 0 18px rgba(var(--accent),.6);animation:spin 9s linear infinite}
 @keyframes spin{to{rotate:360deg}}
@@ -83,7 +83,30 @@ section{position:relative;z-index:2}
 .btn.ghost:hover{background:rgba(255,255,255,.1)}
 .btn .sheen{position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);translate:-120% 0;transition:translate .6s}
 .btn:hover .sheen{translate:120% 0}
-@media(max-width:800px){.nav-links{display:none}}
+.nav-r{display:flex;align-items:center;gap:8px}
+.nav-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid var(--glass-bd);color:var(--ink);cursor:pointer;transition:background .2s,transform .15s}
+.nav-ic:hover{background:rgba(255,255,255,.12)}.nav-ic:active{transform:scale(.94)}
+.nav-menu{display:none;gap:4px;align-content:center}
+.nav-menu span{display:block;width:17px;height:1.8px;border-radius:2px;background:currentColor;transition:transform .3s,opacity .2s}
+.nav.open .nav-menu span:nth-child(1){transform:translateY(5.8px) rotate(45deg)}.nav.open .nav-menu span:nth-child(2){opacity:0}.nav.open .nav-menu span:nth-child(3){transform:translateY(-5.8px) rotate(-45deg)}
+.nav-links .nav-app{display:none}
+@media(max-width:800px){
+  .nav-menu{display:grid}
+  .nav-r .btn.solid{display:none}
+  .nav-links{display:flex;flex-direction:column;gap:2px;position:absolute;left:0;right:0;top:calc(100% + 10px);padding:10px;border-radius:18px;background:rgba(12,10,19,.94);border:1px solid var(--glass-bd);backdrop-filter:blur(18px);box-shadow:0 24px 60px rgba(0,0,0,.55);opacity:0;transform:translateY(-8px) scale(.98);pointer-events:none;transition:opacity .25s,transform .3s cubic-bezier(.2,.8,.2,1)}
+  .nav.open .nav-links{opacity:1;transform:none;pointer-events:auto}
+  .nav-links a{padding:13px 14px;font-size:16px;color:var(--ink)}
+  .nav-links a::after{display:none}
+  .nav-links .nav-app{display:block;margin-top:6px;text-align:center;background:rgb(var(--accent));color:#fff;border-radius:12px;font-weight:600}
+}
+/* share section */
+.sharesec{padding:110px 0 40px}
+.sharesec .wrap{display:grid;grid-template-columns:1fr minmax(320px,520px);gap:48px;align-items:center}
+.sharesec h2{font-family:var(--font-d);font-size:clamp(34px,4.6vw,58px);line-height:1.04;letter-spacing:-.02em;font-weight:600;margin:12px 0 0}
+.sharesec p{color:var(--muted);max-width:46ch;font-size:17px;margin-top:16px}
+.sharesec ul{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:10px;color:var(--muted);font-size:15px}
+.sharesec li b{color:var(--ink);font-weight:600}
+@media(max-width:900px){.sharesec .wrap{grid-template-columns:1fr;gap:20px}.sharesec{padding:80px 0 20px}}
 
 /* ---------- HERO: image panels (HEAT-style) ---------- */
 .hero{position:relative;height:100vh;min-height:640px;overflow:hidden}
@@ -414,14 +437,20 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 <!-- NAV -->
 <nav class="nav" id="nav">
   <a class="brand" href="#top"><span class="mark"></span> Evidara</a>
-  <div class="nav-links">
+  <div class="nav-links" id="navLinks">
     <a href="#features">Platform</a>
     <a href="#how">How it works</a>
     <a href="#experiments">Experiments <em class="newdot">new</em></a>
     <a href="#numbers">Open science</a>
     <a href="#start">Community</a>
+    <a href="#share">Share</a>
+    <a class="nav-app" href="app.html#feed">Open Evidara →</a>
   </div>
-  <a class="btn solid" href="app.html#feed" data-magnetic><span class="sheen"></span>Open Evidara</a>
+  <div class="nav-r">
+    <button class="nav-ic" type="button" id="navShare" aria-label="Share Evidara (QR code and share card)" title="Share Evidara · QR code"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></svg></button>
+    <a class="btn solid" href="app.html#feed" data-magnetic><span class="sheen"></span>Open Evidara</a>
+    <button class="nav-ic nav-menu" type="button" id="navMenu" aria-label="Menu" aria-expanded="false" aria-controls="navLinks"><span></span><span></span><span></span></button>
+  </div>
 </nav>
 
 <!-- HERO: 3D glass evidence stage (js/landing3d.js); falls back to a still image without WebGL -->
@@ -647,6 +676,22 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
   </div>
 </section>
 
+<section class="sharesec" id="share">
+  <div class="wrap">
+    <div data-reveal>
+      <span class="eyebrow"><span class="dot"></span> Share Evidara</span>
+      <h2 data-split>The Evidara mark is a QR code.</h2>
+      <p>Scan it with any phone camera to open Evidara. Pick where it should lead, choose colours, then share it or download it for slides, posters, clinics and classrooms.</p>
+      <ul>
+        <li><b>Turn the card</b> to see what Evidara is, with the key numbers</li>
+        <li><b>Download</b> a 1080 × 1350 share image or the QR logo as a scalable SVG</li>
+        <li><b>Share</b> straight to apps on your phone, or copy the link</li>
+      </ul>
+    </div>
+    <div id="shareMount" aria-label="Interactive Evidara share card"></div>
+  </div>
+</section>
+
 <footer>
   <div class="wrap">
     <div class="foot">
@@ -728,7 +773,9 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     root.style.setProperty('--sp',p.toFixed(4));
     applyPalette(p);
     const nav=document.getElementById('nav');
-    if(sy>lastY&&sy>240) nav.classList.add('hide'); else nav.classList.remove('hide');
+    /* keep the menu in view through the 3D stage (scrolling there always moves down) and while it is open */
+    const stg=document.getElementById('top'), stageEnd=stg?stg.offsetTop+stg.offsetHeight-innerHeight:240;
+    if(sy>lastY+2&&sy>stageEnd+120&&!nav.classList.contains('open')) nav.classList.add('hide'); else if(sy<lastY-2||sy<=stageEnd+120) nav.classList.remove('hide');
     lastY=sy;
     if(!reduce){
       if(sy<innerHeight) panels.forEach(pn=>{const d=+pn.dataset.depth||12; pn.style.setProperty('--py',(sy*d*0.12)+'px');});
@@ -903,5 +950,17 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
      =========================================================== -->
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 <script type="module" src="js/landing3d.js"></script>
+<script type="module">
+  import { mountShare, openShare } from './js/sharecard.js';
+  const mount = document.getElementById('shareMount');
+  if (mount) mountShare(mount, { target: 'home' });
+  document.getElementById('navShare')?.addEventListener('click', () => openShare({ target: 'home' }));
+  const nav = document.getElementById('nav'), menu = document.getElementById('navMenu');
+  const setMenu = on => { nav.classList.toggle('open', on); menu.setAttribute('aria-expanded', String(on)); if (on) nav.classList.remove('hide'); };
+  menu?.addEventListener('click', () => setMenu(!nav.classList.contains('open')));
+  document.getElementById('navLinks')?.addEventListener('click', e => { if (e.target.closest('a')) setMenu(false); });
+  document.addEventListener('click', e => { if (nav.classList.contains('open') && !nav.contains(e.target)) setMenu(false); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+</script>
 </body>
 </html>

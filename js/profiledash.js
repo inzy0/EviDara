@@ -161,10 +161,15 @@ function aboutSections(d) {
 // ---------- sheet (modal) ----------
 export function sheet(title, ...content) {
   const close = () => { m.classList.add('out'); setTimeout(() => m.remove(), 250); removeEventListener('keydown', esc); };
-  const esc = e => { if (e.key === 'Escape') close(); };
-  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: e => { if (e.target === m) close(); } },
-    h('div', { class: 'modal-card glass sheet' }, h('div', { class: 'rhead' }, h('h2', {}, title), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: close }, icon('close', 16))), ...content));
+  // User-initiated closes (backdrop, Esc, ×) ask the sheet's guard first, so unsaved work is never thrown away by a stray click.
+  const userClose = () => { if (m.__guard && !m.__guard()) return; close(); };
+  const esc = e => { if (e.key === 'Escape' && document.body.lastElementChild === m) userClose(); };
+  let downOnBackdrop = false;
+  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: e => { if (e.target === m && downOnBackdrop) userClose(); downOnBackdrop = false; } },
+    h('div', { class: 'modal-card glass sheet' }, h('div', { class: 'rhead' }, h('h2', {}, title), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: userClose }, icon('close', 16))), ...content));
+  m.addEventListener('pointerdown', e => { downOnBackdrop = e.target === m; });
   addEventListener('keydown', esc); document.body.append(m);
+  close.el = m;
   return close;
 }
 
@@ -465,7 +470,7 @@ export function createPost(onDone, preset = 'image') {
       await api('/mposts', { method: 'POST', body: { kind, caption: cap, media: media.map(({ preview, ...m }) => m), paperKey: paper?.key, paperTitle: paper?.title, rating, tags: (cap.match(/#[\w-]{2,40}/g) || []).map(t => t.slice(1)),
         music: music.value.trim() ? { url: music.value.trim(), title: musicTitle.value.trim() } : null, publishAt: when.value ? new Date(when.value).toISOString() : undefined, noPatients: true,
         title: fr.title, summary: fr.summary, angle: fr.angle, take: fr.take, idea: fr.idea, papers: fr.papers } });
-      toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); close(); onDone?.();
+      toast(when.value && new Date(when.value) > new Date() ? `Scheduled for ${new Date(when.value).toLocaleString()}` : 'Posted'); posted = true; clearInterval(keep); store.set('postDraft', null); close(); onDone?.();
     } catch (e) { toast(e.message); submit.disabled = false; submit.textContent = 'Share'; }
   } }, 'Share');
   const close = sheet({ image: 'New post', reel: 'New reel', thought: 'New thought or idea', review: 'New study review' }[kind] || 'New post', seg, body, imgIn, mediaIn, driveIn, docIn, audioIn, status,
@@ -474,6 +479,32 @@ export function createPost(onDone, preset = 'image') {
       framing.node),
     h('label', { class: 'row', style: 'gap:8px;margin-top:8px' }, consent, 'No patient can be identified in this post (no faces, names, IDs, records or images of patients)'),
     h('div', { class: 'row', style: 'justify-content:flex-end;margin-top:10px' }, submit));
+  // Never lose a post in progress: ask before discarding, and keep an unfinished post on this device until it is shared.
+  let posted = false;
+  const hasWork = () => !!(caption.value.trim() || media.length || music.value.trim());
+  close.el.__guard = () => !hasWork() || confirm('Discard this post? Your caption and media will be lost. (Cancel keeps editing; it is also saved on this device.)') && (store.set('postDraft', null), true);
+  const snapshot = () => {
+    let items = media.map(({ preview, ...m }) => m);
+    if (JSON.stringify(items).length > 3e6) items = items.filter(m => !m.dataUrl);   // too big for this browser's storage: keep uploaded items only
+    return { kind, caption: caption.value, music: music.value, musicTitle: musicTitle.value, media: items, at: Date.now() };
+  };
+  let last = '';
+  const keep = setInterval(() => {
+    if (!close.el.isConnected) { clearInterval(keep); return; }
+    if (posted || !hasWork()) return;
+    const snap = snapshot(), sig = JSON.stringify([snap.kind, snap.caption, snap.music, snap.media.length, snap.media.map(m => m.src || (m.dataUrl || '').length)]);
+    if (sig === last) return; last = sig;
+    if (!store.set('postDraft', snap)) store.set('postDraft', { ...snap, media: snap.media.filter(m => !m.dataUrl) });   // storage full: keep the text and uploaded items
+  }, 1500);
+  const saved = store.get('postDraft', null);
+  if (saved && (saved.caption || saved.media?.length) && Date.now() - (saved.at || 0) < 14 * 864e5) {
+    caption.value = saved.caption || ''; caption.dispatchEvent(new Event('input'));
+    music.value = saved.music || ''; musicTitle.value = saved.musicTitle || '';
+    (saved.media || []).forEach(m => media.push({ ...m, preview: m.type === 'image' ? (m.dataUrl || m.src) : undefined }));
+    if (KIND[saved.kind] && saved.kind !== kind) { kind = saved.kind; drawBody(); }
+    drawMedia();
+    toast('Restored your unfinished post');
+  }
 }
 
 // ---------- Edit profile (Instagram-style top + LinkedIn-style sections) ----------
