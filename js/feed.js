@@ -571,7 +571,7 @@ export async function explore() {
     const seen = new Set(), all = [...posts, ...grey].filter(p => p && p.id && p.track !== 'experiment' && !seen.has(p.id) && seen.add(p.id))
       .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
     const head = h('div', { class: 'comm-head comm-evcom' }, h('span', { class: 'comm-ic' }, 'EV'),
-      h('div', {}, h('h2', {}, 'Evidara Com'), h('p', { class: 'meta' }, 'Studies published with Evidara, blended with similar papers from open databases matched by MeSH terms.')),
+      h('div', {}, h('h2', {}, 'Evidara Com'), h('p', { class: 'meta' }, 'Studies published with Evidara, blended with similar open papers that share their MeSH terms / keywords.')),
       h('a', { class: 'btn', href: '#publish-with-us' }, 'Publish with us'));
     if (!all.length) { status.textContent = ''; list.replaceChildren(head, h('div', { class: 'empty' }, 'No community studies published yet. Be the first: Publish with us.')); return; }
     status.textContent = `${all.length} Evidara stud${all.length === 1 ? 'y' : 'ies'} · finding similar papers by MeSH…`;
@@ -587,22 +587,20 @@ export async function explore() {
     let found = 0;
     for (const { p, rel } of slots) {
       const terms = termsOf(p); if (!terms.length) continue;
-      // Strictest first: every term (MeSH/keyword or title-abstract), then the two lead terms together, then any one term.
+      // Strictest first: all of the study's MeSH/keyword terms together, then each pair of them. Never a single loose term:
+      // better to show nothing than a paper that only shares one generic word.
       const qt = t => `"${t.replace(/"/g, '')}"`;
-      const lead = terms.slice(0, 2), anyQ = terms.map(qt).join(' OR ');
-      const tries = [
-        { query: anyQ, raw: ' AND ' + lead.map(t => `(MESH:${qt(t)} OR KW:${qt(t)})`).join(' AND ') },   // indexed MeSH / author keywords
-        { query: terms.map(qt).join(' AND ') },
-        terms.length > 2 ? { query: lead.map(qt).join(' AND ') } : null,
-        { query: anyQ }].filter(Boolean);
+      const tries = [terms.length > 2 ? terms.map(qt).join(' AND ') : null];
+      for (let x = 0; x < terms.length; x++) for (let y = x + 1; y < terms.length; y++) tries.push(qt(terms[x]) + ' AND ' + qt(terms[y]));
+      if (terms.length === 1) tries.push(qt(terms[0]));
       let res = [];
-      for (const t of tries) {
-        try { res = (await searchArticles({ ...t, days: 0, pageSize: 8, sort: 'cited' })).results.filter(a => !shown.has(keyOf(a))); } catch { res = []; }
+      for (const q of tries.filter(Boolean).slice(0, 6)) {
+        try { res = (await searchArticles({ query: q, days: 0, pageSize: 8, sort: 'cited' })).results.filter(a => !shown.has(keyOf(a))); } catch { res = []; }
         if (my !== gen) return;
-        if (res.length >= 2) break;
+        if (res.length) break;
       }
       if (my !== gen) return;
-      const pick = res.filter(a => { const k = keyOf(a); if (shown.has(k)) return false; shown.add(k); return true; }).slice(0, 2);
+      const pick = res.filter(a => { const k = keyOf(a); if (shown.has(k)) return false; shown.add(k); return true; }).slice(0, 4);
       if (!pick.length) continue;
       found += pick.length;
       rel.replaceChildren(h('div', { class: 'evc-relhead' }, h('span', {}, 'Similar by MeSH'), ...terms.slice(0, 3).map(t => h('span', { class: 'chip sm' }, t))), ...pick.map(paperCard));
