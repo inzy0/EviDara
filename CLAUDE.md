@@ -24,6 +24,6 @@ for `full.css` before drawing (`window.__evdCss` in `js/app.js`).
 
 ## The home page (index.html) is built from landing-src/
 `index.html` and `landing/assets/` are written by `cd landing-src && npm run build`; edit `landing-src/`, then
-rebuild and commit the output. The code uses React's API but is built with Preact (`@preact/preset-vite`
-aliases react/react-dom to `preact/compat`), which keeps the script about 23 KB gzipped instead of 84 KB.
+rebuild and commit the output. The code uses React's API but is built with Preact (aliases in
+`landing-src/vite.config.js` send react/react-dom to `preact/compat`; React itself is not a dependency), which keeps the script about 23 KB gzipped instead of 84 KB.
 Stick to what preact/compat supports (hooks, refs, portals, controlled inputs); React-only packages may not work.
