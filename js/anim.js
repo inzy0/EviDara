@@ -2,8 +2,11 @@
 // Everything is skipped when the viewer asks for reduced motion.
 export const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
-// Page transition: View Transitions API where available, CSS fade/slide otherwise.
+// Page transition: View Transitions API where available, CSS fade/slide otherwise. The first render has no page to
+// move from, and starting a transition then would cancel the cross-page one arriving from the home page.
+let firstRender = true;
 export function transition(update) {
+  if (firstRender) { firstRender = false; update(); return; }
   if (reduced()) { update(); return; }
   if (document.startViewTransition && document.visibilityState === 'visible') {
     try { const t = document.startViewTransition(update); [t.ready, t.finished, t.updateCallbackDone].forEach(p => p?.catch(() => {})); return; } catch { /* fall through */ }
