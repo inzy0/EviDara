@@ -264,7 +264,7 @@ export function understandingPanel(doc, ctx) {
       h('div', { class: 'rhead' }, h('h3', {}, 'How people understood this'), h('span', { class: 'meta' }, 'Individual perspectives · not peer-reviewed')),
       h('p', { class: 'meta' }, 'See how others read this study — highlights, questions, commitments and notes, right on the text. Hover a mark to read a person’s thinking; click it (or a name) to see just theirs. Add your own with the toolbar.'),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, editToggle,
-        editing ? h('button', { class: 'btn small ghost', type: 'button', onclick: sectionComment }, '💬 Comment on a section') : null),
+        editing ? h('button', { class: 'btn small ghost', type: 'button', onclick: sectionComment }, 'Comment on a section') : null),
       editing ? h('p', { class: 'note' }, 'Select any text in the paper, then pick Highlight · Underline · ? (why) · ! (commitment) · Note · Link. Everything you add is public, under your name, and screened for patient details.') : null,
       chips, walkEl, list);
   }
@@ -341,7 +341,7 @@ function walkthroughs(ctx) {
               h('input', { type: 'text', maxlength: 300, placeholder: 'Title (optional) — what you explain' }),
               h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn small pubwalk', type: 'button', onclick: publish }, 'Publish walkthrough'),
                 h('button', { class: 'linkbtn', type: 'button', onclick: () => { clearBlob(); draw(); } }, 'Discard')))
-          : h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: start }, '🎥 Record a walkthrough'),
+          : h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: start }, 'Record a walkthrough'),
               h('span', { class: 'meta' }, 'Share your screen + mic and explain the study (up to 5 min). Public & free.')));
   }
 

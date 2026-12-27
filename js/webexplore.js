@@ -73,8 +73,8 @@ export function webExploreSection() {
           h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const L = await import('./library.js'); L.add({ kind: 'reading', title: `Web search: ${term} (evidence ${score}/5)`, source: `#hub?q=${enc(term)}`, folder: 'Web searches', design: '' }); L.addFolder('Web searches'); toast('Saved to Library · Web searches'); } }, icon('bookmark', 16), ' Save')),
         h('p', { class: 'wx-note meta' }, 'Score = how much high-level evidence exists on this topic (total, reviews, trials, guidelines). It does not say whether the evidence is positive or negative.')));
     }
-    if (wk) card.push(h('div', { class: 'wx-item card' }, h('b', {}, '📖 ' + wk.title), h('p', {}, wk.text), wk.url ? h('a', { href: wk.url, target: '_blank', rel: 'noopener noreferrer', class: 'meta' }, 'Wikipedia ↗') : null));
-    if (dd.length) card.push(h('div', { class: 'wx-item card' }, h('b', {}, '🦆 From DuckDuckGo'), ...dd.map(r => h('div', { class: 'wx-dd' }, h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.title), h('span', { class: 'meta' }, ' ' + r.text.slice(0, 160))))));
+    if (wk) card.push(h('div', { class: 'wx-item card' }, h('b', {}, '' + wk.title), h('p', {}, wk.text), wk.url ? h('a', { href: wk.url, target: '_blank', rel: 'noopener noreferrer', class: 'meta' }, 'Wikipedia ↗') : null));
+    if (dd.length) card.push(h('div', { class: 'wx-item card' }, h('b', {}, 'From DuckDuckGo'), ...dd.map(r => h('div', { class: 'wx-dd' }, h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.title), h('span', { class: 'meta' }, ' ' + r.text.slice(0, 160))))));
     if (!wk && !dd.length && !score) card.push(h('div', { class: 'empty' }, 'No open-web results. Use the search-engine links above, which open the full results in a new tab.'));
     out.replaceChildren(...card);
   };

@@ -263,8 +263,8 @@ function joinBox(ep) {
       r.onerror = () => { status.textContent = ''; toast('Could not hear you. Type the question instead.'); };
       pause(); r.start(); status.textContent = 'Listening…';
     } catch { toast('Voice input is not available in this browser.'); }
-  } }, '🎤') : null;
-  const box = h('div', { class: 'joinbox' + (S.joinOpen ? ' open' : '') }, h('b', {}, '✋ Join the conversation'),
+  } }, icon('mic', 18)) : null;
+  const box = h('div', { class: 'joinbox' + (S.joinOpen ? ' open' : '') }, h('b', {}, 'Join the conversation'),
     h('div', { class: 'meta' }, 'Pause and ask. The hosts answer from your sources, then continue where they left off.'),
     q,
     h('div', { class: 'joinrow' }, mic, h('button', { class: 'btn small join-ask', type: 'button', onclick: go }, 'Ask')),
@@ -341,7 +341,7 @@ function render() {
     h('div', { class: 'pl-x-body' },
       h('div', { class: 'pl-x-side' }, coverEl(ep, 'cover lg'), h('h3', {}, ep.title), h('div', { class: 'meta' }, `${ep.formatName} · ${ep.journal || ''} ${ep.year || ''}`),
         ep.key ? h('a', { class: 'btn small', href, onclick: () => { S.expanded = false; render(); } }, ep.href ? 'Open the notebook' : 'Open the study') : null,
-        ep.key ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEpisodeAnalysis(ep) }, '📊 Analyse this study') : null,
+        ep.key ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEpisodeAnalysis(ep) }, 'Analyse this study') : null,
         ep.onJoin ? joinBox(ep) : null,
         h('p', { class: 'meta' }, ep.note || `Script basis: ${ep.basis || 'article'}. Content lines are the paper's own sentences; tap a line to jump to it.`)),
       h('ol', { class: 'pl-x-lines' }, ...ep.lines.map((l, i) => h('li', { class: (i === S.line ? 'on ' : '') + (l.who === 'B' ? 'b' : 'a') + (l.skip ? ' skip' : '') + (l.joined ? ' joined' : '') + (l.chapter ? ' chapstart' : ''), onclick: () => seekLine(i), title: l.skip ? `Not spoken: ${l.skip}` : '' },
@@ -362,8 +362,8 @@ function render() {
         h('div', { class: 'pl-time' }, h('span', {}, fmt(done)), prog, h('span', {}, fmt(total)))),
       h('div', { class: 'pl-right' },
         h('button', { class: 'pbtn rate', type: 'button', 'aria-label': 'Playback speed', onclick: cycleRate }, `${S.rate}×`),
-        ep.onJoin ? h('button', { class: 'pbtn rate joinbtn', type: 'button', title: 'Join the conversation: ask the hosts a question', 'aria-label': 'Join the conversation', onclick: () => { S.expanded = true; S.joinOpen = true; render(); } }, '✋ Join') : null,
-        h('button', { class: 'pbtn rate vbtn', type: 'button', title: 'Voices', 'aria-label': 'Voice settings', onclick: () => voiceSheet() }, '🎙 Voice'),
+        ep.onJoin ? h('button', { class: 'pbtn rate joinbtn', type: 'button', title: 'Join the conversation: ask the hosts a question', 'aria-label': 'Join the conversation', onclick: () => { S.expanded = true; S.joinOpen = true; render(); } }, 'Join') : null,
+        h('button', { class: 'pbtn rate vbtn', type: 'button', title: 'Voices', 'aria-label': 'Voice settings', onclick: () => voiceSheet() }, 'Voice'),
         volBox,
         btn('queue', 'Queue', () => { S.showQueue = !S.showQueue; render(); }, S.showQueue ? 'on' : ''),
         btn('expand', S.expanded ? 'Collapse player' : 'Expand player', () => { S.expanded = !S.expanded; render(); }, S.expanded ? 'on' : ''),

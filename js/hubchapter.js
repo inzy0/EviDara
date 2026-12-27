@@ -518,9 +518,9 @@ export function studyChapter(ctx) {
   // ---- recommendations & pathway (reading guidance, not clinical advice); reuses the ranked order above ----
   const pathway = chapter('ch-pathway', 'Recommendations & reading pathway',
     h('p', { class: 'meta' }, 'A suggested way through this set for a reader or a researcher — guidance for reading and planning, not clinical advice for an individual.'),
-    h('h3', {}, '📖 Read these first'),
+    h('h3', {}, 'Read these first'),
     h('ol', { class: 'adv-path' }, ...ranked.slice(0, 5).map(o => h('li', {}, h('a', { href: articleHref(o.x) }, (o.x.title || 'Untitled').slice(0, 90)), h('span', { class: 'meta' }, ' — ' + [TIERS.some(t => t[1].test(o.x.design)) ? o.x.design : null, o.n ? `n ≈ ${o.n.toLocaleString()}` : null, o.x.year].filter(Boolean).join(' · '))))),
-    h('h3', {}, '🧭 Where to go next'),
+    h('h3', {}, 'Where to go next'),
     h('ul', { class: 'ch-ul' },
       h('li', {}, 'Carry the untested intervention–outcome pairs above into a focused search or a trial design.'),
       h('li', {}, h('a', { href: '#map/picos/' + encodeURIComponent(topicName) }, 'Map every branch of this topic'), ' to see the full evidence landscape beyond this selection.'),
@@ -549,15 +549,15 @@ export function studyChapter(ctx) {
     window.addEventListener('afterprint', after);
     setTimeout(() => window.print(), 120);
   };
-  const printBtn = h('button', { class: 'btn small', type: 'button', onclick: printIt }, '🖨 Print / Save as PDF');
-  const wordBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const old = wordBtn.textContent; wordBtn.disabled = true; wordBtn.textContent = 'Preparing…'; try { await downloadWord(doc, title); } catch (e) { alert('Could not build the Word file: ' + e.message); } wordBtn.textContent = old; wordBtn.disabled = false; } }, '📝 Download as Word');
+  const printBtn = h('button', { class: 'btn small', type: 'button', onclick: printIt }, 'Print / Save as PDF');
+  const wordBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const old = wordBtn.textContent; wordBtn.disabled = true; wordBtn.textContent = 'Preparing…'; try { await downloadWord(doc, title); } catch (e) { alert('Could not build the Word file: ' + e.message); } wordBtn.textContent = old; wordBtn.disabled = false; } }, 'Download as Word');
   const reopenLink = '#hub?q=' + encodeURIComponent(topicName);
   const saveIt = async () => { await awaitChapterImages(doc, 12000); return saveChapterToLibrary(doc, title, reopenLink); };
   const libBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
     const old = libBtn.textContent; libBtn.disabled = true; libBtn.textContent = 'Saving…';
     try { const { stored } = await saveIt(); libBtn.textContent = stored ? '✓ Saved to My Library' : '✓ Saved'; toast('Saved this chapter to My Library'); setTimeout(() => { libBtn.textContent = old; libBtn.disabled = false; }, 2600); }
     catch (e) { alert('Could not save to Library: ' + e.message); libBtn.textContent = old; libBtn.disabled = false; }
-  } }, '⭐ Save to My Library');
+  } }, 'Save to My Library');
   const actions = h('div', { class: 'ch-actions' },
     printBtn,
     wordBtn,

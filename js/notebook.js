@@ -398,14 +398,14 @@ export function mountNotebook(root) {
     } }, audioBusy ? 'Writing the audio overview…' : 'Generate audio overview');
     const items = outs.items;
     const itemRow = it => h('div', { class: 'nbitem' },
-      h('button', { type: 'button', class: 'nbitemmain', onclick: () => openItem(it) }, h('span', { class: 'chip sm' }, { audio: '🎧 Audio', video: '🎬 Video', mindmap: '🧠 Mind map', report: '📄 Report', cards: '🃏 Flashcards', quiz: '✅ Quiz' }[it.kind] || it.kind), ' ', h('b', {}, it.label || it.title), h('div', { class: 'meta' }, `${new Date(it.at).toLocaleString()}${it.chapters ? ' · ' + it.chapters.length + ' chapters' : ''}`)),
+      h('button', { type: 'button', class: 'nbitemmain', onclick: () => openItem(it) }, h('span', { class: 'chip sm' }, { audio: 'Audio', video: 'Video', mindmap: 'Mind map', report: 'Report', cards: '🃏 Flashcards', quiz: 'Quiz' }[it.kind] || it.kind), ' ', h('b', {}, it.label || it.title), h('div', { class: 'meta' }, `${new Date(it.at).toLocaleString()}${it.chapters ? ' · ' + it.chapters.length + ' chapters' : ''}`)),
       it.kind === 'audio' ? h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Play', onclick: () => St.playSaved(ctx, it) }, icon('play', 16)) : null,
       h('button', { class: 'linkbtn danger', type: 'button', 'aria-label': 'Delete', onclick: () => { outs.items = outs.items.filter(x => x !== it); saveOuts(); drawStudio(); } }, '✕'));
     const tool = (emoji, name, desc, fn) => h('button', { type: 'button', class: 'nbtool', disabled: none, onclick: fn }, h('span', { class: 'nbtoolic' }, emoji), h('b', {}, name), h('span', { class: 'meta' }, desc));
     colStu.replaceChildren(
-      h('div', { class: 'rhead' }, h('h3', {}, 'Studio'), h('button', { class: 'linkbtn', type: 'button', onclick: () => import('./podcast.js').then(m => m.voiceSheet()) }, '🎙 Voices')),
+      h('div', { class: 'rhead' }, h('h3', {}, 'Studio'), h('button', { class: 'linkbtn', type: 'button', onclick: () => import('./podcast.js').then(m => m.voiceSheet()) }, 'Voices')),
       h('div', { class: 'card nbaudio' },
-        h('div', { class: 'rhead' }, h('b', {}, '🎧 Audio overview'), h('span', { class: 'meta' }, FORMATS_DESC())),
+        h('div', { class: 'rhead' }, h('b', {}, 'Audio overview'), h('span', { class: 'meta' }, FORMATS_DESC())),
         segOf(audioOpt, 'format', St.FORMATS),
         h('div', { class: 'seg small' }, ...Object.entries(St.LENGTHS).map(([k, v]) => h('button', { type: 'button', class: audioOpt.length === k ? 'on' : '', onclick: () => { audioOpt.length = k; store.set('nbAudioOpt', audioOpt); drawStudio(); } }, `${v.name} ${audioOpt.format === 'brief' ? v.brief : v.mins}`))),
         segOf(audioOpt, 'level', { easy: 'Easy', intermediate: 'Intermediate', advanced: 'Advanced' }),

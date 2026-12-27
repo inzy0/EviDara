@@ -13,6 +13,7 @@
 //  - findings, limitations and future-research items are sentences quoted verbatim from the abstracts, with PMIDs.
 // Status labels are computed signals from the shown rules, never claims about effectiveness.
 import { h, toast, store, download, uid } from './util.js';
+import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
@@ -613,7 +614,7 @@ export async function picosMap(stage, hint, initial = '') {
   const drawPublic = async () => {
     let maps = []; try { maps = await listPublicTopics(); } catch {}
     if (!maps.length) { pubBox.replaceChildren(); return; }
-    pubBox.replaceChildren(h('span', { class: 'meta' }, '📚 Public library:'), ...maps.map(m => h('button', { type: 'button', class: 'chip pick pm-pubchip',
+    pubBox.replaceChildren(h('span', { class: 'meta' }, 'Public library:'), ...maps.map(m => h('button', { type: 'button', class: 'chip pick pm-pubchip',
       title: `${(m.studies || 0).toLocaleString()} studies${m.rct ? ' · ' + m.rct.toLocaleString() + ' RCT' : ''}${m.reviews ? ' · ' + m.reviews.toLocaleString() + ' reviews' : ''} — load instantly, no scan`,
       onclick: async () => {
         body.replaceChildren(h('div', { class: 'pm-loading' }, h('span', { class: 'spinner' }), ` Loading “${m.query}” from the public library…`));
@@ -626,7 +627,7 @@ export async function picosMap(stage, hint, initial = '') {
     const list = await listTopics();
     savedBox.replaceChildren(...(list.length ? [h('span', { class: 'meta' }, 'Saved maps:'), ...list.map(t => h('span', { class: 'pm-savedchip' },
       h('button', { type: 'button', class: 'chip pick', title: `${t.n.toLocaleString()} of ${t.total.toLocaleString()} studies, scanned ${new Date(t.at).toLocaleString()}`, onclick: () => { q.value = t.query; run(); } }, `${t.query} · ${t.n.toLocaleString()}`),
-      h('button', { type: 'button', class: 'linkbtn', title: 'Open the readable study guide for this topic', onclick: () => openStudyGuide(t.query) }, '📖'),
+      h('button', { type: 'button', class: 'linkbtn', title: 'Open the readable study guide for this topic', onclick: () => openStudyGuide(t.query) }, icon('book', 16)),
       h('button', { type: 'button', class: 'linkbtn', title: 'Publish to the public library (downloads the files to commit)', onclick: () => publishTopic(t.query) }, '⇪'),
       h('button', { type: 'button', class: 'linkbtn', title: 'Delete this saved map', onclick: async () => { if (confirm(`Delete the saved map for "${t.query}"?`)) { await deleteTopic(t.query); drawSaved(); } } }, '×')))] : [h('span', { class: 'meta' }, 'Maps you build are saved in this browser and reopen instantly.')]));
   };
@@ -647,7 +648,7 @@ export async function picosMap(stage, hint, initial = '') {
       t.oaErr ? h('span', { class: 'meta' }, '(OpenAlex unavailable this run.) ') : null,
       h('button', { class: 'linkbtn', type: 'button', title: 'Fetch only studies added since this scan', onclick: () => run({ update: true }) }, 'Update with new studies'), ' · ',
       h('button', { class: 'linkbtn', type: 'button', onclick: () => run({ rescan: true }) }, 'Rescan everything'), ' · ',
-      h('button', { class: 'btn small', type: 'button', title: 'Open a readable scratch→advanced study guide built from this scan', onclick: () => openStudyGuide(query) }, '📖 Open study guide'));
+      h('button', { class: 'btn small', type: 'button', title: 'Open a readable scratch→advanced study guide built from this scan', onclick: () => openStudyGuide(query) }, 'Open study guide'));
     draw();
   };
   const run = async ({ update = false, rescan = false } = {}) => {
@@ -675,7 +676,7 @@ export async function picosMap(stage, hint, initial = '') {
   go.onclick = () => run(); q.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
 
   function draw() {
-    const tabs = h('div', { class: 'seg' }, ...[['umbrella', '☀ Umbrella map'], ['map', '◎ Circle map'], ['gaps', '▦ Gap matrix'], ['insights', '✦ Insights'], ['quotes', '❝ Findings, limits, future'], ['time', '📈 Timeline']].map(([k, l]) => h('button', { type: 'button', class: k === view ? 'on' : '', onclick: () => { view = k; draw(); } }, l)));
+    const tabs = h('div', { class: 'seg' }, ...[['umbrella', 'Umbrella map'], ['map', 'Circle map'], ['gaps', 'Gap matrix'], ['insights', 'Insights'], ['quotes', 'Findings, limits, future'], ['time', 'Timeline']].map(([k, l]) => h('button', { type: 'button', class: k === view ? 'on' : '', onclick: () => { view = k; draw(); } }, l)));
     const legend = h('div', { class: 'pm-legend' }, ...Object.entries(STATUS).map(([k, s]) => h('span', { class: 'pm-lg', title: s.rule }, h('i', { style: `background:${s.color}` }), s.name)), h('span', { class: 'meta' }, '· hover a colour for its rule'));
     const pane = h('div', { class: 'pm-pane' });
     body.replaceChildren(h('div', { class: 'pm-bar' }, tabs, legend), pane);

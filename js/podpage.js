@@ -116,13 +116,13 @@ export async function podcasts() {
           h('p', { class: 'meta' }, `Today's open-access papers, read your way. Two hosts, the paper's own words, with the source of every line in the transcript. Pick your domains and shuffle for new angles.`),
           h('div', { class: 'row' },
             h('button', { class: 'playbig', type: 'button', 'aria-label': 'Play all', onclick: playAll }, icon('play', 28)), h('span', { class: 'meta' }, 'Play all'),
-            h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')))),
+            h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, 'New podcast')))),
       commBox,
       rows,
       channelsSection()),
     h('aside', { class: 'rail' }, queueBox, customBox,
       h('div', { class: 'rcard' }, h('b', {}, 'Your podcast'), h('p', { class: 'meta' }, 'Record or upload your own episode — your audio is stored in your own Google Drive.'),
-        h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, '🎙 New podcast')),
+        h('button', { class: 'btn small', type: 'button', onclick: newPodcast }, 'New podcast')),
       h('div', { class: 'rfoot' }, 'Voices are your device\'s built-in voices: free, offline and private. Downloadable MP3 arrives with the cloud voice step.'))));
 
   await loadEpisodes();

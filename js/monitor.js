@@ -85,7 +85,7 @@ export function monitorPage() {
     const file = h('input', { type: 'file', accept: '.csv,.tsv,.txt', hidden: true, onchange: async () => { try { load(parseCSV(await file.files[0].text())); } catch (e) { toast('Could not read the file: ' + e.message); } } });
     const ta = h('textarea', { rows: 6, placeholder: 'Or paste CSV here: first row = column names. Include an athlete/name column, a date column (optional) and your numeric metrics (CMJ height, sprint, RSI, load, sleep, soreness…).' });
     body.replaceChildren(h('div', { class: 'card mon-intro' },
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, '📁 Upload CSV'), file,
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Upload CSV'), file,
         h('button', { class: 'btn ghost', type: 'button', onclick: () => load(sampleData()) }, 'Try sample data')),
       h('p', { class: 'meta', style: 'margin:12px 0 4px' }, 'Or paste:'), ta,
       h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => { if (ta.value.trim().length < 10) { toast('Paste some CSV first'); return; } try { load(parseCSV(ta.value)); } catch (e) { toast(e.message); } } }, 'Use pasted data')),
@@ -188,7 +188,7 @@ export function monitorPage() {
         const out = [['Metric', 'n', 'Mean', 'Median', 'SD', 'CV%', 'Min', 'Max', 'SWC'].join(','), ...descRows.map(r => [r.m, r.n, fmt(r.mean), fmt(r.median), fmt(r.sd), Math.round(r.cv), fmt(r.min), fmt(r.max), fmt(r.swc)].join(','))].join('\n');
         download('athlete-summary.csv', out, 'text/csv');
       } }, 'Download summary (CSV)'),
-      h('span', { class: 'meta' }, '🔒 This data never leaves your browser.')));
+      h('span', { class: 'meta' }, 'This data never leaves your browser.')));
     drawTrend(); drawRank(); drawRadar();
   }
 }

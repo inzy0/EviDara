@@ -62,7 +62,7 @@ function slimRec(rec) {
 function mediaMetaLine(rec) {
   const kindLabel = rec && rec.kind === 'audio' ? 'audio' : 'video';
   const licName = (rec && rec.license && rec.license.name) ? rec.license.name : '';
-  return ['📺 ' + kindLabel, (rec && rec.creator) || '', licName].filter(Boolean).join(' · ');
+  return ['' + kindLabel, (rec && rec.creator) || '', licName].filter(Boolean).join(' · ');
 }
 function applyMediaNode(n, rec, noteText) {
   const note = String(noteText || '').trim();
@@ -177,21 +177,21 @@ export async function guidePage(rest = []) {
           h('div', { class: 'mt-card-main' },
             h('h3', {}, t.query),
             h('div', { class: 'mt-stats' }, mtStat(t.n, 'studies'),
-              nc ? h('button', { class: 'mt-stat as-btn', type: 'button', title: 'Open your notes & saved clips for this topic', onclick: e => { e.preventDefault(); e.stopPropagation(); openTopicNotes(t.query); } }, '📝 ', h('b', {}, String(nc)), ` note${nc === 1 ? '' : 's'}`) : null),
+              nc ? h('button', { class: 'mt-stat as-btn', type: 'button', title: 'Open your notes & saved clips for this topic', onclick: e => { e.preventDefault(); e.stopPropagation(); openTopicNotes(t.query); } }, '', h('b', {}, String(nc)), ` note${nc === 1 ? '' : 's'}`) : null),
             h('div', { class: 'meta mt-when' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
             h('div', { class: 'row mt-actions', style: 'gap:8px;margin-top:10px' },
-              h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, '📖 Open study guide'),
-              h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, '🗺 Map'))));
+              h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, 'Open study guide'),
+              h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, 'Map'))));
       })));
   };
   paint();
   section.replaceChildren(
-    h('h2', {}, '📖 Study guides'),
+    h('h2', {}, 'Study guides'),
     h('p', { class: 'sub' }, 'A readable, start-to-finish study guide for any topic — built from a real evidence scan and ordered from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Scan a topic once in the evidence map, then open its guide here. Real studies only; quotes verbatim; nothing is AI-generated.'),
     h('div', { class: 'mt-gh-scan' },
       h('b', {}, 'Scan a new topic'),
       h('div', { class: 'chips' }, ...tissues.map(x => h('a', { class: 'chip pick', href: `#map/picos/${encodeURIComponent(x)}` }, x))),
-      h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “📖 Open study guide” — or come back here.')),
+      h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “Open study guide” — or come back here.')),
     h('b', { class: 'mt-gh-h' }, 'Your scanned topics'),
     gridWrap);
   view.replaceChildren(section);
@@ -262,11 +262,11 @@ function workspace(nb, mode) {
   const title = h('input', { class: 'mt-title', value: nb.title, 'aria-label': 'Tree name', onchange: () => { nb.title = title.value.trim() || 'Untitled tree'; saveNb(nb); } });
   const body = h('div', { class: 'mt-body' });
   const seg = h('div', { class: 'seg small' },
-    h('button', { type: 'button', 'data-m': 'guide', class: mode === 'guide' ? 'on' : '', onclick: () => go('guide') }, '📖 Study guide'),
-    h('button', { type: 'button', 'data-m': 'map', class: mode === 'map' ? 'on' : '', onclick: () => go('map') }, '🕸 Map tree'),
-    h('button', { type: 'button', 'data-m': 'outline', class: mode === 'outline' ? 'on' : '', onclick: () => go('outline') }, '📋 Questions & studies'),
-    h('button', { type: 'button', 'data-m': 'picos', class: mode === 'picos' ? 'on' : '', onclick: () => go('picos') }, '🗺 PICOS'),
-    h('button', { type: 'button', 'data-m': 'chat', class: mode === 'chat' ? 'on' : '', onclick: () => go('chat') }, '💬 Chat'));
+    h('button', { type: 'button', 'data-m': 'guide', class: mode === 'guide' ? 'on' : '', onclick: () => go('guide') }, 'Study guide'),
+    h('button', { type: 'button', 'data-m': 'map', class: mode === 'map' ? 'on' : '', onclick: () => go('map') }, 'Map tree'),
+    h('button', { type: 'button', 'data-m': 'outline', class: mode === 'outline' ? 'on' : '', onclick: () => go('outline') }, 'Questions & studies'),
+    h('button', { type: 'button', 'data-m': 'picos', class: mode === 'picos' ? 'on' : '', onclick: () => go('picos') }, 'PICOS'),
+    h('button', { type: 'button', 'data-m': 'chat', class: mode === 'chat' ? 'on' : '', onclick: () => go('chat') }, 'Chat'));
   const go = m => { seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); nb.view = m; saveNb(nb); location.replace(`#trees/${nb.id}/${m}`); render(m); };
   const render = m => { body.replaceChildren(m === 'guide' ? guideView(nb) : m === 'chat' ? chatView(nb) : m === 'picos' ? picosView(nb) : m === 'outline' ? outlineView(nb) : mapView(nb)); };
   view.replaceChildren(h('section', { class: 'section mt-section', 'data-mode': mode },
@@ -371,8 +371,8 @@ function mapView(nb) {
     const titleEl = h('div', { class: 'mt-node-title' }, n.title || h('span', { class: 'meta' }, '(untitled — click to edit)'));
     card.append(head, titleEl);
     if (n.body) card.append(h('div', { class: 'mt-node-body' }, n.body.length > 150 ? n.body.slice(0, 150) + '…' : n.body));
-    if (n.type === 'study' && n.studyKey) card.append(h('div', { class: 'mt-node-study' }, '📄 ', (n.studyMeta?.title || n.studyKey).slice(0, 60)));
-    else { const sup = studyNeighbors(n.id).length; if (sup) card.append(h('div', { class: 'mt-node-support', title: 'Linked study nodes support this' }, `📄 ${sup} supporting stud${sup === 1 ? 'y' : 'ies'}`)); }
+    if (n.type === 'study' && n.studyKey) card.append(h('div', { class: 'mt-node-study' }, '', (n.studyMeta?.title || n.studyKey).slice(0, 60)));
+    else { const sup = studyNeighbors(n.id).length; if (sup) card.append(h('div', { class: 'mt-node-support', title: 'Linked study nodes support this' }, `${sup} supporting stud${sup === 1 ? 'y' : 'ies'}`)); }
     const tools = h('div', { class: 'mt-node-tools' },
       h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); openEditor(n); } }, 'Edit'),
       h('button', { class: 'linkbtn', type: 'button', onclick: ev => { ev.stopPropagation(); startLink(n.id); } }, '↔ Link'),
@@ -634,13 +634,13 @@ function mapView(nb) {
   const findIn = h('input', { type: 'search', class: 'mt-find', placeholder: 'Find…', oninput: () => { filter = findIn.value.trim().toLowerCase(); paint(); }, onkeydown: e => { if (e.key === 'Enter') { const m = visibleNodes().find(n => (n.title + ' ' + n.body).toLowerCase().includes(filter)); if (m) { selectedSet.clear(); selectedSet.add(m.id); selectedId = m.id; paint(); focusNode(m); } } } });
   zoomLabel = h('span', { class: 'mt-zoom' }, '80%');
   const selectBtn = h('button', { class: 'mt-tbtn', type: 'button', title: 'Select mode: drag a box to pick nodes, then drag them together (or Shift-drag anytime)', onclick: () => { selectMode = !selectMode; selectBtn.classList.toggle('on', selectMode); viewport.classList.toggle('selecting', selectMode); } }, '⬚');
-  const delBtn = h('button', { class: 'mt-tbtn danger', type: 'button', title: 'Delete the selected node(s) and their links (or press Delete)', onclick: deleteSelected }, '🗑');
+  const delBtn = h('button', { class: 'mt-tbtn danger', type: 'button', title: 'Delete the selected node(s) and their links (or press Delete)', onclick: deleteSelected }, icon('trash', 16));
   const toolbar = h('div', { class: 'mt-toolbar' },
     findIn,
     h('div', { class: 'mt-zoomctl' }, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom out', onclick: () => zoomBy(1 / 1.2) }, '−'), zoomLabel, h('button', { class: 'mt-tbtn', type: 'button', title: 'Zoom in', onclick: () => zoomBy(1.2) }, '＋')),
     h('button', { class: 'mt-tbtn wide', type: 'button', title: 'Fit everything to the screen', onclick: fit }, '⤢ Fit'),
     h('select', { class: 'mt-arrange', title: 'Arrange the map', onchange: e => { const v = e.target.value; if (v) { arrange(v); e.target.value = ''; } } },
-      h('option', { value: '' }, '✦ Arrange…'),
+      h('option', { value: '' }, 'Arrange…'),
       h('option', { value: 'classified' }, 'Classified (topics▸studies)'),
       h('option', { value: 'layered' }, 'Layered (sectors▸categories▸studies)'),
       h('option', { value: 'ttb' }, 'Tidy tree ↓'),
@@ -663,7 +663,7 @@ function mapView(nb) {
         h('summary', {}, `${tEmoji(t)} ${tLabel(t)} (${list.length})`),
         h('div', { class: 'mt-group-list' }, ...list.map(n => h('button', { class: 'mt-side-item', type: 'button', onclick: () => { selectedSet.clear(); selectedSet.add(n.id); selectedId = n.id; paint(); focusNode(n); } },
           h('b', {}, (n.title || '(untitled)').slice(0, 70)), n.type === 'study' && n.studyMeta?.title ? h('span', { class: 'meta' }, n.studyMeta.title.slice(0, 50)) : null))))),
-      h('div', { class: 'mt-side-foot' }, h('a', { class: 'btn ghost small', href: `#trees/${nb.id}/picos` }, '🗺 Pull PICOS data')));
+      h('div', { class: 'mt-side-foot' }, h('a', { class: 'btn ghost small', href: `#trees/${nb.id}/picos` }, 'Pull PICOS data')));
   }
 
   // ---- node editor (right drawer) ----
@@ -677,7 +677,7 @@ function mapView(nb) {
     const studyBox = h('div', {});
     const studyIn = h('input', { type: 'text', placeholder: 'PMCID / DOI / search term' });
     const drawStudy = () => { if (n.type !== 'study') { studyBox.replaceChildren(); return; } studyBox.replaceChildren(
-      n.studyKey ? h('div', { class: 'row' }, h('b', {}, '📄 ' + (n.studyMeta?.title || n.studyKey).slice(0, 60)), h('button', { class: 'linkbtn', type: 'button', onclick: () => openStudyPreview(n) }, 'Read'), h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { n.studyKey = null; n.studyMeta = null; saveNb(nb); drawStudy(); paint(); } }, 'Detach')) : null,
+      n.studyKey ? h('div', { class: 'row' }, h('b', {}, '' + (n.studyMeta?.title || n.studyKey).slice(0, 60)), h('button', { class: 'linkbtn', type: 'button', onclick: () => openStudyPreview(n) }, 'Read'), h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { n.studyKey = null; n.studyMeta = null; saveNb(nb); drawStudy(); paint(); } }, 'Detach')) : null,
       h('div', { class: 'row' }, studyIn, h('button', { class: 'btn small', type: 'button', onclick: attachStudy }, 'Attach'))); };
     async function attachStudy() {
       const q = studyIn.value.trim(); if (!q) return; studyIn.disabled = true;
@@ -693,7 +693,7 @@ function mapView(nb) {
     drawLinks();
     const supBox = h('div', { class: 'mt-support-box' });
     const drawSup = () => { if (n.type === 'study') { supBox.replaceChildren(); return; } const studies = studyNeighbors(n.id); supBox.replaceChildren(
-      h('label', { class: 'meta' }, `📄 Supporting studies (${studies.length})`),
+      h('label', { class: 'meta' }, `Supporting studies (${studies.length})`),
       studies.length ? h('ul', { class: 'mt-link-list' }, ...studies.map(o => h('li', {}, h('span', {}, (o.studyMeta?.title || o.title || o.studyKey || 'study').slice(0, 46)), o.studyKey ? h('button', { class: 'linkbtn', type: 'button', onclick: () => openStudyPreview(o) }, 'Read') : null))) : h('p', { class: 'meta' }, 'Link study nodes to this conclusion (↔ Link), or pull them from PICOS.')); };
     drawSup();
     const save = () => { n.title = titleIn.value.trim(); n.body = bodyTa.value.trim(); saveNb(nb); paint(); };
@@ -768,9 +768,9 @@ async function openStudyPreview(n, opts = {}) {
   const quoteBtn = h('button', { class: 'btn small ghost', type: 'button', title: 'Add the selected text to this node', onclick: pullQuote }, '＋ Quote → node');
   // auto background blur: a dimmed, blurred backdrop so the opened study stands alone, in focus
   const backdrop = h('div', { class: 'mt-backdrop', onclick: closeStudyPreview });
-  const expandBtn = h('button', { class: 'iconbtn sm', type: 'button', title: 'Expand / shrink', onclick: () => { const ex = panel.classList.toggle('expanded'); backdrop.style.display = ex ? '' : 'none'; expandBtn.textContent = ex ? '🗗' : '⤢'; } }, '🗗');
+  const expandBtn = h('button', { class: 'iconbtn sm', type: 'button', title: 'Expand / shrink', onclick: () => { const ex = panel.classList.toggle('expanded'); backdrop.style.display = ex ? '' : 'none'; expandBtn.textContent = ex ? '⤡' : '⤢'; } }, '⤢');
   const panel = h('div', { class: 'mt-preview expanded', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Study' },
-    h('div', { class: 'mt-preview-head' }, h('b', {}, '📄 ' + (n.studyMeta?.title || n.studyKey).slice(0, 110)), h('span', { class: 'spacer' }), quoteBtn,
+    h('div', { class: 'mt-preview-head' }, h('b', {}, '' + (n.studyMeta?.title || n.studyKey).slice(0, 110)), h('span', { class: 'spacer' }), quoteBtn,
       h('a', { class: 'btn small ghost', href: `#paper/${encodeURIComponent(n.studyKey)}/read`, target: '_blank' }, 'Full page ↗'),
       expandBtn,
       h('button', { class: 'iconbtn sm', type: 'button', title: 'Close (Esc)', onclick: closeStudyPreview }, icon('close', 18))),
@@ -836,7 +836,7 @@ function gQuote(f) {
 }
 function gStudyRow(st) {
   return h('div', { class: 'g-study' },
-    h('button', { class: 'btn small ghost', type: 'button', onclick: () => openGuideStudy(st) }, '📄 Read'),
+    h('button', { class: 'btn small ghost', type: 'button', onclick: () => openGuideStudy(st) }, 'Read'),
     h('span', { class: 'g-study-t' }, (st.title || st.key).slice(0, 150)),
     h('span', { class: 'g-study-m' }, [st.rct ? 'RCT' : null, st.sr ? 'review' : null, st.year || null, st.journal || null].filter(Boolean).join(' · ')));
 }
@@ -849,7 +849,7 @@ function gCard(cat) {
   (cat.findings || []).filter(f => f && f.s).forEach(f => body.push(gQuote(f)));
   if (cat.conflict) {
     body.push(h('div', { class: 'g-conflict' },
-      h('div', { class: 'g-conflict-h' }, '⚖ Studies disagree here'),
+      h('div', { class: 'g-conflict-h' }, 'Studies disagree here'),
       h('div', { class: 'g-conflict-side pos' }, h('span', { class: 'g-lbl' }, 'Supports'), ...cat.conflict.pos.map(x => gQuote(x))),
       h('div', { class: 'g-conflict-side neg' }, h('span', { class: 'g-lbl' }, 'Against'), ...cat.conflict.neg.map(x => gQuote(x)))));
   }
@@ -892,7 +892,7 @@ function guideNotes(nb) {
       h('div', { class: 'g-note-head' },
         h('span', { class: 'g-note-emoji' }, tEmoji(n.type)),
         h('span', { class: 'g-note-type' }, tLabel(n.type)),
-        n.media ? h('span', { class: 'g-note-media' }, n.media.kind === 'audio' ? '🎧 saved clip' : '📺 saved clip') : null),
+        n.media ? h('span', { class: 'g-note-media' }, n.media.kind === 'audio' ? 'saved clip' : 'saved clip') : null),
       n.title ? h('b', { class: 'g-note-title' }, n.title) : null,
       n.body ? h('p', { class: 'g-note-body' }, n.body) : null,
       (mediaUrl || docs.length) ? h('div', { class: 'g-note-links' },
@@ -900,11 +900,11 @@ function guideNotes(nb) {
         ...docs.map(d => h('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer' }, (d.label || d.url).slice(0, 60)))) : null);
   };
   return h('section', { class: 'g-aspect g-notes', id: 'g-notes' },
-    h('h3', {}, `📝 Your notes & saved clips${mine.length ? ` (${mine.length})` : ''}`),
+    h('h3', {}, `Your notes & saved clips${mine.length ? ` (${mine.length})` : ''}`),
     h('p', { class: 'g-desc' }, 'Your own notes, views, theories and the clips you saved to this tree — kept on this device, shown here beside the evidence. These are your words, not study findings.'),
     mine.length
       ? h('div', { class: 'g-notegrid' }, ...mine.map(card))
-      : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the 🕸 Map tree or 💬 Chat — they’ll appear here.'));
+      : h('p', { class: 'meta' }, 'No notes yet. Add a note, view or theory in the Map tree or Chat — they’ll appear here.'));
 }
 // Figures section — the real figures from the open-access studies already in this scan, each with its own caption
 // (the authors' figure legend — the accurate, labelled description) and a link to its source study. Images come from
@@ -913,7 +913,7 @@ function guideNotes(nb) {
 // framework; loading is deferred until the section scrolls near view and bounded so it never blocks or floods the network.
 function guideFigures(c) {
   const sec = h('section', { class: 'g-aspect g-figs', id: 'g-figs' },
-    h('h3', {}, '📷 Figures from the open-access studies'),
+    h('h3', {}, 'Figures from the open-access studies'),
     h('p', { class: 'g-desc' }, 'Figures from the open-access studies in this scan, each shown with its own caption from the paper and a link to its source. These are the authors’ own figures, under each study’s open-access licence — not web images, and not AI-generated. They illustrate the topic; they are not evidence on their own.'));
   const grid = h('div', { class: 'g-figgrid' }, h('div', { class: 'g-fig-loading empty' }, h('span', { class: 'spinner' }), ' Finding figures in the open-access studies…'));
   sec.append(grid);
@@ -974,7 +974,7 @@ function guideDoc(c, nb) {
 
   // header + provenance
   const header = h('header', { class: 'g-head' },
-    h('h1', {}, '📖 ' + c.query),
+    h('h1', {}, '' + c.query),
     h('p', { class: 'g-sub' }, 'A study guide built from the evidence scan — read top to bottom to go from the settled basics to the open frontier.'),
     h('div', { class: 'g-chips' },
       chip('studies', (c.counts.studies || c.total).toLocaleString()),
@@ -985,20 +985,20 @@ function guideDoc(c, nb) {
 
   // how to read — study-design legend
   const legend = h('details', { class: 'g-legend', open: true },
-    h('summary', {}, '📐 How to read the evidence (study designs, strongest first)'),
+    h('summary', {}, 'How to read the evidence (study designs, strongest first)'),
     h('p', { class: 'g-legend-intro' }, 'Not all evidence carries the same weight. From strongest to weakest:'),
     h('ol', { class: 'g-designs' }, ...G_DESIGNS.map(([t, d]) => h('li', {}, h('b', {}, t), ' — ' + d))),
     h('p', { class: 'g-legend-note' }, 'In each heading below you will see how many randomised trials and reviews back it, and a consensus label from that mix. 🟢/🟡/🔴 mark how settled the heading is.'));
 
   // learning path
   const path = h('nav', { class: 'g-path' },
-    h('h2', {}, '🧭 Learning path'),
+    h('h2', {}, 'Learning path'),
     h('p', { class: 'meta' }, 'Superficial → deep. Click any step to jump to it.'),
     h('ol', {},
-      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-notes')(); } }, '📝 Your notes & saved clips')),
-      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-figs')(); } }, '📷 Figures from the studies')),
+      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-notes')(); } }, 'Your notes & saved clips')),
+      h('li', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-figs')(); } }, 'Figures from the studies')),
       ...c.aspects.map((a, i) => h('li', {},
-      h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-asp-' + a.key)(); } }, `${a.emoji} ${a.label}`),
+      h('a', { href: '#', onclick: e => { e.preventDefault(); scrollTo('g-asp-' + a.key)(); } }, a.label),
       h('span', { class: 'g-path-n' }, ` ${a.cats.length} heading${a.cats.length === 1 ? '' : 's'}`)))));
 
   // aspect sections
@@ -1012,7 +1012,7 @@ function guideDoc(c, nb) {
         ...cats.map(gCard));
     }).filter(Boolean);
     return h('section', { class: 'g-aspect', id: 'g-asp-' + a.key },
-      h('h3', {}, `${i + 1}. ${a.emoji} ${a.label}`),
+      h('h3', {}, `${i + 1}. ${a.label}`),
       h('p', { class: 'g-desc' }, G_ASPECT_DESC[a.key] || ''),
       ...byLevel);
   });
@@ -1022,34 +1022,34 @@ function guideDoc(c, nb) {
   c.aspects.forEach(a => a.cats.forEach(cat => { if (cat.conflict) conflicts.push(cat); }));
   const extra = [];
   if (conflicts.length) extra.push(h('section', { class: 'g-aspect g-mixed', id: 'g-mixed' },
-    h('h3', {}, '⚖ Where the evidence disagrees'),
+    h('h3', {}, 'Where the evidence disagrees'),
     h('p', { class: 'g-desc' }, 'Headings where some studies found a benefit and others did not. Disagreement is normal in a live field — these are the questions worth reading both sides of.'),
     ...conflicts.map(gCard)));
 
   if (c.common && c.common.length) extra.push(h('section', { class: 'g-aspect', id: 'g-common' },
-    h('h3', {}, '🔁 Common theory — what every specialty returns to'),
+    h('h3', {}, 'Common theory — what every specialty returns to'),
     h('p', { class: 'g-desc' }, 'The headings that appear across the most studies. These are the shared ideas the whole field is built around.'),
     h('ul', { class: 'g-list' }, ...c.common.map(x => h('li', {}, h('b', {}, x.name), ` — ${x.n.toLocaleString()} studies · ${x.sec}`)))));
 
   if (c.specialties && c.specialties.length) extra.push(h('section', { class: 'g-aspect', id: 'g-spec' },
-    h('h3', {}, '🧩 Specialties mapping this topic'),
+    h('h3', {}, 'Specialties mapping this topic'),
     h('p', { class: 'g-desc' }, 'The same topic seen through different disciplines — each brings its own headings. This is how one subject pulls in many specialties.'),
     h('div', { class: 'g-spec-grid' }, ...c.specialties.map(s => h('div', { class: 'g-spec-card' },
       h('b', {}, s.name),
       h('div', { class: 'meta' }, s.cats.slice(0, 6).map(x => `${x.name} (${x.n})`).join(' · ')))))));
 
   if (c.crossover && c.crossover.length) extra.push(h('section', { class: 'g-aspect', id: 'g-cross' },
-    h('h3', {}, '🔀 Cross-cutting studies (span three or more specialties)'),
+    h('h3', {}, 'Cross-cutting studies (span three or more specialties)'),
     h('p', { class: 'g-desc' }, 'The studies that join several specialties at once — usually the most integrative work, and a good way into the advanced material.'),
     ...c.crossover.map(gStudyRow)));
 
   if (c.gaps && c.gaps.length) extra.push(h('section', { class: 'g-aspect', id: 'g-gaps' },
-    h('h3', {}, '🕳️ Gaps — pairs no study has tested'),
+    h('h3', {}, 'Gaps — pairs no study has tested'),
     h('p', { class: 'g-desc' }, 'Interventions and outcomes that appear separately in the scan but have never been studied together. Open questions, straight from the data.'),
     h('ul', { class: 'g-list' }, ...c.gaps.map(g => h('li', {}, h('b', {}, g.i), ' → ', g.o)))));
 
   if (c.linking && c.linking.length) extra.push(h('section', { class: 'g-aspect', id: 'g-next' },
-    h('h3', {}, '❓ Study next — what the authors say is still open'),
+    h('h3', {}, 'Study next — what the authors say is still open'),
     h('p', { class: 'g-desc' }, 'Future-research directions quoted verbatim from the studies, plus the untested pairs above phrased as questions.'),
     ...c.linking.map(l => l.from === 'future'
       ? gQuote({ s: l.q, title: l.title, key: l.key })
@@ -1059,7 +1059,7 @@ function guideDoc(c, nb) {
   const footer = h('footer', { class: 'g-foot' },
     h('p', { class: 'meta' }, 'Want this as a map you can rearrange, or the full study library?'),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-      h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, '🗺 Build it on the map →'),
+      h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, 'Build it on the map →'),
       h('a', { class: 'btn ghost', href: `#map/picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
 
   return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), guideFigures(c), ...sections, ...extra, footer);
@@ -1085,7 +1085,7 @@ function guideAsk(nb, query) {
   const drawMsg = m => h('div', { class: 'mt-ask-msg ' + m.role },
     h('div', { class: 'mt-ask-text' }, m.text),
     m.sources && m.sources.length ? h('div', { class: 'mt-ask-src' }, h('span', { class: 'meta' }, 'From: '),
-      ...m.sources.map(s => h('button', { class: 'chip', type: 'button', onclick: () => openGuideStudy(s) }, '📄 ' + (s.title || s.key).slice(0, 56)))) : null);
+      ...m.sources.map(s => h('button', { class: 'chip', type: 'button', onclick: () => openGuideStudy(s) }, '' + (s.title || s.key).slice(0, 56)))) : null);
   const draw = () => { log.replaceChildren(...(nb.ask.length ? nb.ask.map(drawMsg) : [h('div', { class: 'empty' }, `Ask about ${query}. Every answer is drawn from the studies in this scan and cites them.`)])); log.scrollTop = log.scrollHeight; };
   async function ask(preset) {
     const q = (preset || input.value).trim(); if (!q) return; input.value = '';
@@ -1114,7 +1114,7 @@ function guideAsk(nb, query) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } });
   const sugg = ['What is the strongest evidence?', 'What helps — treatments and training?', 'What are the risks or complications?', 'What is still uncertain or debated?'];
   const panel = h('aside', { class: 'mt-guide-ask' },
-    h('div', { class: 'mt-ask-head' }, h('b', {}, '💬 Ask about this topic'),
+    h('div', { class: 'mt-ask-head' }, h('b', {}, 'Ask about this topic'),
       h('button', { class: 'iconbtn sm', type: 'button', title: 'Hide the panel', onclick: () => document.querySelector('.mt-guide')?.classList.add('ask-collapsed') }, icon('close', 18))),
     h('p', { class: 'mt-ask-note' }, 'Answers are drawn only from the studies in this scan and cite them. The AI summarises those sources — it never adds facts. Not medical advice.'),
     log,
@@ -1127,7 +1127,7 @@ function guideView(nb) {
   currentNbId = nb.id;
   const query = nb.picosQuery || nb.title;
   const main = h('div', { class: 'mt-guide-main' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the study guide from the scan…'));
-  const reopen = h('button', { class: 'mt-ask-reopen', type: 'button', title: 'Ask about this topic', onclick: () => wrap.classList.remove('ask-collapsed') }, '💬 Ask');
+  const reopen = h('button', { class: 'mt-ask-reopen', type: 'button', title: 'Ask about this topic', onclick: () => wrap.classList.remove('ask-collapsed') }, 'Ask');
   const wrap = h('div', { class: 'mt-guide' }, main, guideAsk(nb, query), reopen);
   (async () => {
     let P, c;
@@ -1210,7 +1210,7 @@ function picosView(nb) {
     let built = 0;
     secDefs.forEach(([em, label, items, mk], si) => {
       const ang = (si / nSec) * Math.PI * 2 - Math.PI / 2;
-      const sec = node('division', `${em} ${label} (${items.length})`, '', Math.round(cx + Math.cos(ang) * R1), Math.round(cy + Math.sin(ang) * R1));
+      const sec = node('division', `${label} (${items.length})`, '', Math.round(cx + Math.cos(ang) * R1), Math.round(cy + Math.sin(ang) * R1));
       sec.picos = query; nb.nodes.push(sec); nb.edges.push(edge(root.id, sec.id, ''));
       const show = items.slice(0, 12); const spread = 1.0;
       show.forEach((it, ci) => {
@@ -1229,7 +1229,6 @@ function picosView(nb) {
     location.hash = `#trees/${nb.id}/map`;
   }
 
-  const SEC_EMOJI = { P: '👥', I: '💉', C: '⚖️', O: '🎯', S: '🧪', T: '🦴', M: '🔬', X: '🌍', L: '🔗' };
   // Build the WHOLE scanned library onto the map, auto-categorised: root → sector divisions → category divisions →
   // every study (deduped by key, so one study links to all its categories). mode 'hq' keeps only the high-quality
   // few per category; 'all' keeps every article (1,000+ supported). Real scanned records only — nothing invented.
@@ -1257,7 +1256,7 @@ function picosView(nb) {
     const studyByKey = new Map(nb.nodes.filter(n => n.type === 'study' && n.studyKey).map(n => [n.studyKey, n]));
     let nStudies = 0, nCats = 0;
     for (const s of plan) {
-      const secNode = node('division', `${SEC_EMOJI[s.sec] || '🗂'} ${s.name}`, '', 0, 0); secNode.lib = query; nb.nodes.push(secNode); nb.edges.push(edge(root.id, secNode.id, ''));
+      const secNode = node('division', s.name, '', 0, 0); secNode.lib = query; nb.nodes.push(secNode); nb.edges.push(edge(root.id, secNode.id, ''));
       for (const c of s.cats) {
         const catNode = node('division', c.name, `${c.n} studies · ${c.rct} RCT${c.sr ? ' · ' + c.sr + ' review' : ''}`, 0, 0); catNode.lib = query; nb.nodes.push(catNode); nb.edges.push(edge(secNode.id, catNode.id, '')); nCats++;
         for (const st of c.studies) {
@@ -1298,39 +1297,39 @@ function picosView(nb) {
     const link = (a, b, lbl) => { if (a && b && !nb.edges.some(e => e.from === a.id && e.to === b.id)) nb.edges.push(edge(a.id, b.id, lbl || '')); };
     // superficial → deep aspect spine
     c.aspects.forEach(a => {
-      const asp = mk('division', `${a.emoji} ${a.label}`, ''); link(root, asp);
+      const asp = mk('division', a.label, ''); link(root, asp);
       a.cats.forEach(cat => {
         const cn = mk('division', cat.name, `${LEVEL_TAG[cat.level]} · consensus: ${cat.consensus} · ${cat.n} studies · ${cat.rct} RCT${cat.sr ? ` · ${cat.sr} rev` : ''} · [${cat.secName}]`);
         link(asp, cn, cat.level);
         cat.studies.forEach(st => link(cn, addStudy(st)));
         if (cat.conflict) {
-          const cf = mk('mystery', `⚔ Mixed evidence: ${cat.name}`.slice(0, 120), `Supports: “${cat.conflict.pos.map(x => x.s).join('” · “')}”\n\nAgainst: “${cat.conflict.neg.map(x => x.s).join('” · “')}”`);
+          const cf = mk('mystery', `Mixed evidence: ${cat.name}`.slice(0, 120), `Supports: “${cat.conflict.pos.map(x => x.s).join('” · “')}”\n\nAgainst: “${cat.conflict.neg.map(x => x.s).join('” · “')}”`);
           link(cn, cf, 'agreement / disagreement');
           [...cat.conflict.pos, ...cat.conflict.neg].forEach(x => link(cf, addStudy(x)));
         }
       });
     });
     // specialty / domain bands
-    const specHub = mk('division', '🧭 Specialties / domains', `${c.specialties.length} specialties mapping this topic`); link(root, specHub);
+    const specHub = mk('division', 'Specialties / domains', `${c.specialties.length} specialties mapping this topic`); link(root, specHub);
     c.specialties.forEach(s => link(specHub, mk('division', s.name, s.cats.slice(0, 6).map(x => `${x.name} (${x.n})`).join(' · '))));
     // multi-combined specialty crossover studies
     if (c.crossover.length) {
-      const xHub = mk('division', `🔀 Multi-combined specialty (${c.crossover.length})`, 'Studies spanning three or more specialties — the cross-cutting work.'); link(root, xHub);
+      const xHub = mk('division', `Multi-combined specialty (${c.crossover.length})`, 'Studies spanning three or more specialties — the cross-cutting work.'); link(root, xHub);
       c.crossover.forEach(st => link(xHub, addStudy(st), st.specialties.join('+')));
     }
     // common theory looped
     if (c.common.length) {
-      const th = mk('division', '🔁 Common theory (shared across specialties)', 'Headings nearly every specialty returns to.'); link(root, th);
+      const th = mk('division', 'Common theory (shared across specialties)', 'Headings nearly every specialty returns to.'); link(root, th);
       c.common.forEach(x => link(th, mk('theory', x.name, `${x.n} studies · ${x.sec}`)));
     }
     // gaps to test
     if (c.gaps.length) {
-      const gh = mk('division', `🕳️ Gaps to test (${c.gaps.length})`, 'Intervention → outcome pairs no study has paired yet.'); link(root, gh);
+      const gh = mk('division', `Gaps to test (${c.gaps.length})`, 'Intervention → outcome pairs no study has paired yet.'); link(root, gh);
       c.gaps.forEach(g => link(gh, mk('gap', `${g.i} → ${g.o}`, 'No study in the scan pairs these.')));
     }
     // linking questions (study next)
     if (c.linking.length) {
-      const lh = mk('division', `❓ Study next (${c.linking.length})`, 'What authors say still needs answering, plus the untested pairs.'); link(root, lh);
+      const lh = mk('division', `Study next (${c.linking.length})`, 'What authors say still needs answering, plus the untested pairs.'); link(root, lh);
       c.linking.forEach(l => { const qn = mk('question', l.q.slice(0, 120), l.from === 'future' ? '“' + l.q + '”' : l.q); if (l.key) link(qn, addStudy({ key: l.key, title: l.title }), 'source'); link(lh, qn); });
     }
     saveNb(nb); sessionStorage.setItem('mt:arrange:' + nb.id, 'layered');
@@ -1348,7 +1347,7 @@ function picosView(nb) {
         ...topics.map(t => h('option', { value: t.query, selected: t.query.toLowerCase() === current.toLowerCase() }, `${t.query} — ${t.total.toLocaleString()} studies`)));
       picker.replaceChildren(
         h('div', { class: 'mt-picos-head' },
-          h('div', {}, h('b', {}, '🗺 Pull from the evidence map'), h('div', { class: 'meta' }, 'Everything you already mapped in Map ▸ PICOS — findings, limitations, future directions, interventions, outcomes and the untested intervention→outcome gaps — ready to drop into this tree. Real scanned records only; nothing is invented.')),
+          h('div', {}, h('b', {}, 'Pull from the evidence map'), h('div', { class: 'meta' }, 'Everything you already mapped in Map ▸ PICOS — findings, limitations, future directions, interventions, outcomes and the untested intervention→outcome gaps — ready to drop into this tree. Real scanned records only; nothing is invented.')),
           h('span', { class: 'spacer' }),
           h('a', { class: 'btn ghost small', href: `#map/picos/${encodeURIComponent(current)}`, target: '_blank' }, 'Open / scan in Map ↗')),
         h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, sel, h('button', { class: 'btn small', type: 'button', onclick: () => load(sel.value) }, 'Load')));
@@ -1375,25 +1374,25 @@ function picosView(nb) {
       body.replaceChildren(
         h('div', { class: 'mt-picos-stats' }, stat(s.counts.total, 'studies'), stat(s.counts.rct, 'RCTs'), stat(s.counts.reviews, 'reviews'), s.since ? stat(s.since, 'since') : null),
         h('div', { class: 'mt-picos-build mt-picos-hero' },
-          h('div', {}, h('b', {}, '🎓 Build the study curriculum — scratch → advanced'), h('div', { class: 'meta' }, 'Learn the whole topic superficial→deep: an aspect spine (Structure · Composition · Architecture · Development · Mechanism · Load · Injury · Healing · Nutrition · Treatment · Outcomes · Intercorrelation), each heading tagged 🟢 Basic → 🟡 Intermediate → 🔴 Advanced by evidence maturity, with specialty bands, multi-specialty crossover studies, consensus & agreement/disagreement flags, gaps, common theory and linking questions. All from the real scan — nothing invented.')),
+          h('div', {}, h('b', {}, 'Build the study curriculum — scratch → advanced'), h('div', { class: 'meta' }, 'Learn the whole topic superficial→deep: an aspect spine (Structure · Composition · Architecture · Development · Mechanism · Load · Injury · Healing · Nutrition · Treatment · Outcomes · Intercorrelation), each heading tagged 🟢 Basic → 🟡 Intermediate → 🔴 Advanced by evidence maturity, with specialty bands, multi-specialty crossover studies, consensus & agreement/disagreement flags, gaps, common theory and linking questions. All from the real scan — nothing invented.')),
           h('span', { class: 'spacer' }),
-          h('button', { class: 'btn', type: 'button', onclick: () => buildCurriculumFromPicos() }, '🎓 Build curriculum →')),
+          h('button', { class: 'btn', type: 'button', onclick: () => buildCurriculumFromPicos() }, 'Build curriculum →')),
         h('div', { class: 'mt-picos-build' },
-          h('div', {}, h('b', {}, '🌳 Build the whole topic as a classified tree'), h('div', { class: 'meta' }, 'Lays the root → PICOS branches (Interventions · Outcomes · Findings · Limitations · Future · Gaps · Population · Topography) → their items and source studies onto the map, expanded and classified. Or add items one at a time below.')),
+          h('div', {}, h('b', {}, 'Build the whole topic as a classified tree'), h('div', { class: 'meta' }, 'Lays the root → PICOS branches (Interventions · Outcomes · Findings · Limitations · Future · Gaps · Population · Topography) → their items and source studies onto the map, expanded and classified. Or add items one at a time below.')),
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn', type: 'button', onclick: () => buildTreeFromPicos(s) }, 'Build classified tree →')),
         h('div', { class: 'mt-picos-build' },
-          h('div', {}, h('b', {}, `📚 Build the full library — all ${(s.counts.studies || s.counts.total || 0).toLocaleString()} studies, auto-categorised`), h('div', { class: 'meta' }, 'Drops every scanned study onto the map, grouped into sector → category divisions by its MeSH headings (one study links to all its categories), quality-sorted. Choose the whole library, or just the high-quality few per category.')),
+          h('div', {}, h('b', {}, `Build the full library — all ${(s.counts.studies || s.counts.total || 0).toLocaleString()} studies, auto-categorised`), h('div', { class: 'meta' }, 'Drops every scanned study onto the map, grouped into sector → category divisions by its MeSH headings (one study links to all its categories), quality-sorted. Choose the whole library, or just the high-quality few per category.')),
           h('span', { class: 'spacer' }),
           h('div', { class: 'row', style: 'gap:8px' },
-            h('button', { class: 'btn ghost', type: 'button', title: 'High-quality only: up to 8 best (RCTs/reviews/recent) per category', onclick: () => buildLibraryFromPicos('hq') }, '✨ High-quality'),
+            h('button', { class: 'btn ghost', type: 'button', title: 'High-quality only: up to 8 best (RCTs/reviews/recent) per category', onclick: () => buildLibraryFromPicos('hq') }, 'High-quality'),
             h('button', { class: 'btn', type: 'button', title: 'Every scanned study, auto-categorised (1,000+ supported)', onclick: () => buildLibraryFromPicos('all') }, 'Build full library →'))),
-        section('✅ What has been found', 'Conclusion & result sentences, quoted verbatim.', s.findings.map(it => quoteCard(it, 'finding', '＋ Finding'))),
-        section('⚠️ Limitations the authors state', 'What weakens the current evidence.', s.limits.map(it => quoteCard(it, 'note', '＋ Note'))),
-        section('🔭 What still needs to be found', 'Future research the authors call for.', s.future.map(it => quoteCard(it, 'question', '＋ Question'))),
-        section('💉 Interventions', 'Tap to add as a question.', [chipList(s.interventions, 'question')]),
-        section('🎯 Outcomes', 'Tap to add as a question.', [chipList(s.outcomes, 'question')]),
-        section('🕳️ Untested intervention → outcome gaps', 'No study in the scanned records has both — a gap to test.', [h('div', { class: 'mt-pchips' }, ...s.gaps.map(g => h('button', { class: 'chip', type: 'button', title: 'Add as Gap', onclick: () => addPicosNode('gap', `${g.i} → ${g.o}`, 'No study in the scanned records pairs this intervention with this outcome.') }, `🕳️ ${g.i} → ${g.o}`)))]));
+        section('What has been found', 'Conclusion & result sentences, quoted verbatim.', s.findings.map(it => quoteCard(it, 'finding', '＋ Finding'))),
+        section('Limitations the authors state', 'What weakens the current evidence.', s.limits.map(it => quoteCard(it, 'note', '＋ Note'))),
+        section('What still needs to be found', 'Future research the authors call for.', s.future.map(it => quoteCard(it, 'question', '＋ Question'))),
+        section('Interventions', 'Tap to add as a question.', [chipList(s.interventions, 'question')]),
+        section('Outcomes', 'Tap to add as a question.', [chipList(s.outcomes, 'question')]),
+        section('Untested intervention → outcome gaps', 'No study in the scanned records has both — a gap to test.', [h('div', { class: 'mt-pchips' }, ...s.gaps.map(g => h('button', { class: 'chip', type: 'button', title: 'Add as Gap', onclick: () => addPicosNode('gap', `${g.i} → ${g.o}`, 'No study in the scanned records pairs this intervention with this outcome.') }, `${g.i} → ${g.o}`)))]));
     } catch (e) { body.replaceChildren(h('div', { class: 'warn' }, 'Could not read that topic: ' + e.message)); }
   }
   function section(title, sub, children) {
@@ -1445,20 +1444,20 @@ function outlineView(nb) {
     const divs = ofType(q.id, 'division');
     const body = h('div', { class: 'mt-ol-q' },
       h('div', { class: 'mt-ol-qhead' },
-        h('span', { class: 'mt-ol-qtitle' }, '❓ ' + (q.title || '(untitled question)')),
+        h('span', { class: 'mt-ol-qtitle' }, '' + (q.title || '(untitled question)')),
         h('div', { class: 'mt-ol-qtools' },
           h('button', { class: 'linkbtn mt-ol-pull', type: 'button', onclick: () => pull(q, body) }, '⤓ Pull studies'),
           h('a', { class: 'linkbtn', href: `#trees/${nb.id}/map`, title: 'See on the map' }, 'Map'))),
       q.body ? h('p', { class: 'mt-ol-qbody' }, q.body) : null,
       h('div', { class: 'mt-ol-studies' },
-        h('div', { class: 'meta' }, `📄 Supporting studies (${studies.length})`),
+        h('div', { class: 'meta' }, `Supporting studies (${studies.length})`),
         ...studies.map(s => h('button', { class: 'mt-ol-study', type: 'button', onclick: () => openRight(s) },
           h('b', {}, (s.studyMeta?.title || s.title || s.studyKey).slice(0, 96)),
           h('span', { class: 'meta' }, [s.studyMeta?.journal, s.studyMeta?.year].filter(Boolean).join(' · ')))),
         studies.length ? null : h('p', { class: 'meta' }, 'No studies yet — press “Pull studies” to search real literature for this question.')),
       divs.length || subQs.length ? h('div', { class: 'mt-ol-conn' },
-        ...divs.map(d => h('span', { class: 'chip' }, '🗂 ' + (d.title || '').slice(0, 28))),
-        ...subQs.map(s => h('span', { class: 'chip' }, '❓ ' + (s.title || '').slice(0, 28)))) : null);
+        ...divs.map(d => h('span', { class: 'chip' }, '' + (d.title || '').slice(0, 28))),
+        ...subQs.map(s => h('span', { class: 'chip' }, '' + (s.title || '').slice(0, 28)))) : null);
     return body;
   }
 
@@ -1467,7 +1466,7 @@ function outlineView(nb) {
     const orphan = nb.nodes.filter(n => n.type === 'question' && !parentDivision(n.id));
     mid.replaceChildren(
       h('div', { class: 'mt-ol-mhead' }, h('b', {}, nb.title), h('span', { class: 'meta' }, `${nb.nodes.filter(n => n.type === 'question').length} questions · ${nb.nodes.filter(n => n.type === 'study').length} studies`)),
-      ...groups.map(([d, qs]) => h('div', { class: 'mt-ol-group', 'data-div': d.id }, h('h3', { class: 'mt-ol-gtitle' }, '🗂 ' + d.title), ...qs.map(questionCard))),
+      ...groups.map(([d, qs]) => h('div', { class: 'mt-ol-group', 'data-div': d.id }, h('h3', { class: 'mt-ol-gtitle' }, '' + d.title), ...qs.map(questionCard))),
       orphan.length ? h('div', { class: 'mt-ol-group' }, h('h3', { class: 'mt-ol-gtitle' }, 'Other questions'), ...orphan.map(questionCard)) : null,
       h('button', { class: 'btn ghost small', type: 'button', style: 'margin-top:14px', onclick: () => { const t = prompt('New question:', ''); if (t) { const n = node('question', t.trim(), '', 1800, 1200 + Math.random() * 300); nb.nodes.push(n); const d = divisions()[0]; if (d) nb.edges.push(edge(d.id, n.id, '')); saveNb(nb); drawAll(); } } }, '＋ Add a question'));
   }
@@ -1481,7 +1480,7 @@ function outlineView(nb) {
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { const url = prompt('Add a document / image / link URL:', ''); if (url) { const label = prompt('Label (optional):', '') || url; (s.docs = s.docs || []).push({ url: url.trim(), label: label.trim() }); saveNb(nb); drawDocs(); } } }, '＋ Add document / image / link'));
     drawDocs();
     right.replaceChildren(
-      h('div', { class: 'mt-ol-rhead' }, h('b', {}, '📄 ' + (s.studyMeta?.title || s.title || s.studyKey).slice(0, 80)),
+      h('div', { class: 'mt-ol-rhead' }, h('b', {}, '' + (s.studyMeta?.title || s.title || s.studyKey).slice(0, 80)),
         s.studyKey ? h('a', { class: 'btn ghost small', href: `#paper/${encodeURIComponent(s.studyKey)}/read`, target: '_blank' }, 'Full page ↗') : null),
       readerEl, docsBox,
       h('div', { class: 'mt-ol-conn-box' }, h('div', { class: 'meta' }, 'Connecting topics & divisions'),
@@ -1505,7 +1504,7 @@ function chatView(nb) {
     log.replaceChildren(...(nb.chat.length ? nb.chat.map(m => h('div', { class: 'mt-msg ' + m.role },
       h('div', { class: 'mt-msg-text' }, m.text),
       m.role === 'me' ? h('div', { class: 'mt-msg-tools' },
-        h('button', { class: 'linkbtn', type: 'button', onclick: () => makeNode('question', m.text) }, '❓ → Question'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => makeNode('question', m.text) }, '→ Question'),
         h('button', { class: 'linkbtn', type: 'button', onclick: () => chooseType(m.text) }, '→ Node')) :
         (m.suggestions ? h('div', { class: 'mt-suggest' }, ...m.suggestions.map(s => h('button', { class: 'chip', type: 'button', onclick: () => makeNode(s.type, s.title) }, `${tEmoji(s.type)} + ${s.title.slice(0, 40)}`))) : null))) :
       [h('div', { class: 'empty' }, 'Start jotting. Each message can become a node. When you have a few, “Organize with AI” proposes how to split them into questions, findings and gaps — from your words only.')]));
@@ -1533,7 +1532,7 @@ function chatView(nb) {
     orgBtn.disabled = false; orgBtn.textContent = old;
   }
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-  const orgBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: organize }, '✨ Organize with AI');
+  const orgBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: organize }, 'Organize with AI');
   const wrap = h('div', { class: 'mt-chat' }, log,
     h('div', { class: 'mt-chat-bar' }, input, h('div', { class: 'row', style: 'gap:8px' }, orgBtn, h('button', { class: 'btn small', type: 'button', onclick: send }, 'Send'))),
     h('p', { class: 'note' }, 'Your notes stay on this device. The AI organiser only restructures your own words into node types — it never adds studies, numbers or conclusions. Attach real studies in Map tree mode, or pull them from PICOS.'));

@@ -147,7 +147,7 @@ function wrapSel(t, a, b = a) {
 let activeRec = null;
 export function micBtn(target, { small = true } = {}) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const b = h('button', { class: 'xmic' + (small ? ' sm' : ''), type: 'button', title: SR ? 'Talk to write: speak and your words are typed here' : 'Voice typing needs Chrome, Edge or Safari', 'aria-label': 'Voice typing' }, '🎙');
+  const b = h('button', { class: 'xmic' + (small ? ' sm' : ''), type: 'button', title: SR ? 'Talk to write: speak and your words are typed here' : 'Voice typing needs Chrome, Edge or Safari', 'aria-label': 'Voice typing' }, icon('mic', 18));
   if (!SR) { b.disabled = true; return b; }
   b.addEventListener('click', () => {
     if (activeRec && activeRec.btn === b) { activeRec.stop(); return; }
@@ -166,7 +166,7 @@ export function micBtn(target, { small = true } = {}) {
     };
     const end = () => { b.classList.remove('on'); ghost.remove(); if (activeRec === rec) activeRec = null; };
     rec.onend = end; rec.onerror = ev => { if (ev.error === 'not-allowed') toast('Allow the microphone to use voice typing'); end(); };
-    try { rec.start(); activeRec = rec; b.classList.add('on'); toast('Listening… tap 🎙 again to stop'); } catch (err) { toast('Voice typing could not start: ' + err.message); end(); }
+    try { rec.start(); activeRec = rec; b.classList.add('on'); toast('Listening… tap the mic again to stop'); } catch (err) { toast('Voice typing could not start: ' + err.message); end(); }
   });
   return b;
 }
@@ -312,7 +312,7 @@ export async function labPage(rest = []) {
   const remoteOnly = () => (cl || []).filter(c => !list.some(x => x.id === c.id));
   const draw = () => mine.replaceChildren(...remoteOnly().map(c => h('div', { class: 'xl-row remote' }, h('span', { class: 'xl-cloud' }, '☁'),
     h('div', { class: 'xl-row-main' }, h('a', { class: 'xl-row-t', href: '#lab/' + c.id }, c.title || 'Untitled experiment'),
-      h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, (KINDS[c.kind] || KINDS.custom).ic + ' ' + (KINDS[c.kind] || KINDS.custom).name), h('span', { class: 'chip ok' }, '☁ On your account · not on this device yet'), h('span', { class: 'meta' }, 'saved ' + fmtD(c.savedAt)))),
+      h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, (KINDS[c.kind] || KINDS.custom).name), h('span', { class: 'chip ok' }, 'On your account · not on this device yet'), h('span', { class: 'meta' }, 'saved ' + fmtD(c.savedAt)))),
     h('div', { class: 'xl-row-a' }, h('a', { class: 'btn small', href: '#lab/' + c.id }, 'Open here'),
       h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete “${c.title || 'Untitled experiment'}” from your account?`)) return; await cloudDel(c.id); cl.splice(cl.indexOf(c), 1); draw(); } }, 'Delete')))),
     ...(list.length || remoteOnly().length ? list.map(x => {
@@ -320,7 +320,7 @@ export async function labPage(rest = []) {
     const st = s ? (s.status === 'published' ? ['ok', 'Published'] : s.status === 'submitted' ? ['', 'In review'] : ['bad', 'Returned']) : ['warn', 'Draft'];
     return h('div', { class: 'xl-row' }, ring(fi.pct, '', 'sm'),
       h('div', { class: 'xl-row-main' }, h('a', { class: 'xl-row-t', href: '#lab/' + x.id }, x.title || 'Untitled experiment'),
-        h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, k.ic + ' ' + k.name), h('span', { class: 'chip ' + st[0] }, st[1]), s?.article_id ? h('span', { class: 'idbadge sm' }, s.article_id) : null, cl ? h('span', { class: 'chip ' + (inCloud(x.id) ? 'ok' : '') }, inCloud(x.id) ? '☁ On your account' : 'This device only') : null,
+        h('div', { class: 'xl-row-m' }, h('span', { class: 'chip' }, k.name), h('span', { class: 'chip ' + st[0] }, st[1]), s?.article_id ? h('span', { class: 'idbadge sm' }, s.article_id) : null, cl ? h('span', { class: 'chip ' + (inCloud(x.id) ? 'ok' : '') }, inCloud(x.id) ? 'On your account' : 'This device only') : null,
           h('span', { class: 'meta' }, `${x.sections.length} sections · ${fi.items} evidence · saved ${fmtD(x.savedAt)}`)),
         s?.note ? h('div', { class: 'meta' }, 'Editor note: ' + s.note) : null),
       h('div', { class: 'xl-row-a' }, h('a', { class: 'btn small', href: '#lab/' + x.id }, 'Open'), s?.status === 'published' ? h('a', { class: 'btn ghost small', href: '#xp/' + x.id }, 'View') : null,
@@ -342,7 +342,7 @@ async function editor(id, tabArg) {
   let timer = null, saving = false;
   const saveLbl = h('span', { class: 'xl-save' }, 'Saved');
   const syncLbl = h('span', { class: 'xl-sync', title: 'Account sync' });
-  const syncState = (st, msg) => { syncLbl.dataset.st = st; syncLbl.textContent = { off: '☁ This device only — sign in to sync', busy: '☁ Syncing…', ok: '☁ Synced to your account', partial: '☁ Synced · some media only on this device', err: '☁ Not synced: ' + (msg || 'offline') }[st] || ''; syncLbl.title = st === 'partial' ? 'Verified members’ media uploads with the experiment; until then files stay on the device where they were added.' : 'Account sync'; };
+  const syncState = (st, msg) => { syncLbl.dataset.st = st; syncLbl.textContent = { off: 'This device only — sign in to sync', busy: 'Syncing…', ok: 'Synced to your account', partial: 'Synced · some media only on this device', err: 'Not synced: ' + (msg || 'offline') }[st] || ''; syncLbl.title = st === 'partial' ? 'Verified members’ media uploads with the experiment; until then files stay on the device where they were added.' : 'Account sync'; };
   let syncTimer = null;
   const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => cloudPush(x, syncState), 4000); };
   const save = async () => { saving = true; x.savedAt = new Date().toISOString(); try { await putXp(x); saveLbl.textContent = 'Saved · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); saveLbl.classList.remove('dirty'); syncSoon(); } catch (e) { saveLbl.textContent = 'Not saved: ' + e.message; } saving = false; };
@@ -371,7 +371,7 @@ async function editor(id, tabArg) {
     const m = modal('Export', h('div', { class: 'xl-export' },
       h('button', { class: 'btn ghost', type: 'button', onclick: async () => { download(`${slug(x.title)}.json`, JSON.stringify(await exportJson(x)), 'application/json'); toast('Saved the full experiment, media included'); } }, '⬇ Full backup (.json, re-importable)'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { download(`${slug(x.title)}.md`, toMarkdown(x), 'text/markdown'); } }, '⬇ Markdown (.md)'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => { m.remove(); tab = 'preview'; drawTabs(); render(); setTimeout(() => print(), 400); } }, '🖨 Print / save as PDF'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => { m.remove(); tab = 'preview'; drawTabs(); render(); setTimeout(() => print(), 400); } }, 'Print / save as PDF'),
       h('p', { class: 'meta' }, 'Backups include your media files, so they can be large. Nothing is uploaded.')));
   }
 
@@ -422,8 +422,8 @@ async function editor(id, tabArg) {
       aiSum.disabled = true; aiSum.textContent = 'AI is drafting…';
       try { const r = await aiAsk(AIQ.summary, toText(x), x.title, p => { aiSum.textContent = `Preparing on-device AI ${Math.round(p * 100)}%`; }); if (!x.summary || confirm('Replace your summary with the AI draft?\n\n' + r.answer)) { x.summary = r.answer; sumT.value = r.answer; autoGrow(sumT); touch(); toast('AI draft added — read and edit it before you submit'); } }
       catch (e) { toast('AI could not run: ' + e.message); }
-      aiSum.disabled = false; aiSum.textContent = '✦ Draft with AI';
-    } }, '✦ Draft with AI');
+      aiSum.disabled = false; aiSum.textContent = 'Draft with AI';
+    } }, 'Draft with AI');
     return h('div', { class: 'card xf-card', id: 'xf-frame' },
       h('div', { class: 'rhead' }, h('h3', {}, '◎ Frame'), h('span', { class: 'meta' }, KINDS[x.kind]?.blurb || '')),
       field('Question', 'question', 'What exactly do you want to find out?'),
@@ -433,7 +433,7 @@ async function editor(id, tabArg) {
   }
   function sectionCard(s, i) {
     const card = h('div', { class: 'xs-card' + (s.hl ? ' hl-' + s.hl : ''), id: 'sec-' + s.id });
-    const body = ta(s.body, HINT[s.key] || 'Write what you did, saw or think. Use 🎙 to talk instead of typing.', v => { s.body = v; touch(); }, { rows: 5, cls: 'xs-body' });
+    const body = ta(s.body, HINT[s.key] || 'Write what you did, saw or think. Use the mic button to talk instead of typing.', v => { s.body = v; touch(); }, { rows: 5, cls: 'xs-body' });
     const tbar = mdToolbar(body);
     tbar.append(h('button', { class: 'md-b', type: 'button', title: 'Highlight (==text==)', onmousedown: e => { e.preventDefault(); wrapSel(body, '=='); } }, h('mark', {}, 'H')), micBtn(body));
     const aiBox = h('div', { class: 'xs-ai', hidden: true });
@@ -443,7 +443,7 @@ async function editor(id, tabArg) {
       try {
         const r = await aiAsk(AIQ[mode], s.body, `${x.title || 'Experiment'} — ${s.title}`, p => { aiBox.firstChild.textContent = ` Preparing the on-device AI (first time only): ${Math.round(p * 100)}%`; });
         const out = mode === 'probe' ? md(r.answer) : h('div', { class: 'xs-ai-text' }, md(r.answer));
-        aiBox.replaceChildren(h('div', { class: 'xs-ai-h' }, h('span', { class: 'chip warn' }, '✦ AI suggestion · check before using'), h('span', { class: 'meta' }, r.model)), out,
+        aiBox.replaceChildren(h('div', { class: 'xs-ai-h' }, h('span', { class: 'chip warn' }, 'AI suggestion · check before using'), h('span', { class: 'meta' }, r.model)), out,
           h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
             mode !== 'probe' ? h('button', { class: 'btn small', type: 'button', onclick: () => { s.body = r.answer; body.value = r.answer; autoGrow(body); aiBox.hidden = true; touch(); toast('Replaced with the AI version. Undo with Ctrl+Z inside the box.'); } }, 'Use this') : null,
             mode !== 'probe' ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { s.body += '\n\n' + r.answer; body.value = s.body; autoGrow(body); aiBox.hidden = true; touch(); } }, 'Add below mine') : h('button', { class: 'btn ghost small', type: 'button', onclick: () => { s.why.thought = ((s.why.thought || '') + '\n' + r.answer).trim(); aiBox.hidden = true; touch(); render(); } }, 'Keep as questions in Thoughts'),
@@ -469,7 +469,7 @@ async function editor(id, tabArg) {
           h('button', { class: 'xs-ib', type: 'button', title: 'Duplicate', onclick: () => { const c = structuredClone(s); c.id = uid(); c.title += ' (copy)'; x.sections.splice(i + 1, 0, c); touch(); render(); } }, '⧉'),
           h('button', { class: 'xs-ib', type: 'button', title: 'Add a section below', onclick: () => addSection(i) }, '+'),
           h('button', { class: 'xs-ib danger', type: 'button', title: 'Delete section', onclick: () => { if ((s.body || s.items.length) && !confirm(`Delete “${s.title}” and its evidence?`)) return; x.sections.splice(i, 1); touch(); render(); } }, '✕'))),
-      h('div', { class: 'xs-tools' }, tbar, h('div', { class: 'xs-aibar' }, ai('clarify', '✦ Make it clearer'), ai('plain', '✦ Explain simply'), ai('probe', '✦ Question me'))),
+      h('div', { class: 'xs-tools' }, tbar, h('div', { class: 'xs-aibar' }, ai('clarify', 'Make it clearer'), ai('plain', 'Explain simply'), ai('probe', 'Question me'))),
       body, aiBox, why, items, addBar);
     return card;
   }
@@ -532,11 +532,11 @@ async function editor(id, tabArg) {
         h('details', { class: 'xe-paste' }, h('summary', {}, 'Paste from a spreadsheet'), (() => { const t = h('textarea', { rows: 4, placeholder: 'Paste rows copied from Excel / Sheets / CSV. First row = headers, first column = labels.' });
           return h('div', {}, t, h('button', { class: 'btn ghost small', type: 'button', onclick: () => { const sp = parseGrid(t.value); if (!sp) { toast('Could not read that table'); return; } it.spec = { ...sp, type: it.spec.type || 'column' }; touch(); draw(); } }, 'Use these rows')); })())); };
       draw();
-    } else if (['image', 'audio', 'video', 'doc'].includes(it.type) && !srcOf(it)) content = h('p', { class: 'meta xe-away' }, `📱 ${it.name || 'This file'} is on the device where it was added. It appears here once that device syncs it (media sync needs a verified account).`);
+    } else if (['image', 'audio', 'video', 'doc'].includes(it.type) && !srcOf(it)) content = h('p', { class: 'meta xe-away' }, `${it.name || 'This file'} is on the device where it was added. It appears here once that device syncs it (media sync needs a verified account).`);
     else if (it.type === 'image') content = h('img', { class: 'xe-img', src: srcOf(it), alt: it.caption || '' });
     else if (it.type === 'audio') content = h('audio', { controls: true, src: srcOf(it), preload: 'metadata' });
     else if (it.type === 'video') content = h('video', { controls: true, src: srcOf(it), preload: 'metadata', playsinline: true, class: 'xe-vid' });
-    else if (it.type === 'doc') content = h('a', { class: 'xe-doc', href: srcOf(it), download: it.name, target: '_blank' }, h('span', {}, '📄'), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)));
+    else if (it.type === 'doc') content = h('a', { class: 'xe-doc', href: srcOf(it), download: it.name, target: '_blank' }, h('span', {}, icon('pdf', 18)), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)));
     else if (it.type === 'link') { const pv = h('div', {}); const u = inp(it.url, 'https://… (article, dataset, video, guideline)', v => { it.url = v.trim(); touch(); linkPrev(pv, it.url); }, 'url'); linkPrev(pv, it.url); content = h('div', { class: 'xe-link' }, u, pv); }
     else content = ta(it.text, 'A quick note, observation or quote (say where it came from).', v => { it.text = v; touch(); }, { rows: 3 });
     const mv = d => { const k = j + d; if (k < 0 || k >= s.items.length) return; [s.items[j], s.items[k]] = [s.items[k], s.items[j]]; touch(); render(); };
@@ -623,7 +623,7 @@ async function editor(id, tabArg) {
     const draw = () => list.replaceChildren(...(x.log.length ? x.log.map((e, i) => h('div', { class: 'xn-e t-' + e.tag }, h('div', { class: 'xn-h' }, h('span', { class: 'chip' }, TAGS.find(a => a[0] === e.tag)?.[1] || 'Note'), h('span', { class: 'meta' }, new Date(e.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
       h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (!confirm('Delete this entry?')) return; x.log.splice(i, 1); touch(); draw(); } }, 'Delete')), ta(e.text, '', v => { e.text = v; touch(); }, { rows: 1 }))) : [h('div', { class: 'xl-empty' }, h('span', {}, '☰'), h('p', {}, 'Your lab notebook: dated entries as the experiment runs.'))]));
     draw();
-    return h('div', {}, h('div', { class: 'card' }, h('h3', {}, '☰ Lab notebook'), h('div', { class: 'xn-new' }, t,
+    return h('div', {}, h('div', { class: 'card' }, h('h3', {}, 'Lab notebook'), h('div', { class: 'xn-new' }, t,
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, tagSel, micBtn(t, { small: false }), h('button', { class: 'btn small', type: 'button', onclick: () => { if (!t.value.trim()) return; x.log.unshift({ id: uid(), at: new Date().toISOString(), tag, text: t.value.trim() }); t.value = ''; touch(); draw(); } }, 'Add entry')))), list);
   }
 
@@ -649,11 +649,11 @@ async function editor(id, tabArg) {
     const rig = h('div', { class: 'xrg' }, ...RIGOR.map(([k, l]) => { const r = x.rigor[k] || (x.rigor[k] = { on: false, note: '' }); const c = h('input', { type: 'checkbox' }); c.checked = !!r.on; c.addEventListener('change', () => { r.on = c.checked; touch(); });
       return h('div', { class: 'xrg-row' }, h('label', { class: 'xrg-l' }, c, h('span', {}, l)), inp(r.note, 'How (optional)', v => { r.note = v; touch(); })); }));
     const critOut = h('div', {});
-    const showCrit = r => critOut.replaceChildren(h('div', { class: 'card soft' }, h('div', { class: 'rhead' }, h('h3', {}, '✦ AI review'), h('span', { class: 'chip warn' }, 'AI · a second opinion, not a verdict')), md(r.answer), h('p', { class: 'meta' }, `${r.model} · ${new Date(r.at).toLocaleString()} · kept in this browser only, never published.`)));
+    const showCrit = r => critOut.replaceChildren(h('div', { class: 'card soft' }, h('div', { class: 'rhead' }, h('h3', {}, 'AI review'), h('span', { class: 'chip warn' }, 'AI · a second opinion, not a verdict')), md(r.answer), h('p', { class: 'meta' }, `${r.model} · ${new Date(r.at).toLocaleString()} · kept in this browser only, never published.`)));
     if (x.ai.critique) showCrit(x.ai.critique);
     const critBtn = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { critBtn.disabled = true; critOut.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Evidara AI is reviewing your experiment…'));
       try { const r = await aiAsk(AIQ.critique, toText(x), x.title, p => { critOut.firstChild.lastChild.textContent = ` Preparing the on-device AI (first time only): ${Math.round(p * 100)}%`; }); x.ai.critique = r; touch(); showCrit(r); } catch (e) { critOut.replaceChildren(h('p', { class: 'warn' }, 'AI could not run: ' + e.message)); }
-      critBtn.disabled = false; } }, x.ai.critique ? '✦ Review again with AI' : '✦ Get an AI review');
+      critBtn.disabled = false; } }, x.ai.critique ? 'Review again with AI' : 'Get an AI review');
     const D = [['deid', 'Everything is de-identified: no names, dates of birth, ID numbers, faces or anything that could identify a patient.'], ['rights', 'I have the right to share every file, image, audio and video attached, and consent where people appear.'],
       ['exp', 'I understand this is published as an experiment — not peer reviewed — and readers are told so.']];
     const decl = h('div', { class: 'xdecl' }, ...D.map(([k, l]) => { const c = h('input', { type: 'checkbox' }); c.checked = !!x.decl[k]; c.addEventListener('change', () => { x.decl[k] = c.checked; touch(); }); return h('label', { class: 'xdecl-r' }, c, h('span', {}, l)); }));
@@ -790,7 +790,7 @@ export function renderXp(src, { local = false, post = null } = {}) {
       : it.type === 'image' && src2 ? h('img', { class: 'xe-img', src: src2, alt: it.caption || '', loading: 'lazy' })
       : it.type === 'audio' && src2 ? h('audio', { controls: true, src: src2, preload: 'none' })
       : it.type === 'video' && src2 ? h('video', { controls: true, src: src2, preload: 'metadata', playsinline: true, class: 'xe-vid' })
-      : it.type === 'doc' && src2 ? h('a', { class: 'xe-doc', href: src2, target: '_blank', rel: 'noopener noreferrer', download: it.name }, h('span', {}, '📄'), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)))
+      : it.type === 'doc' && src2 ? h('a', { class: 'xe-doc', href: src2, target: '_blank', rel: 'noopener noreferrer', download: it.name }, h('span', {}, icon('pdf', 18)), h('b', {}, it.name), h('span', { class: 'meta' }, kb(it.size)))
       : it.type === 'link' ? (() => { const d = h('div', {}); linkPrev(d, it.url); return d; })()
       : it.type === 'note' ? md(it.text) : h('p', { class: 'meta' }, it.onDevice ? `${it.name || 'File'} is kept on the device where it was added.` : 'File not available');
     return h('figure', { class: 'xv-ev stance-' + (it.stance || 'context') }, h('div', { class: 'xv-ev-h' }, h('span', { class: 'xe-type' }, (ETYPES.find(e => e[0] === it.type) || ETYPES[6])[2]), h('b', {}, it.caption || it.name || ''), h('span', { class: 'chip st-' + (it.stance || 'context') }, (STANCE.find(s => s[0] === it.stance) || STANCE[0])[1])),
@@ -813,7 +813,7 @@ export function renderXp(src, { local = false, post = null } = {}) {
   return h('article', { class: 'xv' },
     h('header', { class: 'xv-hero glass' },
       h('div', { class: 'xv-hero-c' },
-        h('div', { class: 'xv-tags' }, h('span', { class: 'chip' }, k.ic + ' ' + k.name), h('span', { class: 'chip warn' }, 'Experimental · not peer reviewed'), post?.articleId ? h('span', { class: 'idbadge' }, post.articleId) : local ? h('span', { class: 'chip' }, 'Preview') : null),
+        h('div', { class: 'xv-tags' }, h('span', { class: 'chip' }, k.name), h('span', { class: 'chip warn' }, 'Experimental · not peer reviewed'), post?.articleId ? h('span', { class: 'idbadge' }, post.articleId) : local ? h('span', { class: 'chip' }, 'Preview') : null),
         h('h1', {}, title),
         authors.length ? h('div', { class: 'achips' }, ...authors.map(a => h('a', { class: 'achip', href: a.memberId ? '#u/' + encodeURIComponent(a.memberId) : undefined }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase()), a.name, a.memberId ? h('span', { class: 'idbadge sm' }, a.memberId) : null))) : null,
         x.question ? h('div', { class: 'xv-q' }, h('span', {}, 'Question'), h('p', {}, x.question)) : null,
@@ -832,7 +832,7 @@ export function renderXp(src, { local = false, post = null } = {}) {
     (x.refs || []).length ? h('section', { class: 'xv-block' }, h('h2', {}, '❝ Sources'), h('ol', { class: 'xv-refs' }, ...x.refs.map(r => { const doi = (String(r.value).match(/10\.\d{4,9}\/\S+/) || [])[0]; const href = doi ? 'https://doi.org/' + doi : /^https?:\/\//.test(r.value) ? r.value : null;
       return h('li', { class: 'stance-' + r.stance }, h('span', { class: 'chip st-' + r.stance }, (STANCE.find(s => s[0] === r.stance) || STANCE[0])[1]), ' ', href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, r.title || r.value) : (r.title || r.value), r.note ? h('div', { class: 'meta' }, r.note) : null); }))) : null,
     rg.length ? h('section', { class: 'xv-block' }, h('h2', {}, '✓ Rigor checklist'), h('ul', { class: 'xv-rig' }, ...RIGOR.map(([kk, l]) => h('li', { class: x.rigor?.[kk]?.on ? 'on' : '' }, h('span', {}, x.rigor?.[kk]?.on ? '✓' : '–'), l, x.rigor?.[kk]?.note ? h('small', { class: 'meta' }, ' — ' + x.rigor[kk].note) : null)))) : null,
-    (x.log || []).length ? h('details', { class: 'xv-block xv-log' }, h('summary', {}, h('h2', {}, `☰ Lab notebook (${x.log.length})`)), ...x.log.map(e => h('div', { class: 'xn-e t-' + e.tag }, h('span', { class: 'meta' }, new Date(e.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + e.tag), md(e.text)))) : null,
+    (x.log || []).length ? h('details', { class: 'xv-block xv-log' }, h('summary', {}, h('h2', {}, `Lab notebook (${x.log.length})`)), ...x.log.map(e => h('div', { class: 'xn-e t-' + e.tag }, h('span', { class: 'meta' }, new Date(e.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + e.tag), md(e.text)))) : null,
     h('p', { class: 'meta xv-foot' }, 'An experiment shared on Evidara: an idea run with the evidence shown, not a peer-reviewed study. Read it as a signal, check the sources, and weigh the stated limitations.'),
     post?.id ? h('div', { class: 'xv-reviews' }) : null);
 }
@@ -875,11 +875,11 @@ export function xpCard(p) {
       img ? h('img', { src: img.url, alt: img.caption || '', loading: 'lazy' }) : h('div', { class: 'xcard-art' }, h('span', {}, k.ic)),
       h('div', { class: 'xcard-ring' }, ring(x.index ?? fi.pct, '', 'sm'))),
     h('div', { class: 'xcard-b' },
-      h('div', { class: 'xv-tags' }, h('span', { class: 'chip' }, k.ic + ' ' + k.name), h('span', { class: 'chip warn' }, 'Experimental'), p.articleId ? h('span', { class: 'idbadge sm' }, p.articleId) : null),
+      h('div', { class: 'xv-tags' }, h('span', { class: 'chip' }, k.name), h('span', { class: 'chip warn' }, 'Experimental'), p.articleId ? h('span', { class: 'idbadge sm' }, p.articleId) : null),
       h('a', { class: 'ptitle', href: '#xp/' + encodeURIComponent(p.id) }, p.title),
       x.question ? h('p', { class: 'xcard-q' }, h('b', {}, 'Q · '), x.question.slice(0, 220)) : null,
-      h('div', { class: 'xcard-stats' }, h('span', {}, `${(x.sections || []).length} sections`), cnt('table') ? h('span', {}, `▦ ${cnt('table')}`) : null, cnt('image') ? h('span', {}, `🖼 ${cnt('image')}`) : null,
-        cnt('audio') + cnt('video') ? h('span', {}, `🎙 ${cnt('audio') + cnt('video')}`) : null, (x.tests || []).length ? h('span', {}, `Σ ${(x.tests || []).length} test${x.tests.length > 1 ? 's' : ''}`) : null, (x.refs || []).length ? h('span', {}, `❝ ${x.refs.length}`) : null),
+      h('div', { class: 'xcard-stats' }, h('span', {}, `${(x.sections || []).length} sections`), cnt('table') ? h('span', {}, `${cnt('table')} table${cnt('table') > 1 ? 's' : ''}`) : null, cnt('image') ? h('span', {}, `${cnt('image')} image${cnt('image') > 1 ? 's' : ''}`) : null,
+        cnt('audio') + cnt('video') ? h('span', {}, `${cnt('audio') + cnt('video')} recording${cnt('audio') + cnt('video') > 1 ? 's' : ''}`) : null, (x.tests || []).length ? h('span', {}, `${(x.tests || []).length} test${x.tests.length > 1 ? 's' : ''}`) : null, (x.refs || []).length ? h('span', {}, `${x.refs.length} reference${x.refs.length > 1 ? 's' : ''}`) : null),
       h('div', { class: 'achips' }, ...(p.authors || []).map(a => h('span', { class: 'achip' }, h('span', { class: 'av' }, (a.name || '?').split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase()), a.name)),
         p.publishedAt ? h('span', { class: 'meta' }, fmtD(p.publishedAt)) : null)));
 }

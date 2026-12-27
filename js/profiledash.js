@@ -53,7 +53,7 @@ export function mediaEl(m, { thumb = false } = {}) {
 export function musicEl(mu) {
   if (!mu) return null;
   const src = mu.provider === 'spotify' ? `https://open.spotify.com/embed/${mu.kind}/${mu.id}` : mu.provider === 'youtube' ? `https://www.youtube-nocookie.com/embed/${mu.id}` : `https://w.soundcloud.com/player/?url=${encodeURIComponent(mu.url)}&visual=false`;
-  return h('div', { class: 'music' }, h('div', { class: 'meta' }, '♫ ', mu.title || 'Attached music'), h('iframe', { src, height: mu.provider === 'spotify' ? 80 : 120, allow: 'encrypted-media; autoplay', loading: 'lazy', title: 'Music' }));
+  return h('div', { class: 'music' }, h('div', { class: 'meta' }, '', mu.title || 'Attached music'), h('iframe', { src, height: mu.provider === 'spotify' ? 80 : 120, allow: 'encrypted-media; autoplay', loading: 'lazy', title: 'Music' }));
 }
 
 // ---------- dashboard ----------
@@ -147,7 +147,7 @@ function aboutSections(d) {
   return [
     h('div', { class: 'card lsec' }, h('h3', {}, 'About'), p.bio ? h('p', {}, linkify(p.bio)) : h('div', { class: 'meta' }, 'No bio yet.'),
       h('div', { class: 'chips' }, p.domain ? h('span', { class: 'chip' }, domainByCode(p.domain)?.[1] || p.domain) : null, ...(p.niche || []).map(n => h('span', { class: 'chip' }, n))),
-      cv.location ? h('div', { class: 'meta', style: 'margin-top:8px' }, '📍 ', [cv.location.city, cv.location.country].filter(Boolean).join(', ')) : null,
+      cv.location ? h('div', { class: 'meta', style: 'margin-top:8px' }, '', [cv.location.city, cv.location.country].filter(Boolean).join(', ')) : null,
       cv.linkedin ? h('a', { class: 'btn small ghost', style: 'margin-top:8px', href: cv.linkedin, target: '_blank', rel: 'noopener noreferrer' }, 'LinkedIn profile ↗') : null),
     sec('Experience · pathway', cv.experience, x => h('div', { class: 'litem' }, h('span', { class: 'lico' }, icon('studio', 18)), h('div', {}, h('b', {}, x.title), h('div', {}, x.org), h('div', { class: 'meta' }, [span(x.start, x.end), x.place].filter(Boolean).join(' · ')), x.desc ? h('p', {}, linkify(x.desc)) : null))),
     sec('Education', cv.education, x => h('div', { class: 'litem' }, h('span', { class: 'lico' }, icon('library', 18)), h('div', {}, h('b', {}, x.school), h('div', {}, [x.degree, x.field].filter(Boolean).join(', ')), h('div', { class: 'meta' }, span(x.start, x.end)), x.desc ? h('p', {}, x.desc) : null))),
@@ -428,7 +428,7 @@ export function createPost(onDone, preset = 'image') {
     status.textContent = ''; docIn.value = ''; drawMedia();
   }
   const drop = h('div', { class: 'cp-drop', tabindex: 0, role: 'button', 'aria-label': 'Attach files', onclick: () => docIn.click(), onkeydown: e => { if (e.key === 'Enter') docIn.click(); } },
-    h('b', {}, '📎 Attach files'), h('span', { class: 'meta' }, 'PDF, Word, PowerPoint, Excel, CSV, text or images · up to 10 MB each · drag and drop here'));
+    h('b', {}, 'Attach files'), h('span', { class: 'meta' }, 'PDF, Word, PowerPoint, Excel, CSV, text or images · up to 10 MB each · drag and drop here'));
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); addDocs([...e.dataTransfer.files]); });
@@ -444,12 +444,12 @@ export function createPost(onDone, preset = 'image') {
     const driveBtn = driveReady() ? h('button', { class: 'btn small ghost', type: 'button', onclick: openDrivePicker }, icon('external', 14), kind === 'reel' ? ' Upload video to my Google Drive' : ' Upload originals / videos to my Google Drive') : null;
     body.replaceChildren(
       kind === 'image' ? h('div', { class: 'cp-media' }, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => mediaIn.click() }, '+ Add media'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Photos only')), h('p', { class: 'meta' }, `Photos, video or audio from this device · ${fmtLim()} · up to 10. Reorder and pick a cover below. Photos are optimised automatically.`)) : null,
-      kind === 'reel' ? h('div', { class: 'cp-reel' }, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => mediaIn.click() }, '🎬 Upload a video'), h('span', { class: 'meta' }, `from this device · ${fmtLim()}`)), h('div', { class: 'row' }, yt, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { if (!/youtu/.test(yt.value)) { toast('Paste a YouTube link'); return; } media.push({ type: 'youtube', url: yt.value.trim(), id: (yt.value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1] }); yt.value = ''; drawMedia(); } }, 'Add YouTube'))) : null,
+      kind === 'reel' ? h('div', { class: 'cp-reel' }, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => mediaIn.click() }, 'Upload a video'), h('span', { class: 'meta' }, `from this device · ${fmtLim()}`)), h('div', { class: 'row' }, yt, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { if (!/youtu/.test(yt.value)) { toast('Paste a YouTube link'); return; } media.push({ type: 'youtube', url: yt.value.trim(), id: (yt.value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1] }); yt.value = ''; drawMedia(); } }, 'Add YouTube'))) : null,
       kind === 'review' ? h('div', { class: 'cp-review' }, h('div', { class: 'row' }, paperIn, h('button', { class: 'btn small', type: 'button', onclick: async () => {
         try { const a = await getArticle(paperIn.value.trim()); if (!a) throw new Error('Study not found'); paper = { key: keyOf(a), title: a.title }; paperBox.textContent = `✓ ${a.title} · ${a.journal} ${a.year}`; } catch (e) { paperBox.textContent = e.message; paper = null; }
       } }, 'Find')), paperBox, h('div', { class: 'row' }, h('span', { class: 'meta' }, 'Your rating'), stars)) : null,
       kind === 'podcast' ? h('div', { class: 'cp-pod' },
-        h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => audioIn.click() }, '🎧 Upload audio from this device (up to 10 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image')),
+        h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => audioIn.click() }, 'Upload audio from this device (up to 10 MB)'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => imgIn.click() }, '+ Cover image')),
         h('p', { class: 'meta' }, 'Pick an audio file from your device (MP3, M4A, WAV, OGG) and an optional cover image, then a title and description below. Larger files than 10 MB will be supported once Evidara file storage is switched on.')) : null,
       preview, drop, mdToolbar(caption), caption, h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;gap:8px' }, h('span', { class: 'md-hint meta' }, '**bold** · _italic_ · __underline__ · # heading · - list'), count),
       h('details', { class: 'cp-more' }, h('summary', {}, 'More: music and scheduling'), h('div', { class: 'grid2' }, music, musicTitle), h('label', { class: 'f' }, 'Schedule (optional: leave empty to post now)', when)));
@@ -655,7 +655,7 @@ export async function editProfileCards() {
     locStatus.textContent = 'Asking your browser for your location…';
     navigator.geolocation.getCurrentPosition(pos => { c.location = { ...(c.location || {}), lat: pos.coords.latitude, lng: pos.coords.longitude, vis: locVis.value }; locStatus.textContent = `Got it (will be rounded to ~5 km). Type your city and country, then Save.`; },
       err => { locStatus.textContent = `Location not shared: ${err.message}`; }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
-  } }, '📍 Use my location once');
+  } }, 'Use my location once');
   const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
     save.disabled = true;
     try {
@@ -710,7 +710,7 @@ export function reelPaperCard(x) {
   const tools = player?.tagName === 'VIDEO' ? h('div', { class: 'rp-tools' },
     ...[0.75, 1, 1.25, 1.5, 2].map(r => h('button', { type: 'button', class: 'rp-rate' + (r === 1 ? ' on' : ''), onclick: e => { player.playbackRate = r; e.currentTarget.parentNode.querySelectorAll('.rp-rate').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, r + '×')),
     document.pictureInPictureEnabled ? h('button', { type: 'button', class: 'rp-tool', title: 'Picture in picture', onclick: () => (document.pictureInPictureElement ? document.exitPictureInPicture() : player.requestPictureInPicture()).catch(() => toast('Picture in picture is not available here')) }, '⧉ PiP') : null,
-    h('button', { type: 'button', class: 'rp-tool', title: 'Full screen', onclick: () => (player.requestFullscreen?.() || player.webkitEnterFullscreen?.()) }, '⛶ Full screen')) : null;
+    h('button', { type: 'button', class: 'rp-tool', title: 'Full screen', onclick: () => (player.requestFullscreen?.() || player.webkitEnterFullscreen?.()) }, 'Full screen')) : null;
   // write-up
   let capEl = x.caption ? captionEl(x.caption, { max: 100000, cls: 'pblurb cap' }) : h('span');
   const capBox = h('div', { class: 'rp-cap', tabindex: '0', 'aria-label': 'Reel description (scrolls)' }, capEl);
@@ -730,13 +730,13 @@ export function reelPaperCard(x) {
         h('a', { class: 'pv-author', href: `#u/${encodeURIComponent(a.id || '')}` }, avatarEl(a, 'av lg'), h('span', {}, h('b', {}, a.name || 'Member'), a.verified ? h('span', { class: 'vtick sm' }, icon('check', 10)) : null,
           h('div', { class: 'meta' }, `Reel · ${new Date(x.at).toLocaleDateString()}${words ? ` · ${Math.max(1, Math.round(words / 200))} min read` : ''}`)),
           x.ev ? h('span', { class: 'evmark inline', title: 'Verified & liked by Evidara' }, 'EV') : null),
-        h('span', { class: 'rp-badge' }, '🎬 Reel')),
+        h('span', { class: 'rp-badge' }, 'Reel')),
       titleEl,
       x.caption ? capBox : null,
       x.caption && String(x.caption).length > 420 ? more : null,
       postExtra(x.extra?.title ? { ...x, extra: { ...x.extra, title: '' } } : x, { compact: true }),
       tags,
-      x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
+      x.music ? h('div', { class: 'meta' }, '', x.music.title || 'Music attached') : null,
       tools,
       h('div', { class: 'actions' }, likeB,
         h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Comment')),
@@ -762,6 +762,6 @@ export function memberPostCard(x) {
     postExtra(x, { compact: true }),
     media,
     docs,
-    x.music ? h('div', { class: 'meta' }, '♫ ', x.music.title || 'Music attached') : null,
+    x.music ? h('div', { class: 'meta' }, '', x.music.title || 'Music attached') : null,
     h('div', { class: 'actions' }, likeB, h('button', { class: 'act', type: 'button', onclick: () => openPost(x.id) }, icon('chat', 18), h('span', {}, 'Open')), h('button', { class: 'act', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#mp/${x.id}`) }, icon('share', 18), h('span', {}, 'Share')), editB));
 }

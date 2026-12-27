@@ -61,7 +61,7 @@ export function discussCard(a, getFull) {
   const fmtSel = h('select', { 'aria-label': 'Kind of discussion' }, ...FMT.map(([k, l]) => h('option', { value: k }, l)));
   fmtSel.value = localStorage.getItem('evd:discFmt') || 'vision';
   fmtSel.addEventListener('change', () => localStorage.setItem('evd:discFmt', fmtSel.value));
-  const btn = h('button', { class: 'btn', type: 'button' }, '🎧 Start an AI discussion');
+  const btn = h('button', { class: 'btn', type: 'button' }, 'Start an AI discussion');
   btn.addEventListener('click', async () => {
     const B = await import('./backend.js');
     if (!B.online()) { toast('The AI discussion needs the Evidara server'); return; }
@@ -74,7 +74,7 @@ export function discussCard(a, getFull) {
       const ui = { step: t => { btn.textContent = t.slice(0, 70); }, plan: chs => { btn.textContent = `Writing ${chs.length} chapters… it starts playing soon`; },
         chapter: () => {}, playing: () => toast('The discussion is playing in the bar below — and kept here as a record') };
       await St.makeAudio(ctx, { format: fmtSel.value, length: 'normal', level: 'intermediate', focus: '', related: true, deep: false }, ui);
-      btn.textContent = '🎧 Start another AI discussion';
+      btn.textContent = 'Start another AI discussion';
       await drawRecords();
     } catch (e) { toast(e.message); btn.textContent = old; }
     btn.disabled = false;

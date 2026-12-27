@@ -293,7 +293,7 @@ function divisionsManager(redraw) {
       h('div', { class: 'ch-div-addrow' }, nameIn, h('button', { class: 'btn small', type: 'button', onclick: addIt }, '+ Add division')));
   };
   draw();
-  const details = h('details', { class: 'ch-divwrap' }, h('summary', {}, '⚙ Manage divisions'), box);
+  const details = h('details', { class: 'ch-divwrap' }, h('summary', {}, 'Manage divisions'), box);
   return details;
 }
 

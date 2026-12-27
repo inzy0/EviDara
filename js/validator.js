@@ -1560,7 +1560,7 @@ function relevanceCard(doc, rep, RV) {
           const pick = rows.find(r => r.SpatialDim === 'GLOBAL' && (r.Dim1 === 'SEX_BTSX' || !r.Dim1)) || rows.find(r => r.SpatialDim === 'GLOBAL') || rows.find(r => r.Dim1 === 'SEX_BTSX') || rows[0];
           if (pick) { const scope = pick.SpatialDim === 'GLOBAL' ? 'global' : `${pick.SpatialDimType === 'COUNTRY' ? 'country-level' : (pick.SpatialDimType || 'regional').toLowerCase()} data (${new Set(rows.map(r => r.SpatialDim)).size} areas)`;
             const sex = pick.Dim1 === 'SEX_BTSX' ? ', both sexes' : pick.Dim1 === 'SEX_MLE' ? ', males' : pick.Dim1 === 'SEX_FMLE' ? ', females' : '';
-            valNote = h('div', { class: 'note' }, '📊 ', h('b', {}, top[1]), ': ', h('b', {}, String(pick.Value ?? pick.NumericValue)), pick.Low != null && pick.High != null ? ` [${pick.Low}–${pick.High}]` : '', ` — ${scope}${sex}, year ${pick.TimeDim}.`); } }
+            valNote = h('div', { class: 'note' }, h('b', {}, top[1]), ': ', h('b', {}, String(pick.Value ?? pick.NumericValue)), pick.Low != null && pick.High != null ? ` [${pick.Low}–${pick.High}]` : '', ` — ${scope}${sex}, year ${pick.TimeDim}.`); } }
         whoOut.replaceChildren(
           valNote,
           h('div', { class: 'meta', style: 'margin-top:6px' }, `WHO GHO indicators matching this topic (${ranked.length} shown) — real indicator names from WHO’s catalogue:`),
@@ -2462,7 +2462,7 @@ function decisionThresholdCard(doc) {
     else if (estClears && ciStraddle) { verdict = 'Probably clears (point estimate clears, CI straddles your bar)'; cls = 'warn'; }
     else if (ciStraddle) { verdict = 'Uncertain (CI straddles your bar)'; cls = 'warn'; }
     else { verdict = 'Does not clear the bar'; cls = 'bad'; }
-    out.replaceChildren(h('div', { class: 'note ' + (cls === 'ok' ? '' : cls) }, (cls === 'ok' ? '✓ ' : cls === 'bad' ? '⛔ ' : '⚠ ') + verdict),
+    out.replaceChildren(h('div', { class: 'note ' + (cls === 'ok' ? '' : cls) }, (cls === 'ok' ? '✓ ' : cls === 'bad' ? '✗ ' : '⚠ ') + verdict),
       h('p', { class: 'meta' }, `Detected ${det.label} = ${det.est} (95% CI ${det.lo}–${det.hi}); your action threshold = ${bar} (${gt ? 'higher is better' : 'lower is better'}). This is your own decision bar applied to the paper's estimate — it depends on your inputs and does not change the study's score.`));
   };
   card.replaceChildren(h('h3', {}, 'Decision-threshold calculator'),
@@ -2506,12 +2506,12 @@ function render(doc) {
         h('div', { class: 'readybig ' + RV.band[1] }, RV.retracted ? '—' : `${RV.Qadj}`),
         h('div', {}, h('b', {}, RV.retracted ? 'Score withheld (retracted)' : RV.band[0]),
           h('div', { class: 'meta' }, RV.provisional ? 'Provisional — abstract only. ' : '', `Quality (Q) out of 100, ${RV.L.name} level.`),
-          RV.badge ? h('span', { class: 'rvbadge ' + RV.badge.toLowerCase() }, (RV.badge === 'Gold' ? '🏅 ' : '🥈 ') + RV.badge + ' standard') : null)),
+          RV.badge ? h('span', { class: 'rvbadge ' + RV.badge.toLowerCase() }, RV.badge + ' standard') : null)),
       RV.rvvi != null ? h('div', { class: 'rvviline' },
         h('span', { class: 'meta' }, 'Relevance-adjusted · '), h('b', {}, `RVVI ${RV.rvvi}`),
         h('span', { class: 'meta' }, ` = Q ${RV.Qadj} × (0.85 + 0.15 × R/100), with relevance R = ${RV.R}/100 · impact ${RV.rel.level}. Relevance can lower the headline by up to 15%, never raise it, and never rescues a weak study (details below).`)) : null,
       RV.gates.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Gates & caps applied:'),
-        ...RV.gates.map(g => h('div', { class: 'note ' + (g.cap === 0 ? 'bad' : g.note || g.provisional ? '' : 'bad') }, (g.cap === 0 ? '⛔ ' : g.note || g.provisional ? 'ℹ ' : '⚠ ') + g.text + (typeof g.cap === 'number' && g.cap > 0 ? ` (caps the score at ${g.cap}).` : '')))) : null,
+        ...RV.gates.map(g => h('div', { class: 'note ' + (g.cap === 0 ? 'bad' : g.note || g.provisional ? '' : 'bad') }, (g.cap === 0 ? '✗ ' : g.note || g.provisional ? 'ℹ ' : '⚠ ') + g.text + (typeof g.cap === 'number' && g.cap > 0 ? ` (caps the score at ${g.cap}).` : '')))) : null,
       RV.mislabel.length ? h('div', { class: 'rvgates' }, h('div', { class: 'meta' }, 'Possible mislabelled design:'), ...RV.mislabel.map(m => h('div', { class: 'note bad' }, '⚠ ' + m))) : null,
       h('div', { class: 'readybars' }, ...RV.domains.map(d => h('div', { class: 'readybar' },
         h('div', { class: 'valdim-top' }, h('span', {}, `${d.label} `, h('span', { class: 'meta' }, `(${d.wt}%)`)), h('b', {}, `${d.score}%`)),

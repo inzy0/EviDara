@@ -124,7 +124,7 @@ export async function messages([withId]) {
     const pull = async () => { try { const r = await api(`/chats/${encodeURIComponent(id)}?after=${encodeURIComponent(lastAt)}`); add(r.messages); } catch { /* not open yet */ } };
     const pending = [];
     const pendBox = h('div', { class: 'pend' });
-    const drawPend = () => { pendBox.hidden = !pending.length; pendBox.replaceChildren(...pending.map((a, i) => h('span', { class: 'chip pick on' }, a.kind === 'image' ? '🖼 ' : a.kind === 'drive' ? '☁ ' : '📎 ', a.name, h('button', { class: 'linkbtn', type: 'button', 'aria-label': 'Remove', onclick: () => { pending.splice(i, 1); drawPend(); } }, ' ×')))); };
+    const drawPend = () => { pendBox.hidden = !pending.length; pendBox.replaceChildren(...pending.map((a, i) => h('span', { class: 'chip pick on' }, a.kind === 'image' ? '' : a.kind === 'drive' ? '' : '', a.name, h('button', { class: 'linkbtn', type: 'button', 'aria-label': 'Remove', onclick: () => { pending.splice(i, 1); drawPend(); } }, ' ×')))); };
     drawPend();
     const fileIn = h('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv', onchange: async () => {
       for (const f of fileIn.files) {
@@ -258,9 +258,9 @@ const asDataUrl = f => new Promise((res, rej) => { const r = new FileReader(); r
 // Private attachments need the session token, so they are fetched and shown as blob URLs.
 async function authBlob(url) { const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token() } }); if (!r.ok) throw new Error('Attachment unavailable'); return URL.createObjectURL(await r.blob()); }
 function attEl(a) {
-  if (a.kind === 'link') return h('a', { class: 'attlink', href: a.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, '🔗 ', a.name.replace(/^https?:\/\//, '').slice(0, 60));
+  if (a.kind === 'link') return h('a', { class: 'attlink', href: a.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, '', a.name.replace(/^https?:\/\//, '').slice(0, 60));
   if (a.kind === 'drive') return /^image\//.test(a.mime) ? h('a', { href: driveOpen(a.id), target: '_blank', rel: 'noopener noreferrer' }, h('img', { class: 'attimg', src: driveImage(a.id, 800), alt: a.name, referrerpolicy: 'no-referrer' }))
-    : h('a', { class: 'attfile', href: driveOpen(a.id), target: '_blank', rel: 'noopener noreferrer' }, '☁ ', a.name, ' (Google Drive) ↗');
+    : h('a', { class: 'attfile', href: driveOpen(a.id), target: '_blank', rel: 'noopener noreferrer' }, '', a.name, ' (Google Drive) ↗');
   if (a.kind === 'image') { const img = h('img', { class: 'attimg', alt: a.name || 'image' }); authBlob(a.url).then(u => (img.src = u)).catch(() => img.replaceWith(h('span', { class: 'meta' }, 'Image unavailable'))); return img; }
-  return h('button', { class: 'attfile', type: 'button', onclick: async () => { try { window.open(await authBlob(a.url), '_blank', 'noopener'); } catch (e) { toast(e.message); } } }, '📎 ', a.name || 'file');
+  return h('button', { class: 'attfile', type: 'button', onclick: async () => { try { window.open(await authBlob(a.url), '_blank', 'noopener'); } catch (e) { toast(e.message); } } }, '', a.name || 'file');
 }

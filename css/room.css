@@ -36,5 +36,19 @@ html[data-theme="room"] .kicker, html[data-theme="room"] .ch-kicker { letter-spa
 html[data-theme="room"] .hub .umbgroup { border-color: var(--line); }
 
 /* Emoji used as icons (format pickers, tool tiles): monochrome so the accent stays the only colour. */
-html[data-theme="room"] .xk-ic { filter: grayscale(1); }
+html[data-theme="room"] .xk-ic, html[data-theme="room"] .nbtoolic, html[data-theme="room"] .exicon,
+html[data-theme="room"] .lico, html[data-theme="room"] .mthumb, html[data-theme="room"] .cp-docthumb,
+html[data-theme="room"] .secnote-glyph, html[data-theme="room"] .mt-add-btn,
+html[data-theme="room"] .notestyles { filter: grayscale(1); }
+/* User-picked tree emoji stay in colour: they are the member's own choice, not chrome. */
 html[data-theme="room"] .xk-ic { opacity: .85; }
+
+/* Mind trees and study guides: no per-card hue tiles, top-edge gradients or under-glow. */
+html[data-theme="room"] .mt-tok { background: var(--surface-2); border-color: var(--line); box-shadow: none; }
+html[data-theme="room"] .mt-card:hover .mt-tok { transform: none; }
+html[data-theme="room"] body[data-route="trees"] .mt-card::before,
+html[data-theme="room"] body[data-route="guide"] .mt-card::before,
+html[data-theme="room"] .mt-hub .mt-card::after { display: none; }
+html[data-theme="room"] body[data-route="trees"] .mt-card, html[data-theme="room"] body[data-route="guide"] .mt-card,
+html[data-theme="room"] body[data-route="trees"] .mt-card:hover, html[data-theme="room"] body[data-route="guide"] .mt-card:hover { box-shadow: none; transform: none; }
+html[data-theme="room"] body[data-route="trees"] .mt-card:hover, html[data-theme="room"] body[data-route="guide"] .mt-card:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }

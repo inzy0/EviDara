@@ -449,13 +449,13 @@ export function mountPipeline(root) {
       } catch (e) {
         S.plan = templatePlan(); S.model = 'Evidara template planner (AI unavailable: ' + e.message + ')';
         toast('AI unavailable, so the built-in planner wrote the draft. Edit it freely.');
-      } finally { write.disabled = false; write.textContent = '✨ Write script'; }
+      } finally { write.disabled = false; write.textContent = 'Write script'; }
       for (const sc of S.plan.scenes) { if (!CAMERA.includes(sc.camera)) sc.camera = 'push-in'; sc.secs = +sc.secs || 5; }
       S.plan.hooks = (S.plan.hooks || []).slice(0, 3); S.hookPick = 0;
       MEDIA.images = {}; MEDIA.audio = {}; S.projectId = null; S.lastVideo = null; save();
-      if (CONFIG.apiUrl && flagged().length) { write.textContent = 'Checking facts…'; try { const r = await autoFix(); if (r.fixed) toast(`Auto-fixed ${r.fixed} scene${r.fixed > 1 ? 's' : ''} so every number matches the source`); } catch { /* flags stay visible */ } write.textContent = '✨ Write script'; }
+      if (CONFIG.apiUrl && flagged().length) { write.textContent = 'Checking facts…'; try { const r = await autoFix(); if (r.fixed) toast(`Auto-fixed ${r.fixed} scene${r.fixed > 1 ? 's' : ''} so every number matches the source`); } catch { /* flags stay visible */ } write.textContent = 'Write script'; }
       go('script');
-    } }, '✨ Write script');
+    } }, 'Write script');
     return [
       h('div', { class: 'sp-grid' },
         field('Topic', topic), field('Angle', angle),
@@ -494,8 +494,8 @@ export function mountPipeline(root) {
     const fixB = h('button', { class: 'btn small', type: 'button', onclick: async () => {
       fixB.disabled = true; fixB.textContent = 'Fixing…';
       try { const r = await autoFix(); toast(r.fixed ? `Fixed ${r.fixed} scene${r.fixed > 1 ? 's' : ''}${r.left ? `; ${r.left} still flagged, edit by hand` : ''}` : (r.left ? 'Could not fix automatically; edit the flagged lines by hand' : 'Nothing to fix')); draw(); }
-      catch (e) { toast(e.message); fixB.disabled = false; fixB.textContent = '🛠 Auto-fix flagged scenes'; }
-    } }, '🛠 Auto-fix flagged scenes');
+      catch (e) { toast(e.message); fixB.disabled = false; fixB.textContent = 'Auto-fix flagged scenes'; }
+    } }, 'Auto-fix flagged scenes');
     return [h('p', { class: 'meta' }, `Written by ${S.model}. Edit anything; checks update as you type.`), warn, flagged().length && CONFIG.apiUrl ? fixB : null,
       h('h3', {}, 'Hooks (pick the opener)'), hooks, h('h3', {}, 'Scenes'), ...scenes,
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => { p.scenes.push({ secs: 5, narration: '', on_screen: '', image_prompt: '', video_prompt: '', camera: 'push-in', sfx: '' }); save(); draw(); } }, '+ Add scene'),
@@ -540,7 +540,7 @@ export function mountPipeline(root) {
       }
       status.textContent = `Done: ${Object.keys(MEDIA.images).length} images, ${Object.keys(MEDIA.audio).length} voice clips. Scenes without an image use the Evidara design. Saved to your projects.`; all.disabled = false;
       saveProject().catch(() => {});
-    } }, '⚡ Make all images' + (S.brief.voice === 'ai' ? ' + voice' : ''));
+    } }, 'Make all images' + (S.brief.voice === 'ai' ? ' + voice' : ''));
     const canvas = h('canvas', { class: 'sp-canvas' });
     const prog = h('progress', { max: 1, value: 0, hidden: true });
     const out = h('div', {});
@@ -555,7 +555,7 @@ export function mountPipeline(root) {
             h('button', { class: 'btn ghost', type: 'button', onclick: () => go('keep') }, 'Next: keep →')));
       } catch (e) { out.replaceChildren(h('p', { class: 'sp-warn' }, 'Render failed: ' + e.message)); }
       finally { render.disabled = false; prog.hidden = true; }
-    } }, '🎬 Render video');
+    } }, 'Render video');
     return [h('p', { class: 'meta' }, 'Free models: FLUX.1 schnell or HD Leonardo Lucid Origin for images and Deepgram Aura-2 for the voice, on Cloudflare Workers AI with a daily allowance. The video is assembled and recorded in your browser, free and unlimited.'),
       h('div', { class: 'row sp-go' }, all, status), grid, h('h3', {}, 'Video'), h('div', { class: 'row' }, render, prog), canvas, out];
   }
@@ -589,7 +589,7 @@ export function mountPipeline(root) {
     const sceneSel = sel(p.scenes.map((s, i) => [String(i), `Cover from scene ${i + 1}`]), '0', () => {});
     const cover = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { dl(await coverImage({ w: cw * 1.5 | 0, h: ch * 1.5 | 0, scene: +sceneSel.value }), `evidara-${slug}-cover.png`); } }, `Cover (${f.aspect})`);
     const thumb = h('button', { class: 'btn ghost', type: 'button', onclick: async () => { dl(await coverImage({ w: 1280, h: 720, scene: +sceneSel.value }), `evidara-${slug}-thumbnail-16x9.png`); } }, 'Thumbnail 16:9');
-    const proj = h('button', { class: 'btn', type: 'button', onclick: async () => { toast(await saveProject() ? 'Project saved in this browser (images, voice and video included)' : 'Could not save: browser storage is full or blocked'); } }, '💾 Save project');
+    const proj = h('button', { class: 'btn', type: 'button', onclick: async () => { toast(await saveProject() ? 'Project saved in this browser (images, voice and video included)' : 'Could not save: browser storage is full or blocked'); } }, 'Save project');
     if (S.lastVideo) { const v = S.lastVideo; dlVid = h('button', { class: 'btn ghost', type: 'button', onclick: () => dl(v, `evidara-${slug}.webm`) }, 'Video (.webm)'); }
     return [h('p', { class: 'meta' }, 'Keep what you made. Captions match the video timing; the cover and thumbnail use your hook as the headline. Label AI images as illustrations when you post.'),
       h('div', { class: 'row sp-go' }, proj, S.lastVideo ? dlVid : null, caps, sceneSel, cover, thumb),
@@ -604,7 +604,7 @@ export function mountPipeline(root) {
   const projBox = h('details', { class: 'sp-projects' });
   const drawProjects = async () => {
     const list = await listProjects();
-    projBox.replaceChildren(h('summary', {}, `📁 My projects (${list.length})`),
+    projBox.replaceChildren(h('summary', {}, `My projects (${list.length})`),
       list.length ? h('div', { class: 'sp-plist' }, ...list.map(pj => h('div', { class: 'sp-pitem' + (pj.id === S.projectId ? ' on' : '') },
         h('b', {}, pj.title), h('span', { class: 'meta' }, `${new Date(pj.at).toLocaleString()} · ${pj.scenes} scenes · ${pj.images} images${pj.video ? ' · video' : ''}`),
         h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await openProject(pj.id); step = 'make'; drawBar(); draw(); drawProjects(); toast('Project opened'); } catch (e) { toast(e.message); } } }, 'Open'),

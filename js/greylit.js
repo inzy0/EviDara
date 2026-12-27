@@ -545,9 +545,9 @@ export async function greylitSubmit([draftId] = []) {
   let syncTimer = 0, lastRec = null;
   const syncNow = async () => {
     if (!lastRec) return;
-    syncNote.textContent = '☁ Syncing…'; syncNote.dataset.s = 'busy';
+    syncNote.textContent = 'Syncing…'; syncNote.dataset.s = 'busy';
     const r = await cloudPush(lastRec);
-    const t = { off: ['', 'off'], ok: ['☁ Synced to your account', 'ok'], stale: ['☁ A newer copy is in your account (reopen to load it)', 'partial'], big: ['☁ Too large to sync · saved on this device', 'partial'], err: ['☁ Not synced: ' + (r.msg || 'offline'), 'err'] }[r.state] || ['', 'off'];
+    const t = { off: ['', 'off'], ok: ['Synced to your account', 'ok'], stale: ['A newer copy is in your account (reopen to load it)', 'partial'], big: ['Too large to sync · saved on this device', 'partial'], err: ['Not synced: ' + (r.msg || 'offline'), 'err'] }[r.state] || ['', 'off'];
     syncNote.textContent = t[0]; syncNote.dataset.s = t[1];
   };
   const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 4000); };

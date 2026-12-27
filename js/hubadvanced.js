@@ -390,17 +390,17 @@ export function learning({ sel, findings, strong, cons, years, designs }) {
       years.length ? h('span', { class: 'adv-num' }, h('b', {}, `${years[0][0]}–${years.at(-1)[0]}`), 'span') : null,
       cons[0] ? h('span', { class: 'adv-num' }, h('b', {}, cons[0][0]), 'lead idea') : null),
     cards.length ? h('div', { class: 'adv-flips' }, ...cards) : null,
-    h('h5', { class: 'adv-sub' }, '📖 Read these first'),
+    h('h5', { class: 'adv-sub' }, 'Read these first'),
     path);
 }
 
 // Entry point: build the whole advanced layer. Expects everything already computed by the hub so nothing is recounted.
 export function advancedSynthesis(ctx) {
   const M = { ...ctx, ...computeAdvCtx(ctx) };
-  const openChapter = typeof ctx.onChapter === 'function' ? h('button', { class: 'btn', type: 'button', onclick: ctx.onChapter }, '📖 Build the combined study chapter →') : null;
+  const openChapter = typeof ctx.onChapter === 'function' ? h('button', { class: 'btn', type: 'button', onclick: ctx.onChapter }, 'Build the combined study chapter →') : null;
   return [
     h('div', { class: 'adv-banner' }, h('div', { class: 'row', style: 'justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap' },
-      h('div', {}, h('h3', {}, '🔬 Advanced synthesis'),
+      h('div', {}, h('h3', {}, 'Advanced synthesis'),
         h('p', { class: 'meta' }, 'A deeper, complementary read of the selected studies — synthesis, a reporting & rigour profile, where the evidence agrees and disagrees, strengths, limitations, gaps, evidence by outcome, research ideas, a fresh angle, the research landscape, figures and references. Deterministic: every line restates the studies’ own numbers or words. The AI discussion below is the only place a model speaks.')),
       openChapter)),
     synthesis(M),

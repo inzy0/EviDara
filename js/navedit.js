@@ -1,6 +1,7 @@
 // Sidebar menu: your own order and which items show. "Edit menu" turns every item into a row you can drag (mouse or
 // touch), move with ↑ ↓, or hide with the eye; Done saves, Reset restores the default. Saved on this device.
 import { h, store, toast } from './util.js';
+import { icon } from './icons.js';
 
 const KEY = 'navLayout';
 const items = nav => [...nav.querySelectorAll(':scope > .snav-item')];
@@ -20,7 +21,7 @@ export function installNavEditor(nav) {
   const narrow = () => matchMedia('(max-width: 1100px)').matches; // icon rail: no room in place, edit in a panel
   const btn = h('button', { type: 'button', class: 'nav-edit-btn', title: 'Rearrange or hide menu items', 'aria-pressed': 'false', onclick: () => narrow() ? sheet() : editing ? done() : start() }, h('span', { class: 'ico' }, '✎'), h('span', { class: 'lbl' }, ' Edit menu'));
   const bar = h('div', { class: 'nav-edit-bar', hidden: true },
-    h('span', {}, 'Drag ⠿ or use ↑ ↓ · 👁 hides'),
+    h('span', {}, 'Drag ⠿ or use ↑ ↓ · the eye hides'),
     h('div', {}, h('button', { type: 'button', class: 'nav-eb', onclick: () => { for (const id of defaults) { const a = nav.querySelector(`:scope > [data-nav="${id}"]`); if (a) nav.append(a); } items(nav).forEach(a => a.classList.remove('nav-hidden')); save(); toast('Menu reset to the default'); } }, 'Reset'),
       h('button', { type: 'button', class: 'nav-eb on', onclick: () => done() }, 'Done')));
   nav.before(bar);
@@ -37,7 +38,7 @@ export function installNavEditor(nav) {
       a.append(h('span', { class: 'nav-ctl' },
         h('button', { type: 'button', class: 'nav-c', 'aria-label': 'Move up', onclick: e => { e.preventDefault(); const p = a.previousElementSibling; if (p) { nav.insertBefore(a, p); save(); a.querySelector('.nav-c')?.focus(); } } }, '↑'),
         h('button', { type: 'button', class: 'nav-c', 'aria-label': 'Move down', onclick: e => { e.preventDefault(); const n = a.nextElementSibling; if (n) { nav.insertBefore(n, a); save(); } } }, '↓'),
-        h('button', { type: 'button', class: 'nav-c nav-eye', 'aria-label': 'Show or hide', title: 'Show / hide', onclick: e => { e.preventDefault(); a.classList.toggle('nav-hidden'); save(); } }, '👁'),
+        h('button', { type: 'button', class: 'nav-c nav-eye', 'aria-label': 'Show or hide', title: 'Show / hide', onclick: e => { e.preventDefault(); a.classList.toggle('nav-hidden'); save(); } }, icon('eye', 16)),
         h('span', { class: 'nav-grip', title: 'Drag to move', onpointerdown: e => drag(e, a) }, '⠿')));
     }
   }
