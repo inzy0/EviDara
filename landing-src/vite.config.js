@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { createReadStream, readFileSync, statSync, watch } from 'node:fs';
+import { createReadStream, readdirSync, readFileSync, statSync, watch } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { extname, resolve, sep } from 'node:path';
@@ -22,20 +22,40 @@ const compat = {
 // worker on the dev origin would cache Vite's dev modules and serve stale code; both pages run fine without it.
 // The app runs from its bundle (js/build, css/build), so this also rebuilds it with tools/build-app.mjs whenever
 // js/*.js, css/*.css or app.html change, and reloads open pages; app.html gets Vite's client for that (and for the
-// error overlay when a build fails).
+// error overlay when a build fails). When only CSS changed, the page is not reloaded: APP_DEV swaps in the rebuilt
+// stylesheets, keeping scroll position and page state.
 const SITE = fileURLToPath(new URL('..', import.meta.url));
 const ROOTS = ['js', 'vendor', 'data', 'css', 'assets'].map(d => resolve(SITE, d) + sep);
 const FILES = ['app.html'].map(f => resolve(SITE, f));
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.txt': 'text/plain', '.html': 'text/html', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
+const APP_DEV = `// Dev only (served by vite.config.js): live CSS updates for app.html.
+import { createHotContext } from '/@vite/client';
+const hot = createHotContext('/@evidara/app-dev.js');
+hot.on('evidara:css', ({ t }) => {
+  for (const old of document.querySelectorAll('link[rel="stylesheet"]')) {
+    const u = new URL(old.href, location.href);
+    if (u.origin !== location.origin || !u.pathname.startsWith('/css/')) continue;
+    u.searchParams.set('t', t);
+    // Add the fresh copy right after the old one (same cascade position) and drop the old one once it has loaded,
+    // so the page is never unstyled in between.
+    const fresh = old.cloneNode(); fresh.href = u.href;
+    fresh.onload = fresh.onerror = () => old.remove();
+    old.after(fresh);
+  }
+  console.debug('[evidara] app CSS updated');
+});
+`;
 const siteFiles = () => ({
   name: 'evidara-site-files',
   apply: 'serve',
   configureServer(server) {
     const log = server.config.logger;
-    let running = false, again = false, timer = null;
+    let running = false, again = false, timer = null, failed = false, pending = new Set();
     const build = (why, args = []) => {
       if (running) { again = true; return; }
       running = true; again = false;
+      const batch = [...pending]; pending = new Set();
+      if (batch.length) why = batch.join(', ');
       const t0 = Date.now(); let out = '';
       const p = spawn(process.execPath, ['tools/build-app.mjs', ...args], { cwd: SITE });
       p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
@@ -43,11 +63,17 @@ const siteFiles = () => ({
         running = false;
         if (args[0] === '--check') { if (code) build('app bundle out of date'); return; }
         if (code === 0) {
-          log.info(`app rebuilt in ${((Date.now() - t0) / 1000).toFixed(1)} s (${why})`, { timestamp: true });
-          server.ws.send({ type: 'full-reload', path: '*' });
+          // CSS-only changes swap the stylesheets in place; anything else (or clearing a failed build's overlay) reloads.
+          const cssOnly = batch.length && batch.every(n => n.startsWith('css/')) && !failed;
+          log.info(`app rebuilt in ${((Date.now() - t0) / 1000).toFixed(1)} s (${why})${cssOnly ? ', CSS updated in place' : ''}`, { timestamp: true });
+          if (cssOnly) server.ws.send('evidara:css', { t: Date.now() });
+          else server.ws.send({ type: 'full-reload', path: '*' });
+          failed = false;
         } else {
+          failed = true;
           // Keep the error message, up to its stack trace (rollup then dumps its whole error object).
-          const lines = out.trim().split(/\r?\n/), at = Math.max(0, lines.findIndex(l => /Error\b/.test(l)));
+          const lines = out.trim().split(/\r?\n/), head = lines.findIndex(l => /^[\w$]*Error\b/.test(l));   // a line that starts with the error's name
+          const at = head >= 0 ? head : Math.max(0, lines.findIndex(l => /Error\b/.test(l)));
           const end = lines.findIndex((l, i) => i > at && /^\s+at /.test(l));
           const msg = lines.slice(at, end > at ? Math.min(end, at + 8) : at + 8).join('\n');
           log.error(`app build failed (${why}):\n${msg}`, { timestamp: true });
@@ -56,7 +82,17 @@ const siteFiles = () => ({
         if (again) build('more changes');
       });
     };
-    const changed = name => { clearTimeout(timer); timer = setTimeout(() => build(name), 200); };
+    // On Windows the watcher also fires when a file is only read (the build reads every source), so act only when a
+    // file's modified time or size actually changed (or it appeared or went away).
+    const seen = new Map();
+    const sig = name => { try { const t = statSync(resolve(SITE, name)); return `${t.mtimeMs}:${t.size}`; } catch { return 'gone'; } };
+    const changed = name => {
+      const now = sig(name); if (seen.get(name) === now) return; seen.set(name, now);
+      pending.add(name); clearTimeout(timer); timer = setTimeout(() => build(name), 200);
+    };
+    for (const [dir, ext] of [['js', '.js'], ['css', '.css']])
+      for (const f of readdirSync(resolve(SITE, dir))) if (f.endsWith(ext)) seen.set(`${dir}/${f}`, sig(`${dir}/${f}`));
+    seen.set('app.html', sig('app.html'));
     const watchDir = (dir, ext) => watch(resolve(SITE, dir), (_, f) => { if (f && !/[\\/]/.test(f) && f.endsWith(ext)) changed(`${dir}/${f}`); });
     const watchers = [watchDir('js', '.js'), watchDir('css', '.css'),
       watch(SITE, (_, f) => { if (f === 'app.html') changed('app.html'); })];
@@ -67,14 +103,15 @@ const siteFiles = () => ({
       let path;
       try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return next(); }
       if (path === '/sw.js') { res.statusCode = 404; return res.end(); }
+      if (path === '/@evidara/app-dev.js') { res.setHeader('Content-Type', 'text/javascript'); res.setHeader('Cache-Control', 'no-cache'); return res.end(APP_DEV); }
       const file = resolve(SITE, '.' + path);
       // Checked after decoding and resolving, so no ../ escape. Anything else falls through to Vite.
       if (!FILES.includes(file) && !ROOTS.some(r => file.startsWith(r))) return next();
       let st; try { st = statSync(file); } catch { st = null; }
       if (!st?.isFile()) { res.statusCode = 404; return res.end(); }   // a real 404, not Vite's HTML fallback
-      if (file === FILES[0]) {   // app.html: add Vite's client (same origin, so the page's CSP allows it) for reloads
+      if (file === FILES[0]) {   // app.html: add APP_DEV, which loads Vite's client (same origin, so CSP allows it)
         const html = readFileSync(file, 'utf8').replace('<script type="module" src="js/build/app.js"></script>',
-          m => m + '\n<script type="module" src="/@vite/client"></script>');
+          m => m + '\n<script type="module" src="/@evidara/app-dev.js"></script>');
         res.setHeader('Content-Type', 'text/html'); res.setHeader('Cache-Control', 'no-cache');
         return res.end(html);
       }
