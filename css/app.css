@@ -5403,3 +5403,21 @@ html[data-look="modern"]::view-transition-new(page){animation:mx-spiral-in .7s c
 .snav.editing .snav-item .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .snav.editing .nav-c { padding: 1px 4px; font-size: 11px; }
 .snav.editing .nav-grip { padding: 0 2px; }
+
+/* Reference checker: use the whole window */
+main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24px 0 40px; padding: 0 clamp(8px, 2vw, 40px); }
+.rc-wide .rc-top { max-width: 1100px; margin-bottom: 18px; }
+.rc-wide .rc-top .sub { max-width: 980px; }
+.rc-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 20px; align-items: stretch; }
+.rc-grid > .card { display: flex; flex-direction: column; margin: 0; }
+.rc-wide .rc-in { flex: 1; min-height: max(300px, calc(100vh - 520px)); resize: vertical; }
+.rc-guide h3 { margin: 0 0 10px; }
+.rc-legend { display: grid; gap: 8px; }
+.rc-lg { border-left: 4px solid var(--line); padding: 4px 0 4px 10px; font-size: 13px; }
+.rc-lg b { display: block; font-size: 14px; }
+.rc-lg span { color: var(--muted); }
+.rc-lg.rc-bad { border-left-color: var(--bad); } .rc-lg.rc-warn { border-left-color: var(--warn); } .rc-lg.rc-ok { border-left-color: var(--ok); }
+.rc-guide .note { margin: 14px 0 0; font-size: 12.5px; }
+.rc-wide .rc-sum, .rc-wide .rc-list { margin-top: 18px; }
+@media (max-width: 1000px) { .rc-grid { grid-template-columns: minmax(0, 1fr); } .rc-wide .rc-in { min-height: 260px; } }
+.rc-wide .rc-in::placeholder { color: var(--muted); opacity: .85; }
