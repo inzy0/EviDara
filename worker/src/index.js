@@ -2727,7 +2727,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   }
   if (p === '/mposts/feed' && M === 'GET') {
     const lim = Math.min(60, Number(url.searchParams.get('limit') || 30)); const before = url.searchParams.get('before') || '9999';
-    const kindQ = ['image', 'reel', 'thought', 'review'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : '';
+    // An unknown kind returns nothing (it used to drop the filter and return every post, e.g. reels under Podcasts).
+    const kindRaw = url.searchParams.get('kind') || '';
+    if (kindRaw && !['image', 'reel', 'thought', 'review', 'podcast'].includes(kindRaw)) return { posts: [] };
+    const kindQ = kindRaw;
     const rows = (await env.DB.prepare(`SELECT ${POST_COLS} ${POST_JOIN} WHERE m.deleted = 0 AND m.created_at < ?2 AND m.created_at <= ?3${kindQ ? ' AND m.kind = ?4' : ''} ORDER BY m.created_at DESC LIMIT ?1`).bind(...(kindQ ? [lim, before, now(), kindQ] : [lim, before, now()])).all()).results;
     const ev = await evSet(rows.map(r => 'mp:' + r.id));
     return { posts: rows.map(r => postOut(r, ev)) };

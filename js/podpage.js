@@ -131,7 +131,7 @@ export async function podcasts() {
   try {
     const { online, api } = await import('./backend.js');
     if (online()) {
-      const pods = (await api('/mposts/feed?kind=podcast&limit=24')).posts || [];
+      const pods = ((await api('/mposts/feed?kind=podcast&limit=24')).posts || []).filter(p => p.kind === 'podcast');
       if (pods.length) {
         const { openPost } = await import('./profiledash.js');
         commBox.append(h('section', { class: 'podrow' }, h('div', { class: 'rhead' }, h('h2', {}, 'Podcasts from the community'), h('span', { class: 'meta' }, 'Uploaded by Evidara members and admins')),

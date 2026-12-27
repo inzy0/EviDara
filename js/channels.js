@@ -556,7 +556,7 @@ function evidaraCard(c, canManage, redraw) {
   (async () => {
     try {
       if (!online()) return;
-      const pods = ((await api('/mposts/feed?kind=podcast&limit=3')) || {}).posts || [];
+      const pods = (((await api('/mposts/feed?kind=podcast&limit=3')) || {}).posts || []).filter(p => p.kind === 'podcast');
       if (!pods.length) return;
       const { openPost } = await import('./profiledash.js');
       eps.replaceChildren(h('div', { class: 'meta ev-epshead' }, 'Latest on Evidara'),
