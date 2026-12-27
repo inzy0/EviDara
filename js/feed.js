@@ -8,8 +8,10 @@ import { checks, score, studyDesign, reuse } from './verify.js';
 import { STYLES as CITE } from './cite.js';
 import { figImg } from './figures.js';
 import { coverDataUrl, aiImages, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
-import { articleHref } from './art.js';
-import * as Pod from './podcast.js';
+import { articleHref } from './artstore.js';
+// The podcast player loads on first use (the queue starts empty on every page load, so nothing to show before).
+let PodMod = null;
+const Pod = () => import('./podcast.js').then(m => (PodMod = m));
 import * as Lib from './library.js';
 import { profile, bloomSVG } from './core.js';
 import { countUp } from './anim.js';
@@ -161,7 +163,7 @@ export function paperCard(a) {
       likeBtn,
       actionBtn('bookmark', 'Save to library', () => saveToLibrary(a)),
       actionBtn('share', 'Share', () => share(a)),
-      r.derivatives ? actionBtn('headphones', 'Listen (The Brief)', () => Pod.enqueue(a, 'brief', { playNow: true }), false, 'Listen') : null,
+      r.derivatives ? actionBtn('headphones', 'Listen (The Brief)', () => Pod().then(P => P.enqueue(a, 'brief', { playNow: true })), false, 'Listen') : null,
       r.derivatives ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(key)}`, title: 'Watch as reel' }, icon('reels', 18), h('span', {}, 'Reel')) : null,
       h('a', { class: 'act', href: `${href}/discuss`, title: 'Discuss' }, icon('chat', 18), h('span', {}, 'Discuss')),
       h('span', { class: 'act-meta' }, `cited ${a.citedBy}`),
@@ -1101,7 +1103,6 @@ function buildRail(rail, list) {
   };
   if ('MutationObserver' in window) new MutationObserver(() => drawPeople()).observe(list, { childList: true });
   drawPeople();
-  const q = Pod.state();
   rail.append(
     (() => { try { return followCard(); } catch (e) { console.warn('follow card', e); return null; } })(),
     h('div', { class: 'rcard searchable' }, h('div', { class: 'meta' }, 'Searchable right now'), h('div', { class: 'bignum' }, total),
@@ -1111,7 +1112,7 @@ function buildRail(rail, list) {
       h('div', { class: 'meta', style: 'margin-top:10px' }, 'Are you a researcher? ', h('a', { href: '#profile' }, 'Create your profile →'))),
     h('div', { class: 'rcard' }, h('div', { class: 'rhead' }, h('b', {}, 'Explore more')),
       h('a', { class: 'rlink', href: '#reels' }, icon('reels', 18), ' Reels: papers as short videos'),
-      h('a', { class: 'rlink', href: '#podcasts' }, icon('podcast', 18), ` Podcasts${q.queue.length ? ` · ${q.queue.length} queued` : ''}`),
+      (() => { const n = PodMod ? PodMod.state().queue.length : 0; return h('a', { class: 'rlink', href: '#podcasts' }, icon('podcast', 18), ` Podcasts${n ? ` · ${n} queued` : ''}`); })(),
       h('a', { class: 'rlink', href: '#studio' }, icon('studio', 18), ' Studio: prompts for images, video, audio')),
     h('div', { class: 'rfoot' }, 'Data: Europe PMC, OpenAlex, OpenAIRE, DOAJ, Zenodo, Crossref, PLOS, ClinicalTrials.gov, medRxiv, SportRxiv. ', h('a', { href: '#about' }, 'All sources'), '. Each article\'s licence applies. No patient data, ever.'));
 }

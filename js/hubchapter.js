@@ -9,7 +9,7 @@
 // reading aid, never a peer-reviewed study, and contains no AI-written findings or conclusions. The hub's Talk box is
 // the only place a language model speaks.
 import { h, toast } from './util.js';
-import { articleHref } from './art.js';
+import { articleHref } from './artstore.js';
 import { sections, numbers, appraisal, keyFinding, LEVEL_NOTE } from './study.js';
 import { computeAdvCtx, synthesis, strengths, limitations, gaps, ideas, perspective, uniqueness, references, reportingProfile, outcomeProfiles, landscape } from './hubadvanced.js';
 

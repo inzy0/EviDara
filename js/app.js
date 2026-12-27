@@ -4,15 +4,8 @@ import { icon } from './icons.js';
 import { updateQuotaLine } from './core.js';
 import { transition, startReveal, startBackground, startTilt, startPills } from './anim.js';
 import { explore } from './feed.js';
-import { paper } from './paper.js';
-import { reels } from './reels.js';
-import { publish, postPage } from './publish.js';
 import { termsPage } from './terms.js';
-import { articlePage } from './art.js';
-import { publishWithUs, about, onboarding } from './about.js';
 import { loadMe, mountAccount, onAuth } from './backend.js';
-import { messages, memberPage, startUnreadBadge } from './chat.js';
-import { learnPage } from './learning.js';
 import { user, online } from './backend.js';
 import { syncLibrary } from './library.js';
 
@@ -34,7 +27,8 @@ import('./palette.js').then(P => {
 // Pages outside Explore load their code on first visit (keeps the first paint small; see tools/build-app.mjs).
 const lazy = (load, fn) => async r => (await load())[fn](r);
 const V = () => import('./views.js'), PD = () => import('./profiledash.js');
-const routes = { feed: explore, home: explore, paper, reels, podcasts: lazy(() => import('./podpage.js'), 'podcasts'), people: lazy(V, 'people'), join: lazy(V, 'joinPage'), researcher: lazy(V, 'researcher'), studio: () => { location.hash = '#feed'; }, library: lazy(V, 'library'), id: lazy(V, 'idLookup'), publish, post: postPage, admin: lazy(() => import('./admin.js'), 'admin'), map: lazy(() => import('./map.js'), 'mapPage'), 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: async ([id]) => (await PD()).dashboard(id), mp: lazy(PD, 'postRoute'), learn: learnPage, terms: termsPage, report: lazy(() => import('./help.js'), 'helpPage'), hub: lazy(() => import('./hub.js'), 'hubPage'), article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
+const P = () => import('./publish.js'), AB = () => import('./about.js'), CH = () => import('./chat.js');
+const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper.js'), 'paper'), reels: lazy(() => import('./reels.js'), 'reels'), podcasts: lazy(() => import('./podpage.js'), 'podcasts'), people: lazy(V, 'people'), join: lazy(V, 'joinPage'), researcher: lazy(V, 'researcher'), studio: () => { location.hash = '#feed'; }, library: lazy(V, 'library'), id: lazy(V, 'idLookup'), publish: lazy(P, 'publish'), post: lazy(P, 'postPage'), admin: lazy(() => import('./admin.js'), 'admin'), map: lazy(() => import('./map.js'), 'mapPage'), 'publish-with-us': lazy(AB, 'publishWithUs'), about: lazy(AB, 'about'), messages: lazy(CH, 'messages'), member: lazy(CH, 'memberPage'), u: async ([id]) => (await PD()).dashboard(id), mp: lazy(PD, 'postRoute'), learn: lazy(() => import('./learning.js'), 'learnPage'), terms: termsPage, report: lazy(() => import('./help.js'), 'helpPage'), hub: lazy(() => import('./hub.js'), 'hubPage'), article: lazy(() => import('./art.js'), 'articlePage'), validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   lab: async r => (await import('./experiment.js')).labPage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
   refcheck: async () => (await import('./refcheck.js')).refcheckPage(),
@@ -75,7 +69,7 @@ window.addEventListener('hashchange', route);
 window.addEventListener('unhandledrejection', e => { console.warn('Unhandled:', e.reason); });
 mountAccount(document.getElementById('acct'));
 import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
-startUnreadBadge();
+CH().then(C => C.startUnreadBadge()).catch(() => {});   // after first paint: not needed to draw the page
 loadMe().then(u => { if (u) syncLibrary(); });
 let lastUid = null;
 onAuth(u => { const id = u?.id || null; if (id !== lastUid) { lastUid = id; if (u) syncLibrary(); const r = location.hash.split('/')[0]; if (['#profile', '#admin', '#publish', '#messages', '#member', '#u', '#report', '#lab'].includes(r)) route(); } });
@@ -84,7 +78,7 @@ startReveal();
 startTilt();
 startPills();
 route();
-onboarding();
+// about.js onboarding() is a no-op (the tour is manual-only), so it is no longer loaded at startup.
 
 // Always-fresh loads: a network-first service worker means a new deploy is applied automatically, so no manual
 // hard refresh. On a later visit, when a new worker takes over, reload once to apply it.

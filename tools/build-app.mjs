@@ -37,8 +37,9 @@ const { rollup } = await import(pathToFileURL(req.resolve('rollup')).href);
 const esbuild = req('esbuild');
 
 const ENTRY = path.join(SRC, 'js', 'app.js');
-// Modules app.js imports dynamically at boot on every page load: bundle them with the core.
-const BOOT = ['navedit.js', 'palette.js', 'bgsearch.js', 'stats.js', 'about.js'].map(f => path.join(SRC, 'js', f));
+// Modules app.js imports dynamically at boot on every page load (chat.js: the unread badge), plus
+// history.js, which Explore's search box awaits while it renders: bundle them with the core.
+const BOOT = ['navedit.js', 'palette.js', 'bgsearch.js', 'stats.js', 'chat.js', 'history.js'].map(f => path.join(SRC, 'js', f));
 if (!existsSync(ENTRY)) { console.error('build-app: no entry at', ENTRY); process.exit(1); }
 
 let plan = null;
@@ -53,6 +54,9 @@ function makePlan(getModuleInfo, getModuleIds) {
   const owners = new Map();
   const dyn = new Set(ids.flatMap(id => getModuleInfo(id)?.dynamicallyImportedIds || []).filter(id => !core.has(id)));
   for (const d of dyn) for (const id of closure(d, new Set(), core)) { if (!owners.has(id)) owners.set(id, new Set()); owners.get(id).add(d); }
+  // Code used by one on-demand page goes with that page; code used by several pages goes into one 'shared'
+  // chunk. (Splitting 'shared' by which pages use it was tried: 11-17 requests per page and circular chunks,
+  // worse on networks where requests stall. Few, larger files win here.)
   const name = new Map();
   for (const id of core) name.set(id, 'core');
   for (const [id, os] of owners) name.set(id, os.size === 1 ? 'p-' + path.basename([...os][0], '.js') : 'shared');

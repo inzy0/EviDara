@@ -2,6 +2,8 @@
 // Items found anywhere (feeds, hub, search-all) are kept in memory/sessionStorage by id so the page can render
 // them; DOIs are enriched from OpenAlex (abstract, citations, topics, related work, legal free copy, PMCID).
 import { h, toast, copyText, download, splitSentences } from './util.js';
+import { articleHref, recall } from './artstore.js';
+export { articleHref };
 import { STYLES as CITE, recordFromNames } from './cite.js';
 import { icon } from './icons.js';
 import { coverDataUrl, adminCover, ensureAdminCovers } from './imagegen.js';
@@ -19,24 +21,8 @@ import { reflectionCard } from './reflect.js';
 import { commentSection } from './paper.js';
 
 const pmcNorm = u => { const n = String(u || '').split('/').filter(Boolean).pop() || ''; return /^\d+$/.test(n) ? 'PMC' + n : n.toUpperCase(); };
-const MEM = new Map();
-const SKEY = 'evd:arts';
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// Remember an item and return its in-Evidara link. Items that are in Europe PMC go to the full reader (#paper).
-export function articleHref(it) {
-  if (it.inside) return `#paper/${encodeURIComponent(it.inside)}`;
-  const id = it.id || (it.doi ? 'doi:' + String(it.doi).toLowerCase() : 't:' + String(it.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 100));
-  const item = { ...it, id };
-  MEM.set(id, item);
-  try { const o = JSON.parse(sessionStorage.getItem(SKEY) || '{}'); o[id] = item; const ks = Object.keys(o); while (ks.length > 300) delete o[ks.shift()]; sessionStorage.setItem(SKEY, JSON.stringify(o)); } catch { /* storage full or blocked */ }
-  return `#article/${encodeURIComponent(id)}`;
-}
-function recall(id) {
-  if (MEM.has(id)) return MEM.get(id);
-  try { const o = JSON.parse(sessionStorage.getItem(SKEY) || '{}'); if (o[id]) return o[id]; } catch { /* ignore */ }
-  return null;
-}
 const inv = x => { if (!x) return ''; const o = []; for (const [w, ps] of Object.entries(x)) for (const p of ps) o[p] = w; return o.filter(Boolean).join(' '); };
 
 // Click-to-enlarge for any chart (SVG string or element).

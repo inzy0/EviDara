@@ -5,7 +5,7 @@
 // generated. Every line restates counts, metadata or verbatim text from the selected studies — it is a map of the set,
 // not an interpretation, and never the authors' conclusions. The only language model in the hub is the Talk box.
 import { h } from './util.js';
-import { articleHref } from './art.js';
+import { articleHref } from './artstore.js';
 import { appraisal, numbers, keyFinding } from './study.js';
 
 const pct = (part, whole) => whole ? Math.round((part / whole) * 100) : 0;
