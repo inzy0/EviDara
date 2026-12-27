@@ -52,3 +52,8 @@ html[data-theme="room"] .mt-hub .mt-card::after { display: none; }
 html[data-theme="room"] body[data-route="trees"] .mt-card, html[data-theme="room"] body[data-route="guide"] .mt-card,
 html[data-theme="room"] body[data-route="trees"] .mt-card:hover, html[data-theme="room"] body[data-route="guide"] .mt-card:hover { box-shadow: none; transform: none; }
 html[data-theme="room"] body[data-route="trees"] .mt-card:hover, html[data-theme="room"] body[data-route="guide"] .mt-card:hover { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+
+/* Explore stories: the community bubble in the page's own colours (cream on dark, like the home page's mark),
+   not the multi-colour gradient other themes use. */
+html[data-theme="room"] .stories .story.evcomstory .ring2 { background: var(--text); color: var(--bg); }
+html[data-theme="room"] .story.evcomstory .ring2 b { text-shadow: none; }

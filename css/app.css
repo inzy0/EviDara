@@ -131,7 +131,8 @@ main#view { min-width: 0; padding: 22px 28px calc(40px + var(--player-h)); outli
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; min-width: 0; }
 .card + .card { margin-top: 16px; }
-.grid .card + .card, .figgrid .card + .card { margin-top: 0; }
+/* Cards laid out side by side by a grid space themselves with its gap, not with the stacking margin above. */
+:is(.grid, .figgrid, .fl-grid, .attr-grid, .mt-grid, .split) > .card + .card, .grid .card + .card, .figgrid .card + .card { margin-top: 0; }
 .card h3 { margin: 0 0 10px; font-size: 18px; line-height: 1.3; }
 .card .meta, .meta { font-size: 13px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -612,6 +613,8 @@ body[data-route="reels"] main#view { padding: 0; }
 @keyframes drift3 { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(6vw, -10vh) scale(1.1); } 100% { transform: translate(-8vw, -4vh) scale(.92); } }
 
 /* page transitions */
+/* Cross-page: moving between the home page and the app cross-fades, and the logo glides between the two. */
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } .side .brand { view-transition-name: evd-brand; } }
 ::view-transition-old(root) { animation: vt-out .22s ease both; }
 ::view-transition-new(root) { animation: vt-in .38s cubic-bezier(.2,.7,.2,1) both; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(-6px); } }

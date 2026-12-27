@@ -47,3 +47,10 @@ p { text-wrap: pretty; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+
+/* Moving between this page and the app (same site) cross-fades instead of a hard swap, and the header logo glides
+   into the app's logo. Browsers without cross-document view transitions just navigate. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  .evd-brand { view-transition-name: evd-brand; }
+}

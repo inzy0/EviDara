@@ -24,8 +24,9 @@ function Mark({ size = 22 }) {
     </svg>
   );
 }
-function Logo() {
-  return <a href="#top" className="flex items-center gap-2" aria-label="Evidara, back to top"><Mark /><span className="text-[17px] font-medium">Evidara</span></a>;
+// vt: the header's logo carries a view-transition name, so it glides into the app's logo on navigation (index.css).
+function Logo({ vt = false }) {
+  return <a href="#top" className={'flex items-center gap-2' + (vt ? ' evd-brand' : '')} aria-label="Evidara, back to top"><Mark /><span className="text-[17px] font-medium">Evidara</span></a>;
 }
 
 /* ---------------------------------------------------------------- navbar */
@@ -39,7 +40,7 @@ function Navbar() {
     <>
       <header className={`fixed inset-x-0 top-0 z-50 bg-page transition-shadow duration-200 ease-out ${scrolled ? 'shadow-[inset_0_-1px_0_rgba(239,233,222,.08)]' : ''}`}>
         <nav className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-6 md:px-8" aria-label="Main">
-          <Logo />
+          <Logo vt />
           <ul className="hidden items-center gap-1 lg:flex">
             {NAV.map(([l, h]) => <li key={h}><a href={h} className="rounded-lg px-3 py-2 text-sm text-tx-2 transition-colors duration-150 hover:text-tx">{l}</a></li>)}
           </ul>
