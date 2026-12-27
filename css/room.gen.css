@@ -141,10 +141,13 @@ html[data-theme="room"] .pwu-lab {
 }
 
 html[data-theme="room"] .pinmark:hover,
-html[data-theme="room"] .pinmark.flash,
+html[data-theme="room"] .pinmark.flash {
+  box-shadow: 0 0 0 1px var(--line); filter: none;
+}
+
 html[data-theme="room"] .hero.compact h1,
 html[data-theme="room"] .searchable .bignum {
-  box-shadow: 0 0 0 1px var(--line); filter: none;
+  box-shadow: none; filter: none;
 }
 
 html[data-theme="room"] .playbig:hover,
