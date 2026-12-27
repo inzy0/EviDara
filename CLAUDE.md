@@ -11,6 +11,8 @@ site until the bundle is rebuilt.
   On a fresh clone, install it with `cp tools/hooks/pre-commit .git/hooks/pre-commit`.
 - Without the hook: after any change to `js/*.js`, run `node tools/build-app.mjs` and commit `js/build/` with it.
 - Check before committing: `node tools/build-app.mjs --check` (exit 1 = stale).
+- After a change to `css/*.css` only, `node tools/build-app.mjs --css-only` rebuilds just `css/build/` (about 1 s);
+  it does a full build instead if `js/*.js` or `app.html` changed since the last full build.
 - If `js/build/app.js` fails to load, `js/boot-home.js` falls back to `js/app.js` (the unbundled sources).
 
 ## CSS is built too
@@ -31,5 +33,5 @@ Stick to what preact/compat supports (hooks, refs, portals, controlled inputs); 
 `assets/` as plain files, so the 3D atlas, the share card and links into the app all work there. `sw.js` is not
 served in dev (a worker would cache Vite's modules). The app runs from `js/build/`; the dev server reruns
 `tools/build-app.mjs` when `js/*.js`, `css/*.css` or `app.html` change (about 3-5 s) and reloads open pages (a
-CSS-only change swaps the stylesheets in place, keeping scroll and page state), and a
+CSS-only change runs `--css-only`, about 2 s, and swaps the stylesheets in place, keeping scroll and page state), and a
 failed build shows in Vite's error overlay. This writes `js/build/` and `css/build/`, as the commit hook does.

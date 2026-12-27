@@ -56,6 +56,9 @@ const siteFiles = () => ({
       running = true; again = false;
       const batch = [...pending]; pending = new Set();
       if (batch.length) why = batch.join(', ');
+      // CSS-only changes: rebuild css/build only (build-app falls back to a full build if js/build is not current).
+      const cssBatch = batch.length > 0 && batch.every(n => n.startsWith('css/')) && !failed;
+      if (!args.length && cssBatch) args = ['--css-only'];
       const t0 = Date.now(); let out = '';
       const p = spawn(process.execPath, ['tools/build-app.mjs', ...args], { cwd: SITE });
       p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
@@ -63,8 +66,9 @@ const siteFiles = () => ({
         running = false;
         if (args[0] === '--check') { if (code) build('app bundle out of date'); return; }
         if (code === 0) {
-          // CSS-only changes swap the stylesheets in place; anything else (or clearing a failed build's overlay) reloads.
-          const cssOnly = batch.length && batch.every(n => n.startsWith('css/')) && !failed;
+          // CSS-only changes swap the stylesheets in place; anything else (a full build, or clearing a failed build's
+          // overlay) reloads.
+          const cssOnly = cssBatch && !/doing a full build/.test(out);
           log.info(`app rebuilt in ${((Date.now() - t0) / 1000).toFixed(1)} s (${why})${cssOnly ? ', CSS updated in place' : ''}`, { timestamp: true });
           if (cssOnly) server.ws.send('evidara:css', { t: Date.now() });
           else server.ws.send({ type: 'full-reload', path: '*' });
