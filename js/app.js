@@ -30,6 +30,7 @@ const NAV = [
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
   h('a', { class: 'snav-item', href: `#${r}`, dataset: { nav: r } }, h('span', { class: 'ico' }, icon(ic, 22)), h('span', { class: 'lbl' }, label))));
+import('./navedit.js').then(N => N.installNavEditor(document.getElementById('snav'))).catch(() => {}); // your own menu order / hidden items
 document.getElementById('themeIco').append(icon('theme', 22));
 // Command palette: Ctrl/Cmd+K or "/" anywhere, plus a button in the sidebar.
 import('./palette.js').then(P => {
