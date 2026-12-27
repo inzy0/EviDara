@@ -90,7 +90,7 @@ section{position:relative;z-index:2}
 .nav-menu span{display:block;width:17px;height:1.8px;border-radius:2px;background:currentColor;transition:transform .3s,opacity .2s}
 .nav.open .nav-menu span:nth-child(1){transform:translateY(5.8px) rotate(45deg)}.nav.open .nav-menu span:nth-child(2){opacity:0}.nav.open .nav-menu span:nth-child(3){transform:translateY(-5.8px) rotate(-45deg)}
 .nav-links .nav-app{display:none}
-@media(max-width:800px){
+@media(max-width:1020px){
   .nav-menu{display:grid}
   .nav-r .btn.solid{display:none}
   .nav-links{display:flex;flex-direction:column;gap:2px;position:absolute;left:0;right:0;top:calc(100% + 10px);padding:10px;border-radius:18px;background:rgba(12,10,19,.94);border:1px solid var(--glass-bd);backdrop-filter:blur(18px);box-shadow:0 24px 60px rgba(0,0,0,.55);opacity:0;transform:translateY(-8px) scale(.98);pointer-events:none;transition:opacity .25s,transform .3s cubic-bezier(.2,.8,.2,1)}
@@ -304,6 +304,9 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
 /* ---------- 2026-12 additions: experiment scrollytelling, split text, tilt + glare, spotlight grid ---------- */
 .newdot{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-left:6px;padding:2px 6px;border-radius:99px;background:rgb(var(--accent2));color:#fff;vertical-align:2px}
 .nav-links a.on{color:var(--ink)}.nav-links a.on::after{transform:scaleX(1)}
+/* nav: never wrap labels; tighten between the hamburger breakpoint and full width */
+.nav-links a,.nav-r .btn,.nav .brand{white-space:nowrap}
+@media(min-width:1021px) and (max-width:1180px){.nav{padding-left:16px}.nav-links{gap:0}.nav-links a{padding:8px 9px;font-size:13.5px}.nav-links a::after{left:9px;right:9px}.nav-r .btn.solid{padding:10px 15px}.newdot{margin-left:4px;padding:2px 5px}}
 [data-split] .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.08em}
 [data-split] .w>span{display:inline-block;transform:translateY(105%) rotate(4deg);opacity:0;transition:transform .9s cubic-bezier(.16,.84,.3,1),opacity .9s;transition-delay:calc(var(--wi)*55ms)}
 [data-split].split-in .w>span{transform:none;opacity:1}
