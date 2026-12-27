@@ -1,6 +1,7 @@
 // Profile dashboard (Instagram-style header + LinkedIn-style About), member posts (image / reel / thought / study review),
 // post viewer, create-post sheet and Edit profile.
-import { h, store, toast, copyText } from './util.js';
+import { h, store, toast, copyText, linkify } from './util.js';
+export { linkify };
 import { icon } from './icons.js';
 import { domainByCode, validOrcid } from './ids.js';
 import { getArticle, keyOf } from './api.js';
@@ -28,14 +29,6 @@ const avatarSrc = a => !a ? null : a.startsWith('drive:') ? driveImage(a.slice(6
 function avatarEl(p, cls = 'av xl') { const s = avatarSrc(p.avatar); return s ? h('img', { class: cls + ' avimg', src: s, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: cls }, initials(p.name)); }
 
 // Safe text with clickable links (text nodes + <a>, never innerHTML)
-export function linkify(text) {
-  const frag = document.createDocumentFragment();
-  String(text || '').split(/(https?:\/\/[^\s<>"]+)/g).forEach((part, i) => {
-    if (i % 2) frag.append(h('a', { href: part, target: '_blank', rel: 'noopener noreferrer nofollow' }, part.length > 60 ? part.slice(0, 57) + '…' : part));
-    else part.split(/(#[\w-]{2,40})/g).forEach((t, j) => frag.append(j % 2 ? h('span', { class: 'hashtag' }, t) : document.createTextNode(t)));
-  });
-  return frag;
-}
 export function mediaEl(m, { thumb = false } = {}) {
   if (m.type === 'image') return h('img', { src: m.src, alt: m.alt || '', loading: 'lazy' });
   if (m.type === 'audio') return thumb ? h('div', { class: 'cp-docthumb' }, '🎧', h('small', {}, m.name || 'Audio')) : h('audio', { class: 'audioplayer', controls: true, preload: 'metadata', src: m.src || m.dataUrl });

@@ -80,3 +80,13 @@ export function splitSentences(text) {
 }
 
 export function spinner(label = 'Loading') { return h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' ', label); }
+
+// Plain text -> links (http/https) and #hashtags, safe DOM nodes only. Lives here so chat does not pull in the profile dashboard.
+export function linkify(text) {
+  const frag = document.createDocumentFragment();
+  String(text || '').split(/(https?:\/\/[^\s<>"]+)/g).forEach((part, i) => {
+    if (i % 2) frag.append(h('a', { href: part, target: '_blank', rel: 'noopener noreferrer nofollow' }, part.length > 60 ? part.slice(0, 57) + '…' : part));
+    else part.split(/(#[\w-]{2,40})/g).forEach((t, j) => frag.append(j % 2 ? h('span', { class: 'hashtag' }, t) : document.createTextNode(t)));
+  });
+  return frag;
+}

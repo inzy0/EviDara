@@ -3,7 +3,7 @@ import { h, toast } from './util.js';
 import { icon } from './icons.js';
 import { domainByCode } from './ids.js';
 import { online, user, api, openSignIn, onAuth, token } from './backend.js';
-import { linkify } from './profiledash.js';
+import { linkify } from './util.js';
 import { driveReady, uploadToDrive, driveImage, driveOpen } from './gdrive.js';
 import { CONFIG } from './config.js';
 
