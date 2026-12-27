@@ -309,7 +309,7 @@ export async function refcheckPage() {
     h('div', { class: 'rc-legend' }, ...Object.entries(DESC).map(([k, d]) => h('div', { class: 'rc-lg rc-' + STATUS[k][0] }, h('b', {}, STATUS[k][1]), h('span', {}, d)))),
     h('p', { class: 'note' }, 'Only the reference strings are sent to Crossref, OpenAlex, Europe PMC and DataCite for the lookup; the manuscript itself stays in this browser. “Not found” is not proof of fabrication — books, reports, regional and non-indexed journals are often missing from these indexes. Retraction flags come from OpenAlex (which includes Retraction Watch data) and Europe PMC.'));
   view.replaceChildren(h('section', { class: 'section refcheck rc-wide' },
-    h('div', { class: 'rc-top' }, h('div', { class: 'kicker' }, 'REFERENCE CHECKER'), h('h2', {}, 'Check a reference list'),
+    h('div', { class: 'rc-top' }, h('div', { class: 'kicker' }, 'Reference checker'), h('h2', {}, 'Check a reference list'),
       h('p', { class: 'sub' }, 'Each reference is looked up in Crossref, OpenAlex and Europe PMC. Flags a DOI that does not exist, a DOI that belongs to a different paper, a title no index knows, a wrong year or first author, retracted papers, preprints and duplicates — the usual signs of a fabricated or mis-copied citation.'),),
     h('div', { class: 'rc-grid' },
     h('div', { class: 'card' },

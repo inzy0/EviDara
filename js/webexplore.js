@@ -80,7 +80,7 @@ export function webExploreSection() {
   };
   q.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
   const last = store.get('wxLast', ''); if (last) q.value = last;
-  return h('details', { class: 'card wx', open: false }, h('summary', {}, h('b', {}, '🌐 Open web search'), ' — Google, DuckDuckGo and an evidence score'),
+  return h('details', { class: 'card wx', open: false }, h('summary', {}, h('b', {}, 'Open web search'), ' — Google, DuckDuckGo and an evidence score'),
     h('p', { class: 'meta' }, 'Search the wider web for a topic, see a quick overview and how much research exists, then gather the studies inside Evidara. Google opens in a new tab; DuckDuckGo and the evidence score load here.'),
     h('div', { class: 'searchrow' }, q, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Search the web', onclick: run }, '→')), links, out);
 }

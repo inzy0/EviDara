@@ -291,12 +291,12 @@ export async function labPage(rest = []) {
   const start = async kind => { const x = newXp(kind); await putXp(x); location.hash = '#lab/' + x.id; };
   view.replaceChildren(h('section', { class: 'section wide xlab-home' },
     h('div', { class: 'xl-hero glass' },
-      h('div', { class: 'xl-hero-c' }, h('div', { class: 'kicker' }, 'EXPERIMENT LAB'), h('h1', {}, 'Test an idea.', h('br'), h('span', { class: 'grad' }, 'Show your reasoning.')),
+      h('div', { class: 'xl-hero-c' }, h('div', { class: 'kicker' }, 'Experiment Lab'), h('h1', {}, 'Test an idea.', h('br'), h('span', { class: 'grad' }, 'Show your reasoning.')),
         h('p', { class: 'sub' }, 'Not a finished study: an experimental idea you run with evidence, data and honest reasoning. Build it in sections, attach tables, images, audio, video, links and documents, test it with real numbers, keep a time frame, and talk to write. When it is ready, submit it for review and it can be published in Explore → Experiments, labelled experimental and not peer reviewed.'),
         h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('button', { class: 'btn', type: 'button', onclick: () => document.getElementById('xl-kinds')?.scrollIntoView({ behavior: 'smooth' }) }, 'Start an experiment'),
           h('a', { class: 'btn ghost', href: '#feed?tab=c-exp', onclick: () => { const s = store.get('explore', {}); s.tab = 'c-exp'; store.set('explore', s); } }, 'See published experiments'),
           h('button', { class: 'btn ghost', type: 'button', onclick: () => fileIn.click() }, 'Import (.json)'), fileIn)),
-      h('div', { class: 'xl-orbit', 'aria-hidden': 'true' }, h('div', { class: 'xo-core' }, '🧪'), ...['Frame', 'Evidence', 'Test', 'Reason', 'Review'].map((t, i) => h('span', { class: 'xo-node', style: `--i:${i}` }, t)))),
+      h('div', { class: 'xl-orbit', 'aria-hidden': 'true' }, h('div', { class: 'xo-core' }, icon('flask', 22)), ...['Frame', 'Evidence', 'Test', 'Reason', 'Review'].map((t, i) => h('span', { class: 'xo-node', style: `--i:${i}` }, t)))),
     h('h2', { class: 'h3x', id: 'xl-kinds' }, 'Choose a format'),
     h('div', { class: 'xl-kinds' }, ...Object.entries(KINDS).map(([k, v]) => h('button', { class: 'xl-kind', type: 'button', onclick: () => start(k) },
       h('span', { class: 'xk-ic' }, v.ic), h('b', {}, v.name), h('span', { class: 'meta' }, v.blurb), h('span', { class: 'xk-secs' }, v.sections.map(s => s[1]).slice(0, 4).join(' · ') + (v.sections.length > 4 ? ' …' : ''))))),
@@ -326,7 +326,7 @@ export async function labPage(rest = []) {
       h('div', { class: 'xl-row-a' }, h('a', { class: 'btn small', href: '#lab/' + x.id }, 'Open'), s?.status === 'published' ? h('a', { class: 'btn ghost small', href: '#xp/' + x.id }, 'View') : null,
         h('button', { class: 'linkbtn', type: 'button', onclick: async () => { const c = structuredClone(x); c.id = uid(); c.title = (x.title || 'Untitled') + ' (copy)'; c.savedAt = new Date().toISOString(); delete c.submittedAt; await putXp(c); list.unshift(c); draw(); } }, 'Duplicate'),
         h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete “${x.title || 'Untitled experiment'}”${inCloud(x.id) ? ' from this browser and your account' : ' from this browser'}? A submitted copy on Evidara is not affected.`)) return; await delXp(x.id); if (inCloud(x.id)) { await cloudDel(x.id); cl.splice(cl.findIndex(c => c.id === x.id), 1); } list = list.filter(y => y.id !== x.id); draw(); } }, 'Delete')));
-  }) : [h('div', { class: 'xl-empty' }, h('span', {}, '🧪'), h('p', {}, 'No experiments yet. Pick a format above — it saves as you go.'))]));
+  }) : [h('div', { class: 'xl-empty' }, h('span', {}, icon('flask', 22)), h('p', {}, 'No experiments yet. Pick a format above — it saves as you go.'))]));
   draw();
 }
 
@@ -886,8 +886,8 @@ export function xpCard(p) {
 export async function exploreExperiments() {
   const posts = await loadExperiments();
   const lead = h('div', { class: 'xexp-lead' },
-    h('div', {}, h('div', { class: 'kicker' }, 'EXPERIMENTS'), h('h2', {}, 'Ideas run with the evidence shown'),
+    h('div', {}, h('div', { class: 'kicker' }, 'Experiments'), h('h2', {}, 'Ideas run with the evidence shown'),
       h('p', { class: 'meta' }, 'Case reviews, guidelines tested in practice, N-of-1s, PDSA cycles and pilot ideas from verified members — each with its reasoning, data and time frame. Experimental and not peer reviewed: read them as signals and check the sources.')),
-    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('a', { class: 'btn', href: '#lab' }, '🧪 Start an experiment'), h('a', { class: 'btn ghost', href: '#lab' }, 'My Lab')));
-  return { count: posts.length, nodes: [lead, ...(posts.length ? [h('div', { class: 'xcards' }, ...posts.map(xpCard))] : [h('div', { class: 'xl-empty big' }, h('span', {}, '🧪'), h('p', {}, 'No experiments published yet. Be the first: open the Lab, run your idea with the evidence, and submit it for review.'), h('a', { class: 'btn', href: '#lab' }, 'Open the Experiment Lab'))])] };
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('a', { class: 'btn', href: '#lab' }, 'Start an experiment'), h('a', { class: 'btn ghost', href: '#lab' }, 'My Lab')));
+  return { count: posts.length, nodes: [lead, ...(posts.length ? [h('div', { class: 'xcards' }, ...posts.map(xpCard))] : [h('div', { class: 'xl-empty big' }, h('span', {}, icon('flask', 26)), h('p', {}, 'No experiments published yet. Be the first: open the Lab, run your idea with the evidence, and submit it for review.'), h('a', { class: 'btn', href: '#lab' }, 'Open the Experiment Lab'))])] };
 }

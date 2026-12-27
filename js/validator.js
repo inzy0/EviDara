@@ -2491,7 +2491,7 @@ function render(doc) {
   const missing = rep.items.filter(i => i.applicable && !i.present);
 
   view.replaceChildren(h('section', { class: 'section wide validator' },
-    h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'kicker' }, 'RESEARCH VALIDATOR'), h('h2', {}, doc.title)),
+    h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'kicker' }, 'Research validator'), h('h2', {}, doc.title)),
       h('a', { class: 'btn ghost small', href: '#validate' }, 'Validate another')),
     doc.retracted ? h('div', { class: 'note bad' }, '⚠ This work is marked as RETRACTED in the record.') : null,
     h('p', { class: 'sub' }, 'A reporting-completeness and rigour appraisal, read from the study’s own text. It is a signal and a gap list — not a verdict on whether the findings are true, and not a guarantee of journal acceptance.'),
@@ -2888,7 +2888,7 @@ function landing() {
     catch (e) { view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, 'Could not read that: ' + e.message, ' ', h('button', { class: 'btn small', type: 'button', onclick: landing }, 'Back')))); }
   };
   view.replaceChildren(h('section', { class: 'section narrow validator' },
-    h('div', { class: 'kicker' }, 'RESEARCH VALIDATOR'), h('h2', {}, 'Validate a study'),
+    h('div', { class: 'kicker' }, 'Research validator'), h('h2', {}, 'Validate a study'),
     h('p', { class: 'sub' }, 'Reads a study sentence by sentence, structures every section, detects the study type, maps the reporting guidelines a top journal would apply, and runs a cited reporting-completeness checklist with a gap list. It is an appraisal and a signal — never a verdict on the findings or a promise of acceptance.'),
     h('div', { class: 'card' }, h('h3', {}, 'A study already in Evidara'),
       h('div', { class: 'searchrow' }, idIn, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Validate', onclick: () => idIn.value.trim() && (location.hash = '#validate/' + encodeURIComponent(idIn.value.trim())) }, '→')),

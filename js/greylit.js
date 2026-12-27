@@ -601,7 +601,7 @@ export async function greylitSubmit([draftId] = []) {
 
   view.replaceChildren(h('section', { class: 'section greylit-form' },
     h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;flex-wrap:wrap' },
-      h('div', {}, h('div', { class: 'kicker' }, 'CONTRIBUTE GREY LITERATURE'), h('h1', {}, 'Share a document with Evidara')),
+      h('div', {}, h('div', { class: 'kicker' }, 'Contribute grey literature'), h('h1', {}, 'Share a document with Evidara')),
       h('a', { class: 'btn ghost small', href: '#publish-with-us' }, 'What is grey literature?')),
     h('p', { class: 'sub' }, 'Reports, theses, working papers, guidelines, preprints, conference material, white papers and policy briefs. Not peer reviewed — labelled as such throughout — and screened for patient identifiers before an admin reviews it.'),
     draftBar,

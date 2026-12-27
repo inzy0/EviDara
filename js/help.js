@@ -65,7 +65,7 @@ export async function helpPage() {
         t.reply ? h('div', { class: 'reply' }, h('b', {}, 'Evidara: '), t.reply, h('div', { class: 'meta' }, new Date(t.replied_at).toLocaleString())) : null)) : [h('div', { class: 'empty' }, 'Nothing sent yet.')]));
     } catch (e) { mine.replaceChildren(h('div', { class: 'empty' }, e.message)); }
   };
-  view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'kicker' }, 'REPORT & HELP'), h('h2', {}, 'Tell us what is wrong, or what is good'),
+  view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'kicker' }, 'Report & help'), h('h2', {}, 'Tell us what is wrong, or what is good'),
     h('p', { class: 'sub' }, 'Report a problem, review Evidara, report content or a person, or appeal a decision. Admins read every report and reply here.'),
     !online() ? h('div', { class: 'note' }, 'Accounts are not connected on this site yet.') : form({ kind: params.get('kind') || 'issue', target: params.get('target') || '' }, drawMine),
     mine, h('p', { class: 'meta' }, 'Read the ', h('a', { href: '#terms' }, 'rules, regulations and terms'), '.')));

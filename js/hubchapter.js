@@ -180,7 +180,7 @@ export function studyChapter(ctx) {
     h('p', {}, h('b', {}, 'Conclusion. '), `Taken together these studies map ${cap(topicName)} as ${M.concentration ? `a field concentrated on “${M.concentration}”` : 'a spread of lines of enquiry'}, with ${strong ? 'some higher-level evidence to anchor it' : 'mostly lower-tier designs so far'}${M.pre ? ` and ${M.pre} preprint${M.pre === 1 ? '' : 's'} not yet peer reviewed` : ''}. The gaps and directions below mark where the next study could add most. This is a structured reading of what the set reports, not a verdict on whether it is true.`));
 
   const front = h('header', { class: 'ch-front' },
-    h('p', { class: 'ch-kicker' }, 'EVIDARA · COMBINED STUDY CHAPTER'),
+    h('p', { class: 'ch-kicker' }, 'Evidara · Combined study chapter'),
     h('h1', { class: 'ch-title' }, title),
     h('p', { class: 'ch-byline' }, `Assembled from ${sel.length} open-access studies · ${dateStr}`),
     h('p', { class: 'ch-disclaimer' }, 'A deterministic synthesis: every figure is counted from the selected studies and every quotation is verbatim. It is a reading aid, not a peer-reviewed study, and contains no AI-written conclusions.'),

@@ -67,7 +67,7 @@ export function saveToLibrary(a) {
   const list = h('div', { class: 'savepop-list' });
   const drawList = () => {
     const fs = [...new Set([suggested, ...Lib.folders()])];
-    list.replaceChildren(...fs.map(f => h('button', { type: 'button', class: 'savepop-f', onclick: () => doSave(f) }, '📁 ', f, f === suggested ? h('span', { class: 'meta' }, ' · suggested') : null)));
+    list.replaceChildren(...fs.map(f => h('button', { type: 'button', class: 'savepop-f', onclick: () => doSave(f) }, f, f === suggested ? h('span', { class: 'meta' }, ' · suggested') : null)));
   };
   drawList();
   const nf = h('input', { type: 'text', placeholder: 'New folder…', maxlength: 60 });
@@ -349,7 +349,7 @@ export async function explore() {
     followB.repaint();
     const A0 = await import('./api.js');
     const allB = h('button', { type: 'button', class: 'fchip allchip' + (st.tab === 'everything' ? ' on' : ''), title: 'One merged list from every database at once, the same study shown only once', onclick: () => { st.tab = 'everything'; save(); drawTabs(); drawStories(); load(true); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      h('b', {}, '⚡'), ` All databases · all journals (${A0.ALL_SOURCES.length} together)`);
+      ` All databases · all journals (${A0.ALL_SOURCES.length} together)`);
     foundIn.replaceChildren(followB, h('span', { class: 'meta' }, `"${st.q}" found in:`), ...DATABASES.map(db => {
       const c = h('button', { type: 'button', class: 'fchip', onclick: () => { st.tab = db.feed; save(); drawTabs(); drawStories(); load(true); } }, h('b', {}, '…'), ` ${db.name}`);
       if (db.dormant) c.hidden = true;   // owner-keyed source (CORE): hidden until a real count arrives (i.e. once keyed)
@@ -548,9 +548,9 @@ export async function explore() {
   // Community areas. Posts and Thoughts & ideas are living domains: Evidara's daily briefs flow in
   // (digests -> Posts, takes & open questions -> Thoughts & ideas), with member uploads beneath.
   const COMM = {
-    post: { kind: 'image', icon: '📝', title: 'Posts', sub: 'Today\u2019s evidence, quoted \u2014 plus photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
-    reel: { kind: 'reel', icon: '🎬', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reelpaper' },
-    thought: { kind: 'thought', icon: '🧠', title: 'Community ideas', sub: 'Members\u2019 questions, hypotheses and reflections. (Evidara\u2019s own daily thinking now lives in the Thoughts & Ideas exploration.)', cta: '+ Share a thought or idea', layout: 'text' },
+    post: { kind: 'image', icon: 'book', title: 'Posts', sub: 'Today\u2019s evidence, quoted \u2014 plus photos, PDFs, slides and documents from verified members', cta: '+ Create a post', layout: 'grid' },
+    reel: { kind: 'reel', icon: 'reels', title: 'Reels', sub: 'Short videos: techniques, explainers, case-free teaching', cta: '+ Create a reel', layout: 'reelpaper' },
+    thought: { kind: 'thought', icon: 'chat', title: 'Community ideas', sub: 'Members\u2019 questions, hypotheses and reflections. (Evidara\u2019s own daily thinking now lives in the Thoughts & Ideas exploration.)', cta: '+ Share a thought or idea', layout: 'text' },
   };
   // The strip of daily-brief content that opens the Posts / Thoughts & ideas domains.
   function briefStrip(which, cards) {
@@ -611,7 +611,7 @@ export async function explore() {
     done = true; status.textContent = '';
     const c = COMM[which];
     const { createPost, memberPostCard, reelPaperCard } = await import('./profiledash.js');
-    const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, c.icon), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
+    const head = h('div', { class: 'comm-head comm-' + which }, h('span', { class: 'comm-ic' }, icon(c.icon, 20)), h('div', {}, h('h2', {}, c.title), h('p', { class: 'meta' }, c.sub)),
       h('button', { class: 'btn', type: 'button', onclick: () => { if (!online()) { toast('Posting needs Evidara accounts'); return; } createPost(() => load(true), c.kind); } }, c.cta));
     const sections = [head];
     // The daily cited posts flow into the Posts domain. Evidara's daily thinking is no longer mixed into
@@ -852,7 +852,7 @@ function trialCard(t) {
     t.conditions.length ? h('div', { class: 'chips' }, ...t.conditions.slice(0, 4).map(c => h('span', { class: 'chip sm' }, c))) : null,
     t.interventions.length ? h('div', { class: 'pmeta' }, 'Intervention: ' + t.interventions.slice(0, 3).join(', ')) : null,
     t.summary ? h('p', { class: 'pdesc' }, clipText(t.summary)) : null,
-    t.countries.length ? h('div', { class: 'pmeta' }, '📍 ' + t.countries.slice(0, 5).join(', ')) : null,
+    t.countries.length ? h('div', { class: 'pmeta' }, t.countries.slice(0, 5).join(', ')) : null,
     h('div', { class: 'actions' }, h('a', { class: 'act', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 18), h('span', {}, 'Open record')),
       h('button', { class: 'act', type: 'button', onclick: () => copyText(`${t.title}. ClinicalTrials.gov ${t.id}. ${url}`) }, icon('pdf', 18), h('span', {}, 'Cite'))));
 }

@@ -173,7 +173,7 @@ export async function openSignIn({ onClose } = {}) {
   function showRecovery(code, title) {
     const card = modal.querySelector('.modal-card');
     card.replaceChildren(
-      h('div', { class: 'kicker' }, 'EVIDARA ACCOUNT'), h('h2', {}, title),
+      h('div', { class: 'kicker' }, 'Evidara account'), h('h2', {}, title),
       h('p', { class: 'note' }, 'Save this recovery code somewhere safe. It is the ONLY way to reset your password if you forget it — no email is used, and you will not see it again.'),
       h('div', { class: 'reccode' }, code),
       h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end;margin-top:14px' },
@@ -183,7 +183,7 @@ export async function openSignIn({ onClose } = {}) {
   drawEmail();
   const modal = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sign in' },
     h('div', { class: 'modal-card glass signin' },
-      h('div', { class: 'kicker' }, 'EVIDARA ACCOUNT'), h('h2', {}, 'Sign in'),
+      h('div', { class: 'kicker' }, 'Evidara account'), h('h2', {}, 'Sign in'),
       h('p', { class: 'meta' }, 'Sign in to like, follow, sync your library and request verification. Verified healthcare members can publish, discuss with authors and share videos.'),
       !online() ? h('p', { class: 'note' }, 'Accounts are not connected on this site yet. Everything still works on this device.') : null,
       online() ? h('div', { class: 'signterms' }, h('b', {}, 'Rules, regulations and terms'), h('div', { class: 'termsscroll' }, termsList({ compact: true })),

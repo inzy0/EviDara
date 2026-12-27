@@ -194,7 +194,7 @@ function visualsCard(ctx) {
   const label = h('div', { class: 'vis-label' });
   const how = h('details', { class: 'vis-how' });
   const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Generate AI illustration');
-  const switchBtn = h('button', { class: 'btn ghost', type: 'button', title: 'Pick a different design, palette and style for the next illustration' }, '🎲 Switch design');
+  const switchBtn = h('button', { class: 'btn ghost', type: 'button', title: 'Pick a different design, palette and style for the next illustration' }, 'Switch design');
   const left = h('span', { class: 'meta' });
   let items = [], cur = 0, variant = 0;
   const figs = () => (ctx.full?.figures || []).filter(f => f.href);
@@ -221,7 +221,7 @@ function visualsCard(ctx) {
         it.kind !== 'figure' ? h('a', { class: 'btn small ghost', href: it.src, download: `evidara-${it.kind}-${(a.authors[0]?.last || 'paper').replace(/\W/g, '')}${a.year}.jpg` }, 'Download') : null,
         it.kind !== 'figure' ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { coverChoice.set(key, it.kind === 'ai' ? { ai: it.idx } : 'design'); toast('Set as this paper\'s cover in feeds and reels'); } }, 'Use as cover') : null,
         it.kind === 'ai' ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { await removeAI(key, it.idx); await collect(); drawThumbs(); show(0); } }, 'Remove') : null,
-        it.kind === 'figure' && aiReady() ? (() => { const fb = h('button', { class: 'btn small', type: 'button', title: 'Generate an original illustration inspired by this figure (photos/micrographs only, never charts or patient photos)', onclick: () => illustrateFromFigure(it.fig, fb) }, '✨ Illustrate from this figure'); return fb; })() : null));
+        it.kind === 'figure' && aiReady() ? (() => { const fb = h('button', { class: 'btn small', type: 'button', title: 'Generate an original illustration inspired by this figure (photos/micrographs only, never charts or patient photos)', onclick: () => illustrateFromFigure(it.fig, fb) }, 'Illustrate from this figure'); return fb; })() : null));
     thumbs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === cur));
   }
   function drawThumbs() {

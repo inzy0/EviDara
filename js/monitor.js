@@ -74,7 +74,7 @@ const svgBox = (html, title) => { const d = h('div', { class: 'mon-chart' }); d.
 export function monitorPage() {
   const body = h('div', { class: 'mon' });
   view().replaceChildren(h('section', { class: 'section wide' },
-    h('div', { class: 'kicker' }, 'ATHLETE MONITORING'), h('h2', {}, 'Monitoring dashboard'),
+    h('div', { class: 'kicker' }, 'Athlete monitoring'), h('h2', {}, 'Monitoring dashboard'),
     h('p', { class: 'sub' }, 'Upload your squad’s test or load data (CSV) and get descriptive statistics, percentiles and rankings, readiness z-scores, coefficient of variation, smallest worthwhile change, acute:chronic workload ratio and radar profiles. Your data stays in this browser — it is never uploaded.'),
     body));
   const saved = store.get('monData', null);

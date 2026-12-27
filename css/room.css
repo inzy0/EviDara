@@ -1,0 +1,40 @@
+/* Reading room — hand rules. Loaded after app.css and room.gen.css; every rule is scoped to the
+   room theme so the other themes are untouched. Design principles adapted from unslop
+   (github.com/heydamir/unslop, CC BY 4.0): quiet chrome, one accent, no decorative glow. */
+html[data-theme="room"] body::before { display: none; }
+
+/* Brand mark: a ring with a coral dot (matches the home page favicon) instead of a filled tile. */
+html[data-theme="room"] .logo { position: relative; width: 26px; height: 26px; border-radius: 50%; font-size: 0; color: transparent;
+  background: transparent; border: 1.6px solid var(--text); box-shadow: none; }
+html[data-theme="room"] .logo::after { content: ""; position: absolute; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent); top: 50%; left: 50%; transform: translate(-50%, -50%); }
+html[data-theme="room"] .brand-name { font-weight: 600; letter-spacing: -.01em; }
+
+/* Controls: firm corners, medium weight. */
+html[data-theme="room"] .btn { border-radius: 10px; font-weight: 500; }
+html[data-theme="room"] .btn.small, html[data-theme="room"] .btn.sm { border-radius: 8px; }
+html[data-theme="room"] .chip { border-radius: 8px; }
+
+/* Avatars: neutral initials instead of colourful gradients. */
+html[data-theme="room"] .av { background: var(--surface-2) !important; color: var(--text) !important; font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+
+/* "New" badges: quiet text, not a filled pill. */
+html[data-theme="room"] .pwu-new, html[data-theme="room"] .newdot { background: none; color: var(--muted); padding: 0; font-weight: 500;
+  font-size: 12px; letter-spacing: normal; text-transform: none; border-radius: 0; }
+
+/* Decorative emoji in section headers of the advanced view. */
+html[data-theme="room"] .adv-ic { display: none; }
+
+/* Neutral icon boxes. */
+html[data-theme="room"] .pwu-xp-ic, html[data-theme="room"] .xo-core { color: var(--accent); }
+
+/* Headings: no heavy display weights. */
+html[data-theme="room"] .card h2, html[data-theme="room"] .card h3 { font-weight: 500; }
+
+/* Eyebrows: sentence case, normal tracking, regular weight. */
+html[data-theme="room"] .kicker, html[data-theme="room"] .ch-kicker { letter-spacing: normal; font-weight: 500; font-size: 13px; }
+html[data-theme="room"] .hub .umbgroup { border-color: var(--line); }
+
+/* Emoji used as icons (format pickers, tool tiles): monochrome so the accent stays the only colour. */
+html[data-theme="room"] .xk-ic { filter: grayscale(1); }
+html[data-theme="room"] .xk-ic { opacity: .85; }

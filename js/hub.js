@@ -404,13 +404,13 @@ export async function hubPage() {
         // there (PDF and Word are produced straight from here), so they are visible the moment Advanced is selected.
         content.unshift(h('div', { class: 'adv-top' },
           h('div', { class: 'adv-top-txt' },
-            h('b', {}, '🔬 Advanced view'),
+            h('b', {}, 'Advanced view'),
             h('span', {}, ' adds a deep synthesis layer below — executive summary, strengths & limitations, evidence gaps, research ideas, a fresh angle, open-access figures and a learning layer — plus a full, chaptered combined study you can read, save as a PDF or download as a Word document.')),
           h('div', { class: 'adv-top-actions' },
-            busyBtn('📖 Build the combined study chapter', 'Composing…', 'btn', null),
-            busyBtn('🖨 Save as PDF', 'Preparing PDF…', 'btn', 'pdf'),
-            busyBtn('📝 Download as Word', 'Preparing Word…', 'btn', 'word'),
-            busyBtn('⭐ Save to My Library', 'Saving…', 'btn', 'library'),
+            busyBtn('Build the combined study chapter', 'Composing…', 'btn', null),
+            busyBtn('Save as PDF', 'Preparing PDF…', 'btn', 'pdf'),
+            busyBtn('Download as Word', 'Preparing Word…', 'btn', 'word'),
+            busyBtn('Save to My Library', 'Saving…', 'btn', 'library'),
             h('button', { class: 'btn ghost', type: 'button', onclick: () => { const t = analysis.querySelector('.adv-banner, .adv-synth'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Jump to the deep synthesis ↓'))));
       }
     }
@@ -475,7 +475,7 @@ export async function hubPage() {
     boolRead);
   q.addEventListener('input', paintBool); paintBool();
   view.replaceChildren(h('section', { class: 'section wide hub' },
-    h('div', { class: 'kicker' }, 'RESEARCH HUB'), h('h2', {}, 'Gather, select, analyse, understand'),
+    h('div', { class: 'kicker' }, 'Research hub'), h('h2', {}, 'Gather, select, analyse, understand'),
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
     h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow), boolBar,
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),

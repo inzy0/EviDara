@@ -54,7 +54,7 @@ const KIND = { restricted: 'Account restricted', restored: 'Restriction lifted',
 export function showNotices(notices, { api }) {
   if (!notices?.length || document.querySelector('.noticemodal')) return;
   const m = h('div', { class: 'modal noticemodal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Messages from Evidara' },
-    h('div', { class: 'modal-card glass signin' }, h('div', { class: 'kicker' }, 'FROM EVIDARA'), h('h2', {}, notices.length > 1 ? `${notices.length} messages` : 'A message for you'),
+    h('div', { class: 'modal-card glass signin' }, h('div', { class: 'kicker' }, 'From Evidara'), h('h2', {}, notices.length > 1 ? `${notices.length} messages` : 'A message for you'),
       ...notices.map(n => h('div', { class: `notice n-${n.kind}` }, h('b', {}, KIND[n.kind] || 'Notice'), h('p', {}, n.text), h('div', { class: 'meta' }, new Date(n.at).toLocaleString()))),
       h('div', { class: 'row', style: 'justify-content:space-between;margin-top:12px' }, h('a', { class: 'btn ghost', href: '#report', onclick: () => close() }, 'Reply or appeal'),
         h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'OK'))));

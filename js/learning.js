@@ -110,7 +110,7 @@ export function runQuiz(questions, { title, pass = 0.7 } = {}) {
       body.replaceChildren(h('p', { class: 'meta' }, q.prompt), h('p', { class: 'qtext' }, q.text), opts, fb);
     };
     const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Comprehension check' },
-      h('div', { class: 'modal-card glass quiz' }, h('div', { class: 'kicker' }, 'FINISH READING · COMPREHENSION CHECK'), h('h2', {}, title ? title.slice(0, 110) : 'Comprehension check'),
+      h('div', { class: 'modal-card glass quiz' }, h('div', { class: 'kicker' }, 'Finish reading · Comprehension check'), h('h2', {}, title ? title.slice(0, 110) : 'Comprehension check'),
         prog, body, h('div', { class: 'row', style: 'justify-content:space-between;margin-top:10px' }, h('span', { class: 'meta' }, 'Built from the study’s own text · no AI · 70% to earn the credit'), h('button', { class: 'linkbtn', type: 'button', onclick: close }, 'Close'))));
     document.body.append(m); render();
   });
@@ -171,7 +171,7 @@ export function askQuestion(q, { title, reward = 'Evidara learning credit' } = {
         h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', type: 'button', onclick: () => close(ok) }, ok ? `Claim ${reward}` : 'Close')));
     } }, o)));
     const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Quick check' },
-      h('div', { class: 'modal-card glass quiz' }, h('div', { class: 'kicker' }, 'ONE QUICK CHECK'), h('h2', {}, title ? title.slice(0, 110) : 'Quick check'),
+      h('div', { class: 'modal-card glass quiz' }, h('div', { class: 'kicker' }, 'One quick check'), h('h2', {}, title ? title.slice(0, 110) : 'Quick check'),
         h('p', { class: 'meta' }, q.prompt), h('p', { class: 'qtext' }, q.text), opts, fb,
         h('div', { class: 'row qskip', style: 'justify-content:space-between;margin-top:10px' }, h('span', { class: 'meta' }, 'Built from the paper\'s own text · no AI'), h('button', { class: 'linkbtn', type: 'button', onclick: () => close(false) }, 'Skip'))));
     document.body.append(m);
