@@ -749,7 +749,7 @@ export function memberPostCard(x) {
   const a = x.author || {};
   const likeB = h('button', { class: 'act', type: 'button', dataset: { like: 'mp:' + x.id }, onclick: () => toggleLike('mp:' + x.id, likeB) }, icon('heart', 18), h('span', {}, 'Like'));
   const drawCap = () => x.caption ? captionEl(x.caption, { max: 500, cls: 'pblurb cap' }) : h('span');
-  const capEl = drawCap();
+  let capEl = drawCap();
   const editB = canEditPost(x) ? h('button', { class: 'act', type: 'button', onclick: () => openPostEdit(x, () => capEl.replaceWith(capEl = drawCap())) }, '✎', h('span', {}, 'Edit')) : null;
   // Written content first, then the images/videos/files it refers to.
   const media = (() => { const vis = x.media.filter(m => m.type !== 'file'); return vis.length ? h('button', { class: 'mp-media', type: 'button', onclick: () => openPost(x.id) }, mediaEl(vis[0], { thumb: vis[0].type !== 'image' })) : null; })();

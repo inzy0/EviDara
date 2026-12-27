@@ -6,19 +6,12 @@ import { transition, startReveal, startBackground, startTilt, startPills } from 
 import { explore } from './feed.js';
 import { paper } from './paper.js';
 import { reels } from './reels.js';
-import { podcasts } from './podpage.js';
-import { people, researcher, idLookup, studio, library, profilePage, joinPage } from './views.js';
 import { publish, postPage } from './publish.js';
-import { admin } from './admin.js';
 import { termsPage } from './terms.js';
-import { helpPage } from './help.js';
-import { hubPage } from './hub.js';
 import { articlePage } from './art.js';
-import { mapPage } from './map.js';
 import { publishWithUs, about, onboarding } from './about.js';
 import { loadMe, mountAccount, onAuth } from './backend.js';
 import { messages, memberPage, startUnreadBadge } from './chat.js';
-import { dashboard, postRoute, editProfileCards } from './profiledash.js';
 import { learnPage } from './learning.js';
 import { user, online } from './backend.js';
 import { syncLibrary } from './library.js';
@@ -38,7 +31,10 @@ import('./palette.js').then(P => {
   document.querySelector('.side-foot')?.prepend(h('button', { class: 'snav-item', type: 'button', title: 'Search anything (Ctrl K)', onclick: () => P.openPalette() }, h('span', { class: 'ico' }, icon('search', 22)), h('span', { class: 'lbl' }, 'Quick search ', h('kbd', {}, 'Ctrl K'))));
 }).catch(() => {});
 
-const routes = { feed: explore, home: explore, paper, reels, podcasts, people, join: joinPage, researcher, studio: () => { location.hash = '#feed'; }, library, id: idLookup, publish, post: postPage, admin, map: mapPage, 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: ([id]) => dashboard(id), mp: postRoute, learn: learnPage, terms: termsPage, report: helpPage, hub: hubPage, article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
+// Pages outside Explore load their code on first visit (keeps the first paint small; see tools/build-app.mjs).
+const lazy = (load, fn) => async r => (await load())[fn](r);
+const V = () => import('./views.js'), PD = () => import('./profiledash.js');
+const routes = { feed: explore, home: explore, paper, reels, podcasts: lazy(() => import('./podpage.js'), 'podcasts'), people: lazy(V, 'people'), join: lazy(V, 'joinPage'), researcher: lazy(V, 'researcher'), studio: () => { location.hash = '#feed'; }, library: lazy(V, 'library'), id: lazy(V, 'idLookup'), publish, post: postPage, admin: lazy(() => import('./admin.js'), 'admin'), map: lazy(() => import('./map.js'), 'mapPage'), 'publish-with-us': publishWithUs, about, messages, member: memberPage, u: async ([id]) => (await PD()).dashboard(id), mp: lazy(PD, 'postRoute'), learn: learnPage, terms: termsPage, report: lazy(() => import('./help.js'), 'helpPage'), hub: lazy(() => import('./hub.js'), 'hubPage'), article: articlePage, validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   lab: async r => (await import('./experiment.js')).labPage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
   refcheck: async () => (await import('./refcheck.js')).refcheckPage(),
@@ -52,9 +48,9 @@ const routes = { feed: explore, home: explore, paper, reels, podcasts, people, j
   builder: async r => (await import('./builder.js')).builder(r),
   profile: async ([sub]) => {
     const me = user();
-    if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return dashboard(me.profile.member_id);
-    profilePage();
-    if (online() && me) { const cards = await editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
+    if (online() && me?.profile?.member_id && sub !== 'edit' && sub !== 'settings') return (await PD()).dashboard(me.profile.member_id);
+    (await V()).profilePage();
+    if (online() && me) { const cards = await (await PD()).editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
 const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
 let first = true;
