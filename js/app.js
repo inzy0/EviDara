@@ -80,6 +80,7 @@ startReveal();
 startTilt();
 startPills();
 route();
+window.__evdBooted?.();   // boot-home.js: the app has started, so Explore can now fetch the full stylesheet
 // about.js onboarding() is a no-op (the tour is manual-only), so it is no longer loaded at startup.
 
 // Always-fresh loads: a network-first service worker means a new deploy is applied automatically, so no manual
