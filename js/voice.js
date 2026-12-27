@@ -86,7 +86,7 @@ export function speakable(t) {
 }
 // Split a long turn into sentence-sized utterances: natural breathing points, and online voices never time out.
 export function chunks(t, max = 230) {
-  const sents = String(t).match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [String(t)];
+  const sents = String(t).match(/(?:[^.!?]|[.!?](?=\S))+(?:[.!?]+["')\]]*\s*|$)/g) || [String(t)];
   const out = []; let cur = '';
   for (const s of sents) { if ((cur + s).length > max && cur) { out.push(cur.trim()); cur = s; } else cur += s; }
   if (cur.trim()) out.push(cur.trim());

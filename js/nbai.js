@@ -176,7 +176,7 @@ export function renderCited(text, map, onCite) {
   const out = []; let list = null; let flagged = 0, cited = 0, sentences = 0;
   const inline = t => {
     // check sentence by sentence so a flag sits next to the claim it concerns
-    return (t.match(/[^.!?]+(?:[.!?]+(?:\s*\[[^\]]+\])*|$)\s*/g) || [t]).map(sn => {
+    return (t.match(/(?:[^.!?]|[.!?](?=\S))+(?:[.!?]+(?:\s*\[[^\]]+\])*|$)\s*/g) || [t]).map(sn => {
       if (!sn.trim()) return '';
       sentences++;
       const c = check(sn, map); if (c.cites.length) cited++;

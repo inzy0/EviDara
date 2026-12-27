@@ -75,8 +75,9 @@ export function plain(html) {
   return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
+// A full stop ends a sentence only when a space or the end follows it, so decimals ("59.5%", "p=0.001") stay inside their sentence.
 export function splitSentences(text) {
-  return (text || '').replace(/\s+/g, ' ').match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g)?.map(s => s.trim()).filter(s => s.length > 1) || [];
+  return (text || '').replace(/\s+/g, ' ').match(/(?:[^.!?]|[.!?](?=\S))+(?:[.!?]+(?=\s|$)|$)/g)?.map(s => s.trim()).filter(s => s.length > 1) || [];
 }
 
 export function spinner(label = 'Loading') { return h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' ', label); }

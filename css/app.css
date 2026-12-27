@@ -5494,3 +5494,22 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
 .section .kicker + h1, .section .kicker + h2 { margin-top: 4px; }
 .section .kicker + h1 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; margin-bottom: 8px; }
 :where(.section .kicker + h1) { font-weight: 800; } /* zero specificity: a theme's own heading weight wins */
+/* Research hub: four-step strip shown until the first results arrive */
+.hubflow { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; position: relative; }
+.hubflow::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 37px; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent); }
+.hubflow-step { position: relative; display: grid; justify-items: start; align-content: start; gap: 6px; padding: 18px 18px 20px; border: 1px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.hubflow-ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.hubflow-n { position: absolute; top: 16px; right: 18px; font: 600 12px/1 var(--font-mono, ui-monospace, monospace); color: var(--muted); letter-spacing: .08em; }
+.hubflow-step b { font-family: var(--font-display); font-size: 18px; font-weight: 600; margin-top: 4px; }
+.hubflow-step .meta { line-height: 1.5; }
+.hub:has(.hubresults > *) .hubflow { display: none; }
+@media (max-width: 900px) { .hubflow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hubflow::before { display: none; } }
+@media (max-width: 480px) { .hubflow { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hubflow-step { animation: hubflow-in .6s var(--spring, cubic-bezier(.16,1,.3,1)) both; animation-delay: calc(var(--i) * 90ms + 150ms); }
+  @keyframes hubflow-in { from { opacity: 0; transform: translateY(12px); } }
+  /* Explore cards: the real figure fades in over the drawn cover; the image eases in a touch on hover */
+  .pcard .media > .media-img { animation: media-in .55s ease both; transition: transform .9s var(--spring, cubic-bezier(.16,1,.3,1)); }
+  .pcard:hover .media > .media-img:not(.kb) { transform: scale(1.035); }
+  @keyframes media-in { from { opacity: 0; filter: blur(8px); } }
+}

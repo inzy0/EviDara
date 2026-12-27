@@ -1,5 +1,6 @@
 // Inline SVG icons (constant markup, no user data).
 const P = {
+  chart: '<path d="M3 20h18"/><path d="M6 20v-6"/><path d="M11 20V8"/><path d="M16 20v-9"/><path d="M21 20V4"/>',
   cap: '<path d="M2 9.5 12 5l10 4.5-10 4.5z"/><path d="M6 11.5V16c3.3 2.6 8.7 2.6 12 0v-4.5"/><path d="M22 9.5V15"/>',
   refs: '<path d="M11 6h10M11 12h10M11 18h10"/><path d="m3 6 1.5 1.5L7.5 4.5"/><path d="m3 12 1.5 1.5 3-3"/><path d="m3 18 1.5 1.5 3-3"/>',
   medal: '<circle cx="12" cy="9" r="5.5"/><path d="M9 14 7.5 21l4.5-2.5 4.5 2.5L15 14"/>',

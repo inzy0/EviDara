@@ -3,6 +3,7 @@
 // and ask Evidara AI (free open-weight model, via the backend) a question answered only from the selected articles.
 // Analysis is deterministic and quotes the sources; only the "Ask Evidara AI" box uses a language model.
 import { h, toast } from './util.js';
+import { icon } from './icons.js';
 import { online, user } from './backend.js';
 import { articleHref, enlarge } from './art.js';
 import { sections as absSections, numbers as absNumbers, appraisal as absAppraisal, LEVEL_NOTE } from './study.js';
@@ -485,6 +486,13 @@ export async function hubPage() {
         h('span', { class: 'meta' }, 'Depth:'), depthSel,
         h('span', { class: 'meta tiny' }, 'Minimum 1,000 records per database. 20,000 / 50,000 / “All available” page each database deeply (the sports-physio, physio, Europe PMC and OpenAlex sources go past 10,000) and run in the background — it can take several minutes; each database keeps what it gathered even if it runs out of time. Europe PMC has no daily limit. OpenAlex-based sources (including the sports-physio and physio journals) run on Evidara’s OpenAlex key with a shared daily deep-pull allowance, then continue on your own free allowance, so a very large pull late in the day may stop early there.'), progress)),
     (await import('./webexplore.js')).webExploreSection(),
+    // Before the first search: the four stages the page promises. Hidden by CSS once results arrive.
+    h('ol', { class: 'hubflow', 'aria-label': 'How the Research hub works' },
+      ...[['search', 'Gather', 'Every open database you tick is searched at once, and duplicates are merged.'],
+        ['check', 'Select', 'Tick the articles that matter for your question. Only those go forward.'],
+        ['chart', 'Analyse', 'Charts, study designs, concepts and quoted findings across the articles you picked.'],
+        ['book', 'Understand', 'Ask Evidara AI, answered only from your articles, and download the report.']]
+        .map(([ic, t, d], i) => h('li', { class: 'hubflow-step', style: `--i:${i}` }, h('span', { class: 'hubflow-ico' }, icon(ic, 20)), h('span', { class: 'hubflow-n' }, String(i + 1).padStart(2, '0')), h('b', {}, t), h('span', { class: 'meta' }, d)))),
     results, analysis, ai));
   // When the hub view is navigated away, stop watching the job (it keeps running in the background and will pop up
   // when done); re-subscribe automatically if the hub is reopened.

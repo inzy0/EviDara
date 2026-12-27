@@ -41,7 +41,7 @@ const SEC = {
   conclusion: /\b(conclusion|interpretation|implication|significance|discussion|relevance)/i,
 };
 const clip = (s, n = CELL) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + ' \u2026' : s; };
-const sentences = t => String(t || '').match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g)?.map(x => x.trim()).filter(Boolean) || [];
+const sentences = t => String(t || '').match(/(?:[^.!?]|[.!?](?=\S))+(?:[.!?]+(?=\s|$)|$)/g)?.map(x => x.trim()).filter(Boolean) || [];
 
 export function slot(sections) {
   const out = { aim: '', methods: '', results: '', conclusion: '', structured: false };
