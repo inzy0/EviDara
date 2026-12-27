@@ -112,6 +112,7 @@ export async function paper([key, tabArg]) {
       h('button', { class: 'act', type: 'button', onclick: () => saveToLibrary(a) }, icon('bookmark', 18), h('span', {}, 'Save')),
       h('button', { class: 'act', type: 'button', onclick: () => share(a) }, icon('share', 18), h('span', {}, 'Share')),
       h('button', { class: 'act', type: 'button', title: 'A shareable research-spotlight image built from this study', onclick: () => openSpotlight(a, ctx.full) }, icon('studio', 18), h('span', {}, 'Spotlight')),
+      h('button', { class: 'act', type: 'button', title: 'Add this paper to your journal club evidence table and handout', onclick: async () => (await import('./jclub.js')).addKey(k) }, icon('book', 18), h('span', {}, 'Journal club')),
       h('a', { class: 'act', href: `#validate/${encodeURIComponent(k)}`, title: 'Appraise this study against reporting guidelines (CONSORT, STROBE, PRISMA…)' }, icon('check', 18), h('span', {}, 'Validate')),
       reuse(a).derivatives ? h('button', { class: 'act', type: 'button', onclick: () => Pod.enqueue(a, 'long', { playNow: true }) }, icon('headphones', 18), h('span', {}, 'Play audio')) : null,
       reuse(a).derivatives ? h('a', { class: 'act', href: `#reels/${encodeURIComponent(k)}` }, icon('reels', 18), h('span', {}, 'Reel')) : null,

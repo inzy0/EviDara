@@ -109,6 +109,41 @@ function postReel(p) {
   return el;
 }
 
+// A member's video reel (posted to Evidara) as a full-height reel in the same stream. Video plays muted while in view;
+// Sound unmutes it. Drive-hosted videos use Drive's own player (tap to play).
+const MIX = [['all', 'All'], ['research', 'Research'], ['community', 'Community']];
+const mTitle = x => (x.extra?.title || String(x.caption || '').split('\n').find(l => l.trim()) || 'Community reel').replace(/[#*_>`]/g, '').trim();
+function memberReel(x) {
+  const a = x.author || {};
+  const vid = (x.media || []).find(m => m.type === 'video' || m.type === 'youtube' || (m.type === 'drive' && /^video\//.test(m.mime || '')));
+  let player = null, muteB = null;
+  const bg = h('div', { class: 'rbg mr-bg' });
+  if (vid?.type === 'video') {
+    player = h('video', { class: 'mr-video', src: vid.src || vid.dataUrl, playsinline: true, muted: true, loop: true, preload: 'metadata' });
+    player.muted = true; bg.append(player);
+    player.addEventListener('click', e => { e.stopPropagation(); player.paused ? player.play().catch(() => {}) : player.pause(); });
+    muteB = h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Sound', onclick: e => { e.stopPropagation(); player.muted = !player.muted; muteB.classList.toggle('on', !player.muted); muteB.lastChild.textContent = player.muted ? 'Sound' : 'Mute'; if (!player.muted) player.play().catch(() => {}); } }, icon('volume', 26), h('span', {}, 'Sound'));
+  } else if (vid) {
+    bg.append(h('div', { class: 'mr-frame' })); // filled below (mediaEl lives in profiledash.js)
+    import('./profiledash.js').then(P => bg.querySelector('.mr-frame')?.replaceChildren(P.mediaEl(vid, { thumb: false }))).catch(() => {});
+  } else bg.append(bloomSVG());
+  const likeB = h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Like', dataset: { like: 'mp:' + x.id }, onclick: e => { e.stopPropagation(); toggleLike('mp:' + x.id, likeB); } }, icon('heart', 26), h('span', {}, 'Like'));
+  if (likes.get?.('mp:' + x.id)) likeB.classList.add('on');
+  const link = `${location.origin}${location.pathname}#mp/${x.id}`;
+  const el = h('section', { class: 'reel mreel', dataset: { mp: x.id } }, bg, h('div', { class: 'rshade mr-shade' }),
+    h('span', { class: 'mr-badge' }, '\ud83c\udfac Community reel'),
+    h('div', { class: 'rside' }, likeB, muteB,
+      h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Comment', onclick: async e => { e.stopPropagation(); (await import('./profiledash.js')).openPost(x.id); } }, icon('chat', 24), h('span', {}, 'Comment')),
+      h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Share', onclick: async e => { e.stopPropagation(); const S = await import('./sharecard.js'); S.openShare({ target: 'reel', extra: [{ id: 'reel', label: mTitle(x).slice(0, 48), line: `A reel by ${a.name || 'an Evidara member'}`, url: link }] }); } }, icon('share', 24), h('span', {}, 'Share')),
+      h('a', { class: 'rbtn', href: `#mp/${encodeURIComponent(x.id)}`, onclick: e => e.stopPropagation() }, icon('external', 24), h('span', {}, 'Open'))),
+    h('div', { class: 'mr-text' }, h('div', { class: 'mr-title' }, clipWords(mTitle(x), 110)),
+      x.tags?.length ? h('div', { class: 'mr-tags' }, x.tags.slice(0, 4).map(t => '#' + t).join(' ')) : null),
+    h('a', { class: 'rinfo', href: `#u/${encodeURIComponent(a.id || '')}`, onclick: e => e.stopPropagation() }, h('b', {}, a.name || 'Evidara member'), a.verified ? ' \u2713' : '', h('span', {}, ' \u00b7 community reel \u203a')));
+  el._play = () => { player?.play().catch(() => {}); };
+  el._stop = () => { player?.pause(); };
+  return el;
+}
+
 export async function reels([startKey]) {
   const pr = profile(); const d = domainByCode(pr.domain);
   const feed = h('div', { class: 'reels', tabindex: 0, 'aria-label': 'Reels: scroll or use arrow keys' });
@@ -117,12 +152,22 @@ export async function reels([startKey]) {
     h('p', { class: 'meta' }, `Open-access papers in ${d ? d[1] : 'medicine'}, each animated from its own title, figure, finding, limitation and citation. Nothing is invented. Only papers whose licence allows adaptations appear.`),
     h('p', { class: 'meta' }, 'Scroll, swipe or press ↑/↓. Tap a reel to skip ahead. Listen plays it as a podcast.'),
     h('a', { class: 'btn small ghost', href: '#profile' }, 'Change domain'));
-  view.replaceChildren(h('div', { class: 'reels-wrap' }, feed, side));
+  const mix = MIX.some(m => m[0] === store.get('reelMix', 'all')) ? store.get('reelMix', 'all') : 'all';
+  const mixBar = cls => h('div', { class: 'reels-mix ' + cls, role: 'group', 'aria-label': 'Which reels to show' },
+    ...MIX.map(([k, l]) => h('button', { type: 'button', class: 'chip sm' + (k === mix ? ' on' : ''), 'aria-pressed': String(k === mix), onclick: () => { if (k === mix) return; store.set('reelMix', k); feed.querySelectorAll('.reel').forEach(r => r._stop?.()); reels([]); } }, l)));
+  const commBox = h('div', { class: 'reels-comm' }, h('div', { class: 'meta' }, 'Loading community reels\u2026'));
+  side.append(h('div', { class: 'reels-mixwrap' }, h('div', { class: 'meta' }, 'Show'), mixBar('rmix-side')), commBox);
+  view.replaceChildren(h('div', { class: 'reels-wrap' }, h('div', { class: 'reels-col' }, mixBar('rmix-top'), feed), side));
   let cursor = '*', busy = false, done = false;
   const seen = new Set();
   const io = new IntersectionObserver(es => es.forEach(e => (e.isIntersecting && e.intersectionRatio > 0.6 ? e.target._play?.() : e.target._stop?.())), { threshold: [0, 0.6, 1] });
-  const add = a => { const k = keyOf(a); if (seen.has(k) || !reuse(a).derivatives) return; seen.add(k); const el = reelEl(a); feed.append(el); io.observe(el); };
+  let comm = [], ci = 0, nRes = 0;
+  const shown = new Set();
+  const addMember = x => { if (shown.has(x.id)) return null; shown.add(x.id); const el = memberReel(x); feed.append(el); io.observe(el); return el; };
+  const nextMember = () => { while (ci < comm.length) { const el = addMember(comm[ci++]); if (el) return el; } return null; };
+  const add = a => { if (mix === 'community') return; const k = keyOf(a); if (seen.has(k) || !reuse(a).derivatives) return; seen.add(k); const el = reelEl(a); feed.append(el); io.observe(el); nRes++; if (mix === 'all' && nRes % 3 === 1) nextMember(); };
   async function more() {
+    if (mix === 'community') return;
     if (busy || done) return; busy = true;
     try {
       const r = await searchArticles({ query: d ? d[2] : 'medicine', days: 60, cursor, pageSize: 15 });
@@ -137,9 +182,23 @@ export async function reels([startKey]) {
   feed.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); feed.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * feed.clientHeight, behavior: 'smooth' }); }
   });
+  // Community reels (members' videos), newest first. Signed-out visitors see them too (public feed).
+  try { const { online, api } = await import('./backend.js'); if (online()) comm = ((await api('/mposts/feed?kind=reel&limit=40')).posts || []).filter(x => x.kind === 'reel' && !x.scheduled); } catch { /* optional */ }
+  commBox.replaceChildren(h('div', { class: 'reels-comm-h' }, h('b', {}, 'Community reels'), h('span', { class: 'meta' }, comm.length ? ` ${comm.length}` : '')),
+    comm.length ? h('div', { class: 'reels-comm-list' }, ...comm.slice(0, 12).map(x => h('button', { type: 'button', class: 'reels-comm-item', onclick: () => {
+      let el = feed.querySelector(`.mreel[data-mp="${CSS.escape(x.id)}"]`);
+      if (!el) { el = memberReel(x); shown.add(x.id); const cur = [...feed.children].find(r => r.getBoundingClientRect().top >= -10); cur?.nextSibling ? feed.insertBefore(el, cur.nextSibling) : feed.append(el); io.observe(el); }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
+      h('span', { class: 'rci-t' }, clipWords(mTitle(x), 60)), h('span', { class: 'meta' }, x.author?.name || 'Member')))) : h('p', { class: 'meta' }, 'No member reels yet. Verified members can post short teaching videos here.'),
+    h('button', { class: 'btn small', type: 'button', onclick: async () => { const B = await import('./backend.js'); if (!B.requireVerified('post a reel')) return; const P = await import('./profiledash.js'); P.createPost(() => reels([]), 'reel'); } }, '+ Post a reel'));
+  if (startKey?.startsWith('mp:')) { const id = startKey.slice(3); const x = comm.find(c => c.id === id); if (x) addMember(x); }
+  if (mix === 'community') {
+    for (const x of comm) addMember(x);
+    if (!feed.children.length) feed.append(h('div', { class: 'reel empty-reel' }, h('p', {}, 'No community reels yet.'), h('button', { class: 'btn small', type: 'button', onclick: () => { store.set('reelMix', 'all'); reels([]); } }, 'Show research reels')));
+  }
   if (startKey?.startsWith('post:')) { const p = (await loadPosts()).find(x => x.id === startKey.slice(5)); if (p) { const el = postReel(p); feed.append(el); io.observe(el); } }
-  else if (startKey) { try { const a = await getArticle(startKey); if (a) { const before = feed.children.length; add(a); if (feed.children.length === before) feed.append(h('div', { class: 'reel empty-reel' }, h('p', {}, 'This paper’s licence does not allow an adapted reel. Here are reels from your field instead.'), h('a', { class: 'btn small', href: `#paper/${encodeURIComponent(keyOf(a))}` }, 'Open the paper'))); } } catch { /* continue with feed */ } }
-  for (const p of (await loadPosts()).filter(x => !d || x.domain === d[0]).slice(0, 5)) { if (startKey === 'post:' + p.id) continue; const el = postReel(p); feed.append(el); io.observe(el); }
+  else if (startKey && !startKey.startsWith('mp:')) { try { const a = await getArticle(startKey); if (a) { const before = feed.children.length; add(a); if (feed.children.length === before) feed.append(h('div', { class: 'reel empty-reel' }, h('p', {}, 'This paper’s licence does not allow an adapted reel. Here are reels from your field instead.'), h('a', { class: 'btn small', href: `#paper/${encodeURIComponent(keyOf(a))}` }, 'Open the paper'))); } } catch { /* continue with feed */ } }
+  if (mix !== 'community') for (const p of (await loadPosts()).filter(x => !d || x.domain === d[0]).slice(0, 5)) { if (startKey === 'post:' + p.id) continue; const el = postReel(p); feed.append(el); io.observe(el); }
   await more();
   feed.focus({ preventScroll: true });
   const stopAll = () => { if (!document.body.contains(feed)) { feed.querySelectorAll('.reel').forEach(r => r._stop?.()); io.disconnect(); window.removeEventListener('hashchange', stopAll); } };
