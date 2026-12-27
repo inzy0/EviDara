@@ -31,10 +31,18 @@ export function startReveal() {
 // ---------- living background ----------
 // Styles: aurora (flowing ribbons), orbs (drifting colour fields), particles (constellation that reacts to the cursor),
 // mesh (slow gradient wave). A soft glow follows the pointer. Settings live in Theme → Effects.
-// look has no fixed default: Reading room starts Classic (quiet), every other theme starts Modern. A saved choice wins.
+// look has no fixed default: Reading room starts with the Atlas field (a quiet 3D sphere that echoes the home page's
+// Evidence Atlas), every other theme starts Modern. A saved choice wins.
 const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
-const defaultLook = () => document.documentElement.dataset.theme === 'room' ? 'classic' : 'modern';
+const defaultLook = () => document.documentElement.dataset.theme === 'room' ? 'field' : 'modern';
+// Load a backdrop module once the page has loaded, so it never competes with the page itself
+// (after the load event, then idle time: idle alone can fire while the page is still waiting on the network).
+const idle = fn => {
+  const go = () => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 300));
+  if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
+};
+let fieldLoaded = false;
 export function fxSettings() { let v; try { v = { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { v = { ...FX_DEFAULT }; } if (!v.look) v.look = defaultLook(); return v; }
 export function refreshFx() { if (bgEl) applyFx(); }
 export function setFx(patch) { const v = { ...fxSettings(), ...patch }; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} applyFx(v); return v; }
@@ -49,10 +57,13 @@ function applyFx(v = fxSettings()) {
   const par = Math.max(0, Math.min(2.5, Number(v.parallax ?? 1)));
   parAmp = motion === 'off' ? 0 : 34 * par;
   root.style.setProperty('--fx-par', String(par));
-  // Look: Modern (3D glass backdrop, glossy tilting cards, spiral page transitions) or Classic (the flat original).
-  const look = v.look === 'classic' ? 'classic' : 'modern'; root.dataset.look = look;
+  // Look: Atlas field (quiet 3D point sphere, see field3d.js), Modern (3D glass backdrop, glossy tilting cards, spiral
+  // page transitions) or Classic (the flat original).
+  const look = ['classic', 'field'].includes(v.look) ? v.look : 'modern'; root.dataset.look = look;
   if (look === 'modern' && motion !== 'off') import('./ambient3d.js').then(M => M.startAmbient()).catch(() => {});
   else import('./ambient3d.js').then(M => M.stopAmbient()).catch(() => {});
+  if (look === 'field') { fieldLoaded = true; idle(() => import('./field3d.js').then(M => M.startField({ still: motion === 'off' })).catch(() => {})); }
+  else if (fieldLoaded) import('./field3d.js').then(M => M.stopField()).catch(() => {});
   particlesOn = v.style === 'particles' && motion !== 'off';
   if (particlesOn) startParticles();
 }

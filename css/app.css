@@ -5260,6 +5260,11 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
    that tilt toward the pointer with a moving glare, and a spiral roll/zoom between pages. Classic = none of these. ---------- */
 .amb3d{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.9}
 html[data-look="classic"] .amb3d{display:none}
+/* Atlas field look (js/field3d.js): a quiet point sphere behind the pages, below the content. */
+.field3d{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.42;transition:opacity .8s}
+html[data-look="field"] .shell{position:relative;z-index:1}
+html:not([data-look="field"]) .field3d{display:none}
+body.focusread .field3d{display:none}
 html[data-look="modern"] .shell{position:relative;z-index:1}
 html[data-look="modern"] :is(.pcard,.card,.rcard,.person,.pubcard){
   background-color:color-mix(in srgb,var(--surface) 72%,transparent);
