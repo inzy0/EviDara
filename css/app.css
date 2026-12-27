@@ -5360,3 +5360,16 @@ html[data-look="modern"]::view-transition-new(page){animation:mx-spiral-in .7s c
 .mx-chip.mx-onring { border-color: var(--accent); }
 .mx-chip.mx-inh { border-style: dashed; }
 .mx-lineage { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; }
+
+/* MATRIX · full orbit of one condition */
+.mx-gap { border-left: 3px solid var(--mxdim, #55555d); padding: 4px 0 4px 10px; margin: 6px 0; }
+.mx-gap b { display: block; font-size: 13px; }
+.mx-gap p { margin: 2px 0 0; font-size: 12px; color: var(--mxdim, #8a8a94); overflow-wrap: anywhere; }
+.mx-gap.warn { border-left-color: #e8cb8c; }
+.mx-gap.ok { border-left-color: #9ed8cf; }
+.mx-pulse.busy { animation-duration: .7s; }
+.mx-chip small { opacity: .65; font-size: .85em; }
+.mx-x2 { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
+[data-k="grow-this-orbit"] .mx-scen { display: flex; gap: 6px; }
+[data-k="grow-this-orbit"] .mx-q { flex: 1; min-width: 0; }
+[data-k="orbit-map"] .mx-branches b { cursor: pointer; }

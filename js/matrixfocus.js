@@ -171,7 +171,7 @@ export function renderFocus(box, n, X) {
   box.replaceChildren(
     h('div', { class: 'mx-fhead' },
       h('div', {}, h('small', {}, `Centred · ${n.d === 'LIT' ? 'live study' : domName[n.d] || (n.free ? 'any condition · title search' : n.virtual ? 'MeSH disease heading · off the ring' : '')}${n.tree ? ' · MeSH ' + n.tree : ''}`), h('b', {}, n.label), n.india ? h('span', { class: 'mx-in' }, h('b', {}, 'India · '), n.india) : n.desc && !D.metric ? h('span', { class: 'mx-dim' }, n.desc) : ''),
-      h('div', { class: 'mx-fact' }, updated, h('button', { type: 'button', class: 'mx-b', onclick: () => { store.set(ckey, null); renderFocus(box, n, X); } }, '⟳ Refresh'))),
+      h('div', { class: 'mx-fact' }, updated, X.openOrbit && n.d !== 'LIT' ? h('button', { type: 'button', class: 'mx-b mx-open', title: 'Every angle on this condition on one ring: biology, genes, environment, symptoms, systems, tests, treatment, prevention, outcomes, studies', onclick: () => X.openOrbit(n) }, '◎ Full orbit') : '', h('button', { type: 'button', class: 'mx-b', onclick: () => { store.set(ckey, null); renderFocus(box, n, X); } }, '⟳ Refresh'))),
     jump, lay.bar, grid);
   box.hidden = false;
 
@@ -344,7 +344,7 @@ export function renderFocus(box, n, X) {
       const open = k => X.openMesh ? h('button', { type: 'button', class: 'mx-chip', title: 'MeSH ' + k.tree + ' · centre it', onclick: () => X.openMesh(k.id) }, k.name) : h('a', { class: 'mx-chip', href: `#hub?q=${encodeURIComponent(k.name)}`, title: 'MeSH ' + k.tree }, k.name);
       deepTile.replaceChildren(line.length ? h('div', { class: 'mx-lineage' }, h('span', { class: 'mx-dim' }, 'Broader: '), ...line.flatMap((k, i) => [i ? h('span', { class: 'mx-dim' }, ' › ') : '', open(k)])) : '',
         kids.length ? h('div', { class: 'mx-kids' }, ...kids.slice(0, 80).map(open)) : h('p', { class: 'mx-dim' }, 'Deepest level — no narrower headings.'),
-        h('div', { class: 'mx-scen' }, kids.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => X.subRing(n) }, 'Open as ring ◎') : '', h('span', { class: 'mx-dim' }, `${kids.length} directly below · ${X.meshSize(bt, n.tree)} in total`)));
+        h('div', { class: 'mx-scen' }, kids.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => X.subRing(n) }, /^(C|F03)/.test(n.tree || '') ? 'Open full orbit ◎' : 'Open as ring ◎') : '', h('span', { class: 'mx-dim' }, `${kids.length} directly below · ${X.meshSize(bt, n.tree)} in total`)));
     } catch { deepTile.replaceChildren(h('p', { class: 'mx-dim' }, 'Could not load MeSH.')); }
   })();
 
