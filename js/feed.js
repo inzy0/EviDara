@@ -370,9 +370,9 @@ export async function explore() {
   const tabFor = k => k === 'papers' ? (lastPaperTab || 'foryou') : k === 'brief' ? 'b-all' : k === 'ideas' ? 'x-today' : 'c-' + k;
   const tileOn = k => k === 'papers' ? !isSpecial(st.tab) : k === 'brief' ? st.tab.startsWith('b-') : k === 'ideas' ? st.tab.startsWith('x-') : st.tab === 'c-' + k;
   let lastPaperTab = isSpecial(st.tab) ? 'foryou' : st.tab;
-  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', '🔎', 'Explore papers', 'Studies from every database'], ['exp', '🧪', 'Experiments', 'Ideas run with evidence'], ['ideas', '💡', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', '📝', 'Posts', 'Photos, PDFs & documents'], ['reel', '🎬', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
+  const commStrip = h('div', { class: 'comm-strip has-brief', role: 'navigation', 'aria-label': 'Explore sections' }, ...[['papers', 'search', 'Explore papers', 'Studies from every database'], ['exp', 'flask', 'Experiments', 'Ideas run with evidence'], ['ideas', 'chat', 'Thoughts & Ideas', 'Evidara\u2019s daily exploration'], ['post', 'clip', 'Posts', 'Photos, PDFs & documents'], ['reel', 'reels', 'Reels', 'Short videos']].map(([k, ic, n, d]) =>
     h('button', { type: 'button', class: 'comm-tile comm-' + k + (tileOn(k) ? ' on' : ''), onclick: e => { const me = e.currentTarget; if (!isSpecial(st.tab) && st.tab !== 'evcom') lastPaperTab = st.tab; st.tab = tabFor(k); save(); drawTabs(); drawStories(); load(true); commStrip.querySelectorAll('.comm-tile').forEach(b => b.classList.toggle('on', b === me)); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-      h('span', { class: 'comm-ic' }, ic), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
+      h('span', { class: 'comm-ic' }, icon(ic, 20)), h('span', { class: 'comm-txt' }, h('b', {}, n), h('small', {}, d)), h('span', { class: 'comm-go' }, '›'))));
   center.append(searchRow, commStrip, stories, toolbar, how, foundIn, filt, newPill, hero.el, potd, feedRow, list, sentinel);
   drawFoundIn();
   paperOfTheDay(potd, st.feeds);

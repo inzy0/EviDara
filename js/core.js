@@ -3,10 +3,11 @@ import { h, store } from './util.js';
 import { domainByCode } from './ids.js';
 import * as P from './prompts.js';
 import * as Lib from './library.js';
-import { fxSettings, setFx } from './anim.js';
+import { fxSettings, setFx, refreshFx } from './anim.js';
 
 // ---------------- themes ----------------
 export const THEMES = [
+  ['room', 'Reading room', 'Warm ink neutrals and one coral accent. Quiet chrome, Geist type.', 'linear-gradient(135deg,#161513,#262421 62%,#E8573B)'],
   ['bloom', 'Bloom', 'Teal to plum, coral and orchid. Wide display type.', 'linear-gradient(135deg,#3F567F,#412653 60%,#E0563F)'],
   ['midnight', 'Midnight', 'Modern deep indigo, cyan and violet glass.', 'linear-gradient(135deg,#0b1020,#7c8cff 55%,#22d3ee)'],
   ['dawn', 'Dawn', 'Warm modern light: coral, rose and amber.', 'linear-gradient(135deg,#fff7f3,#ff6b5e 55%,#c2487a)'],
@@ -15,8 +16,8 @@ export const THEMES = [
   ['saffron', 'Saffron', 'Warm Indian palette, Devanagari-ready fonts.', 'linear-gradient(135deg,#fff5e6,#e86a1f 60%,#8c1c3a)'],
   ['clinic', 'Clinic', 'Clean white and teal.', 'linear-gradient(135deg,#ffffff,#0e7c86)'],
 ];
-const PALETTE_NOTE = { bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
-const FONT_NOTE = { bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
+const PALETTE_NOTE = { room: 'warm ink neutrals with one coral accent #E8573B', bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
+const FONT_NOTE = { room: 'Geist with Geist Mono for figures', bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
 
 // ---- custom theme builder ----
 const FONT_PAIRS = {
@@ -53,8 +54,9 @@ export function applyCustom(c = customCfg()) {
   const fp = FONT_PAIRS[c.font] || FONT_PAIRS.space; S('--font-display', fp[0]); S('--font-body', fp[1]);
   store.set('customTheme', c);
 }
-export function applyTheme(id) { document.documentElement.dataset.theme = id; store.set('theme', id); if (id === 'custom') applyCustom(); else clearCustomInline(); }
-applyTheme(store.get('theme', 'bloom'));
+export function applyTheme(id) { document.documentElement.dataset.theme = id; store.set('theme', id); if (id === 'custom') applyCustom(); else clearCustomInline(); refreshFx(); }
+// Default: Reading room (the unslop direction shared with the home page). A theme someone picked is kept.
+applyTheme(store.get('theme', 'room'));
 
 const panel = document.getElementById('themesPanel');
 function renderThemePanel() {

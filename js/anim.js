@@ -31,9 +31,12 @@ export function startReveal() {
 // ---------- living background ----------
 // Styles: aurora (flowing ribbons), orbs (drifting colour fields), particles (constellation that reacts to the cursor),
 // mesh (slow gradient wave). A soft glow follows the pointer. Settings live in Theme → Effects.
-const FX_DEFAULT = { look: 'modern', style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
+// look has no fixed default: Reading room starts Classic (quiet), every other theme starts Modern. A saved choice wins.
+const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
-export function fxSettings() { try { return { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { return { ...FX_DEFAULT }; } }
+const defaultLook = () => document.documentElement.dataset.theme === 'room' ? 'classic' : 'modern';
+export function fxSettings() { let v; try { v = { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { v = { ...FX_DEFAULT }; } if (!v.look) v.look = defaultLook(); return v; }
+export function refreshFx() { if (bgEl) applyFx(); }
 export function setFx(patch) { const v = { ...fxSettings(), ...patch }; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} applyFx(v); return v; }
 let bgEl = null, glowEl = null, canvas = null, particlesOn = false;
 function applyFx(v = fxSettings()) {

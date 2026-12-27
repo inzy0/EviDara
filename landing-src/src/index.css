@@ -2,62 +2,47 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --coral: #E8573B;
-  --coral-soft: #FF8A6B;
-  --violet: #7C5CFF;
-  --violet-soft: #B69CFF;
-  --ink: #0B0A12;
-  --ink-2: #13111D;
-  --bone: #F2EFE8;
-  --mute: #A9A4BC;
-}
+/* Evidara landing · direction
+   Character: a calm, exact research instrument. World: a reading room at night, warm ink and paper light.
+   Moment: the Evidence Atlas, 5,190 real disease headings in 3D, with a fourth axis (World ↔ India) that the story scrolls.
+   Signature: every figure carries its source in small mono type.
+   Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0, https://github.com/heydamir/unslop */
 
+:root { color-scheme: dark; }
 html { scroll-behavior: smooth; }
-body { font-family: Inter, system-ui, sans-serif; background: var(--ink); color: var(--bone); overflow-x: hidden; }
-::selection { background: var(--coral); color: #fff; }
+section[id] { scroll-margin-top: 64px; }
+body { font-family: Geist, system-ui, sans-serif; background: #161513; color: #efe9de; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+::selection { background: rgba(232, 87, 59, .35); color: #fff; }
+:focus-visible { outline: 2px solid #E8573B; outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
 
 @layer components {
-  /* glass panels */
-  .glass { background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.09); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
-  .glass-strong { background: rgba(19, 17, 29, 0.72); border: 1px solid rgba(255, 255, 255, 0.1); backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); }
-  /* magnetic button: lifts, glows and slides its sheen on hover */
-  .magnetic-btn { position: relative; overflow: hidden; isolation: isolate; transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease, background-color .3s ease; will-change: transform; }
-  .magnetic-btn::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.28) 50%, transparent 80%); transform: translateX(-120%); transition: transform .7s ease; }
-  .magnetic-btn:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 14px 40px -12px rgba(232, 87, 59, .65); }
-  .magnetic-btn:hover::after { transform: translateX(120%); }
-  .magnetic-btn:active { transform: translateY(0) scale(.98); }
-  /* grid background */
-  .grid-bg { background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px); background-size: 56px 56px; }
-  .grid-fade { mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%); }
-  /* film grain */
-  .noise::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .06; mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-  .label { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; }
-  .flourish { font-family: Fraunces, Georgia, serif; font-style: italic; font-weight: 400; }
-  .text-gradient { background: linear-gradient(100deg, var(--coral-soft), var(--coral) 35%, var(--violet-soft) 85%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .card-hover { transition: transform .45s cubic-bezier(.2,.8,.2,1), border-color .3s ease, background-color .3s ease; }
-  .card-hover:hover { transform: translateY(-4px); border-color: rgba(232, 87, 59, .45); }
+  .hair { box-shadow: inset 0 0 0 1px rgba(239, 233, 222, .08); }
+  .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 10px; font-size: 15px; font-weight: 500; transition: background-color .15s cubic-bezier(.22,1,.36,1), color .15s cubic-bezier(.22,1,.36,1), transform .12s cubic-bezier(.22,1,.36,1); }
+  .btn:active { transform: scale(.98); }
+  .btn-primary { background: #E8573B; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
+  .btn-primary:hover { background: #d94c31; }
+  .btn-quiet { background: #1c1a18; color: #efe9de; box-shadow: inset 0 0 0 1px rgba(239,233,222,.1), inset 0 1px 0 rgba(255,255,255,.06); }
+  .btn-quiet:hover { background: #262421; }
+  .btn-sm { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
+  .src { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; line-height: 16px; color: #8a847a; font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
+  .field { width: 100%; height: 44px; border-radius: 10px; background: #12110f; padding: 0 14px; font-size: 15px; color: #efe9de; box-shadow: inset 0 0 0 1px rgba(239,233,222,.1); outline: none; transition: box-shadow .15s cubic-bezier(.22,1,.36,1); }
+  .field::placeholder { color: #8a847a; }
+  .field:focus { box-shadow: inset 0 0 0 1px rgba(232,87,59,.85); }
+  textarea.field { height: auto; padding: 12px 14px; }
+  .rise { animation: rise .5s cubic-bezier(.22,1,.36,1) both; }
 }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
 
-/* Signature animation — "evidence falling into the ring": citation nodes drop onto the MATRIX arc and ripple. */
-@keyframes rain-fall { 0% { transform: translate3d(0, -40px, 0) scale(.6); opacity: 0; } 12% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate3d(0, var(--drop, 150px), 0) scale(1); opacity: 0; } }
-@keyframes rain-ripple { 0% { transform: translate(-50%, -50%) scale(.2); opacity: .9; } 100% { transform: translate(-50%, -50%) scale(3.4); opacity: 0; } }
-@keyframes rain-fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
-@keyframes spin-slow { to { transform: rotate(360deg); } }
-@keyframes pulse-dot { 0%, 100% { box-shadow: 0 0 0 0 rgba(143, 209, 158, .7); } 50% { box-shadow: 0 0 0 7px rgba(143, 209, 158, 0); } }
-@keyframes marquee { to { transform: translateX(-50%); } }
-@keyframes blink { 50% { opacity: 0; } }
-
-.drop-node { position: absolute; top: 0; animation: rain-fall var(--dur, 2.6s) cubic-bezier(.45,.05,.55,.95) var(--delay, 0s) infinite; }
-.drop-ripple { position: absolute; width: 26px; height: 26px; border-radius: 999px; border: 1.5px solid var(--violet-soft); animation: rain-ripple var(--dur, 2.6s) ease-out var(--rdelay, 0s) infinite; opacity: 0; }
-.fade-in { animation: rain-fadein .6s ease both; }
-.float-y { animation: float-y 7s ease-in-out infinite; }
-.spin-slow { animation: spin-slow 60s linear infinite; }
-.pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
-.marquee { animation: marquee 38s linear infinite; }
-.caret { animation: blink 1s steps(1) infinite; }
+/* story chapters: the active one reads at full strength */
+@media (min-width: 1024px) {
+  .chapter { opacity: .32; transition: opacity .4s cubic-bezier(.22,1,.36,1); }
+  .chapter.on { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }

@@ -1,21 +1,20 @@
 /** @type {import('tailwindcss').Config} */
+// Evidara · night reading room. One warm neutral ramp (unslop "warm" dark), one accent: Evidara coral.
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
       colors: {
-        coral: { DEFAULT: '#E8573B', soft: '#FF8A6B', deep: '#B8391F' },
-        violet: { DEFAULT: '#7C5CFF', soft: '#B69CFF', deep: '#3B2A7A' },
-        ink: { DEFAULT: '#0B0A12', 2: '#13111D', 3: '#1C1930' },
-        bone: '#F2EFE8', mute: '#A9A4BC',
+        coral: { DEFAULT: '#E8573B', ink: '#F07A62', deep: '#C2402A' },
+        page: { 0: '#12110f', DEFAULT: '#161513', 1: '#1c1a18', 2: '#262421' },
+        tx: { DEFAULT: '#efe9de', 2: '#aaa398', 3: '#8a847a' },
+        pos: '#4cc38a',
       },
       fontFamily: {
-        display: ['Unbounded', 'system-ui', 'sans-serif'],
-        serif: ['Fraunces', 'Georgia', 'serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        sans: ['Geist', 'system-ui', 'sans-serif'],
+        mono: ['"Geist Mono"', 'ui-monospace', 'monospace'],
       },
-      borderRadius: { '4xl': '2rem', '5xl': '2.75rem' },
+      transitionTimingFunction: { out: 'cubic-bezier(0.22, 1, 0.36, 1)' },
     },
   },
   plugins: [],

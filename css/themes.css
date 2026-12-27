@@ -149,3 +149,48 @@
   --petal-a: #E0563F; --petal-b: #D174D2; --petal-c: #3F567F;
   color-scheme: dark;
 }
+
+/* Reading room: the default since the 2026-12 redesign. Same direction as the home page (unslop by Damir Sokolovsky,
+   @heydamir, CC BY 4.0): one warm ink neutral ramp, three text roles, one coral accent used rarely, hairline borders,
+   depth from surface steps instead of glows or glass, Geist type at 400–600. html[...] outranks app.css's :root. */
+html[data-theme="room"] {
+  --bg: #161513;
+  --bg-grad: linear-gradient(#161513, #161513);
+  --frame: rgba(239,233,222,.02);
+  --surface: #1c1a18;
+  --surface-2: #262421;
+  --line: rgba(239,233,222,.1);
+  --text: #efe9de;
+  --muted: #aaa398;
+  --accent: #E8573B;
+  --accent-2: #cfc6b6;
+  --accent-3: #8a847a;
+  --deep: #12110f;
+  --ok: #4cc38a; --warn: #d9a54a; --bad: #e5484d;
+  --font-display: "Geist", system-ui, sans-serif;
+  --font-body: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --display-stretch: 1;
+  --radius: 12px;
+  --petal-a: #E8573B; --petal-b: #cfc6b6; --petal-c: #8a847a;
+  --glass-bg: #1c1a18; --glass-border: rgba(239,233,222,.1); --glass-hi: rgba(239,233,222,.06); --blur: 0px;
+  color-scheme: dark;
+}
+/* quiet chrome: no drifting colour fields, cursor glow or particle layers behind reading */
+html[data-theme="room"] :is(.bgfx, .cursorglow, .fxparticles) { display: none !important; }
+html[data-theme="room"] :is(h1, h2, h3) { font-weight: 500; font-stretch: normal; letter-spacing: -0.01em; }
+html[data-theme="room"] ::selection { background: rgba(232,87,59,.35); color: #fff; }
+/* Reading room · component passes (unslop): solid text instead of gradient text, no sheen loops or glows,
+   hover is a surface step instead of a lift, the sidebar is a plain surface */
+html[data-theme="room"] :is(body[data-route] .section > h2, body[data-route="guide"] .mt-guidehub > h2, .hero.compact h1, .searchable .bignum, .xl-hero .grad, .pwu-lab h2 .grad) {
+  background: none !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; color: var(--text) !important; -webkit-text-fill-color: currentColor; filter: none !important; animation: none !important;
+}
+html[data-theme="room"] .searchable .bignum { font-variant-numeric: tabular-nums; font-weight: 500; }
+html[data-theme="room"] .side { background: var(--deep); backdrop-filter: none; -webkit-backdrop-filter: none; border-right: 1px solid var(--line); }
+html[data-theme="room"] .comm-tile { border-radius: 12px; background: var(--surface); transition: background-color .15s cubic-bezier(.22,1,.36,1), border-color .15s cubic-bezier(.22,1,.36,1); }
+html[data-theme="room"] .comm-tile::after { display: none; }
+html[data-theme="room"] .comm-tile:hover { transform: none; box-shadow: none; background: var(--surface-2); border-color: var(--line); }
+html[data-theme="room"] .comm-tile:hover .comm-ic { transform: none; }
+html[data-theme="room"] .comm-tile.on { box-shadow: none; border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); }
+html[data-theme="room"] .comm-ic { background: var(--surface-2) !important; color: var(--muted); box-shadow: none !important; }
+html[data-theme="room"] :is(.card, .pcard, .rcard) { box-shadow: none; }
