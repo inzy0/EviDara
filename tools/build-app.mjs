@@ -69,7 +69,17 @@ const kb = n => (n / 1024).toFixed(0) + ' KB';
 // firstCode: the code of the first-paint chunks (app.js and the chunks it imports statically).
 async function buildCss(firstCode) {
   const postcss = req('postcss');
-  const cssText = CSS_FILES.map(f => readFileSync(path.join(SRC, 'css', f), 'utf8')).join('\n');
+  const sources = CSS_FILES.map(f => [f, readFileSync(path.join(SRC, 'css', f), 'utf8')]);
+  // Parse each file on its own first, so a syntax error names its file and line (the joined text below only
+  // knows its own line numbers), with the lines around it.
+  for (const [f, text] of sources) {
+    try { postcss.parse(text, { from: path.join(SRC, 'css', f) }); } catch (e) {
+      if (e.name !== 'CssSyntaxError') throw e;
+      console.error(`CssSyntaxError: css/${f}:${e.line}:${e.column}: ${e.reason}\n${e.showSourceCode(false)}`);
+      process.exit(1);
+    }
+  }
+  const cssText = sources.map(([, text]) => text).join('\n');
   const minCss = code => esbuild.transform(code, { loader: 'css', minify: true, legalComments: 'none' }).then(r => r.code);
   const usedText = [readFileSync(path.join(SRC, 'app.html'), 'utf8'), readFileSync(path.join(SRC, 'js', 'boot-home.js'), 'utf8'),
     ...firstCode].join('\n');
