@@ -445,6 +445,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     <a href="#numbers">Open science</a>
     <a href="#start">Community</a>
     <a href="#share">Share</a>
+    <a href="landing/" title="A quick visual tour of what Evidara does">Tour</a>
     <a class="nav-app" href="app.html#feed">Open Evidara →</a>
   </div>
   <div class="nav-r">
@@ -678,7 +679,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
       <a class="brand" href="#top" style="font-size:17px"><span class="mark"></span> Evidara</a>
       <div>Read · Verify · Discuss · Learn — everything quoted from the source.</div>
       <div style="display:flex;gap:18px">
-        <a href="app.html#about">About</a><a href="app.html#hub">Research hub</a><a href="app.html#feed">Open app</a><a href="app.html#matrix">MATRIX</a><button type="button" id="lookBtn" class="lookbtn" title="Switch between the Modern 3D look and the Classic look (applies to the whole site)"></button>
+        <a href="landing/">Tour</a><a href="app.html#about">About</a><a href="app.html#hub">Research hub</a><a href="app.html#feed">Open app</a><a href="app.html#matrix">MATRIX</a><button type="button" id="lookBtn" class="lookbtn" title="Switch between the Modern 3D look and the Classic look (applies to the whole site)"></button>
       </div>
     </div>
     <div class="credit">3D engine: <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> (MIT). Photography via <a href="https://www.pexels.com/license/" target="_blank" rel="noopener">Pexels</a> (Pexels License) — runner, strength, laboratory, microscope, DNA, library, physiotherapy and data imagery by their respective Pexels contributors.</div>
@@ -912,7 +913,7 @@ footer{padding:54px 0 46px;border-top:1px solid var(--line)}
     (function sk(){const d=scrollY-lastS;lastS=scrollY;vel+=(d-vel)*.15;tr&&tr.style.setProperty('--skew',clamp(-vel*.25,-10,10).toFixed(2)+'deg');requestAnimationFrame(sk);})(); }
 
   /* scrollspy: highlight the nav link for the section in view */
-  const links=[...document.querySelectorAll('.nav-links a')];
+  const links=[...document.querySelectorAll('.nav-links a[href^="#"]')];
   const spy=new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+en.target.id)); } }),{rootMargin:'-45% 0px -50% 0px'});
   links.forEach(a=>{const t=document.querySelector(a.getAttribute('href')); if(t) spy.observe(t);});
 
