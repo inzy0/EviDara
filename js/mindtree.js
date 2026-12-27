@@ -28,6 +28,9 @@ export const NTYPES = [
 const tMeta = t => NTYPES.find(x => x[0] === t) || NTYPES[NTYPES.length - 1];
 const tEmoji = t => tMeta(t)[1];
 const tLabel = t => tMeta(t)[2];
+// A tree's own emoji if the person chose one; the app's defaults (and the two starter trees') show the line icon instead.
+const APP_EMOJI = new Set(['🌳', '🦵', '💪']);
+const treeTok = (e, size = 20) => e && !APP_EMOJI.has(e) ? e : icon('tree', size);
 const tColor = t => tMeta(t)[3];
 
 // ---------- storage ----------
@@ -173,7 +176,7 @@ export async function guidePage(rest = []) {
       h('div', { class: 'mt-grid', 'data-view': hubView() }, ...list.map((t, i) => {
         const nc = countUserNotesFor(t.query);
         return h('div', { class: 'card mt-card', style: `--pc:${hubHue(t.query)};--d:${i}` },
-          h('span', { class: 'mt-tok' }, '📖'),
+          h('span', { class: 'mt-tok' }, icon('book', 20)),
           h('div', { class: 'mt-card-main' },
             h('h3', {}, t.query),
             h('div', { class: 'mt-stats' }, mtStat(t.n, 'studies'),
@@ -231,7 +234,7 @@ function listView() {
       ...nbs.map((nb, i) => {
         const q = nb.nodes.filter(n => n.type === 'question').length, s = nb.nodes.filter(n => n.type === 'study').length;
         return h('a', { class: 'card mt-card', href: `#trees/${nb.id}`, style: `--pc:${hubHue(nb.title)};--d:${i}` },
-          h('span', { class: 'mt-tok' }, nb.emoji || '🌳'),
+          h('span', { class: 'mt-tok' }, treeTok(nb.emoji)),
           h('div', { class: 'mt-card-main' },
             h('h3', {}, nb.title),
             h('div', { class: 'mt-stats' }, mtStat(nb.nodes.length, 'nodes'), mtStat(q, 'questions'), s ? mtStat(s, 'studies') : null),
@@ -251,7 +254,7 @@ function listView() {
   view.replaceChildren(section);
 }
 function newTreePrompt() {
-  const emoji = (prompt('An emoji for this tree (optional):', '🌳') || '🌳').slice(0, 3);
+  const emoji = (prompt('An emoji for this tree (optional — leave it blank for the standard icon):', '') || '').trim().slice(0, 3);
   const title = prompt('Name this mind tree (e.g. Tendon, ACL, Running economy):', '');
   if (title === null) return;
   const nb = newNb(title.trim() || 'Untitled tree', emoji);
@@ -274,7 +277,7 @@ function workspace(nb, mode) {
   view.replaceChildren(h('section', { class: 'section mt-section', 'data-mode': mode },
     h('div', { class: 'mt-head' },
       h('a', { class: 'btn ghost small', href: '#trees' }, '← Trees'),
-      h('span', { class: 'mt-emoji' }, nb.emoji || '🌳'), title, h('span', { class: 'spacer' }), seg),
+      h('span', { class: 'mt-emoji' }, treeTok(nb.emoji, 18)), title, h('span', { class: 'spacer' }), seg),
     body));
   render(mode);
 }

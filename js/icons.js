@@ -1,5 +1,10 @@
 // Inline SVG icons (constant markup, no user data).
 const P = {
+  cap: '<path d="M2 9.5 12 5l10 4.5-10 4.5z"/><path d="M6 11.5V16c3.3 2.6 8.7 2.6 12 0v-4.5"/><path d="M22 9.5V15"/>',
+  refs: '<path d="M11 6h10M11 12h10M11 18h10"/><path d="m3 6 1.5 1.5L7.5 4.5"/><path d="m3 12 1.5 1.5 3-3"/><path d="m3 18 1.5 1.5 3-3"/>',
+  medal: '<circle cx="12" cy="9" r="5.5"/><path d="M9 14 7.5 21l4.5-2.5 4.5 2.5L15 14"/>',
+  quote: '<path d="M5 7h5v5c0 3-1.6 5-4.5 6"/><path d="M14 7h5v5c0 3-1.6 5-4.5 6"/>',
+  tree: '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M5 16.5V13a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3.5"/>',
   shuffle: '<path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/>',
   explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   reels: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="m10 9 5 3-5 3z"/>',

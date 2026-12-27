@@ -166,7 +166,7 @@ const GUIDE = [
   ['search', 'Research hub', 'Search every database at once, pick the studies that matter, and analyse them together — charts, statistics and AI Q&A answered only from your chosen sources.', '#hub'],
   ['studio', 'Idea builder', 'Push a question; get sharper, answerable research questions — each from a different angle — then turn one into a study plan (PICOS). Clearly-labelled proposals, not findings.', '#builder'],
   ['chat', 'Thoughts & Ideas', 'A new daily exploration — one idea that starts from a real finding and takes deliberate turns. Labelled opinion, made to make you think.', '#feed'],
-  ['check', 'Validator', 'Check a study against the right reporting guideline (CONSORT, STROBE, PRISMA and more) — an honest-scope signal to read with, not a verdict.', '#validate'],
+  ['shield', 'Validator', 'Check a study against the right reporting guideline (CONSORT, STROBE, PRISMA and more) — an honest-scope signal to read with, not a verdict.', '#validate'],
   ['pdf', 'Any study', 'Open a paper to read it at Easy / Intermediate / Advanced, talk to the study, run its statistics workbench, and check its verification card.'],
   ['reels', 'Reels & Podcasts', 'Short videos and audio overviews built from a paper’s own words — listen, watch, and join the conversation.'],
   ['book', 'Study guide & Mind trees', 'Read a start-to-finish guide on a topic — settled basics to the open frontier — or build your own living knowledge map in Mind trees.', '#guide'],

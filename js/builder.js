@@ -301,7 +301,7 @@ export async function builder(rest) {
   const seededNote = seedData ? h('p', { class: 'rb-seeded' }, icon('info', 13), ' Seeded from the brief \u201c', h('b', {}, state.title || 'Idea'), '\u201d \u2014 edit the question, then generate.') : null;
   view.replaceChildren(h('div', { class: 'section rb-wrap' },
     h('div', { class: 'rb-head' },
-      h('span', { class: 'rb-kicker' }, icon('studio', 15), ' Research tools'),
+      h('div', { class: 'kicker' }, 'Research tools'),
       h('h1', {}, 'Idea builder'),
       h('p', { class: 'rb-sub' }, 'Push a question and it suggests sharper, answerable research questions \u2014 each from a different angle: a limitation, an evidence gap, a point that needs supporting evidence, a different viewpoint, a new method, population or mechanism, and more. Edit or regenerate any one.'),
       h('p', { class: 'rb-disclaimer' }, icon('info', 13), ' ', LABEL)),
