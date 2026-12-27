@@ -1,16 +1,16 @@
 #!/bin/sh
-# Evidara pre-commit: keep js/build/ (the app bundle) in step with the committed js/*.js.
-# When a commit touches app source modules or the build script, rebuild from the STAGED copies (not the
+# Evidara pre-commit: keep js/build/ and css/build/ (the app bundle) in step with the committed sources.
+# When a commit touches js/*.js, css/*.css, app.html or the build script, rebuild from the STAGED copies (not the
 # working tree, so other people's unstaged edits never leak in) and stage the result.
 # Install: cp tools/hooks/pre-commit .git/hooks/pre-commit
-if git diff --cached --name-only --diff-filter=ACMRD -- ':(glob)js/*.js' 'tools/build-app.mjs' | grep -q .; then
+if git diff --cached --name-only --diff-filter=ACMRD -- ':(glob)js/*.js' ':(glob)css/*.css' 'app.html' 'tools/build-app.mjs' | grep -q .; then
   tmp=$(mktemp -d) || exit 1
-  # js/*.js plus vendor/ (some modules import ../vendor/...), as staged
-  git ls-files -z -- ':(glob)js/*.js' 'vendor' | xargs -0 git checkout-index --prefix="$tmp/" -- || { rm -rf "$tmp"; exit 1; }
+  # js/*.js, css/*.css, app.html and vendor/ (some modules import ../vendor/...), as staged
+  git ls-files -z -- ':(glob)js/*.js' ':(glob)css/*.css' 'app.html' 'vendor' | xargs -0 git checkout-index --prefix="$tmp/" -- || { rm -rf "$tmp"; exit 1; }
   if ! node tools/build-app.mjs --src "$tmp"; then
     rm -rf "$tmp"; echo "pre-commit: app bundle build failed; commit stopped (fix the error above)." >&2; exit 1
   fi
   rm -rf "$tmp"
-  git add -A -- js/build
+  git add -A -- js/build css/build
 fi
 exit 0

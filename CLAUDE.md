@@ -6,10 +6,18 @@ app.html loads `js/build/app.js`, built from the source modules in `js/` by `too
 site until the bundle is rebuilt.
 
 - A pre-commit hook (`tools/hooks/pre-commit`, installed in `.git/hooks/`) does this automatically: when a
-  commit stages `js/*.js`, it rebuilds from the staged files and stages `js/build/`. A build error stops the commit.
+  commit stages `js/*.js`, `css/*.css` or `app.html`, it rebuilds from the staged files and stages
+  `js/build/` and `css/build/`. A build error stops the commit.
   On a fresh clone, install it with `cp tools/hooks/pre-commit .git/hooks/pre-commit`.
 - Without the hook: after any change to `js/*.js`, run `node tools/build-app.mjs` and commit `js/build/` with it.
 - Check before committing: `node tools/build-app.mjs --check` (exit 1 = stale).
 - If `js/build/app.js` fails to load, `js/boot-home.js` falls back to `js/app.js` (the unbundled sources).
+
+## CSS is built too
+The same build turns `css/themes.css`, `css/app.css`, `css/room.gen.css` and `css/room.css` into
+`css/build/critical.css` (rules Explore and the shell can use; the only CSS that blocks the first paint) and
+`css/build/full.css` (every rule, in order; added by `js/boot-home.js` after first paint). Edit the source files
+in `css/`, never `css/build/`. The hook also rebuilds when `css/*.css` or `app.html` is staged. Other pages wait
+for `full.css` before drawing (`window.__evdCss` in `js/app.js`).
 - Pages outside Explore are loaded on demand from `js/app.js` routes; keep new pages lazy
   (`lazy(() => import('./x.js'), 'fn')`) so the first paint stays small.

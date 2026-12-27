@@ -58,7 +58,9 @@ function route() {
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
     document.body.dataset.route = name in routes ? name : 'feed';
     view.replaceChildren();
-    Promise.resolve(fn(rest.map(s => { try { return decodeURIComponent(s); } catch { return s; } })))
+    // Explore is fully styled by critical.css; other pages wait (at most 5 s) for the full stylesheet so they never flash unstyled.
+    const css = fn === explore || !window.__evdCss ? null : Promise.race([window.__evdCss, new Promise(r => setTimeout(r, 5000))]);
+    Promise.resolve(css).then(() => fn(rest.map(s => { try { return decodeURIComponent(s); } catch { return s; } })))
       .catch(err => view.replaceChildren(h('div', { class: 'empty' }, `Something went wrong: ${err.message}. `, h('button', { class: 'btn small', type: 'button', onclick: route }, 'Retry'))));
     updateQuotaLine();
     if (name !== 'paper' || !rest[1]) window.scrollTo(0, 0);
