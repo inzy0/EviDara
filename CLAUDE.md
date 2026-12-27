@@ -29,4 +29,6 @@ rebuild and commit the output. The code uses React's API but is built with Preac
 Stick to what preact/compat supports (hooks, refs, portals, controlled inputs); React-only packages may not work.
 `npm run dev` (in `landing-src/`) also serves `app.html` and the site root's `js/`, `vendor/`, `data/`, `css/` and
 `assets/` as plain files, so the 3D atlas, the share card and links into the app all work there. `sw.js` is not
-served in dev (a worker would cache Vite's modules); the app runs from `js/build/`, so rebuild after editing `js/`.
+served in dev (a worker would cache Vite's modules). The app runs from `js/build/`; the dev server reruns
+`tools/build-app.mjs` when `js/*.js`, `css/*.css` or `app.html` change (about 3 s) and reloads open pages, and a
+failed build shows in Vite's error overlay. This writes `js/build/` and `css/build/`, as the commit hook does.
