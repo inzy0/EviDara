@@ -35,3 +35,5 @@ served in dev (a worker would cache Vite's modules). The app runs from `js/build
 `tools/build-app.mjs` when `js/*.js`, `css/*.css` or `app.html` change (about 3-5 s) and reloads open pages (a
 CSS-only change runs `--css-only`, about 2 s, and swaps the stylesheets in place, keeping scroll and page state), and a
 failed build shows in Vite's error overlay. This writes `js/build/` and `css/build/`, as the commit hook does.
+In dev, `app.html` loads the readable `css/*.css` files instead of `css/build/` (and `full.css` is served empty), so
+DevTools shows real file names and lines and a CSS edit appears at once; the built CSS gives the same result.

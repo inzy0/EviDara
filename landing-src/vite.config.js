@@ -22,8 +22,13 @@ const compat = {
 // worker on the dev origin would cache Vite's dev modules and serve stale code; both pages run fine without it.
 // The app runs from its bundle (js/build, css/build), so this also rebuilds it with tools/build-app.mjs whenever
 // js/*.js, css/*.css or app.html change, and reloads open pages; app.html gets Vite's client for that (and for the
-// error overlay when a build fails). When only CSS changed, the page is not reloaded: APP_DEV swaps in the rebuilt
+// error overlay when a build fails). When only CSS changed, the page is not reloaded: APP_DEV swaps in the
 // stylesheets, keeping scroll position and page state.
+// CSS in dev: app.html loads the readable source files (css/themes.css, app.css, room.gen.css, room.css, the order
+// the build joins them in) instead of css/build/critical.css, so DevTools shows real file names and lines, and
+// css/build/full.css (which boot-home.js still adds) is served empty so its minified copies of the same rules do not
+// override them. The cascade is the same: the build only splits and minifies these files.
+const DEV_CSS = ['themes.css', 'app.css', 'room.gen.css', 'room.css'];
 const SITE = fileURLToPath(new URL('..', import.meta.url));
 const ROOTS = ['js', 'vendor', 'data', 'css', 'assets'].map(d => resolve(SITE, d) + sep);
 const FILES = ['app.html'].map(f => resolve(SITE, f));
@@ -90,8 +95,12 @@ const siteFiles = () => ({
     // file's modified time or size actually changed (or it appeared or went away).
     const seen = new Map();
     const sig = name => { try { const t = statSync(resolve(SITE, name)); return `${t.mtimeMs}:${t.size}`; } catch { return 'gone'; } };
+    let cssTimer = null;
     const changed = name => {
       const now = sig(name); if (seen.get(name) === now) return; seen.set(name, now);
+      // The page reads css/*.css directly, so show a CSS edit at once; the build below still runs to keep css/build
+      // current and to report syntax errors.
+      if (name.startsWith('css/')) { clearTimeout(cssTimer); cssTimer = setTimeout(() => server.ws.send('evidara:css', { t: Date.now() }), 50); }
       pending.add(name); clearTimeout(timer); timer = setTimeout(() => build(name), 200);
     };
     for (const [dir, ext] of [['js', '.js'], ['css', '.css']])
@@ -107,6 +116,10 @@ const siteFiles = () => ({
       let path;
       try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return next(); }
       if (path === '/sw.js') { res.statusCode = 404; return res.end(); }
+      if (path === '/css/build/full.css') {   // see DEV_CSS above
+        res.setHeader('Content-Type', 'text/css'); res.setHeader('Cache-Control', 'no-cache');
+        return res.end('/* Dev server: the app loads the source stylesheets (css/*.css) instead of this file. */\n');
+      }
       if (path === '/@evidara/app-dev.js') { res.setHeader('Content-Type', 'text/javascript'); res.setHeader('Cache-Control', 'no-cache'); return res.end(APP_DEV); }
       const file = resolve(SITE, '.' + path);
       // Checked after decoding and resolving, so no ../ escape. Anything else falls through to Vite.
@@ -115,7 +128,9 @@ const siteFiles = () => ({
       if (!st?.isFile()) { res.statusCode = 404; return res.end(); }   // a real 404, not Vite's HTML fallback
       if (file === FILES[0]) {   // app.html: add APP_DEV, which loads Vite's client (same origin, so CSP allows it)
         const html = readFileSync(file, 'utf8').replace('<script type="module" src="js/build/app.js"></script>',
-          m => m + '\n<script type="module" src="/@evidara/app-dev.js"></script>');
+          m => m + '\n<script type="module" src="/@evidara/app-dev.js"></script>')
+          .replace('<link rel="stylesheet" href="css/build/critical.css">',
+            () => DEV_CSS.map(f => `<link rel="stylesheet" href="css/${f}">`).join('\n'));
         res.setHeader('Content-Type', 'text/html'); res.setHeader('Cache-Control', 'no-cache');
         return res.end(html);
       }
