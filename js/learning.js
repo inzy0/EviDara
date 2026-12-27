@@ -227,7 +227,7 @@ export async function learnPage([seedKey]) {
     const inp = h('input', { type: 'text', placeholder: 'Start from a paper: PMCID, DOI or PMID' });
     const freeBox = h('div', { style: 'margin-top:24px' });
     import('./freelearn.js').then(F => freeBox.replaceChildren(F.freeLearningSection())).catch(() => {});
-    view.replaceChildren(h('section', { class: 'section wide' }, h('h2', {}, 'Study paths'),
+    view.replaceChildren(h('section', { class: 'section wide' }, h('div', { class: 'kicker' }, 'Learn'), h('h2', {}, 'Study paths'),
       h('p', { class: 'sub' }, 'Pick a paper. Evidara gathers similar studies; read them one by one, pass a quick check on each, then write your own review. You earn learning credits. No AI writes anything for you.'),
       h('div', { class: 'row' }, inp, h('button', { class: 'btn', type: 'button', onclick: () => inp.value.trim() && (location.hash = `#learn/${encodeURIComponent(inp.value.trim())}`) }, 'Start path')),
       creditsCard(),

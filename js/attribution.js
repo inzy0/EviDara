@@ -68,7 +68,7 @@ function sourceCard(s) {
 
 export function attributionPage() {
   view.replaceChildren(h('section', { class: 'section wide attribution' },
-    h('div', { class: 'kicker' }, 'SOURCES, LICENCES & CREDITS'),
+    h('div', { class: 'kicker' }, 'Sources, licences & credits'),
     h('h2', {}, 'Who we build on, and how we stay within the rules'),
     h('p', { class: 'sub' }, 'Evidara is made of other people’s open work. This page credits every platform we read, the licence its content carries, how we credit it, and the exact steps we take to stay inside its terms — so the people and projects that make this possible are named, and so our use of them is clear.'),
 

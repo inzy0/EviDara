@@ -90,7 +90,7 @@ export async function historyPage([tab, openId]) {
   tab = ['searches', 'conversations', 'following', 'notes'].includes(tab) ? tab : 'conversations';
   const body = h('div', {});
   const seg = h('div', { class: 'seg' }, ...[['conversations', 'AI conversations'], ['searches', 'Searches'], ['following', 'Topics I follow'], ['notes', 'Highlights & notes']].map(([k, l]) => h('a', { class: k === tab ? 'on' : '', href: `#history/${k}` }, l)));
-  view.replaceChildren(h('div', { class: 'section narrow' }, h('h1', {}, 'History'),
+  view.replaceChildren(h('div', { class: 'section narrow' }, h('div', { class: 'kicker' }, 'Your reading'), h('h1', {}, 'History'),
     h('p', { class: 'meta' }, 'Your searches, AI conversations, followed topics and reading notes, kept only on this device. Delete any of them, or save a conversation to keep it pinned and download it.'), seg, body));
 
   if (tab === 'following') { (await import('./follow.js')).followingPanel(body); return; }

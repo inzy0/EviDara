@@ -283,7 +283,7 @@ export async function jclubPage(args = []) {
 
   view.replaceChildren(h('section', { class: 'section wide jclub' },
     h('div', { class: 'jc-top' },
-      h('div', {}, h('h1', {}, 'Journal club'), h('p', { class: 'meta' }, 'Pick the papers; get an evidence table and a printable handout with appraisal questions for each study design. Every cell starts as the paper\u2019s own abstract text, and you can edit any of it.')),
+      h('div', {}, h('div', { class: 'kicker' }, 'Research tools'), h('h1', {}, 'Journal club'), h('p', { class: 'meta' }, 'Pick the papers; get an evidence table and a printable handout with appraisal questions for each study design. Every cell starts as the paper\u2019s own abstract text, and you can edit any of it.')),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => { if (!st.keys.length || confirm('Start a new session? The current papers, edits and notes are cleared.')) { store.set(KEY, null); jclubPage(); } } }, 'New session')),
     h('div', { class: 'jc-grid' },
       h('div', { class: 'card jc-card' },

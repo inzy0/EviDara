@@ -186,6 +186,7 @@ export async function guidePage(rest = []) {
   };
   paint();
   section.replaceChildren(
+    h('div', { class: 'kicker' }, 'Learn'), 
     h('h2', {}, 'Study guides'),
     h('p', { class: 'sub' }, 'A readable, start-to-finish study guide for any topic — built from a real evidence scan and ordered from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Scan a topic once in the evidence map, then open its guide here. Real studies only; quotes verbatim; nothing is AI-generated.'),
     h('div', { class: 'mt-gh-scan' },
@@ -240,6 +241,7 @@ function listView() {
       }),
       h('button', { class: 'card mt-card mt-new', type: 'button', onclick: newTreePrompt, style: `--d:${nbs.length}` }, h('span', { class: 'mt-tok' }, '＋'), h('div', { class: 'mt-card-main' }, h('h3', {}, 'New mind tree'), h('div', { class: 'meta' }, 'Start a fresh living map'))));
     section.replaceChildren(
+      h('div', { class: 'kicker' }, 'Research tools'), 
       h('h2', {}, 'Mind trees'),
       h('p', { class: 'sub' }, 'Build a living map of a topic — your questions, the studies that answer them, findings, gaps, theories, personal views and the connections between them. Infinite zoomable canvas, a PICOS pull from the evidence map, and a chat mode. Everything stays on this device. No AI writes study facts — real studies come from real sources.'),
       hubToolbar(`${nbs.length} tree${nbs.length === 1 ? '' : 's'}`, paint),

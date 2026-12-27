@@ -3031,11 +3031,13 @@ mark.uann.k-commitment::after { content: '!'; font-size: .7em; font-weight: 800;
 .mt-new .mt-card-emoji { font-size: 40px; }
 /* full-bleed workspace: the canvas reaches every edge of the content area */
 body[data-route="trees"] main#view { padding: 0; }
-body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 26px clamp(24px, 4vw, 72px) calc(48px + var(--player-h)); max-width: none; }
+body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 22px 28px calc(48px + var(--player-h)); max-width: none; }
+@media (max-width: 760px) { body[data-route="trees"] main#view > .section:not(.mt-section) { padding: 14px 14px calc(80px + var(--player-h)); } }
+@media (min-width: 1101px) { body[data-route="trees"] main#view > .section:not(.mt-section) { padding-left: 18px; padding-right: 18px; } }
 
 /* ===== Mind trees & Study guide — full stretch + Meridian-style effects ===== */
 /* Study-guide hub fills the width too (trees hub handled just above). */
-body[data-route="guide"] main#view > .section { max-width: none; padding-left: clamp(24px, 4vw, 72px); padding-right: clamp(24px, 4vw, 72px); }
+body[data-route="guide"] main#view > .section { max-width: none; }
 /* auto-fit so a few cards stretch across the whole row instead of clustering left */
 body[data-route="trees"] .mt-grid,
 body[data-route="guide"] .mt-grid { grid-template-columns: repeat(auto-fit, minmax(clamp(240px, 22vw, 320px), 1fr)); gap: 20px; margin-top: 22px; }
@@ -3072,7 +3074,9 @@ body[data-route="trees"] .mt-card.mt-new::before,
 body[data-route="guide"] .mt-card.mt-new::before { display: none; }
 
 /* ---------- Hubs: view toolbar (grid/list + sort) and dynamic, per-card-hued cards ---------- */
-.mt-hub .mt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0 2px; }
+.mt-hub .mt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0 2px;
+  /* the canvas editor's floating .mt-toolbar must not apply to the hub list: keep it in the page flow */
+  position: static; transform: none; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .mt-hub .mt-count { font-size: 13px; color: var(--muted); font-weight: 700; letter-spacing: .02em; }
 .mt-hub .mt-toolbar-r { display: inline-flex; align-items: center; gap: 10px; }
 .mt-hub .mt-sort-lbl { font-size: 12px; }
@@ -5487,3 +5491,7 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
 @media (max-width:1100px){.reels-mix.rmix-top{display:flex}}
 @media (max-width:760px){.reels-col{height:calc(100vh - 62px - var(--player-h))}.reels-mix.rmix-top{position:absolute;top:22px;left:50%;right:auto;transform:translateX(-50%);z-index:6;padding:4px;border-radius:99px;background:rgba(0,0,0,.45);backdrop-filter:blur(8px)}.reels-col{position:relative}}
 .reels-mix .chip{font-size:13px;padding:5px 13px;cursor:pointer;color:inherit}
+/* Page header: section label (.kicker) sits just above the title on every page */
+.section .kicker + h1, .section .kicker + h2 { margin-top: 4px; }
+.section .kicker + h1 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; margin-bottom: 8px; }
+:where(.section .kicker + h1) { font-weight: 800; } /* zero specificity: a theme's own heading weight wins */

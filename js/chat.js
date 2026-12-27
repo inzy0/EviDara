@@ -10,7 +10,7 @@ import { CONFIG } from './config.js';
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
 const PATIENT = [/\b\d{4}\s?\d{4}\s?\d{4}\b/, /\b(MRN|UHID|IP ?No|OPD ?No)\b/i, /\b(DOB|date of birth)\b/i, /\b\d{2}[\/-]\d{2}[\/-](19|20)\d{2}\b/, /\b[6-9]\d{9}\b/];
-const notReady = () => view.replaceChildren(h('section', { class: 'section narrow msg-gate' }, h('h2', {}, 'Messages'),
+const notReady = () => view.replaceChildren(h('section', { class: 'section narrow msg-gate' }, h('div', { class: 'kicker' }, 'Community'), h('h2', {}, 'Messages'),
   h('div', { class: 'card msg-gate-card' },
     h('span', { class: 'msg-gate-ico' }, icon('chat', 26)),
     h('h3', {}, online() ? 'Private messages between members' : 'Messages are not connected here'),
@@ -53,7 +53,7 @@ export async function messages([withId]) {
   // phone: list OR thread, never both stacked
   const wrap = h('div', { class: 'chatwrap' + (withId ? ' has-thread' : '') },
     h('aside', { class: 'chatside glass' },
-      h('div', { class: 'msg-head' }, h('h2', {}, 'Messages'), h('a', { class: 'btn small ghost', href: '#messages/admin', title: 'Message the Evidara admins' }, icon('shield', 15), ' Admin')),
+      h('div', { class: 'msg-head' }, h('div', {}, h('div', { class: 'kicker' }, 'Community'), h('h2', {}, 'Messages')), h('a', { class: 'btn small ghost', href: '#messages/admin', title: 'Message the Evidara admins' }, icon('shield', 15), ' Admin')),
       h('label', { class: 'msg-search' }, icon('search', 16), q), tabs, listBox,
       h('p', { class: 'msg-privacy meta' }, icon('shield', 13), ' Private between members. Screened for patient details before sending.')),
     threadBox);

@@ -94,6 +94,7 @@ export async function people() {
   const memCount = h('span', { class: 'ppl-count' });
   const searchBox = (input, label, onGo) => h('div', { class: 'ppl-field' }, icon(label === 'Search' ? 'search' : 'profile', 16), input, h('button', { class: 'ppl-go', type: 'button', onclick: onGo }, label));
   view.append(h('section', { class: 'section wide ppl' },
+    h('div', { class: 'kicker' }, 'Community'), 
     h('h2', {}, 'People'),
     h('p', { class: 'sub' }, 'Verified Evidara members and researchers in your field, listed for you. Follow anyone; connect through paper discussions.',
       canManage ? null : h('span', { class: 'chip ppl-access ' + (mode === 'public' ? 'ok' : 'warn') }, mode === 'public' ? 'Open community · anyone can request to join' : 'Invite-only community')),
@@ -289,6 +290,7 @@ export function library() {
     try { const n = Lib.importJSON(await file.files[0].text()); toast(`Imported ${n} items`); render(); } catch (e) { toast('Import failed: ' + e.message); }
   } });
   view.append(h('section', { class: 'section' },
+    h('div', { class: 'kicker' }, 'Your reading'), 
     h('h2', {}, 'My Library'),
     h('p', { class: 'sub' }, 'Articles you save, gathered into folders. Similar studies pile together automatically; make your own folders and move things around. Stored in this browser and synced to your account; export a backup any time.'),
     stats,
@@ -496,6 +498,7 @@ export function profilePage() {
     store.set('profile', next); showId(); toast(changedDomain ? 'Saved. New ID issued for your new domain.' : 'Saved');
   };
   view.append(h('section', { class: 'section' },
+    h('div', { class: 'kicker' }, 'Your account'), 
     h('h2', {}, 'Profile'),
     online() && user() ? h('div', { class: 'card acctcard' }, h('div', { class: 'rhead' }, h('div', {}, h('b', {}, user().name || user().email), h('div', { class: 'meta' }, user().email)),
         h('div', { class: 'row' }, user().admin ? h('span', { class: 'chip ok' }, 'Admin') : null, user().verified ? h('span', { class: 'chip ok' }, 'Verified member') : h('span', { class: 'chip warn' }, 'Not verified yet'),
