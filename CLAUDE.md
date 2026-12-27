@@ -27,5 +27,6 @@ for `full.css` before drawing (`window.__evdCss` in `js/app.js`).
 rebuild and commit the output. The code uses React's API but is built with Preact (aliases in
 `landing-src/vite.config.js` send react/react-dom to `preact/compat`; React itself is not a dependency), which keeps the script about 23 KB gzipped instead of 84 KB.
 Stick to what preact/compat supports (hooks, refs, portals, controlled inputs); React-only packages may not work.
-`npm run dev` (in `landing-src/`) serves the site root's `js/`, `vendor/` and `data/` too, so the 3D atlas and
-share card work there; links into `app.html` don't (open the app from a static server on the site root).
+`npm run dev` (in `landing-src/`) also serves `app.html` and the site root's `js/`, `vendor/`, `data/`, `css/` and
+`assets/` as plain files, so the 3D atlas, the share card and links into the app all work there. `sw.js` is not
+served in dev (a worker would cache Vite's modules); the app runs from `js/build/`, so rebuild after editing `js/`.

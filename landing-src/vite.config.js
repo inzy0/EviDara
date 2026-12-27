@@ -15,11 +15,14 @@ const compat = {
   'react/jsx-dev-runtime': 'preact/jsx-dev-runtime',
   react: 'preact/compat',
 };
-// Dev only: the page loads the Evidence Atlas and the share card from the site root (js/, vendor/, data/), which
-// sit outside landing-src. Serve those folders as plain files, untransformed, as GitHub Pages does. Not used by build.
+// Dev only: the page loads the Evidence Atlas and the share card from the site root (js/, vendor/, data/), and its
+// links open the app (app.html, which also needs css/ and assets/). Those sit outside landing-src, so serve them as
+// plain files, untransformed, as GitHub Pages does. Not used by build. sw.js is deliberately not served: a service
+// worker on the dev origin would cache Vite's dev modules and serve stale code; both pages run fine without it.
 const SITE = fileURLToPath(new URL('..', import.meta.url));
-const ROOTS = ['js', 'vendor', 'data'].map(d => resolve(SITE, d) + sep);
-const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.txt': 'text/plain' };
+const ROOTS = ['js', 'vendor', 'data', 'css', 'assets'].map(d => resolve(SITE, d) + sep);
+const FILES = ['app.html'].map(f => resolve(SITE, f));
+const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.txt': 'text/plain', '.html': 'text/html', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4' };
 const siteFiles = () => ({
   name: 'evidara-site-files',
   apply: 'serve',
@@ -27,10 +30,12 @@ const siteFiles = () => ({
     server.middlewares.use((req, res, next) => {
       let path;
       try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return next(); }
+      if (path === '/sw.js') { res.statusCode = 404; return res.end(); }
       const file = resolve(SITE, '.' + path);
-      if (!ROOTS.some(r => file.startsWith(r))) return next();   // checked after decoding and resolving, so no ../ escape
-      let st; try { st = statSync(file); } catch { return next(); }
-      if (!st.isFile()) return next();
+      // Checked after decoding and resolving, so no ../ escape. Anything else falls through to Vite.
+      if (!FILES.includes(file) && !ROOTS.some(r => file.startsWith(r))) return next();
+      let st; try { st = statSync(file); } catch { st = null; }
+      if (!st?.isFile()) { res.statusCode = 404; return res.end(); }   // a real 404, not Vite's HTML fallback
       res.setHeader('Content-Type', TYPES[extname(file).toLowerCase()] || 'application/octet-stream');
       res.setHeader('Content-Length', st.size);
       res.setHeader('Cache-Control', 'no-cache');
