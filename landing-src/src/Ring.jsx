@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 /* The evidence ring: a scroll story in seven scenes. A metal ring (three.js, the same vendored copy the atlas uses)
    moves through the scenes while each one sets its own background. Every number here is Evidara's real Validator
@@ -58,7 +58,7 @@ async function mountRing(canvas, stage, getPose) {
   const dotG = new THREE.SphereGeometry(.05, 20, 20); geos.push(dotG);
   for (let i = 0; i < 3; i++) { const a = 2.5 + i * .22, m = new THREE.MeshBasicMaterial({ color: i === 1 ? 0x6fffa8 : 0xd8d2cc }); mats.push(m); const d = new THREE.Mesh(dotG, m); d.position.set(Math.cos(a) * .98, Math.sin(a) * .98, 0); body.add(d); }
 
-  let mx = 0, my = 0, cur = null, raf = 0, on = false;
+  let mx = 0, my = 0, cur = null, raf = 0, on = false, hidAt = null;
   const onMove = e => { mx = e.clientX / window.innerWidth - .5; my = e.clientY / window.innerHeight - .5; };
   window.addEventListener('pointermove', onMove, { passive: true });
   const size = () => { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
@@ -73,8 +73,11 @@ async function mountRing(canvas, stage, getPose) {
     ring.position.set(cur[0], cur[1], 0); ring.scale.setScalar(cur[2]);
     ring.rotation.set(cur[3] + (still ? 0 : my * .3), cur[4] + (still ? 0 : mx * .5), -.15);
     if (!still) ring.position.y += Math.sin(t * .001 || 0) * .05;
-    metal.color.lerp(Math.round(at + f) === 2 ? dark : silver, still ? 1 : .06);
-    R.render(sc, cam);
+    const sceneNow = Math.round(at + f);
+    metal.color.lerp(sceneNow === 2 ? dark : silver, still ? 1 : .06);
+    // Scenes 5 and 7 fade the canvas out (CSS, .5s): keep the pose moving but stop drawing once it is invisible.
+    if (sceneNow === 4 || sceneNow === 6) hidAt ??= t; else hidAt = null;
+    if (hidAt === null || t - hidAt < 600) R.render(sc, cam);
     if (on) raf = requestAnimationFrame(frame);
   };
   return {
@@ -99,24 +102,28 @@ const QUIZ = [
 ];
 
 // 2D ring of the eight domains; each segment's thickness is its weight.
-function RubricRing() {
+const RubricRing = memo(function RubricRing() {
   const cv = useRef(null);
   useEffect(() => {
     const c = cv.current, g = c.getContext('2d'), still = reduced();
-    const cum = []; DOMAINS.reduce((s, d) => (cum.push(s + d[1]), s + d[1]), 0);
-    const seg = i => cum.findIndex(x => (i / 160) * 100 < x);
+    // The torus never changes shape, so its points are built once; each frame only rotates them.
+    const NU = 160, NV = 14, N = NU * NV;
+    const bx = new Float32Array(N), by = new Float32Array(N), bz = new Float32Array(N), bk = new Uint8Array(N);
+    const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), order = Array.from({ length: N }, (_, i) => i);
+    for (let i = 0, p = 0, k = 0, acc = DOMAINS[0][1]; i < NU; i++) {
+      while (i / NU * 100 >= acc && k < DOMAINS.length - 1) acc += DOMAINS[++k][1];
+      const u = i / NU * 6.283, tube = 14 + DOMAINS[k][1] * 1.5, cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j < NV; j++, p++) { const v = j / NV * 6.283, r = 180 + tube * Math.cos(v); bx[p] = r * cu; by[p] = r * su; bz[p] = tube * Math.sin(v); bk[p] = k; }
+    }
+    const byDepth = (a, b) => pz[a] - pz[b];
     let ax = .9, ay = 0, drag = null, raf = 0, vis = false;
     const draw = () => {
       if (!drag && !still) ay += .005;
-      g.clearRect(0, 0, 600, 600); const pts = [];
-      for (let i = 0; i < 160; i++) for (let j = 0; j < 14; j++) {
-        const u = i / 160 * 6.283, v = j / 14 * 6.283, k = seg(i), r = 180 + (14 + DOMAINS[k][1] * 1.5) * Math.cos(v);
-        const x = r * Math.cos(u), y = r * Math.sin(u), z = (14 + DOMAINS[k][1] * 1.5) * Math.sin(v);
-        const x1 = x * Math.cos(ay) + z * Math.sin(ay), z1 = z * Math.cos(ay) - x * Math.sin(ay), y1 = y * Math.cos(ax) - z1 * Math.sin(ax), z2 = y * Math.sin(ax) + z1 * Math.cos(ax);
-        pts.push([x1, y1, z2, k]);
-      }
-      pts.sort((a, b) => a[2] - b[2]);
-      for (const [x, y, z, k] of pts) { const f = 700 / (700 - z); g.globalAlpha = Math.max(.2, Math.min(1, .6 + z / 400)); g.fillStyle = k % 2 ? '#6f9a86' : '#b9723d'; g.beginPath(); g.arc(300 + x * f, 300 + y * f, 4.2 * f, 0, 7); g.fill(); }
+      const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+      for (let p = 0; p < N; p++) { const x = bx[p], y = by[p], z = bz[p], z1 = z * cy - x * sy; px[p] = x * cy + z * sy; py[p] = y * cx - z1 * sx; pz[p] = y * sx + z1 * cx; }
+      order.sort(byDepth);
+      g.clearRect(0, 0, 600, 600);
+      for (let n = 0; n < N; n++) { const p = order[n], z = pz[p], f = 700 / (700 - z); g.globalAlpha = Math.max(.2, Math.min(1, .6 + z / 400)); g.fillStyle = bk[p] % 2 ? '#6f9a86' : '#b9723d'; g.beginPath(); g.arc(300 + px[p] * f, 300 + py[p] * f, 4.2 * f, 0, 7); g.fill(); }
       if (vis && !still) raf = requestAnimationFrame(draw);
     };
     const io = new IntersectionObserver(([e]) => { vis = e.isIntersecting; cancelAnimationFrame(raf); if (vis) raf = requestAnimationFrame(draw); });
@@ -127,7 +134,7 @@ function RubricRing() {
     return () => { io.disconnect(); cancelAnimationFrame(raf); };
   }, []);
   return <canvas ref={cv} width="600" height="600" className="rs-ringcv" aria-label="A ring of Evidara's eight quality domains; each segment is as thick as its weight. Drag to turn it." role="img" />;
-}
+});
 
 // A DOI, PMID, PMCID or OpenAlex id goes straight to the Validator; anything else is a topic for the Research hub.
 export function paperLink(raw) {
