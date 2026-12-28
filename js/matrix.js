@@ -13,7 +13,8 @@ const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/healt
   { id: 'psychiatry', label: 'Psychiatry & mental health', file: 'data/matrix/psychiatry.json' }, { id: 'nutrition', label: 'Sports nutrition', file: 'data/matrix/nutrition.json' },
   { id: 'care', label: 'Healthcare & care', file: 'data/matrix/care.json' },
   { id: 'cardio', label: 'Heart & metabolic', file: 'data/matrix/cardio.json' }, { id: 'women', label: "Women's & maternal health", file: 'data/matrix/women.json' },
-  { id: 'infect', label: 'Infectious disease & public health', file: 'data/matrix/infect.json' }, { id: 'child', label: 'Child & adolescent health', file: 'data/matrix/child.json' }];
+  { id: 'infect', label: 'Infectious disease & public health', file: 'data/matrix/infect.json' }, { id: 'child', label: 'Child & adolescent health', file: 'data/matrix/child.json' },
+  { id: 'cancer', label: 'Cancer', file: 'data/matrix/cancer.json' }, { id: 'ageing', label: 'Ageing & dementia', file: 'data/matrix/ageing.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
