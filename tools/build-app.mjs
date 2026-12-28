@@ -37,7 +37,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const SRC = path.resolve(arg('--src', ROOT));
 const OUT = path.resolve(ROOT, arg('--out', 'js/build'));
 const CSS_OUT = path.resolve(ROOT, arg('--css-out', 'css/build'));
-const CSS_FILES = ['themes.css', 'app.css', 'room.gen.css', 'room.css', 'glass.css'];   // the order app.html used to load them
+const CSS_FILES = ['themes.css', 'app.css', 'room.gen.css', 'room.css', 'glass.css', 'window.css'];   // the order app.html used to load them
 // Fingerprints of the sources (not the build folders), line endings normalised: 'js' covers js/*.js and app.html
 // (anything that changes the bundle or the class names critical.css is cut against), 'css' covers css/*.css.
 const fingerprint = (root, kind) => {

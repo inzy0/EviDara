@@ -127,7 +127,7 @@ function composer({ rect, color = defColor, style = 'highlight', value = '', tit
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish({ text: ta.value.trim(), color: picked, style: pickedStyle }); } };
     const onDown = e => { if (!box.contains(e.target)) finish(null); };
     document.body.append(box);
-    if (rect) { box.style.top = `${Math.max(window.scrollY + 12, Math.min(window.scrollY + window.innerHeight - box.offsetHeight - 12, rect.bottom + window.scrollY + 8))}px`; box.style.left = `${Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, rect.left + window.scrollX))}px`; }
+    if (rect) { box.style.top = `${Math.max(document.scrollingElement.scrollTop + 12, Math.min(document.scrollingElement.scrollTop + window.innerHeight - box.offsetHeight - 12, rect.bottom + document.scrollingElement.scrollTop + 8))}px`; box.style.left = `${Math.max(12, Math.min(window.innerWidth - box.offsetWidth - 12, rect.left + window.scrollX))}px`; }
     else box.classList.add('centred');
     setTimeout(() => { document.addEventListener('keydown', onKey, true); document.addEventListener('mousedown', onDown, true); ta.focus(); }, 0);
   });
@@ -268,7 +268,7 @@ export function enableNotes(doc, ctx) {
   const hover = h('div', { class: 'notehover', hidden: true }); document.body.append(hover);
   const showHover = el => { const n = noteById(el.dataset.note); if (!n) return; const txt = (n.comments[0]?.text) || ''; if (!txt && !n.links?.length) { hover.hidden = true; return; }
     hover.replaceChildren(h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }), h('span', {}, txt || `${n.links.length} linked idea${n.links.length > 1 ? 's' : ''}`), n.comments.length > 1 ? h('span', { class: 'meta' }, ` +${n.comments.length - 1} more` ) : null);
-    hover.hidden = false; const r = el.getBoundingClientRect(); hover.style.top = `${r.bottom + window.scrollY + 6}px`; hover.style.left = `${Math.max(8, Math.min(window.innerWidth - hover.offsetWidth - 8, r.left + window.scrollX))}px`; };
+    hover.hidden = false; const r = el.getBoundingClientRect(); hover.style.top = `${r.bottom + document.scrollingElement.scrollTop + 6}px`; hover.style.left = `${Math.max(8, Math.min(window.innerWidth - hover.offsetWidth - 8, r.left + window.scrollX))}px`; };
   const hideHover = () => { hover.hidden = true; };
   doc.addEventListener('mouseover', e => { const el = e.target.closest('[data-note]'); if (el && doc.contains(el) && !eraser) showHover(el); });
   doc.addEventListener('mouseout', e => { if (!e.relatedTarget || !hover.contains(e.relatedTarget)) hideHover(); });
@@ -309,7 +309,7 @@ export function enableNotes(doc, ctx) {
     bubble = h('div', { class: 'card notebubble', role: 'dialog', 'aria-label': 'Highlight note' });
     document.body.append(bubble); draw();
     const r = (atEl || doc.querySelector(`[data-note="${id}"]`))?.getBoundingClientRect();
-    if (r) { bubble.style.top = `${r.bottom + window.scrollY + 8}px`; bubble.style.left = `${Math.max(12, Math.min(window.innerWidth - bubble.offsetWidth - 12, r.left + window.scrollX))}px`; }
+    if (r) { bubble.style.top = `${r.bottom + document.scrollingElement.scrollTop + 8}px`; bubble.style.left = `${Math.max(12, Math.min(window.innerWidth - bubble.offsetWidth - 12, r.left + window.scrollX))}px`; }
     bubbleDown = e => { if (bubble && !bubble.contains(e.target) && !e.target.closest('[data-note]') && !e.target.closest('.notecomposer, .modal')) closeBubble(); };
     setTimeout(() => document.addEventListener('mousedown', bubbleDown, true), 0);
   }
@@ -363,7 +363,7 @@ export function enableNotes(doc, ctx) {
     const r = s.getRangeAt(0).getBoundingClientRect();
     sel = { text, section: sectionOf(s.anchorNode), rect: r };
     tip.hidden = false;
-    tip.style.top = `${Math.max(8, r.top + window.scrollY - 46)}px`;
+    tip.style.top = `${Math.max(8, r.top + document.scrollingElement.scrollTop - 46)}px`;
     tip.style.left = `${Math.min(window.innerWidth - 220, Math.max(8, r.left + window.scrollX + r.width / 2 - 100))}px`;
   }, 0);
   const onDocDown = e => { if (!tip.contains(e.target)) hideTip(); };

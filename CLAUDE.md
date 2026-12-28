@@ -16,7 +16,7 @@ site until the bundle is rebuilt.
 - If `js/build/app.js` fails to load, `js/boot-home.js` falls back to `js/app.js` (the unbundled sources).
 
 ## CSS is built too
-The same build turns `css/themes.css`, `css/app.css`, `css/room.gen.css`, `css/room.css` and `css/glass.css` into
+The same build turns `css/themes.css`, `css/app.css`, `css/room.gen.css`, `css/room.css`, `css/glass.css` and `css/window.css` into
 `css/build/critical.css` (rules Explore and the shell can use; the only CSS that blocks the first paint) and
 `css/build/full.css` (every rule, in order; added by `js/boot-home.js` after first paint). Edit the source files
 in `css/`, never `css/build/`. The hook also rebuilds when `css/*.css` or `app.html` is staged. Other pages wait

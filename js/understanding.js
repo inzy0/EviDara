@@ -103,7 +103,7 @@ export function understandingPanel(doc, ctx) {
       an.href ? h('a', { class: 'linkbtn', href: an.href, target: /^https?:/.test(an.href) ? '_blank' : '', rel: 'noopener' }, an.href.slice(0, 60) + ' ↗') : null);
     tip.hidden = false;
     const r = el.getBoundingClientRect();
-    tip.style.top = `${r.bottom + window.scrollY + 6}px`;
+    tip.style.top = `${r.bottom + document.scrollingElement.scrollTop + 6}px`;
     tip.style.left = `${Math.max(10, Math.min(window.innerWidth - tip.offsetWidth - 10, r.left + window.scrollX))}px`;
   };
   const hideTip = () => { tip.hidden = true; };
@@ -169,7 +169,7 @@ export function understandingPanel(doc, ctx) {
     const r = s.getRangeAt(0).getBoundingClientRect();
     sel = { text, section: sectionTitleOf(s.anchorNode) };
     tipbar.hidden = false;
-    tipbar.style.top = `${Math.max(8, r.top + window.scrollY - 46)}px`;
+    tipbar.style.top = `${Math.max(8, r.top + document.scrollingElement.scrollTop - 46)}px`;
     tipbar.style.left = `${Math.min(window.innerWidth - 260, Math.max(8, r.left + window.scrollX + r.width / 2 - 130))}px`;
   }, 0);
 
