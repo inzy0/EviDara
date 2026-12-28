@@ -3618,10 +3618,12 @@ async function matrixSweep(env, lens = 'health', count = 4) {
   for (const n of picked) {
     try {
       const terms = (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4).map(t => 'TITLE:' + mxQ(t)).join(' OR ');
-      // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition. Europe PMC searches
-      // MeSH headings (and author keywords) through KW:; its MESH: field is not a heading search (Tuberculosis reviews and
-      // trials since 2016: MESH: 319, KW: 2,033, title only 2,067).
-      const q = n.mesh ? `KW:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${[].concat(n.anchor || []).length ? ' AND (' + [].concat(n.anchor).map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + mxQ(x)).join(' OR ') + ')' : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
+      // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition. Europe PMC's KW: holds
+      // MeSH headings and author keywords and matches any that contain the words, so it is broader than one heading (it
+      // has no exact-heading search; its MESH: field finds few: tuberculosis reviews and trials since 2016, MESH: 319,
+      // KW: 2,033, title only 2,067). The title terms below keep the results on the condition.
+      // KW: drops the stopword "a": KW:"Hemophilia A" = KW:"Hemophilia". Such headings use the title terms only.
+      const q = n.mesh && !/(^|[\s,])A($|[\s,])/.test(n.mesh) ? `KW:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${[].concat(n.anchor || []).length ? ' AND (' + [].concat(n.anchor).map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + mxQ(x)).join(' OR ') + ')' : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
       const r = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({ query: q, format: 'json', resultType: 'core', pageSize: '3', sort: 'CITED desc' }),
         { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) continue;
@@ -4115,7 +4117,7 @@ export default {
     if (origin && !okOrigin && !isFile) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
     // Edge-cache public, non-personalised read endpoints so a burst of identical requests (e.g. 1000 people loading the
     // same feed) collapses to one D1 query. Only cached for signed-out GETs; short TTLs keep counts fresh.
-    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30, '/matrix/intake': 120, '/atlas/links': 300 };
+    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30, '/matrix/intake': 120, '/atlas/links': 300, '/atlas/live': 60 };
     const edgeTtl = req.method === 'GET' && !req.headers.get('Authorization') ? CACHEABLE[url.pathname] : 0;
     if (edgeTtl) { try { const hit = await caches.default.match(req); if (hit) { const r = new Response(hit.body, hit); r.headers.set('X-Evidara-Cache', 'hit'); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; } } catch { /* no cache */ } }
     try {

@@ -651,7 +651,8 @@ function build(root, D, deep, crumbs = []) {
     const inTitle = ' AND (' + terms.slice(0, 4).map(t => `TITLE:"${t.replace(/"/g, '')}"`).join(' OR ') + ')';
     const design = ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")';
     const runEv = scope => { liveEv.replaceChildren(h('p', { class: 'mx-dim' }, 'Loading studies…')); const aff = scope === 'in' ? ' AND AFF:"India"' : '';
-    (n.mesh ? searchArticles({ query: `KW:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
+    // KW: drops the stopword "a" (KW:"Hemophilia A" = KW:"Hemophilia"): such headings use the title terms only.
+    (n.mesh && !/(^|[\s,])A($|[\s,])/.test(n.mesh) ? searchArticles({ query: `KW:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
       : searchArticles({ query, raw: inTitle + anchorQ(n) + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' }))
       .then(r => {
         if (!side.classList.contains('open') || lock !== n) return;

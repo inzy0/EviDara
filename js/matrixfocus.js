@@ -33,13 +33,16 @@ const ot = (query, variables) => fetch(OT, { method: 'POST', headers: { 'content
 // either). Study lists: the name must be in the
 // title, because a heading search also returns loosely indexed papers (an eye-imaging review under "Tuberculosis").
 // Every clause in its own brackets: Europe PMC misreads (KW:"x" OR TITLE:"x") without them (457k hits instead of 68k).
-// Europe PMC searches MeSH headings through KW: (headings + author keywords). Its MESH: field is not a heading search:
-// tuberculosis since 2016 has 65.6k papers by KW: but 12.9k by MESH:, so the old "patchy index" was the wrong field.
+// KW: holds MeSH headings + author keywords and matches any containing the words, so it is broader than one heading
+// (Obesity also takes Pediatric Obesity). Europe PMC has no exact-heading search; its MESH: field finds few papers
+// (tuberculosis since 2016: 12.9k by MESH:, 65.6k by KW:, 24.6k with the exact heading on PubMed).
 const tClauses = n => (n.terms?.length ? n.terms : [n.label.replace(/\(.*?\)/g, '').trim()]).slice(0, 4).map(t => `(TITLE:"${t.replace(/"/g, '')}")`);
 // Lens anchors (e.g. "osteoarthritis" for every Osteoarthritis-lens point) keep generic labels like "Age" on topic.
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `(${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}")`).join(' OR ') + ')' : ''; };
 const titleQ = n => '(' + tClauses(n).join(' OR ') + ')' + anchorQ(n);
-const baseQ = n => n.mesh ? '(' + [`(KW:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : '(' + titleQ(n) + ')';
+// KW: matches any heading or keyword containing the words, and drops stopwords (KW:"Hemophilia A" = KW:"Hemophilia"),
+// so headings with a standalone "A" count by title only.
+const baseQ = n => n.mesh && !/(^|[\s,])A($|[\s,])/.test(n.mesh) ? '(' + [`(KW:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : '(' + titleQ(n) + ')';
 const dates = (a = `${FROM}-01-01`, b = today()) => ` AND FIRST_PDATE:[${a} TO ${b}]`;
 const IN = ' AND AFF:"India"';
 const TYPES = [['Systematic reviews', 'PUB_TYPE:"systematic review"'], ['Meta-analyses', 'PUB_TYPE:"meta-analysis"'], ['Randomised trials', 'PUB_TYPE:"randomized controlled trial"'], ['All clinical trials', 'PUB_TYPE:"clinical trial"'],

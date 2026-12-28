@@ -9,12 +9,16 @@
 //   concept   "<name>"[nm] AND ...                              papers tagged with a supplementary disease concept
 // A link's lift = together x N / (a x b), N = MEDLINE-indexed papers in the same years: how many times more often the
 // two are indexed together than if they were unrelated. Candidate partners come from the MeSH headings of a sample of
-// each heading's papers (PubMed relevance order); a pair is shown only after its own count has been measured.
+// each heading's papers; a pair is shown only after its own PubMed count has been measured. The sample comes from
+// Europe PMC (its MEDLINE records carry the exact MeSH heading names, and it does not share NCBI's rate limit): its KW:
+// search is broader than a heading (it matches any heading or keyword containing the words), so a sampled paper counts
+// only when its own MeSH list holds the exact heading.
 // Nothing is estimated or generated: every number is a PubMed hit count with its query recorded above.
 
 export const ATL_FROM = 2016;
 const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-const UA = { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/new-not-nammed-/)' };
+const UA = { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)' };
+const EPMC = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const YEARS = `${ATL_FROM}:3000[dp]`;
 const qName = s => '"' + String(s).replace(/["\[\]]/g, ' ').replace(/\s+/g, ' ').trim() + '"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -27,6 +31,8 @@ export async function atlEnsure(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS atlas_node (id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT \'mh\', parent TEXT, tn TEXT, world INTEGER, india INTEGER, counted_at TEXT, added_at TEXT)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_node_counted ON atlas_node (counted_at)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_node_added ON atlas_node (added_at)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_node_world ON atlas_node (kind, world, id)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_node_name ON atlas_node (name)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS atlas_link (a TEXT NOT NULL, b TEXT NOT NULL, seen INTEGER, n INTEGER, lift REAL, counted_at TEXT, PRIMARY KEY (a, b))'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_link_b ON atlas_link (b)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS atlas_link_counted ON atlas_link (counted_at)'),
@@ -54,6 +60,30 @@ async function eu(path, params, budget) {
     return r;
   }
 }
+// One Europe PMC page (for partner sampling). Counts against the same request budget; not paced by NCBI's limit.
+async function epmc(params, budget) {
+  for (let attempt = 0; ; attempt++) {
+    if (budget.left <= 0) throw new Error('budget');
+    budget.left--;
+    const r = await fetch((budget.epmc || EPMC) + '?' + new URLSearchParams({ format: 'json', ...params }), { headers: { ...UA, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+    if ((r.status === 429 || r.status >= 500) && attempt < 2) { budget.rate = (budget.rate || 0) + 1; await sleep(1500 * (attempt + 1)); continue; }
+    if (!r.ok) throw new Error('epmc ' + r.status);
+    return r;
+  }
+}
+// MeSH headings of the sampled records that are really indexed with `name`, read with a text scan rather than JSON.parse
+// (the free plan allows 10 ms of CPU per cron run; a 100-record page is ~750 KB). descriptorName occurs only inside
+// meshHeadingList, so each chunk after a "meshHeadingList" marker holds that record's headings.
+export function meshOfSample(txt, name) {
+  const seen = new Map(); let papers = 0;
+  for (const part of txt.split('"meshHeadingList":').slice(1)) {
+    const names = new Set(); for (const m of part.matchAll(/"descriptorName":"((?:[^"\\]|\\.)*)"/g)) names.add(m[1].replace(/\\(.)/g, '$1'));
+    if (!names.has(name)) continue;
+    papers++; names.delete(name);
+    for (const n of names) seen.set(n, (seen.get(n) || 0) + 1);
+  }
+  return { papers, seen };
+}
 async function count(term, budget) {
   const j = await (await eu('esearch.fcgi', { db: 'pubmed', retmode: 'json', rettype: 'count', term }, budget)).json();
   const n = Number(j?.esearchresult?.count);
@@ -70,10 +100,10 @@ const related = (ta, tb) => { // one heading sits under the other in the MeSH tr
 // eight more reads, and writes everything in a single batch at the end: about 10 queries + `calls` fetches.
 export async function atlasTick(env, calls = 36) {
   await atlEnsure(env);
-  const set = Object.fromEntries(((await env.DB.prepare("SELECT k, data FROM app_settings WHERE k IN ('atlas_lock', 'atlas_progress', 'atlas_total')").all()).results || []).map(r => { try { return [r.k, JSON.parse(r.data)]; } catch { return [r.k, null]; } }));
+  const set = Object.fromEntries(((await env.DB.prepare("SELECT k, data FROM app_settings WHERE k IN ('atlas_lock', 'atlas_progress', 'atlas_total', 'atlas_nbcur')").all()).results || []).map(r => { try { return [r.k, JSON.parse(r.data)]; } catch { return [r.k, null]; } }));
   if (set.atlas_lock && Date.now() - set.atlas_lock.at < 4 * 60e3) return { skipped: 'running' };
   await putSet(env, 'atlas_lock', { at: Date.now() });
-  const budget = { left: calls, next: 0, base: env.ATLAS_EU || EU }, did = { counted: 0, nb: 0, links: 0, cand: 0, added: 0, refreshed: 0 }, t = nowIso();
+  const budget = { left: calls, next: 0, base: env.ATLAS_EU || EU, epmc: env.ATLAS_EPMC || EPMC }, did = { counted: 0, nb: 0, links: 0, cand: 0, added: 0, refreshed: 0 }, t = nowIso();
   const prog = set.atlas_progress || {}, W = [];                   // W: every write, committed together at the end
   const bump = (k, d = 1) => { prog[k] = (prog[k] || 0) + d; };
   const setRow = (k, v) => W.push(env.DB.prepare('INSERT OR REPLACE INTO app_settings (k, data, updated_at) VALUES (?, ?, ?)').bind(k, JSON.stringify(v), t));
@@ -82,8 +112,8 @@ export async function atlasTick(env, calls = 36) {
   try {
     // N: MEDLINE-indexed papers in the window, refreshed daily (the denominator of every lift)
     if (!set.atlas_total || Date.now() - set.atlas_total.at > 864e5) { total = await count(`medline[sb] AND ${YEARS}`, budget); setRow('atlas_total', { n: total, at: Date.now() }); }
-    // 1. headings not yet counted (and added concepts still missing their India count)
-    const fresh = (await env.DB.prepare('SELECT id, name, kind, world FROM atlas_node WHERE counted_at IS NULL OR india IS NULL LIMIT ?').bind(Math.floor(budget.left / 2)).all()).results || [];
+    // 1. headings and added concepts not yet counted (counted_at index; an added concept arrives with its world count)
+    const fresh = (await env.DB.prepare('SELECT id, name, kind, world FROM atlas_node WHERE counted_at IS NULL LIMIT ?').bind(Math.floor(budget.left / 2)).all()).results || [];
     for (const r of fresh) {
       if (budget.left < 2) break;
       const f = r.kind === 'scr' ? '[nm]' : '[mh:noexp]';
@@ -92,31 +122,40 @@ export async function atlasTick(env, calls = 36) {
       nodeRow(r.id, w, i); did.counted++; bump('counted');
     }
     if (!fresh.length) {
-      // 2. partners: the MeSH headings of a sample of a heading's papers (largest headings first). Up to 4 headings,
-      //    2 requests each; the candidates of all of them are checked against the atlas in one query.
-      const nb = (await env.DB.prepare("SELECT n.id, n.name, n.tn FROM atlas_node n LEFT JOIN atlas_nb b ON b.id = n.id WHERE b.id IS NULL AND n.kind = 'mh' AND n.world >= 30 ORDER BY n.world DESC LIMIT 4").all()).results || [];
+      // 2. partners: the other MeSH headings of up to 100 indexed papers per heading (Europe PMC, relevance order; only
+      //    papers whose MeSH list holds the exact heading count), largest headings first, 2 headings a run. A cursor on
+      //    (world, id) walks the headings without rescanning the table. Fewer than 20 exact papers: PubMed's sample instead. (KW:"Humans" OR KW:"Animals") keeps the sample
+      //    to MEDLINE-indexed records, the ones that carry a MeSH list.
+      const cur = set.atlas_nbcur || { w: 1e12, id: '' };
+      const nb = (await env.DB.prepare("SELECT id, name, tn, world FROM atlas_node WHERE kind = 'mh' AND world >= 30 AND (world < ?1 OR (world = ?1 AND id > ?2)) ORDER BY world DESC, id LIMIT 2").bind(cur.w, cur.id).all()).results || [];
       const sampled = [];
       for (const r of nb) {
-        if (budget.left < 10) break;
-        const ids = (await (await eu('esearch.fcgi', { db: 'pubmed', retmode: 'json', retmax: '60', sort: 'relevance', term: `${qName(r.name)}[mh:noexp] AND ${YEARS}` }, budget)).json())?.esearchresult?.idlist || [];
-        const seen = new Map();
-        if (ids.length) {
-          const xml = await (await eu('efetch.fcgi', { db: 'pubmed', retmode: 'xml', id: ids.join(',') }, budget)).text();
-          for (const art of xml.split('</PubmedArticle>')) {
-            const uis = new Set([...art.matchAll(/<DescriptorName UI="(D\d+)"/g)].map(m => m[1]));
-            uis.delete(r.id); for (const u of uis) seen.set(u, (seen.get(u) || 0) + 1);
-          }
+        if (budget.left < 12) break;
+        let txt; try { txt = await (await epmc({ query: `KW:${qName(r.name)} AND (KW:"Humans" OR KW:"Animals") AND SRC:MED AND FIRST_PDATE:[${ATL_FROM}-01-01 TO ${nowIso().slice(0, 10)}]`, resultType: 'core', pageSize: '100' }, budget)).text(); }
+        catch (e) { stop = String(e?.message || e); break; }  // keep what was sampled; this heading is retried next run
+        let { papers, seen } = meshOfSample(txt, r.name);
+        if (papers < 20) {  // broad headings ("Infections") are swamped by narrower ones in KW:; sample them on PubMed instead
+          try {
+            const ids = (await (await eu('esearch.fcgi', { db: 'pubmed', retmode: 'json', retmax: '60', sort: 'relevance', term: `${qName(r.name)}[mh:noexp] AND ${YEARS}` }, budget)).json())?.esearchresult?.idlist || [];
+            seen = new Map(); papers = ids.length;
+            if (ids.length) {
+              const xml = await (await eu('efetch.fcgi', { db: 'pubmed', retmode: 'xml', id: ids.join(',') }, budget)).text();
+              for (const art of xml.split('</PubmedArticle>')) { const ns = new Set([...art.matchAll(/<DescriptorName UI="D\d+"[^>]*>([^<]+)</g)].map(m => m[1].replace(/&amp;/g, '&'))); ns.delete(r.name); for (const n of ns) seen.set(n, (seen.get(n) || 0) + 1); }
+            }
+          } catch (e) { stop = String(e?.message || e); break; }
         }
-        sampled.push({ r, papers: ids.length, top: [...seen].filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1]).slice(0, 24) });
+        sampled.push({ r, papers, top: [...seen].filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1]).slice(0, 24) });
       }
-      const all = [...new Set(sampled.flatMap(x => x.top.map(([id]) => id)))].slice(0, 99);
-      const tnOf = new Map(all.length ? (((await env.DB.prepare(`SELECT id, tn FROM atlas_node WHERE kind = 'mh' AND id IN (${all.map(() => '?').join(',')})`).bind(...all).all()).results) || []).map(k => [k.id, k.tn]) : []);
+      const names = [...new Set(sampled.flatMap(x => x.top.map(([nm]) => nm)))].slice(0, 99);
+      const byName = new Map(names.length ? (((await env.DB.prepare(`SELECT id, name, tn FROM atlas_node WHERE kind = 'mh' AND name IN (${names.map(() => '?').join(',')})`).bind(...names).all()).results) || []).map(k => [k.name, k]) : []);
       for (const { r, papers, top } of sampled) {
-        const keep = top.filter(([id]) => tnOf.has(id) && !related(r.tn, tnOf.get(id))).slice(0, 8);
-        for (const [id, c] of keep) { const [a, b] = r.id < id ? [r.id, id] : [id, r.id]; W.push(env.DB.prepare('INSERT INTO atlas_link (a, b, seen) VALUES (?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET seen = MAX(COALESCE(seen, 0), excluded.seen)').bind(a, b, c)); }
+        const keep = top.map(([nm, c]) => [byName.get(nm), c]).filter(([k]) => k && k.id !== r.id && !related(r.tn, k.tn)).slice(0, 8);
+        for (const [k, c] of keep) { const [a, b] = r.id < k.id ? [r.id, k.id] : [k.id, r.id]; W.push(env.DB.prepare('INSERT INTO atlas_link (a, b, seen) VALUES (?, ?, ?) ON CONFLICT(a, b) DO UPDATE SET seen = MAX(COALESCE(seen, 0), excluded.seen)').bind(a, b, c)); }
         W.push(env.DB.prepare('INSERT OR REPLACE INTO atlas_nb (id, sample, done_at) VALUES (?, ?, ?)').bind(r.id, papers, t));
+        setRow('atlas_nbcur', { w: r.world, id: r.id });
         did.nb++; bump('nb'); bump('cands', keep.length);
       }
+      if (stop) throw new Error(stop);
       // 3. measure candidate pairs (found by earlier runs)
       const pend = (await env.DB.prepare('SELECT l.a, l.b, x.name an, y.name bn, x.world aw, y.world bw FROM atlas_link l JOIN atlas_node x ON x.id = l.a JOIN atlas_node y ON y.id = l.b WHERE l.counted_at IS NULL LIMIT ?').bind(Math.max(0, budget.left - 4)).all()).results || [];
       for (const r of pend) {
