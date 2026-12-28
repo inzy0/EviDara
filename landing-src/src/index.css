@@ -9,10 +9,21 @@
    Signature: every figure carries its source in small mono type.
    Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0, https://github.com/heydamir/unslop */
 
-:root { color-scheme: dark; }
+:root { color-scheme: dark;
+  /* colour tokens (Tailwind reads them, tailwind.config.js); channels without alpha so /10 style modifiers work */
+  --c-accent: 61 139 255; --c-accent-ink: 141 187 255; --c-bad: 255 107 107; --c-warn: 217 165 74;
+  --c-page: 12 17 36; --c-page-0: rgba(9,13,30,.5); --c-page-1: rgba(30,34,56,.62); --c-page-2: rgba(255,255,255,.1);
+  --c-tx: 244 245 249; --c-tx-2: 184 191 207; --c-tx-3: 139 147 167; }
+/* Light mode follows the device setting, like the app's Studio glass light */
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light;
+    --c-accent: 31 111 229; --c-accent-ink: 23 92 200; --c-bad: 220 38 38; --c-warn: 180 83 9;
+    --c-page: 238 242 250; --c-page-0: rgba(255,255,255,.45); --c-page-1: rgba(255,255,255,.72); --c-page-2: rgba(20,30,60,.06);
+    --c-tx: 27 34 50; --c-tx-2: 84 94 114; --c-tx-3: 102 111 130; }
+}
 html { scroll-behavior: smooth; }
 section[id] { scroll-margin-top: 64px; }
-body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: #0c1124; color: #f4f5f9; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: rgb(var(--c-page)); color: rgb(var(--c-tx)); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
 ::selection { background: rgba(61, 139, 255, .45); color: #fff; }
 :focus-visible { outline: 2px solid #3d8bff; outline-offset: 3px; border-radius: 6px; }
 h1, h2, h3 { text-wrap: balance; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; }
@@ -27,7 +38,7 @@ p { text-wrap: pretty; }
   .btn-quiet { background: rgba(255,255,255,.08); color: #f4f5f9; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.08); }
   .btn-quiet:hover { background: rgba(255,255,255,.14); }
   .btn-sm { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
-  .src { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 16px; color: #8b93a7; font-variant-numeric: tabular-nums; }
+  .src { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 16px; color: rgb(var(--c-tx-3)); font-variant-numeric: tabular-nums; }
   .num { font-variant-numeric: tabular-nums; }
   .field { width: 100%; height: 44px; border-radius: 8px; background: rgba(0,0,0,.25); padding: 0 14px; font-size: 15px; color: #f4f5f9; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 2px rgba(0,0,0,.25); outline: none; transition: box-shadow .15s cubic-bezier(.22,1,.36,1); }
   .field::placeholder { color: #8b93a7; }
@@ -125,4 +136,51 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 @media (min-width: 1024px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
   .dock-item:hover .app-ico { transform: scale(1.45) translateY(-4px); }
   .dock-item:hover + .dock-item .app-ico, .dock-item:has(+ .dock-item:hover) .app-ico { transform: scale(1.2) translateY(-2px); }
+}
+
+/* ===== Toolkit tiles ===== */
+.tool-tile { background: rgba(14,19,40,.78); }
+.tool-tile:hover { background: rgba(34,40,66,.85); }
+
+/* ===== The atlas draws light points and labels, so in light mode it sits in a dark window (like a dark app on a light desktop) ===== */
+@media (prefers-color-scheme: light) {
+  .atlas-col.atlas-col { background: #0e1531; box-shadow: none; }
+  .atlas-col .src { color: #8b93a7; }
+}
+@media (prefers-color-scheme: light) and (min-width: 1024px) {
+  .atlas-col.atlas-col { background: transparent; isolation: isolate; }
+  .atlas-col::before { content: ""; position: absolute; inset: 76px 12px 12px 0; z-index: -1; border-radius: 22px;
+    background: radial-gradient(80% 70% at 40% 45%, #1a2350 0%, #0e1531 60%, #0a1024 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 .5px rgba(20,30,60,.3), 0 30px 70px -30px rgba(30,40,90,.55); }
+}
+
+/* ===== Light mode: daylight wallpaper, white frosted chrome and windows ===== */
+@media (prefers-color-scheme: light) {
+  ::selection { background: rgba(31,111,229,.25); color: inherit; }
+  :focus-visible { outline-color: #1f6fe5; }
+  .hair { box-shadow: inset 0 0 0 1px rgba(20,30,60,.1); }
+  .btn-primary { background: linear-gradient(180deg, #3f86f0, #1f6fe5); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 1px 2px rgba(20,30,60,.25), 0 6px 18px -8px rgba(31,111,229,.6); }
+  .btn-quiet { background: rgba(255,255,255,.72); color: #1b2232; box-shadow: inset 0 0 0 1px rgba(20,30,60,.12), 0 1px 2px rgba(20,30,60,.06); }
+  .btn-quiet:hover { background: #fff; }
+  .field { background: rgba(255,255,255,.85); color: #1b2232; box-shadow: inset 0 0 0 1px rgba(20,30,60,.14), inset 0 1px 2px rgba(20,30,60,.05); }
+  .field::placeholder { color: #7a8296; }
+  .field:focus { box-shadow: inset 0 0 0 1px #1f6fe5, 0 0 0 3px rgba(31,111,229,.25); }
+  .accent { background-image: linear-gradient(100deg, #1b2232 0%, #1f6fe5 55%, #7c5cff 100%); }
+  body::before { background:
+    radial-gradient(46vmax 34vmax at 12% 8%, rgba(96,160,255,.34), transparent 68%),
+    radial-gradient(40vmax 32vmax at 92% 18%, rgba(180,150,255,.32), transparent 70%),
+    radial-gradient(52vmax 36vmax at 70% 100%, rgba(80,220,200,.22), transparent 70%),
+    radial-gradient(34vmax 26vmax at 30% 78%, rgba(255,170,190,.24), transparent 72%),
+    linear-gradient(160deg, #f4f7fd 0%, #ecebfb 50%, #e9f5f6 100%); }
+  body::after { opacity: .3; mix-blend-mode: multiply; }
+  .menubar { background: rgba(248,250,255,.62); box-shadow: inset 0 -1px 0 rgba(20,30,60,.08); }
+  .win { background: linear-gradient(180deg, rgba(255,255,255,.8), rgba(255,255,255,.64));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 0 0 1px rgba(20,30,60,.1), 0 24px 50px -28px rgba(30,40,90,.4); }
+  .win-bar { background: rgba(20,30,60,.03); border-bottom-color: rgba(20,30,60,.08); }
+  .win-title { color: #3a4356; }
+  .tool-tile { background: rgba(255,255,255,.78); }
+  .tool-tile:hover { background: #fff; }
+  .dock { background: rgba(255,255,255,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 0 0 1px rgba(20,30,60,.1), 0 20px 50px -20px rgba(30,40,90,.45); }
+  .dock-sep { background: rgba(20,30,60,.15); }
+  .dock-tip { color: #1b2232; background: rgba(255,255,255,.88); box-shadow: 0 0 0 1px rgba(20,30,60,.12), 0 4px 12px -4px rgba(20,30,60,.2); }
 }

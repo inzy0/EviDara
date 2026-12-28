@@ -140,7 +140,7 @@ function Story() {
       {/* small screens: the headline comes before the globe. Wider than 1440px, the globe's column runs to the window edge so its band list sits in the margin, clear of the globe */}
       <div className="px-6 pb-10 pt-28 lg:hidden"><HeroCopy id="h1m" /></div>
       <div className="relative mx-auto max-w-[1440px] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(255,255,255,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
+        <div className="atlas-col sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(255,255,255,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
           <div ref={host} className="h-full w-full" />
           {failed && <p className="src absolute inset-x-6 top-1/2">The atlas could not load here. It lives in the app under MATRIX.</p>}
         </div>
@@ -222,7 +222,7 @@ const VERDICTS = [
   ['DOI does not exist', 'Not in Crossref or DataCite', 'bad'],
   ['Check details', 'Published 2003, cited as 2004', 'warn'],
 ];
-const dot = { pos: 'bg-pos', bad: 'bg-bad', warn: 'bg-[#d9a54a]' };
+const dot = { pos: 'bg-pos', bad: 'bg-bad', warn: 'bg-warn' };
 function useLoopStatus() {
   const [s, setS] = useState({ state: 'checking' });
   useEffect(() => {
@@ -457,7 +457,7 @@ function Toolkit() {
       <Head k="The toolkit" title="Everything in one place" em="to read well" />
       <div className="win mt-12 grid gap-px overflow-hidden bg-tx/[.08] sm:grid-cols-2 lg:grid-cols-3">
         {TOOLS.map(([Icon, t, d, r]) => (
-          <a key={t} href={`${APP}#${r}`} className="group flex flex-col bg-[rgba(14,19,40,.78)] p-6 transition-colors duration-150 ease-out hover:bg-[rgba(34,40,66,.85)] md:p-8">
+          <a key={t} href={`${APP}#${r}`} className="tool-tile group flex flex-col p-6 transition-colors duration-150 ease-out md:p-8">
             <div className="flex items-center justify-between text-tx-2"><span className={`app-ico app-ico-${r}`} aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span><ArrowUpRight size={16} strokeWidth={1.5} className="text-tx-3 transition-colors group-hover:text-tx" /></div>
             <h3 className="mt-6 text-lg font-medium">{t}</h3>
             <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}</p>
@@ -549,12 +549,12 @@ function ContactForm() {
                 <select className="field" value={f.topic} onChange={set('topic')}>{['Feature idea', 'Missing data source', 'Bug', 'Partnership', 'Other'].map(o => <option key={o} className="bg-page-1">{o}</option>)}</select></label>
               <label className="block sm:col-span-2"><span className={lab}>Message</span>
                 <textarea className="field min-h-[132px] resize-y" value={f.message} onChange={set('message')} placeholder="What should Evidara do better" required minLength={10} /></label>
-              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(61,139,255,.7)]' : 'bg-page-0 shadow-[inset_0_0_0_1px_rgba(255,255,255,.1)] hover:bg-page-2'}`}
+              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(61,139,255,.7)]' : 'bg-page-0 hair hover:bg-page-2'}`}
                 onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files[0]); }}
                 onClick={() => document.getElementById('refFile').click()} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') document.getElementById('refFile').click(); }}>
                 <input id="refFile" type="file" accept=".txt,.bib,.ris,.md,.csv,text/plain" className="hidden" onChange={e => takeFile(e.target.files[0])} />
                 <Upload size={18} strokeWidth={1.5} className="text-tx-2" />
-                {file ? (file.err ? <p className="text-sm text-[#d9a54a]">{file.name}: {file.err}</p>
+                {file ? (file.err ? <p className="text-sm text-warn">{file.name}: {file.err}</p>
                   : <p className="text-sm">{file.name} · {file.lines} lines ready · <a href={`${APP}#refcheck`} className="text-accent-ink underline underline-offset-4" onClick={e => e.stopPropagation()}>check them now</a></p>)
                   : <p className="text-sm text-tx-2">Drop a reference list to check it (.txt, .bib, .ris), optional</p>}
               </div>
@@ -585,7 +585,7 @@ function Footer() {
           <Logo />
           <p className="mt-4 max-w-xs text-sm leading-[22px] text-tx-2">Free, honest healthcare research for students, clinicians and researchers, India to global.</p>
           <p className="mt-6 flex items-center gap-2 text-sm text-tx-2" role="status">
-            <span className={`h-2 w-2 rounded-full ${s.state === 'live' ? 'bg-pos' : s.state === 'down' ? 'bg-tx-3' : 'bg-[#d9a54a]'}`} />
+            <span className={`h-2 w-2 rounded-full ${s.state === 'live' ? 'bg-pos' : s.state === 'down' ? 'bg-tx-3' : 'bg-warn'}`} />
             {s.state === 'live' ? <span>Research loop live · <span className="num">{fmt(s.total)}</span> studies linked{s.ago != null ? ` · last sweep ${agoText(s.ago)}` : ''}</span>
               : s.state === 'down' ? <span>Research loop status unavailable</span> : <span>Checking the research loop</span>}
           </p>
