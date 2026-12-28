@@ -1,9 +1,10 @@
 /* Studio glass — a Mac-style desktop look, built for Evidara (original artwork: no Apple wallpapers, icons or marks).
    Frosted, floating sidebar with window controls; window-like panels and dialogs; a wallpaper made of soft colour
    fields; the system font (SF on a Mac, Segoe UI on Windows); a dock on phones and a magnifying icon rail on tablets.
-   Loaded after app.css and room.css; every rule is scoped to html[data-theme="glass"], so other themes are untouched. */
+   Two versions share every rule below: "glass" (dark) and "glasslight" (light, its overrides are at the end of this file).
+   Loaded after app.css and room.css; every rule is scoped to those two themes, so the other themes are untouched. */
 
-html[data-theme="glass"] {
+html:is([data-theme="glass"], [data-theme="glasslight"]) {
   --bg: #0c1124;
   --bg-grad: linear-gradient(160deg, #0e1531 0%, #161036 48%, #0a1b2c 100%);
   --frame: rgba(255,255,255,.03);
@@ -31,136 +32,199 @@ html[data-theme="glass"] {
   scrollbar-color: rgba(255,255,255,.22) transparent;
   -webkit-font-smoothing: antialiased;
 }
-html[data-theme="glass"] ::selection { background: rgba(61,139,255,.45); color: #fff; }
-html[data-theme="glass"] :is(.bgfx, .cursorglow, .fxparticles) { display: none !important; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) ::selection { background: rgba(61,139,255,.45); color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.bgfx, .cursorglow, .fxparticles) { display: none !important; }
 
 /* ---------- wallpaper: three soft colour fields and a light sweep, plus a fine grain ---------- */
-html[data-theme="glass"] body::before { inset: -12vmax; filter: blur(10px); opacity: 1;
+html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { inset: -12vmax; filter: blur(10px); opacity: 1;
   background:
     radial-gradient(46vmax 34vmax at 12% 8%, rgba(61,139,255,.42), transparent 68%),
     radial-gradient(40vmax 32vmax at 92% 18%, rgba(167,139,250,.36), transparent 70%),
     radial-gradient(52vmax 36vmax at 70% 100%, rgba(45,212,191,.22), transparent 70%),
     radial-gradient(34vmax 26vmax at 30% 78%, rgba(236,72,153,.16), transparent 72%),
     conic-gradient(from 210deg at 60% 40%, transparent 0deg, rgba(255,255,255,.05) 40deg, transparent 90deg); }
-html[data-theme="glass"] body::after { opacity: .5; mix-blend-mode: overlay; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) body::after { opacity: .5; mix-blend-mode: overlay; }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-theme="glass"] body::before { animation: auroraDrift 40s ease-in-out infinite alternate; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { animation: auroraDrift 40s ease-in-out infinite alternate; }
 }
-@media (prefers-reduced-motion: reduce) { html[data-theme="glass"] body::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { animation: none; } }
 
 /* ---------- type ---------- */
-html[data-theme="glass"] body { font-family: var(--font-body); letter-spacing: -0.003em; }
-html[data-theme="glass"] :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; font-stretch: normal; }
-html[data-theme="glass"] .section .kicker { letter-spacing: .06em; color: color-mix(in srgb, var(--accent) 70%, #fff); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) body { font-family: var(--font-body); letter-spacing: -0.003em; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; font-stretch: normal; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .section .kicker { letter-spacing: .06em; color: color-mix(in srgb, var(--accent) 70%, #fff); }
 
 /* ---------- sidebar: a floating frosted panel with window controls ---------- */
-html[data-theme="glass"] .side {
+html:is([data-theme="glass"], [data-theme="glasslight"]) .side {
   top: 10px; height: calc(100vh - 20px); margin: 10px 0 10px 10px; padding-top: 44px;
   border: 1px solid var(--glass-border); border-radius: 18px;
   background: linear-gradient(180deg, rgba(34,38,60,.62), rgba(20,22,38,.58));
   -webkit-backdrop-filter: blur(32px) saturate(180%); backdrop-filter: blur(32px) saturate(180%);
   box-shadow: var(--win-shadow); }
-html[data-theme="glass"] .side::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
-html[data-theme="glass"] .logo { flex: none; border-radius: 10px; background: linear-gradient(145deg, #5ea7ff, #7c5cff 70%, #b06cff);
+html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .logo { flex: none; border-radius: 10px; background: linear-gradient(145deg, #5ea7ff, #7c5cff 70%, #b06cff);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px -6px rgba(61,139,255,.7); }
-html[data-theme="glass"] .brand-name { font-weight: 700; letter-spacing: -0.02em; }
-html[data-theme="glass"] .snav { gap: 2px; }
-html[data-theme="glass"] .snav-item { padding: 8px 12px; gap: 12px; border-radius: 9px; font-size: 14px; color: rgba(240,242,248,.78); }
-html[data-theme="glass"] .snav-item .ico { color: color-mix(in srgb, var(--accent) 65%, #fff); transition: transform .22s cubic-bezier(.2,.8,.2,1.2); }
-html[data-theme="glass"] .snav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
-html[data-theme="glass"] .snav-item.on { background: color-mix(in srgb, var(--accent) 34%, transparent); color: #fff; font-weight: 600;
+html:is([data-theme="glass"], [data-theme="glasslight"]) .brand-name { font-weight: 700; letter-spacing: -0.02em; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav { gap: 2px; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { padding: 8px 12px; gap: 12px; border-radius: 9px; font-size: 14px; color: rgba(240,242,248,.78); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item .ico { color: color-mix(in srgb, var(--accent) 65%, #fff); transition: transform .22s cubic-bezier(.2,.8,.2,1.2); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on { background: color-mix(in srgb, var(--accent) 34%, transparent); color: #fff; font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
-html[data-theme="glass"] .snav-item.on .ico { color: #fff; }
-html[data-theme="glass"] .side-foot { border-top: 1px solid var(--line); padding-top: 8px; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on .ico { color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { border-top: 1px solid var(--line); padding-top: 8px; }
 
 /* ---------- panels read as windows ---------- */
-html[data-theme="glass"] :is(.rcard, .card, .filterbox, .statcard, .herocard) {
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.rcard, .card, .filterbox, .statcard, .herocard) {
   border-radius: 14px; border-color: var(--glass-border);
   background: linear-gradient(180deg, rgba(40,44,66,.55), rgba(26,29,46,.5));
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
   box-shadow: var(--win-shadow); }
 /* feed cards: same look, lighter blur so long feeds scroll smoothly */
-html[data-theme="glass"] .pcard { border-radius: 16px; border-color: var(--glass-border);
+html:is([data-theme="glass"], [data-theme="glasslight"]) .pcard { border-radius: 16px; border-color: var(--glass-border);
   background: linear-gradient(180deg, rgba(40,44,66,.5), rgba(26,29,46,.44)); box-shadow: var(--win-shadow); }
-html[data-theme="glass"] .pcard:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-border)); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .pcard:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-border)); }
 /* dialogs and the theme panel get a title bar with the window controls */
-html[data-theme="glass"] :is(.modal-card, .themes-panel) { border-radius: 16px; border: 1px solid var(--glass-border);
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.modal-card, .themes-panel) { border-radius: 16px; border: 1px solid var(--glass-border);
   background: linear-gradient(180deg, rgba(42,46,70,.82), rgba(24,27,44,.82));
   -webkit-backdrop-filter: blur(36px) saturate(180%); backdrop-filter: blur(36px) saturate(180%);
   box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 0 0 .5px rgba(0,0,0,.5), 0 40px 90px -30px rgba(0,0,0,.85); }
-html[data-theme="glass"] .modal-card { position: relative; padding-top: 46px; }
-html[data-theme="glass"] .modal-card::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
-html[data-theme="glass"] .modal-card::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 44px; border-bottom: 1px solid var(--line);
+html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card { position: relative; padding-top: 46px; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 44px; border-bottom: 1px solid var(--line);
   background: rgba(255,255,255,.035); border-radius: 16px 16px 0 0; pointer-events: none; }
 /* the Evidence atlas viewport is framed like a window too */
-html[data-theme="glass"] .atlas-stage { border-radius: 16px; box-shadow: var(--win-shadow); border: 1px solid var(--glass-border); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .atlas-stage { border-radius: 16px; box-shadow: var(--win-shadow); border: 1px solid var(--glass-border); }
 
 /* ---------- controls ---------- */
-html[data-theme="glass"] .btn { border-radius: 8px; font-weight: 600;
+html:is([data-theme="glass"], [data-theme="glasslight"]) .btn { border-radius: 8px; font-weight: 600;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #fff), var(--accent));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 1px 2px rgba(0,0,0,.35); }
-html[data-theme="glass"] .btn:hover:not(:disabled) { transform: none; filter: brightness(1.08);
+html:is([data-theme="glass"], [data-theme="glasslight"]) .btn:hover:not(:disabled) { transform: none; filter: brightness(1.08);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 14px -4px color-mix(in srgb, var(--accent) 70%, transparent); }
-html[data-theme="glass"] .btn.ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); color: var(--text);
+html:is([data-theme="glass"], [data-theme="glasslight"]) .btn.ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); color: var(--text);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
-html[data-theme="glass"] .btn.ghost:hover:not(:disabled) { background: rgba(255,255,255,.13); filter: none; }
-html[data-theme="glass"] :is(input[type=text], input[type=search], input[type=url], input[type=password], input[type=datetime-local], select, textarea) {
+html:is([data-theme="glass"], [data-theme="glasslight"]) .btn.ghost:hover:not(:disabled) { background: rgba(255,255,255,.13); filter: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(input[type=text], input[type=search], input[type=url], input[type=password], input[type=datetime-local], select, textarea) {
   border-radius: 8px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
-html[data-theme="glass"] :is(input, select, textarea):focus-visible { outline: none; border-color: var(--accent);
+html:is([data-theme="glass"], [data-theme="glasslight"]) :is(input, select, textarea):focus-visible { outline: none; border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
-html[data-theme="glass"] .bigsearch { border-radius: 12px; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .bigsearch { border-radius: 12px; }
 /* segmented controls: a raised light pill, as in Mac toolbars */
-html[data-theme="glass"] .seg { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
-html[data-theme="glass"] .seg button { border-radius: 7px; padding: 6px 14px; }
-html[data-theme="glass"] .seg button.on { background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
-html[data-theme="glass"] .seg-pill { border-radius: 7px; background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
-html[data-theme="glass"] .chip { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.08); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .seg { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .seg button { border-radius: 7px; padding: 6px 14px; }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .seg button.on { background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .seg-pill { border-radius: 7px; background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
+html:is([data-theme="glass"], [data-theme="glasslight"]) .chip { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.08); }
 
 /* a page opens the way a window does: a short fade and scale up */
 @keyframes glassOpen { from { opacity: 0; transform: scale(.985) translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-theme="glass"] main#view.page-in { animation: glassOpen .42s cubic-bezier(.2,.8,.2,1) both; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) main#view.page-in { animation: glassOpen .42s cubic-bezier(.2,.8,.2,1) both; }
 }
 
 /* ---------- tablet: the icon rail magnifies under the pointer, like a dock ---------- */
 @media (max-width: 1100px) and (min-width: 761px) {
-  html[data-theme="glass"] .side { padding-top: 40px; }
-  html[data-theme="glass"] .side::before { left: 50%; transform: translateX(-50%) scale(.75); }
-  html[data-theme="glass"] .snav-item { justify-content: center; padding: 10px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side { padding-top: 40px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { left: 50%; transform: translateX(-50%) scale(.75); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { justify-content: center; padding: 10px; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) and (max-width: 1100px) and (min-width: 761px) {
-  html[data-theme="glass"] .snav-item:hover .ico { transform: scale(1.4); }
-  html[data-theme="glass"] :is(.snav-item:hover + .snav-item, .snav-item:has(+ .snav-item:hover)) .ico { transform: scale(1.18); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover .ico { transform: scale(1.4); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.snav-item:hover + .snav-item, .snav-item:has(+ .snav-item:hover)) .ico { transform: scale(1.18); }
 }
 
 /* ---------- phone: the menu becomes a floating dock ---------- */
 @media (max-width: 760px) {
-  html[data-theme="glass"] .side { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 64px; margin: 0;
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 64px; margin: 0;
     padding: 0 6px; border-radius: 22px; border: 1px solid var(--glass-border);
     background: rgba(30,33,52,.62); -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%); }
-  html[data-theme="glass"] .side::before { display: none; }
-  html[data-theme="glass"] .side-foot { border-top: 0; padding: 0 0 0 6px; margin-left: 4px; border-left: 1px solid var(--line); height: 40px; }
-  html[data-theme="glass"] .snav-item { padding: 5px 2px; gap: 3px; border-radius: 12px; background: transparent; position: relative; }
-  html[data-theme="glass"] .snav-item:hover { background: transparent; }
-  html[data-theme="glass"] .snav-item .ico { width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,.09);
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { border-top: 0; padding: 0 0 0 6px; margin-left: 4px; border-left: 1px solid var(--line); height: 40px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { padding: 5px 2px; gap: 3px; border-radius: 12px; background: transparent; position: relative; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover { background: transparent; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item .ico { width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,.09);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
-  html[data-theme="glass"] .snav-item.on { background: transparent; box-shadow: none; }
-  html[data-theme="glass"] .snav-item.on .ico { background: linear-gradient(145deg, #5ea7ff, #7c5cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 12px -4px rgba(61,139,255,.8); }
-  html[data-theme="glass"] .snav-item:active .ico { transform: scale(.88); }
-  html[data-theme="glass"] .side .lbl { font-size: 10px; max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on { background: transparent; box-shadow: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on .ico { background: linear-gradient(145deg, #5ea7ff, #7c5cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 12px -4px rgba(61,139,255,.8); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:active .ico { transform: scale(.88); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side .lbl { font-size: 10px; max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* the dock scrolls sideways when the pages do not all fit; the edges fade to show there is more */
-  html[data-theme="glass"] .snav { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; gap: 2px;
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; gap: 2px;
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent); }
-  html[data-theme="glass"] .snav::-webkit-scrollbar { display: none; }
-  html[data-theme="glass"] .snav .snav-item { flex: 0 0 56px; min-width: 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav::-webkit-scrollbar { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav .snav-item { flex: 0 0 56px; min-width: 0; }
   /* right of the divider: Quick search, sign-in and Theme as icons only; Back to home stays in the page menu on wider screens */
-  html[data-theme="glass"] .side-foot { flex: none; gap: 0; }
-  html[data-theme="glass"] .side-foot .lbl, html[data-theme="glass"] .side-foot a.snav-item[href="index.html"] { display: none; }
-  html[data-theme="glass"] .side-foot .snav-item { flex: 0 0 38px; padding: 5px 0; }
-  html[data-theme="glass"] main#view { padding-bottom: calc(92px + var(--player-h)); }
-  html[data-theme="glass"] .modal-card { border-radius: 16px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { flex: none; gap: 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot .lbl, html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot a.snav-item[href="index.html"] { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot .snav-item { flex: 0 0 38px; padding: 5px 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) main#view { padding-bottom: calc(92px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card { border-radius: 16px; }
   /* things that sat on top of the old 62px bar now clear the floating dock */
-  html[data-theme="glass"] .player { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  html[data-theme="glass"] .themes-panel { bottom: calc(88px + var(--player-h)); }
-  html[data-theme="glass"] :is(.sp-mini, .pod-audio, .pubactions) { bottom: calc(84px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .player { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) .themes-panel { bottom: calc(88px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.sp-mini, .pod-audio, .pubactions) { bottom: calc(84px + var(--player-h)); }
+}
+
+/* ======================================================================
+   Studio glass light: the same rules with a daylight palette. Pale wallpaper, white frosted panels, dark text.
+   Same specificity as the shared rules above and later in the file, so these win.
+   ====================================================================== */
+html[data-theme="glasslight"] {
+  --bg: #eef2fa;
+  --bg-grad: linear-gradient(160deg, #f4f7fd 0%, #ecebfb 50%, #e9f5f6 100%);
+  --frame: rgba(20,30,60,.03);
+  --surface: rgba(255,255,255,.62);
+  --surface-2: rgba(255,255,255,.9);
+  --line: rgba(20,30,60,.12);
+  --text: #1b2232;
+  --muted: #545e72;
+  --accent: #1f6fe5;
+  --accent-2: #7c5cff;
+  --accent-3: #0e9f8a;
+  --deep: #1d2a5c;
+  --ok: #15803d; --warn: #b45309; --bad: #dc2626;
+  --petal-a: #1f6fe5; --petal-b: #7c5cff; --petal-c: #0e9f8a;
+  --glass-bg: rgba(255,255,255,.6); --glass-border: rgba(20,30,60,.1); --glass-hi: rgba(255,255,255,.9);
+  --win-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 0 0 .5px rgba(20,30,60,.14), 0 20px 44px -24px rgba(30,40,90,.35);
+  --fx-blend: multiply;
+  color-scheme: light;
+  scrollbar-color: rgba(20,30,60,.25) transparent;
+}
+html[data-theme="glasslight"] ::selection { background: rgba(31,111,229,.25); color: inherit; }
+html[data-theme="glasslight"] body::before {
+  background:
+    radial-gradient(46vmax 34vmax at 12% 8%, rgba(96,160,255,.34), transparent 68%),
+    radial-gradient(40vmax 32vmax at 92% 18%, rgba(180,150,255,.32), transparent 70%),
+    radial-gradient(52vmax 36vmax at 70% 100%, rgba(80,220,200,.22), transparent 70%),
+    radial-gradient(34vmax 26vmax at 30% 78%, rgba(255,170,190,.24), transparent 72%); }
+html[data-theme="glasslight"] body::after { opacity: .25; mix-blend-mode: multiply; }
+html[data-theme="glasslight"] .section .kicker { color: var(--accent); }
+
+html[data-theme="glasslight"] .side { background: linear-gradient(180deg, rgba(250,251,255,.7), rgba(238,242,250,.62)); }
+html[data-theme="glasslight"] .snav-item { color: rgba(27,34,50,.8); }
+html[data-theme="glasslight"] .snav-item .ico { color: var(--accent); }
+html[data-theme="glasslight"] .snav-item:hover { background: rgba(20,30,60,.06); color: var(--text); }
+html[data-theme="glasslight"] .snav-item.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); box-shadow: none; }
+html[data-theme="glasslight"] .snav-item.on .ico { color: var(--accent); }
+
+html[data-theme="glasslight"] :is(.rcard, .card, .filterbox, .statcard, .herocard) { background: linear-gradient(180deg, rgba(255,255,255,.78), rgba(255,255,255,.62)); }
+html[data-theme="glasslight"] .pcard { background: linear-gradient(180deg, rgba(255,255,255,.78), rgba(255,255,255,.64)); }
+html[data-theme="glasslight"] :is(.modal-card, .themes-panel) { background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(246,248,253,.92));
+  box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 0 0 .5px rgba(20,30,60,.18), 0 40px 90px -30px rgba(30,40,90,.45); }
+html[data-theme="glasslight"] .modal-card::after { background: rgba(20,30,60,.03); }
+
+html[data-theme="glasslight"] .btn.ghost { background: rgba(255,255,255,.75); border-color: rgba(20,30,60,.14); box-shadow: 0 1px 2px rgba(20,30,60,.08); }
+html[data-theme="glasslight"] .btn.ghost:hover:not(:disabled) { background: #fff; }
+html[data-theme="glasslight"] :is(input[type=text], input[type=search], input[type=url], input[type=password], input[type=datetime-local], select, textarea) {
+  background: rgba(255,255,255,.85); border-color: rgba(20,30,60,.14); box-shadow: inset 0 1px 2px rgba(20,30,60,.06); }
+html[data-theme="glasslight"] .seg { background: rgba(20,30,60,.07); border-color: rgba(20,30,60,.08); }
+html[data-theme="glasslight"] :is(.seg button.on, .seg-pill) { background: #fff; box-shadow: 0 1px 3px rgba(20,30,60,.2), 0 0 0 .5px rgba(20,30,60,.1); }
+html[data-theme="glasslight"] .chip { background: rgba(255,255,255,.75); border-color: rgba(20,30,60,.12); }
+
+@media (max-width: 760px) {
+  html[data-theme="glasslight"] .side { background: rgba(250,251,255,.7); }
+  html[data-theme="glasslight"] .snav-item .ico { background: rgba(20,30,60,.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.8); }
+  html[data-theme="glasslight"] .snav-item.on { background: transparent; }
+  html[data-theme="glasslight"] .snav-item.on .ico { color: #fff; }
 }

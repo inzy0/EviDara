@@ -8,6 +8,7 @@ import { fxSettings, setFx, refreshFx } from './anim.js';
 // ---------------- themes ----------------
 export const THEMES = [
   ['glass', 'Studio glass', 'Mac-style desktop: frosted sidebar and windows, a dock on phones, system font.', 'linear-gradient(135deg,#0e1531,#3d8bff 55%,#a78bfa)'],
+  ['glasslight', 'Studio glass light', 'The Mac-style desktop in daylight: pale wallpaper, white frosted windows.', 'linear-gradient(135deg,#f4f7fd,#9cc4ff 55%,#c9b8ff)'],
   ['room', 'Reading room', 'Warm ink neutrals and one coral accent. Quiet chrome, Geist type.', 'linear-gradient(135deg,#161513,#262421 62%,#E8573B)'],
   ['bloom', 'Bloom', 'Teal to plum, coral and orchid. Wide display type.', 'linear-gradient(135deg,#3F567F,#412653 60%,#E0563F)'],
   ['midnight', 'Midnight', 'Modern deep indigo, cyan and violet glass.', 'linear-gradient(135deg,#0b1020,#7c8cff 55%,#22d3ee)'],
@@ -17,8 +18,8 @@ export const THEMES = [
   ['saffron', 'Saffron', 'Warm Indian palette, Devanagari-ready fonts.', 'linear-gradient(135deg,#fff5e6,#e86a1f 60%,#8c1c3a)'],
   ['clinic', 'Clinic', 'Clean white and teal.', 'linear-gradient(135deg,#ffffff,#0e7c86)'],
 ];
-const PALETTE_NOTE = { glass: 'deep navy with soft blue #3D8BFF, violet and teal light, frosted glass', room: 'warm ink neutrals with one coral accent #E8573B', bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
-const FONT_NOTE = { glass: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', room: 'Geist with Geist Mono for figures', bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
+const PALETTE_NOTE = { glasslight: 'pale blue-white with soft blue #1F6FE5, lilac and mint light, white frosted glass', glass: 'deep navy with soft blue #3D8BFF, violet and teal light, frosted glass', room: 'warm ink neutrals with one coral accent #E8573B', bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
+const FONT_NOTE = { glasslight: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', glass: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', room: 'Geist with Geist Mono for figures', bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
 
 // ---- custom theme builder ----
 const FONT_PAIRS = {
