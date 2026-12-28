@@ -597,37 +597,11 @@ function Footer() {
           </div>
         ))}
       </div>
-      <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 border-t border-tx/[.06] px-6 py-6 text-sm lg:pb-32 text-tx-3 md:flex-row md:items-center md:px-8">
+      <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 border-t border-tx/[.06] px-6 py-6 text-sm text-tx-3 md:flex-row md:items-center md:px-8">
         <p>© {new Date().getFullYear()} Evidara · Educational reference, not individual medical advice</p>
         <div className="flex flex-wrap gap-5"><a href="#/privacy" className="hover:text-tx">Privacy</a><a href="#/terms" className="hover:text-tx">Terms</a><a href="https://github.com/heydamir/unslop" target="_blank" rel="noopener noreferrer" className="hover:text-tx">Design method: unslop by @heydamir</a></div>
       </div>
     </footer>
-  );
-}
-
-/* ---------------------------------------------------------------- dock (desktop) */
-// A Mac-style dock of the app's main tools; icons swell under the pointer and their neighbours a little (index.css).
-const DOCK = [[Search, 'Explore papers', 'feed'], [MessagesSquare, 'Research hub', 'hub'], [Orbit, 'MATRIX', 'matrix'], [FileCheck2, 'Reference checker', 'refcheck'],
-  [BookOpen, 'Journal club', 'jclub'], [FlaskConical, 'Experiment Lab', 'lab'], [Clapperboard, 'Reels', 'reels']];
-// It stays hidden while the atlas story is on screen (its World/India slider sits along the bottom edge) and slides up after.
-function Dock() {
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    const top = document.getElementById('top'); if (!top) { setShow(true); return; }
-    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting), { rootMargin: '0px 0px -100% 0px' });
-    io.observe(top); return () => io.disconnect();
-  }, []);
-  return (
-    <nav className={'dock' + (show ? '' : ' dock-hide')} aria-label="Open a tool in Evidara" inert={!show}>
-      {DOCK.map(([Icon, t, r]) => (
-        <a key={r} href={`${APP}#${r}`} className="dock-item" aria-label={t}>
-          <span className="dock-tip" aria-hidden="true">{t}</span>
-          <span className={`app-ico app-ico-${r}`}><Icon size={24} strokeWidth={1.75} /></span>
-        </a>
-      ))}
-      <span className="dock-sep" aria-hidden="true" />
-      <a href={`${APP}#feed`} className="dock-item" aria-label="Open Evidara"><span className="dock-tip" aria-hidden="true">Open Evidara</span><Mark size={34} /></a>
-    </nav>
   );
 }
 
@@ -651,7 +625,6 @@ export default function App() {
         <ContactForm />
       </main>
       <Footer />
-      <Dock />
     </div>
   );
 }

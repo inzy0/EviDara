@@ -4,7 +4,7 @@
 
 /* Evidara landing · direction
    Character: a calm, exact research instrument. Look: Studio glass, the Mac-style desktop shared with the app
-   (frosted menu bar, windows with title bars, app-icon tiles, a dock), all original artwork.
+   (frosted menu bar, windows with title bars, app-icon tiles), all original artwork.
    Moment: the Evidence Atlas, 5,190 real disease headings in 3D, with a fourth axis (World ↔ India) that the story scrolls.
    Signature: every figure carries its source in small mono type.
    Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0, https://github.com/heydamir/unslop */
@@ -117,27 +117,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 .app-ico-lab { background: linear-gradient(145deg, #ff8fb1, #e0457b); }
 .app-ico-reels { background: linear-gradient(145deg, #ff8a70, #e8463b); }
 
-/* ===== Dock (desktop): tools along the bottom edge; an icon swells under the pointer and its neighbours a little ===== */
-.dock { display: none; }
-@media (min-width: 1024px) and (hover: hover) {
-  .dock { position: fixed; left: 50%; bottom: 14px; z-index: 40; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; padding: 7px 9px;
-    border-radius: 20px; background: rgba(30,34,56,.5); -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 1px rgba(255,255,255,.12), 0 20px 50px -20px rgba(0,0,0,.8); }
-  .dock { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
-  .dock.dock-hide { transform: translate(-50%, 140%); opacity: 0; pointer-events: none; }
-  .dock-item { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; }
-  .dock-item .app-ico, .dock-item > .app-ico { width: 46px; height: 46px; transform-origin: 50% 100%; transition: transform .2s cubic-bezier(.2,.8,.2,1.2); }
-  .dock-sep { align-self: stretch; width: 1px; margin: 6px 3px; background: rgba(255,255,255,.18); }
-  .dock-tip { position: absolute; bottom: calc(100% + 18px); left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 7px; font-size: 13px; white-space: nowrap;
-    color: #f4f5f9; background: rgba(30,34,56,.85); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 1px rgba(255,255,255,.12);
-    opacity: 0; pointer-events: none; transition: opacity .12s; }
-  .dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; }
-}
-@media (min-width: 1024px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .dock-item:hover .app-ico { transform: scale(1.45) translateY(-4px); }
-  .dock-item:hover + .dock-item .app-ico, .dock-item:has(+ .dock-item:hover) .app-ico { transform: scale(1.2) translateY(-2px); }
-}
-
 /* ===== Toolkit tiles ===== */
 .tool-tile { background: rgba(14,19,40,.78); }
 .tool-tile:hover { background: rgba(34,40,66,.85); }
@@ -180,7 +159,4 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
   .win-title { color: #3a4356; }
   .tool-tile { background: rgba(255,255,255,.78); }
   .tool-tile:hover { background: #fff; }
-  .dock { background: rgba(255,255,255,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), 0 0 0 1px rgba(20,30,60,.1), 0 20px 50px -20px rgba(30,40,90,.45); }
-  .dock-sep { background: rgba(20,30,60,.15); }
-  .dock-tip { color: #1b2232; background: rgba(255,255,255,.88); box-shadow: 0 0 0 1px rgba(20,30,60,.12), 0 4px 12px -4px rgba(20,30,60,.2); }
 }
