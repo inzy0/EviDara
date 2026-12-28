@@ -4,6 +4,8 @@
 // every deep link still work. Classic head script (CSP 'self'); runs before paint.
 (function () {
   if (!location.hash || location.hash.length <= 1) { location.replace('index.html'); return; }
+  // The saved theme goes on <html> now, so the first paint is already in it (core.js applies it again later).
+  try { var th = JSON.parse(localStorage.getItem('evd:theme') || '"glass"'); if (typeof th === 'string' && /^[a-z]+$/.test(th)) document.documentElement.dataset.theme = th; } catch (e) {}
   // Web fonts: a script-inserted stylesheet does not block rendering, so text paints at once in the fallback font
   // and swaps (display=swap) when the fonts arrive. Only @font-face rules, so its place in the cascade is irrelevant.
   var fonts = document.createElement('link'); fonts.rel = 'stylesheet';
@@ -34,8 +36,8 @@
       var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/build/full.css';
       l.onload = function () { cssDone(); };
       l.onerror = function () {
-        var left = 4;
-        ['themes', 'app', 'room.gen', 'room'].forEach(function (n) { var x = document.createElement('link'); x.rel = 'stylesheet'; x.href = 'css/' + n + '.css'; x.onload = x.onerror = function () { if (!--left) cssDone(); }; document.head.appendChild(x); });
+        var left = 5;
+        ['themes', 'app', 'room.gen', 'room', 'glass'].forEach(function (n) { var x = document.createElement('link'); x.rel = 'stylesheet'; x.href = 'css/' + n + '.css'; x.onload = x.onerror = function () { if (!--left) cssDone(); }; document.head.appendChild(x); });
       };
       document.head.appendChild(l);
     });

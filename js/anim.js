@@ -35,10 +35,10 @@ export function startReveal() {
 // Styles: aurora (flowing ribbons), orbs (drifting colour fields), particles (constellation that reacts to the cursor),
 // mesh (slow gradient wave). A soft glow follows the pointer. Settings live in Theme → Effects.
 // look has no fixed default: Reading room starts with the Atlas field (a quiet 3D sphere that echoes the home page's
-// Evidence Atlas), every other theme starts Modern. A saved choice wins.
+// Evidence Atlas), Studio glass starts Classic (its wallpaper is the backdrop), every other theme starts Modern. A saved choice wins.
 const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
-const defaultLook = () => document.documentElement.dataset.theme === 'room' ? 'field' : 'modern';
+const defaultLook = () => ({ room: 'field', glass: 'classic' })[document.documentElement.dataset.theme] || 'modern';
 // Load a backdrop module once the page has loaded, so it never competes with the page itself
 // (after the load event, then idle time: idle alone can fire while the page is still waiting on the network).
 const idle = fn => {

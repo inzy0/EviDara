@@ -11,7 +11,7 @@
 // It also builds the app's CSS into css/build/ (same reason: app.css alone was ~100 KB gzip, render-blocking):
 //   css/build/critical.css  the rules whose classes the shell + Explore can produce (classes/ids found as
 //                           strings in app.html, boot-home.js and the core chunk) — the only CSS that blocks paint
-//   css/build/full.css      every rule of css/themes.css, app.css, room.gen.css, room.css, minified, in order
+//   css/build/full.css      every rule of css/themes.css, app.css, room.gen.css, room.css, glass.css, minified, in order
 // boot-home.js adds full.css right after first paint; because it holds every rule in source order and comes
 // last, the final cascade is exactly the original one. Pages other than Explore wait for it before drawing.
 //
@@ -37,7 +37,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const SRC = path.resolve(arg('--src', ROOT));
 const OUT = path.resolve(ROOT, arg('--out', 'js/build'));
 const CSS_OUT = path.resolve(ROOT, arg('--css-out', 'css/build'));
-const CSS_FILES = ['themes.css', 'app.css', 'room.gen.css', 'room.css'];   // the order app.html used to load them
+const CSS_FILES = ['themes.css', 'app.css', 'room.gen.css', 'room.css', 'glass.css'];   // the order app.html used to load them
 // Fingerprints of the sources (not the build folders), line endings normalised: 'js' covers js/*.js and app.html
 // (anything that changes the bundle or the class names critical.css is cut against), 'css' covers css/*.css.
 const fingerprint = (root, kind) => {
