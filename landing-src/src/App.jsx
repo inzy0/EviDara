@@ -21,38 +21,35 @@ function Mark({ size = 22 }) {
   return (
     <span className="app-ico" style={{ width: size + 6, height: size + 6 }} aria-hidden="true">
       <svg width={size - 4} height={size - 4} viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" strokeWidth="2" />
-        <circle cx="17.6" cy="6.4" r="2.8" fill="#ffd27a" />
+        <circle cx="12" cy="12" r="7.5" fill="none" stroke="#03140b" strokeWidth="2.4" />
+        <circle cx="17.6" cy="6.4" r="2.8" fill="#ecf7f1" />
       </svg>
     </span>
   );
 }
 // vt: the header's logo carries a view-transition name, so it glides into the app's logo on navigation (index.css).
 function Logo({ vt = false }) {
-  return <a href="#top" className={'flex items-center gap-2' + (vt ? ' evd-brand' : '')} aria-label="Evidara, back to top"><Mark /><span className="text-[17px] font-medium">Evidara</span></a>;
+  return <a href="#ring" className={'flex items-center gap-2' + (vt ? ' evd-brand' : '')} aria-label="Evidara, back to top"><Mark /><span className="text-[17px] font-medium">Evidara</span></a>;
 }
 
 /* ---------------------------------------------------------------- navbar */
-const NAV = [['Try it', '#try'], ['The atlas', '#top'], ['What it does', '#features'], ['How it works', '#how'], ['Experiments', '#experiments'], ['Share', '#share'], ['Contact', '#contact']];
+const NAV = [['Try it', '#try'], ['Atlas', '#top'], ['Features', '#features'], ['Experiments', '#experiments'], ['Contact', '#contact']];
 function Navbar() {
-  const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
-  useEffect(() => { const f = () => setScrolled(window.scrollY > 24); f(); window.addEventListener('scroll', f, { passive: true }); return () => window.removeEventListener('scroll', f); }, []);
   useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; }, [open]);
   return (
     <>
-      <header className={`menubar fixed inset-x-0 top-0 z-50 transition-shadow duration-200 ease-out ${scrolled ? 'shadow-[0_8px_30px_-12px_rgba(0,0,0,.6)]' : ''}`}>
-        <nav className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-6 md:px-8" aria-label="Main">
-          <Logo vt />
-          <ul className="hidden items-center gap-1 lg:flex">
-            {NAV.map(([l, h]) => <li key={h}><a href={h} className="rounded-lg px-3 py-2 text-sm text-tx-2 transition-colors duration-150 hover:text-tx">{l}</a></li>)}
-          </ul>
-          <div className="flex items-center gap-2">
-            <Clock />
-            <a href={`${APP}#feed`} className="btn btn-primary btn-sm hidden sm:inline-flex">Open Evidara</a>
-            <button type="button" onClick={() => setOpen(true)} className="btn btn-quiet btn-sm w-9 justify-center px-0 lg:hidden" aria-label="Open menu"><Menu size={18} strokeWidth={1.5} /></button>
-          </div>
+      <header className="ov">
+        <div className="ov-frame" aria-hidden="true" />
+        <nav className="ov-side l" aria-label="Main">
+          {NAV.slice(0, 4).map(([l, h]) => <a key={h} href={h} className="ov-pill">{l}</a>)}
         </nav>
+        <a href="#ring" className="ov-notch evd-brand" aria-label="Evidara, back to top"><Mark /><span>Evidara</span><span className="ov-live" aria-hidden="true"><i />live</span></a>
+        <div className="ov-side r">
+          <Clock />
+          <a href={`${APP}#feed`} className="ov-pill ov-cta">Open Evidara <b aria-hidden="true"><ArrowUpRight size={16} strokeWidth={2} /></b></a>
+          <button type="button" onClick={() => setOpen(true)} className="ov-pill ov-menu" aria-label="Open menu"><Menu size={18} strokeWidth={1.75} /></button>
+        </div>
       </header>
       {open && (
         <div className="fixed inset-0 z-[60] flex flex-col bg-page px-6 pb-8 pt-4 rise lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -73,7 +70,7 @@ function Clock() {
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
   const d = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const t = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return <span className="mr-2 hidden text-[13px] font-medium text-tx-2 num xl:inline" aria-hidden="true">{d}&nbsp;&nbsp;{t}</span>;
+  return <span className="ov-pill ov-clock num" aria-hidden="true">{d}&nbsp;&nbsp;{t}</span>;
 }
 
 /* ---------------------------------------------------------------- hero + atlas story (the fourth axis) */
@@ -84,7 +81,7 @@ function useAtlas() {
   useEffect(() => {
     let ctl, off = false;
     import(/* @vite-ignore */ here('./js/atlas3d.js'))
-      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#141a38' }))
+      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#06140e' }))
       .then(c => { if (off) c.destroy(); else { ctl = c; setAtlas(c); } })
       .catch(() => !off && setFailed(true));
     return () => { off = true; ctl?.destroy(); };
@@ -469,35 +466,6 @@ function Figures() {
   );
 }
 
-/* ---------------------------------------------------------------- how it works */
-const STEPS = [
-  ['01', 'Ask', 'One question, every open database', 'Search Europe PMC, OpenAlex, Crossref, DOAJ, ClinicalTrials.gov and more at once, or let the Research hub combine what it finds into a cited chapter you can question.', 'hub', 'Open the Research hub', [1, 3, 4, 11]],
-  ['02', 'Check', 'Test it before you trust it', 'The Validator scores reporting against CONSORT, STROBE and PRISMA. The Reference checker catches fabricated, wrong and retracted citations. Every claim keeps its evidence grade.', 'validate', 'Open the Validator', [7, 8, 9]],
-  ['03', 'Connect', 'See where it sits, then share it', 'Open any condition in MATRIX to see biology, environment, tests, treatments and gaps on one orbit. Turn the paper into a reel or a podcast in its own words.', 'matrix', 'Open MATRIX'],
-];
-function How() {
-  return (
-    <section id="how" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="lg:sticky lg:top-28 lg:self-start"><Head k="How it works" title="Ask, check," em="connect" sub="Three steps from a question to evidence you can stand behind." /></div>
-        <ol className="border-t border-tx/[.08]">
-          {STEPS.map(([n, k, t, b, r, cta, refs]) => (
-            <li key={n} className="grid gap-4 border-b border-tx/[.08] py-8 md:grid-cols-[64px_1fr]">
-              <span className="src pt-1">{n}</span>
-              <div>
-                <p className="text-sm text-tx-3">{k}</p>
-                <h3 className="mt-1 text-2xl font-medium leading-tight">{t}</h3>
-                <p className="mt-3 max-w-[36rem] text-[15px] leading-[24px] text-tx-2">{b}{refs && <Cite n={refs} />}</p>
-                <a href={`${APP}#${r}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">{cta} <ArrowRight size={16} strokeWidth={1.5} /></a>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
 /* ---------------------------------------------------------------- experiment lab (product preview) */
 const XSTEPS = [
   ['Frame it', 'Question, prediction and a time frame, written before the data.'],
@@ -602,32 +570,6 @@ function Share() {
   );
 }
 
-/* ---------------------------------------------------------------- toolkit */
-const TOOLS = [
-  [Search, 'Explore papers', 'Millions of open-access records from 24 research services in one feed, filtered by field, design and India focus.', 'feed'],
-  [MessagesSquare, 'Research hub', 'Ask a question and get a combined answer drawn only from the papers it found, each one cited.', 'hub'],
-  [Orbit, 'MATRIX', 'Health system, conditions, sports physio and osteoarthritis atlases with typed, evidence-graded links.', 'matrix'],
-  [FileCheck2, 'Reference checker', 'Fabricated DOIs, wrong papers and retractions flagged, and a corrected Vancouver list in one click.', 'refcheck'],
-  [FlaskConical, 'Experiment Lab', 'Run an idea with evidence, data, a time frame and visible reasoning, then publish it for review.', 'lab'],
-  [Clapperboard, 'Reels and podcasts', 'Short video and audio made from a paper’s own words, posted by verified members.', 'reels'],
-];
-function Toolkit() {
-  return (
-    <section id="tools" className="mx-auto max-w-[1440px] px-6 pb-24 md:px-8 md:pb-32">
-      <Head k="The toolkit" title="Everything in one place" em="to read well" />
-      <div className="win mt-12 grid gap-px overflow-hidden bg-tx/[.08] sm:grid-cols-2 lg:grid-cols-3">
-        {TOOLS.map(([Icon, t, d, r]) => (
-          <a key={t} href={`${APP}#${r}`} className="tool-tile group flex flex-col p-6 transition-colors duration-150 ease-out md:p-8">
-            <div className="flex items-center justify-between text-tx-2"><span className={`app-ico app-ico-${r}`} aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span><ArrowUpRight size={16} strokeWidth={1.5} className="text-tx-3 transition-colors group-hover:text-tx" /></div>
-            <h3 className="mt-6 text-lg font-medium">{t}</h3>
-            <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}</p>
-          </a>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /* ---------------------------------------------------------------- trust */
 function Trust() {
   const B = [
@@ -709,7 +651,7 @@ function ContactForm() {
                 <select className="field" value={f.topic} onChange={set('topic')}>{['Feature idea', 'Missing data source', 'Bug', 'Partnership', 'Other'].map(o => <option key={o} className="bg-page-1">{o}</option>)}</select></label>
               <label className="block sm:col-span-2"><span className={lab}>Message</span>
                 <textarea className="field min-h-[132px] resize-y" value={f.message} onChange={set('message')} placeholder="What should Evidara do better" required minLength={10} /></label>
-              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(61,139,255,.7)]' : 'bg-page-0 hair hover:bg-page-2'}`}
+              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(52,211,134,.7)]' : 'bg-page-0 hair hover:bg-page-2'}`}
                 onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files[0]); }}
                 onClick={() => document.getElementById('refFile').click()} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') document.getElementById('refFile').click(); }}>
                 <input id="refFile" type="file" accept=".txt,.bib,.ris,.md,.csv,text/plain" className="hidden" onChange={e => takeFile(e.target.files[0])} />
@@ -777,14 +719,11 @@ export default function App() {
         <RingStory />
         <Story />
         <Sources />
-        <PhotoBand src="band-lab" k="From the bench" title="Evidence you can" em="trace to its source" sub="Every number links back to the open record it came from: the study, the trial registration, the retraction notice. Nothing is invented, and AI never writes the science." />
         <Features />
         <Mosaic />
         <Gallery />
         <Figures />
-        <How />
         <Experiments />
-        <Toolkit />
         <Trust />
         <References />
         <Start />

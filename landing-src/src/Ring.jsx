@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 
-/* The evidence ring: a scroll story in seven scenes. A metal ring (three.js, the same vendored copy the atlas uses)
+/* The evidence ring: a scroll story in seven scenes. A ring woven from glowing strands (three.js, the same vendored copy the atlas uses)
    moves through the scenes while each one sets its own background. Every number here is Evidara's real Validator
    rubric (js/validator.js Q_DOMAINS, weights sum to 100). Nothing on this page scores a paper by itself: the
    Validate tab hands the paper to the Validator in the app, which reads it and quotes its evidence. */
@@ -21,60 +21,82 @@ export const DOMAINS = [
 ];
 
 const SCENES = [
-  ['Question', '#2a190e'], ['Read', '#f7f5f0'], ['Open up', '#0c0807'], ['Appraise', '#0c0807'],
-  ['Learn', '#1a100b'], ['Summarise', '#0c0807'], ['Build', '#f7f5f0'],
+  ['Question', '#030806'], ['Read', '#05100c'], ['Open up', '#020504'], ['Appraise', '#030806'],
+  ['Learn', '#05100c'], ['Summarise', '#020504'], ['Build', '#05100c'],
 ];
 // Ring pose per scene: x (-1..1 of the half width), y, size, tilt, turn.
 const K = [[.12, 0, 1.2, .25, -.55], [0, 0, 1.15, .05, .6], [0, 0, 1.3, .1, 1.15], [.5, -.05, 1.55, .15, -.5], [0, 2.6, .3, 1.2, 0], [.55, 0, 2.2, .2, -.4], [1.6, 1, .4, .4, 1]];
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ---------------------------------------------------------------- the three.js ring */
+/* ---------------------------------------------------------------- the three.js ring: glowing strands */
 async function mountRing(canvas, stage, getPose) {
   const THREE = await import(/* @vite-ignore */ here('./vendor/three/three.module.min.js'));
   const still = reduced();
-  const R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  R.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  R.toneMapping = THREE.ACESFilmicToneMapping;
-  R.outputColorSpace = THREE.SRGBColorSpace;
+  const small = window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+  const R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
   const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 50); cam.position.z = 10;
-  const tex = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
-  // A soft studio made from a gradient and four light panels: the metal reflects it.
-  const env = tex(1024, 512, x => { const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, '#cfc8c0'); g.addColorStop(.5, '#3a2c22'); g.addColorStop(1, '#8a5a36'); x.fillStyle = g; x.fillRect(0, 0, 1024, 512); x.filter = 'blur(10px)'; x.fillStyle = '#fff'; [[80, 90, 170, 200], [430, 40, 60, 330], [700, 120, 220, 90], [950, 200, 40, 200]].forEach(r => x.fillRect(...r)); });
-  env.mapping = THREE.EquirectangularReflectionMapping;
-  const pm = new THREE.PMREMGenerator(R); const envMap = pm.fromEquirectangular(env).texture; sc.environment = envMap;
-  const ring = new THREE.Group(), body = new THREE.Group(); ring.add(body); sc.add(ring);
-  const geos = [], mats = [];
-  const lathe = (pts, m) => { const g = new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 160); geos.push(g); const o = new THREE.Mesh(g, m); o.rotation.x = Math.PI / 2; body.add(o); };
-  const metal = new THREE.MeshStandardMaterial({ color: 0xd9d4cf, metalness: 1, roughness: .18, side: THREE.DoubleSide });
-  const liner = new THREE.MeshStandardMaterial({ color: 0x0b0908, metalness: .4, roughness: .25, side: THREE.DoubleSide });
-  mats.push(metal, liner);
-  lathe([[1.04, -.4], [1.16, -.42], [1.23, -.39], [1.27, -.3], [1.285, 0], [1.27, .3], [1.23, .39], [1.16, .42], [1.04, .4]], metal);
-  lathe([[1.04, .4], [1, .36], [.99, 0], [1, -.36], [1.04, -.4]], liner);
-  const mark = tex(2048, 128, x => { x.fillStyle = '#3b332d'; x.font = '600 64px system-ui, sans-serif'; x.fillText('Evidara', 820, 88); });
-  const engG = new THREE.CylinderGeometry(1.29, 1.29, .3, 160, 1, true), engM = new THREE.MeshBasicMaterial({ map: mark, transparent: true });
-  geos.push(engG); mats.push(engM);
-  const eng = new THREE.Mesh(engG, engM); eng.rotation.x = Math.PI / 2; body.add(eng);
-  const dotG = new THREE.SphereGeometry(.05, 20, 20); geos.push(dotG);
-  for (let i = 0; i < 3; i++) { const a = 2.5 + i * .22, m = new THREE.MeshBasicMaterial({ color: i === 1 ? 0x6fffa8 : 0xd8d2cc }); mats.push(m); const d = new THREE.Mesh(dotG, m); d.position.set(Math.cos(a) * .98, Math.sin(a) * .98, 0); body.add(d); }
+  const ring = new THREE.Group(); sc.add(ring);
 
-  let mx = 0, my = 0, cur = null, raf = 0, on = false, hidAt = null;
+  // A thick ring woven from closed strands. Each strand winds round the tube a whole number of times, so it closes on
+  // itself; two families wind opposite ways and cross like a weave. Every strand sits at its own depth in the tube.
+  const S = small ? 150 : 300, P = small ? 260 : 380, MAJ = 1.15, TUBE = .36;
+  const pos = new Float32Array(S * P * 3), tAt = new Float32Array(S * P), seed = new Float32Array(S * P), idx = new Uint32Array(S * P * 2);
+  let rnd = 7; const rand = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
+  for (let s = 0, v = 0, e = 0; s < S; s++) {
+    const fam = s % 2, turns = fam ? 3 : -2, v0 = rand() * 6.2832, depth = TUBE * (.35 + .65 * Math.sqrt(rand())), sd = rand(), wob = .02 + .03 * rand(), wf = 5 + Math.floor(rand() * 6);
+    for (let p = 0; p < P; p++, v++) {
+      const t = p / P, u = t * 6.2832, a = v0 + turns * u, r = depth * (1 + wob * Math.sin(wf * u + sd * 6.28)), rr = MAJ + r * Math.cos(a);
+      pos[v * 3] = rr * Math.cos(u); pos[v * 3 + 1] = rr * Math.sin(u); pos[v * 3 + 2] = r * Math.sin(a);
+      tAt[v] = t; seed[v] = sd;
+      idx[e++] = v; idx[e++] = s * P + ((p + 1) % P);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aT', new THREE.BufferAttribute(tAt, 1));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const uni = { uTime: { value: 0 }, uReveal: { value: still ? 2 : 0 }, uGain: { value: 1 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aT; attribute float aSeed; varying float vT; varying float vSeed; varying float vDepth;
+      void main(){ vT = aT; vSeed = aSeed; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = clamp((-mv.z - 8.4) / 3.2, 0.0, 1.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uTime; uniform float uReveal; uniform float uGain; varying float vT; varying float vSeed; varying float vDepth;
+      void main(){
+        float k = vT * .82 + vSeed * .18;                       // where this point falls in the trace-in
+        if (k > uReveal) discard;
+        float head = smoothstep(.07, 0., uReveal - k) * step(uReveal, 1.05); // the bright drawing tip while tracing
+        float p = fract(vT * 3. - uTime * (.05 + .07 * vSeed) + vSeed * 9.);  // pulses running along the strand
+        float pulse = smoothstep(0., .015, p) * pow(1. - p, 7.);
+        float g = .12 + pulse * 1.5 + head * 1.2;
+        vec3 col = mix(vec3(.03, .22, .13), vec3(.2, .83, .52), clamp(g, 0., 1.));
+        col = mix(col, vec3(.85, 1., .92), clamp(pulse * pulse * 1.4 + head * .6, 0., 1.));
+        float fade = mix(1., .35, vDepth);                       // the far side of the ring is dimmer
+        gl_FragColor = vec4(col * g * fade * uGain, 1.);
+      }`,
+  });
+  ring.add(new THREE.LineSegments(geo, mat));
+
+  let mx = 0, my = 0, cur = null, raf = 0, on = false, hidAt = null, t0 = 0;
   const onMove = e => { mx = e.clientX / window.innerWidth - .5; my = e.clientY / window.innerHeight - .5; };
   window.addEventListener('pointermove', onMove, { passive: true });
   const size = () => { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   const ro = new ResizeObserver(size); ro.observe(stage); size();
-  const dark = new THREE.Color(0x191614), silver = new THREE.Color(0xd9d4cf);
+  const GAIN = [1, 1, 1.25, 1.1, 1, 1.15, 1];   // scene 3 ("Look inside it") burns brightest
   const frame = t => {
+    if (!t0) t0 = t;
     const { at, f } = getPose();
     const a = K[at], b = K[Math.min(at + 1, K.length - 1)], e = f * f * (3 - 2 * f), v = a.map((n, i) => n + (b[i] - n) * e), half = 2.68;
     if (cam.aspect < .9) { v[0] *= .15; v[2] *= .55 * (at < 4 ? 1 : .8); v[1] += .75; }
     const goal = [v[0] * half * cam.aspect, v[1], v[2], v[3], v[4]];
     cur = cur && !still ? cur.map((n, i) => n + (goal[i] - n) * .08) : goal;
     ring.position.set(cur[0], cur[1], 0); ring.scale.setScalar(cur[2]);
-    ring.rotation.set(cur[3] + (still ? 0 : my * .3), cur[4] + (still ? 0 : mx * .5), -.15);
-    if (!still) ring.position.y += Math.sin(t * .001 || 0) * .05;
+    ring.rotation.set(cur[3] + (still ? 0 : my * .3), cur[4] + (still ? 0 : mx * .5), -.15 + (still ? 0 : (t - t0) * .00004));
+    if (!still) { ring.position.y += Math.sin(t * .001) * .05; uni.uTime.value = (t - t0) / 1000; uni.uReveal.value = Math.min(2, (t - t0) / 2600); }
     const sceneNow = Math.round(at + f);
-    metal.color.lerp(sceneNow === 2 ? dark : silver, still ? 1 : .06);
+    uni.uGain.value += (GAIN[sceneNow] - uni.uGain.value) * .06;
     // Scenes 5 and 7 fade the canvas out (CSS, .5s): keep the pose moving but stop drawing once it is invisible.
     if (sceneNow === 4 || sceneNow === 6) hidAt ??= t; else hidAt = null;
     if (hidAt === null || t - hidAt < 600) R.render(sc, cam);
@@ -82,7 +104,7 @@ async function mountRing(canvas, stage, getPose) {
   };
   return {
     run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) raf = requestAnimationFrame(frame); },
-    destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); [env, mark, envMap].forEach(t => t.dispose()); pm.dispose(); R.dispose(); },
+    destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); geo.dispose(); mat.dispose(); R.dispose(); },
   };
 }
 
@@ -123,7 +145,7 @@ const RubricRing = memo(function RubricRing() {
       for (let p = 0; p < N; p++) { const x = bx[p], y = by[p], z = bz[p], z1 = z * cy - x * sy; px[p] = x * cy + z * sy; py[p] = y * cx - z1 * sx; pz[p] = y * sx + z1 * cx; }
       order.sort(byDepth);
       g.clearRect(0, 0, 600, 600);
-      for (let n = 0; n < N; n++) { const p = order[n], z = pz[p], f = 700 / (700 - z); g.globalAlpha = Math.max(.2, Math.min(1, .6 + z / 400)); g.fillStyle = bk[p] % 2 ? '#6f9a86' : '#b9723d'; g.beginPath(); g.arc(300 + px[p] * f, 300 + py[p] * f, 4.2 * f, 0, 7); g.fill(); }
+      for (let n = 0; n < N; n++) { const p = order[n], z = pz[p], f = 700 / (700 - z); g.globalAlpha = Math.max(.2, Math.min(1, .6 + z / 400)); g.fillStyle = bk[p] % 2 ? '#2dd4bf' : '#34d386'; g.beginPath(); g.arc(300 + px[p] * f, 300 + py[p] * f, 4.2 * f, 0, 7); g.fill(); }
       if (vis && !still) raf = requestAnimationFrame(draw);
     };
     const io = new IntersectionObserver(([e]) => { vis = e.isIntersecting; cancelAnimationFrame(raf); if (vis) raf = requestAnimationFrame(draw); });
@@ -233,33 +255,36 @@ export function RingStory() {
     return () => { off = true; io.disconnect(); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); ctl?.destroy(); };
   }, []);
 
-  const [name, bg] = SCENES[scene], light = bg === '#f7f5f0';
+  const [name, bg] = SCENES[scene];
   const toLaptop = i => { setTab(i); root.current.querySelector('.rs-mac')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); };
 
   return (
-    <section id="ring" ref={root} aria-label="How Evidara reads a paper" className={`rs ${light ? 'is-light' : ''}`} style={{ backgroundColor: bg }}>
+    <section id="ring" ref={root} aria-label="How Evidara reads a paper" className="rs" style={{ backgroundColor: bg }}>
       <div ref={stage} className="rs-stage" aria-hidden="true">
         <div className="rs-glow" style={{ opacity: scene === 0 ? 1 : 0 }} />
         {gl && <canvas ref={cv} style={{ opacity: scene === 4 || scene === 6 ? 0 : 1 }} />}
-        <span className="rs-where">{String(scene + 1).padStart(2, '0')} / 07 · {name}</span>
+        <span className="rs-where" style={{ opacity: scene === 6 ? 0 : undefined }}>{String(scene + 1).padStart(2, '0')} / 07 · {name}</span>
       </div>
 
       <div className="rs-s rs-s0"><div className="wrap">
-        <h1>Evidara</h1>
+        <div>
+          <p className="rs-kicker"><i aria-hidden="true" />Free · 24 open sources · no patient data</p>
+          <h1 className="mt-5">Evidara<span className="rs-glowtxt">.</span></h1>
+        </div>
         <div className="rs-lead">
           <p>Read the research, check every claim. Search 24 open sources, read any paper against eight quality domains, and trace every number to its record.</p>
           <div className="rs-row mt-6"><a className="rb rb-solid" href={`${APP}#feed`}>Start exploring</a><button type="button" className="rb" onClick={() => toLaptop(0)}>Check a paper</button></div>
         </div>
       </div></div>
 
-      <div className="rs-s"><div className="wrap rs-duo"><h2>Most tools turn a paper into a score.</h2><p>A number alone can’t show what was missing, or why it matters to your patient.</p></div></div>
+      <div className="rs-s"><div className="wrap rs-duo"><h2>Most tools turn a paper into a <span className="rs-glowtxt">score.</span></h2><p>A number alone can’t show what was missing, or why it matters to your patient.</p></div></div>
 
-      <div className="rs-s"><div className="wrap"><h2>Look<br />inside it.</h2></div></div>
+      <div className="rs-s"><div className="wrap"><h2>Look<br /><span className="rs-glowtxt">inside</span> it.</h2></div></div>
 
       <div className="rs-s"><div className="wrap"><h2>Your paper, in one view.</h2><div className="rs-big">8</div><p className="rs-p">quality domains, each weighted and each with its reasons, quoted from the paper itself. A picture of the study, not a verdict on it.</p></div></div>
 
       <div className="rs-s"><div className="wrap">
-        <h2 className="text-center">Eight questions for any study.</h2>
+        <h2 className="text-center"><span className="rs-glowtxt">Eight</span> questions for any study.</h2>
         <div className="rs-arc" role="group" aria-label="The eight domains">
           {DOMAINS.map((d, i) => <button key={d[0]} type="button" className={d[3]} aria-label={d[0]} aria-pressed={pick === i} style={{ '--d': i - pick, '--a': Math.abs(i - pick) }} onClick={() => setPick(i)} onMouseEnter={() => setPick(i)} />)}
         </div>
@@ -270,13 +295,13 @@ export function RingStory() {
       <div className="rs-s"><div className="wrap"><div className="rs-glass">
         <h2>One calm view.</h2>
         <svg viewBox="0 0 300 120" role="img" aria-label="The eight domain weights as bars: 28, 18, 16, 11, 9, 8, 5 and 5">
-          {DOMAINS.map(([nm, w], i) => <rect key={nm} x={i * 37.5 + 4} y={116 - w * 4} width="29" height={w * 4} rx="4" fill={i % 2 ? '#6f9a86' : '#d0905a'} />)}
+          {DOMAINS.map(([nm, w], i) => <rect key={nm} x={i * 37.5 + 4} y={116 - w * 4} width="29" height={w * 4} rx="4" fill={i % 2 ? '#2dd4bf' : '#34d386'} />)}
         </svg>
         <p>The real weights, from design to consistency. Strengths, gaps and your next step sit side by side, each with the sentence it came from.</p>
       </div></div></div>
 
       <div className="rs-s rs-end" id="try"><div className="wrap">
-        <h2>Then, build on it.</h2>
+        <h2>Then, <span className="rs-glowtxt">build</span> on it.</h2>
         <div className="rs-row">
           <button type="button" className="rb p-dots" onClick={() => toLaptop(0)}>Check a paper</button>
           <button type="button" className="rb p-stripes" onClick={() => toLaptop(1)}>Design a study</button>
