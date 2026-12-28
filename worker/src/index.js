@@ -3569,7 +3569,7 @@ function briefFinding(abstract) {
 // and labelled as such in the client; nothing here grades evidence.
 const mxCache = {};
 // Lenses the 2-hourly cron rotates through (each gets a turn every 8 h).
-const MX_LENSES = ['health', 'conditions', 'sports', 'oa', 'psychiatry', 'nutrition', 'care'];
+const MX_LENSES = ['health', 'conditions', 'sports', 'oa', 'psychiatry', 'nutrition', 'care', 'cardio', 'women'];
 async function mxLens(env, lens) {
   const c = mxCache[lens]; if (c && Date.now() - c.at < 36e5) return c.d;
   const base = (env.SITE_URL || 'https://inzy0.github.io/EviDara/').replace(/\/?$/, '/');
