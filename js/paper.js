@@ -154,7 +154,15 @@ export async function paper([key, tabArg]) {
     if (ctx.full && !ctx.full._en) { const sample = (ctx.full.sections || []).slice(0, 3).map(x => x.text).join(' ').slice(0, 2000); ctx.fullLang = TR.languageOf(sample, a.language); }
     if (ctx.full && ctx.fullLang && ctx.fullLang !== 'en' && !ctx.full._en) translateFull(ctx).then(() => { if (document.body.contains(body) && tab === 'read') draw(); }).catch(() => {});
     if (!ctx.abs.length && ctx.full?.abstract?.length) ctx.abs = ctx.full.abstract;
-    if (document.body.contains(body)) { drawRail(); if (tab !== 'discuss' && tab !== 'next' && tab !== 'reflect' && !(tab === 'talk' && ctx.talkEl)) draw(); }
+    if (document.body.contains(body)) {
+      drawRail();
+      // Once the reader has used the Analysis tab (a customised analysis, an automatic meta-analysis, edited numbers),
+      // a late full text must not wipe that work: offer to redo it with the full text instead.
+      if (tab === 'analysis' && ctx.analysisTouched) {
+        if (ctx.full && !body.querySelector('.fulltext-ready')) body.prepend(h('div', { class: 'note fulltext-ready row' }, 'The full text has loaded. The analysis below still uses the abstract. ',
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { ctx.analysisTouched = false; draw(); } }, 'Redo with the full text')));
+      } else if (tab !== 'discuss' && tab !== 'next' && tab !== 'reflect' && !(tab === 'talk' && ctx.talkEl)) draw();
+    }
   };
   if (a.pmcid && a.hasFullText) { draw(); await ctx.loadFull(); }
   else { ctx.fullErr = 'This record has no open full text in Europe PMC.'; draw(); }
@@ -514,6 +522,8 @@ function readnext(box, ctx) {
 
 // ---------- Figures ----------
 function analysis(box, ctx) {
+  ctx.analysisTouched = false;
+  for (const t of ['click', 'input']) box.addEventListener(t, () => { ctx.analysisTouched = true; }, { once: true });
   box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Building the analysis workbench…'));
   import('./statlab.js').then(({ analysisLab }) => { if (document.body.contains(box)) box.replaceChildren(analysisLab(ctx.a, ctx.full)); })
     .catch(e => box.replaceChildren(h('div', { class: 'empty' }, 'Could not load the analysis workbench: ' + e.message)));

@@ -102,11 +102,18 @@ export async function searchArticles({ query, raw = '', days = 30, openOnly = tr
   let q = field ? `${field}:(${query})${raw}` : `(${query})${raw}`;
   if (openOnly) q += ' AND OPEN_ACCESS:y';
   if (days) q += ` AND FIRST_PDATE:[${isoDaysAgo(days)} TO ${isoDaysAgo(0)}]`;
-  const sortParam = sort === 'cited' ? 'CITED desc' : 'FIRST_PDATE_D desc';
+  // sort 'relevance' leaves the order to Europe PMC's own relevance ranking (no sort parameter).
+  const sortParam = sort === 'relevance' ? '' : sort === 'cited' ? 'CITED desc' : 'FIRST_PDATE_D desc';
   const url = `${EPMC}/search?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=${pageSize}` +
-    `&cursorMark=${encodeURIComponent(cursor)}&sort=${encodeURIComponent(sortParam)}`;
+    `&cursorMark=${encodeURIComponent(cursor)}` + (sortParam ? `&sort=${encodeURIComponent(sortParam)}` : '');
   const j = await getJSON(url);
   return { hitCount: j.hitCount, next: j.nextCursorMark, results: (j.resultList?.result || []).map(normalize) };
+}
+
+// How many Europe PMC records match a full query expression (cheap: one id-list row).
+export async function epmcCount(q) {
+  const j = await getJSON(`${EPMC}/search?query=${encodeURIComponent(q)}&format=json&pageSize=1&resultType=idlist`);
+  return j.hitCount || 0;
 }
 
 export async function getArticle(key) {
@@ -154,6 +161,7 @@ function normalize(r) {
     citedBy: r.citedByCount ?? 0, hasFullText: !!(r.pmcid && r.inEPMC === 'Y'),
     corrections: r.commentCorrectionList?.commentCorrection || [],
     mesh: (r.meshHeadingList?.meshHeading || []).map(m => m.descriptorName),
+    keywords: r.keywordList?.keyword || [],
     grants: r.grantsList?.grant || [],
     language: r.language || '',
   };

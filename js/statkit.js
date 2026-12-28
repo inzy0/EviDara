@@ -164,3 +164,36 @@ export function metaIV(rows, { conf = 0.95, log = false } = {}) {
 export const dBand = d => { const a = Math.abs(d); return a < 0.2 ? 'negligible' : a < 0.5 ? 'small' : a < 0.8 ? 'moderate' : 'large'; };
 export const ratioBand = x => { const a = x >= 1 ? x : 1 / x; return a < 1.1 ? 'negligible' : a < 1.5 ? 'small' : a < 2.5 ? 'moderate' : 'large'; };
 export const spansNull = (lo, hi, nullVal) => lo <= nullVal && hi >= nullVal;
+
+// ---------- extras for an automatic meta-analysis: prediction interval, small-study test, leave-one-out ----------
+// Two-sided t critical value: the t with P(|T| > t) = 1 - conf on df degrees of freedom (bisection on pFromT).
+export function tCrit(conf = 0.95, df = 1) {
+  if (!(df > 0)) return NaN; const target = 1 - conf; let lo = 0, hi = 1e3;
+  for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (pFromT(mid, df) > target) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+// Prediction interval for the true effect in a new study (Higgins, Thompson & Spiegelhalter 2009): random-effects
+// estimate ± t(k-2) × sqrt(tau² + SE²). Needs k >= 3. Ratio measures come back on the ratio scale.
+export function predictionInterval(mr, conf = 0.95) {
+  if (!mr?.ok || mr.k < 3) return null;
+  const t = tCrit(conf, mr.k - 2), half = t * Math.sqrt(mr.tau2 + mr.random.se ** 2), c = mr.random.raw;
+  return mr.log ? { lo: Math.exp(c - half), hi: Math.exp(c + half) } : { lo: c - half, hi: c + half };
+}
+// Egger's regression test for funnel-plot asymmetry (Egger et al. BMJ 1997): regress yi/sei on 1/sei; the intercept
+// measures asymmetry. Meaningful only with about ten or more studies (Cochrane Handbook 13.3.5.4); k >= 3 to compute.
+export function egger(rows) {
+  const r = rows.map(x => ({ yi: num(x.yi), sei: num(x.sei) })).filter(x => Number.isFinite(x.yi) && x.sei > 0);
+  const k = r.length; if (k < 3) return null;
+  const X = r.map(x => 1 / x.sei), Y = r.map(x => x.yi / x.sei);
+  const mx = X.reduce((a, b) => a + b, 0) / k, my = Y.reduce((a, b) => a + b, 0) / k;
+  const sxx = X.reduce((a, x) => a + (x - mx) ** 2, 0); if (!(sxx > 0)) return null;
+  const slope = X.reduce((a, x, i) => a + (x - mx) * (Y[i] - my), 0) / sxx, intercept = my - slope * mx;
+  const rss = Y.reduce((a, y, i) => a + (y - intercept - slope * X[i]) ** 2, 0), s2 = rss / (k - 2);
+  const seInt = Math.sqrt(s2 * (1 / k + mx * mx / sxx)); const t = intercept / seInt;
+  return { intercept, se: seInt, t, df: k - 2, p: Number.isFinite(t) ? pFromT(Math.abs(t), k - 2) : NaN, k };
+}
+// Leave-one-out: the random-effects pool recomputed with each study left out in turn.
+export function leaveOneOut(rows, opts = {}) {
+  if (rows.length < 3) return [];
+  return rows.map((x, i) => { const m = metaIV(rows.filter((_, j) => j !== i), opts); return m.ok ? { omitted: x.label, est: m.random.est, lo: m.random.lo, hi: m.random.hi, p: m.random.p } : null; }).filter(Boolean);
+}

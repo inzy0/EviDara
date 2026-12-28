@@ -5587,3 +5587,21 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 @media (max-width: 760px) { .evx { width: auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .evx-tab { padding: 8px 12px; } }
 .evx-short{display:none}
 @media (max-width:760px){.evx-tab .evx-long{display:none}.evx-tab .evx-short{display:inline}}
+/* ---- automatic meta-analysis (js/autometa.js) ---- */
+.lab-headtools { gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.automa { margin-top: 6px; }
+.automa-qrow { gap: 8px; align-items: center; margin: 8px 0 4px; }
+.automa-q { flex: 1 1 320px; min-width: 0; font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 8px 10px; }
+.automa-status { min-height: 1.4em; }
+.automa-fams { margin: 6px 0 12px; }
+.automa-fams .chip { cursor: pointer; border: 1px solid var(--line, rgba(127,127,127,.3)); background: transparent; color: inherit; font: inherit; font-size: 12px; }
+.automa-fams .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.automa-read { margin: 10px 0 14px; }
+.automa-read details { margin: 6px 0; }
+.automa-read summary, .automa details > summary { cursor: pointer; font-size: 13px; }
+.automa-studies td { vertical-align: top; }
+.automa-studies td .chip { margin-left: 6px; font-size: 11px; }
+.automa-studies tr.off { opacity: .45; }
+.automa-studies td.meta { font-size: 11.5px; max-width: 320px; }
+@media (max-width: 760px) { .automa-studies { display: block; overflow-x: auto; } .lab-headtools { justify-content: flex-start; } }
+.automa .statfigs > :first-child { grid-column: 1 / -1; }

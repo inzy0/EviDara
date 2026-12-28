@@ -18,12 +18,12 @@ import { evidaraScore, scoreStars } from './score.js';
 const CONF = [[0.90, '90%'], [0.95, '95%'], [0.99, '99%']];
 const numIn = (v, on, w = 80) => { const i = h('input', { type: 'number', step: 'any', value: v ?? '', style: `width:${w}px`, inputmode: 'decimal' }); i.addEventListener('input', on); return i; };
 const dl = (cv, name) => { const u = cv.toDataURL('image/png'); const a = h('a', { href: u, download: `evidara-${name}.png` }); document.body.append(a); a.click(); a.remove(); };
-function figBox(cv, name, caption) {
+export function figBox(cv, name, caption) {
   return h('figure', { class: 'statfig' }, cv, h('figcaption', {}, h('span', { class: 'meta' }, caption || ''), h('button', { class: 'linkbtn', type: 'button', onclick: () => dl(cv, name) }, '⬇ PNG')));
 }
 const pill = (p, nullSpanned) => h('span', { class: 'chip ' + (nullSpanned ? 'warn' : p < 0.05 ? 'ok' : '') }, 'p ' + K.fmtP(p));
 // A results table of computed measures. items = [{name, r:{est,lo,hi,p?}, log?, nullVal, method, unit?}]
-function resultsTable(items, conf) {
+export function resultsTable(items, conf) {
   const rows = items.filter(Boolean).map(it => {
     const r = it.r; const spanned = Number.isFinite(it.nullVal) && K.spansNull(r.lo, r.hi, it.nullVal);
     return h('tr', {},
@@ -342,14 +342,14 @@ export function analysisLab(a, full, opts = {}) {
     async function load() {
       if (built) return; built = true; run.disabled = true;
       out.replaceChildren(info, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering this study and its related studies…'));
-      const self = { id: a.doi || a.pmcid || a.id, title: a.title, abstract: text, journal: a.journal, year: a.year, doi: a.doi, design, preprint: a.source === 'PPR', source: a.source, dbs: [a.source === 'PPR' ? 'Preprint' : (a.source || 'Europe PMC')], citedBy: a.citedBy };
+      const self = { id: a.doi || a.pmcid || a.id, title: a.title, abstract: text, journal: a.journal, year: a.year, doi: a.doi, pmid: a.pmid, pmcid: a.pmcid, authors: a.authors, keywords: a.keywords, mesh: a.mesh, pubTypes: a.pubTypes, design, preprint: a.source === 'PPR', source: a.source, dbs: [a.source === 'PPR' ? 'Preprint' : (a.source || 'Europe PMC')], citedBy: a.citedBy };
       let set = [self];
       try {
         const { relatedPapers, getArticle } = await import('./api.js');
         const rel = a.doi ? await relatedPapers(a.doi) : [];
         const arts = await Promise.all(rel.slice(0, 8).map(async w => {
           try { const key = w.pmcid || (w.pmid ? 'MED:' + w.pmid : (w.doi || '')); const art = key ? await getArticle(key) : null;
-            if (art) return { id: key, title: art.title, abstract: X.articleText(art, null), journal: art.journal, year: art.year, doi: art.doi, design: studyDesign(art), preprint: art.source === 'PPR', source: art.source, citedBy: art.citedBy };
+            if (art) return { id: key, title: art.title, abstract: X.articleText(art, null), journal: art.journal, year: art.year, doi: art.doi, pmid: art.pmid, pmcid: art.pmcid, authors: art.authors, keywords: art.keywords, mesh: art.mesh, pubTypes: art.pubTypes, design: studyDesign(art), preprint: art.source === 'PPR', source: art.source, citedBy: art.citedBy };
           } catch {}
           return { id: w.doi || w.title, title: w.title, abstract: '', journal: w.venue || '', year: w.year, doi: w.doi || null, design: '', preprint: false, source: 'OpenAlex', citedBy: w.cites };
         }));
@@ -656,9 +656,18 @@ export function combinedLab(studies) {
     return h('div', {}, h('p', { class: 'meta' }, `${withEff.length} of ${rows.length} selected studies report an effect estimate with a confidence interval in the abstract. Shown verbatim below; nothing is estimated for a study that did not report it.`), table, chart);
   }
 
+  // Automatic search + meta-analysis beyond the selection (js/autometa.js): built once, kept across tab switches.
+  let autoEl = null, autoSummary = '';
+  function autoPanel() {
+    if (autoEl) return autoEl;
+    autoEl = h('div', { class: 'automa-host' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading the automatic meta-analysis…'));
+    import('./autometa.js').then(M => autoEl.replaceChildren(M.autoMetaPanel({ seed: studies[0] || {}, selection: studies || [], conf: () => conf, onSummary: t => { autoSummary = t; } })))
+      .catch(e => autoEl.replaceChildren(h('p', { class: 'warn' }, 'Could not load the automatic meta-analysis: ' + e.message)));
+    return autoEl;
+  }
   function panelMeta() {
     let data = bestRows().filter(r => [r.est, r.lo, r.hi].every(Number.isFinite) && r.lo <= r.hi);
-    if (data.length < 2) return h('p', { class: 'meta' }, 'Fewer than two studies here report a comparable effect with a confidence interval, so there is nothing to pool. Add studies to the selection, or enter effects in an individual study’s workbench.');
+    if (data.length < 2) return h('div', {}, h('p', { class: 'meta' }, `${data.length ? 'Only one of the selected studies reports' : 'None of the selected studies report'} a comparable effect with a confidence interval, so Evidara searched for more studies on the same question and pooled what they report.`), autoPanel());
     const out = h('div', {});
     const draw = () => {
       const log = data.some(r => r.log);
@@ -681,7 +690,7 @@ export function combinedLab(studies) {
       out.replaceChildren(intro, edit, h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { data.push({ label: 'New study', est: log ? 1 : 0, lo: log ? 0.8 : -0.2, hi: log ? 1.25 : 0.2, log }); draw(); } }, '+ Add study')), summary, charts);
     };
     const intro = h('p', { class: 'meta' }, 'Pooled across the selected studies that report a comparable effect, by inverse-variance meta-analysis (fixed + DerSimonian–Laird random effects). Edit, add or remove rows to explore. Ratio measures are pooled on the log scale. This is an exploratory pool, not a registered systematic review — the studies may measure different things.');
-    draw(); return out;
+    draw(); return h('div', {}, out, autoPanel());
   }
 
   function panelDist() {
@@ -706,7 +715,7 @@ export function combinedLab(studies) {
   async function panelTalk(host) {
     const { talkPanel } = await import('./talk.js');
     const srcs = rows.filter(r => r.s.abstract).slice(0, 12).map(r => ({ title: r.s.title, journal: r.s.journal, year: r.s.year, doi: r.s.doi, text: (r.s.abstract || '').slice(0, 1800) }));
-    const summary = 'Combined analysis summary across the selected studies:\n' + (withEff.length ? withEff.slice(0, 12).map(r => `- ${(r.s.title || '').slice(0, 60)}: ${r.best.measure} = ${K.fmt(r.best.est)} (95% CI ${K.fmt(r.best.lo)}–${K.fmt(r.best.hi)})`).join('\n') : '- No effect-with-CI found in these abstracts.');
+    const summary = (autoSummary ? autoSummary + '\n\n' : '') + 'Combined analysis summary across the selected studies:\n' + (withEff.length ? withEff.slice(0, 12).map(r => `- ${(r.s.title || '').slice(0, 60)}: ${r.best.measure} = ${K.fmt(r.best.est)} (95% CI ${K.fmt(r.best.lo)}–${K.fmt(r.best.hi)})`).join('\n') : '- No effect-with-CI found in these abstracts.');
     host.replaceChildren(talkPanel({ mode: 'review', key: 'hubstats:' + srcs.map(s => s.doi || s.title).join('|').slice(0, 200),
       sources: srcs.length ? srcs : [{ title: 'Combined analysis', text: summary }],
       title: 'Talk to the combined analysis', intro: 'Ask about the pooled numbers and the spread across these studies. The assistant answers only from these abstracts and the computed summary. Check every number against the papers.',
@@ -825,7 +834,8 @@ export function combinedLab(studies) {
   }
   drawTabs(); render();
   return h('div', { class: 'card statlab' },
-    h('div', { class: 'rhead' }, h('h3', {}, 'Combined statistical workbench'), confSeg),
+    h('div', { class: 'rhead' }, h('h3', {}, 'Combined statistical workbench'),
+      h('div', { class: 'row lab-headtools' }, h('button', { class: 'btn small', type: 'button', title: 'Search for related studies, pool their reported effects and interpret the result', onclick: e => { tab = 'meta'; drawTabs(); render(); e.currentTarget.closest('.statlab')?.querySelector('.lab-body')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Auto meta-analysis'), confSeg)),
     h('p', { class: 'labnote' }, `Across the ${studies.length} selected studies. Every figure is each study’s own reported number (or one you enter), combined with named, standard formulas — nothing is invented. Edit any value to recompute. A tool for appraisal, not medical advice or the authors’ conclusions.`),
     seg, body);
 }
