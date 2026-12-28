@@ -70,7 +70,7 @@ const injectCss = () => { if (cssDone) return; cssDone = true; const s = documen
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else e.setAttribute(k, v); } e.append(...kids.filter(k => k != null)); return e; };
 
 let dataP;
-export const loadAtlas = () => (dataP ??= fetch(new URL('../data/atlas.json', import.meta.url)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).catch(e => { dataP = null; throw e; }));
+export const loadAtlas = () => (dataP ??= fetch(new URL('data/atlas.json', document.baseURI)) /* both pages that load the atlas sit at the site root; import.meta.url would point into js/build in the app */.then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).catch(e => { dataP = null; throw e; }));
 
 // Deterministic per-heading jitter so a band's big headings spread around it instead of bunching.
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
@@ -266,7 +266,7 @@ export async function mountAtlas(root, opts = {}) {
     if (pinned && !drag) return;
     hover(e);
   });
-  const endDrag = e => { if (!drag) return; const wasTap = drag.moved < 6; drag = null; if (wasTap) { const k = nearest(e); if (k >= 0) showTip(k, true); else { showTip(-1); } } };
+  const endDrag = e => { if (!drag) return; const wasTap = drag.moved < 6; drag = null; if (wasTap) { const k = nearest(e); if (k >= 0) { showTip(k, true); opts.onPick?.(D.n[k], D.id[k]); } else { showTip(-1); opts.onPick?.(null, null); } } };
   canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', () => { drag = null; });
   canvas.addEventListener('pointerleave', () => { if (!pinned) showTip(-1); });
   const qa = new THREE.Quaternion(), ax = new THREE.Vector3();

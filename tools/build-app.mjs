@@ -149,7 +149,9 @@ const bundle = await rollup({
   input: ENTRY,
   external: ['three'],
   onwarn(w, warn) { if (w.code === 'CIRCULAR_DEPENDENCY' || w.code === 'EVAL') return; warn(w); },
-  plugins: [{ name: 'minify', async renderChunk(code) { const r = await esbuild.transform(code, { minify: true, format: 'esm', target: 'es2022', legalComments: 'none' }); return { code: r.code, map: null }; } }],
+  // js/atlas3d.js imports three by its vendored path (the home page loads it unbundled, without an import map);
+  // in the app that path is the same module the import map calls 'three', so keep one copy.
+  plugins: [{ name: 'three-vendored', resolveId(id) { return /vendor\/three\/three\.module\.min\.js$/.test(id) ? { id: 'three', external: true } : null; } }, { name: 'minify', async renderChunk(code) { const r = await esbuild.transform(code, { minify: true, format: 'esm', target: 'es2022', legalComments: 'none' }); return { code: r.code, map: null }; } }],
 });
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 const { output } = await bundle.write({
