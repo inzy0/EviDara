@@ -149,7 +149,7 @@ function Story() {
           {ch(1, <>
             <p className="src">01 · The globe</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Every disease heading, sized by <Em>how much it is studied</Em></h2>
-            <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">Each point is one of {st ? fmt(st.count) : '5,190'} MeSH 2026 disease headings. It rises by the number of papers Europe PMC indexed under it from 2016 to 2026, and each band of the globe is one body system. Drag it, or search for a condition.</p>
+            <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">Each point is one of {st ? fmt(st.count) : '5,190'} MeSH 2026 disease headings<Cite n={2} />. It rises by the number of papers Europe PMC indexed under it from 2016 to 2026<Cite n={1} />, and each band of the globe is one body system. Drag it, or search for a condition.</p>
             <p className="src mt-4">{st ? `${fmt(st.wSum)} heading tags · a paper under three headings counts three times` : 'Loading the atlas'}</p>
           </>)}
           {ch(2, <>
@@ -171,7 +171,7 @@ function Story() {
           {ch(4, <>
             <p className="src">04 · Go deeper</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Open any heading as <Em>its own orbit</Em></h2>
-            <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">In MATRIX the same data becomes the Conditions ring. Open one condition to see linked conditions, drugs by trial stage, genes and the newest studies, each with its evidence grade.</p>
+            <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">In MATRIX the same data becomes the Conditions ring. Open one condition to see linked conditions, drugs by trial stage, genes and the newest studies, each with its evidence grade<Cite n={[10, 11]} />.</p>
             <a href={`${APP}#matrix/conditions`} className="btn btn-quiet mt-6">Open MATRIX <ArrowUpRight size={18} strokeWidth={1.5} /></a>
           </>)}
         </div>
@@ -193,6 +193,27 @@ function Sources() {
 }
 
 /* ---------------------------------------------------------------- what it does */
+/* ---------------------------------------------------------------- references (each one checked: DOIs against Crossref, links opened) */
+const REFS = [
+  ['Rosonovski S, Levchenko M, Bhatnagar R, et al. Europe PMC in 2023. Nucleic Acids Res. 2023.', 'https://doi.org/10.1093/nar/gkad1085', 'doi:10.1093/nar/gkad1085'],
+  ['U.S. National Library of Medicine. Medical Subject Headings (MeSH).', 'https://www.nlm.nih.gov/mesh/meshhome.html', 'nlm.nih.gov/mesh'],
+  ['Priem J, Piwowar H, Orr R. OpenAlex: a fully-open index of scholarly works, authors, venues, institutions, and concepts. arXiv:2205.01833. 2022.', 'https://arxiv.org/abs/2205.01833', 'arXiv:2205.01833'],
+  ['Crossref. REST API documentation.', 'https://www.crossref.org/documentation/retrieve-metadata/rest-api/', 'crossref.org'],
+  ['Crossref. Retraction Watch data in Crossref.', 'https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/', 'crossref.org'],
+  ['The Editors of The Lancet. Retraction: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children. Lancet. 2010.', 'https://doi.org/10.1016/S0140-6736(10)60175-4', 'doi:10.1016/S0140-6736(10)60175-4'],
+  ['Schulz KF, Altman DG, Moher D; CONSORT Group. CONSORT 2010 Statement: updated guidelines for reporting parallel group randomised trials. BMJ. 2010;340:c332.', 'https://doi.org/10.1136/bmj.c332', 'doi:10.1136/bmj.c332'],
+  ['von Elm E, Altman DG, Egger M, et al. The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement. Lancet. 2007;370(9596):1453-7.', 'https://doi.org/10.1016/S0140-6736(07)61602-X', 'doi:10.1016/S0140-6736(07)61602-X'],
+  ['Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline for reporting systematic reviews. BMJ. 2021;372:n71.', 'https://doi.org/10.1136/bmj.n71', 'doi:10.1136/bmj.n71'],
+  ['Buniello A, Suveges D, Cruz-Castillo C, et al. Open Targets Platform: facilitating therapeutic hypotheses building in drug discovery. Nucleic Acids Res. 2024.', 'https://doi.org/10.1093/nar/gkae1128', 'doi:10.1093/nar/gkae1128'],
+  ['U.S. National Library of Medicine. ClinicalTrials.gov data API.', 'https://clinicaltrials.gov/data-api/api', 'clinicaltrials.gov'],
+  ['U.S. National Library of Medicine. Samples of formatted references for authors of journal articles (ICMJE, Vancouver style).', 'https://www.nlm.nih.gov/bsd/uniform_requirements.html', 'nlm.nih.gov'],
+];
+// An in-text citation: <Cite n={[7, 8, 9]} /> reads [7, 8, 9] and jumps to the list
+function Cite({ n }) {
+  const ns = [].concat(n);
+  return <sup className="cite">[{ns.map((k, i) => <span key={k}>{i ? ', ' : ''}<a href={`#ref-${k}`} aria-label={`Reference ${k}`}>{k}</a></span>)}]</sup>;
+}
+
 /* Window chrome (Studio glass, the Mac-style look shared with the app): three decorative window controls and a title bar */
 function Dots() { return <span className="win-dots" aria-hidden="true"><i /><i /><i /></span>; }
 function Win({ title, icon: Icon, right, className = '', bodyClass = 'p-6 md:p-8', as: Tag = 'article', children, ...rest }) {
@@ -217,7 +238,7 @@ function Head({ k, title, em, sub }) {
 // Verdicts the Reference checker really returns
 const VERDICTS = [
   ['Verified', 'Found in OpenAlex, title match 100%', 'pos'],
-  ['Retracted', 'Wakefield 1998, listed by Retraction Watch', 'bad'],
+  ['Retracted', 'Wakefield 1998, listed by Retraction Watch', 'bad', 6],
   ['DOI is another paper', 'The correct record is suggested', 'bad'],
   ['DOI does not exist', 'Not in Crossref or DataCite', 'bad'],
   ['Check details', 'Published 2003, cited as 2004', 'warn'],
@@ -244,13 +265,13 @@ function Features() {
       <div className="mt-12 grid gap-4 lg:grid-cols-12">
         <Win title="Reference checker" icon={BookOpenCheck} right="5 verdicts" className="min-w-0 lg:col-span-7">
           <h3 className="text-2xl font-medium leading-tight">Every citation, looked up</h3>
-          <p className="mt-3 max-w-[34rem] text-[15px] leading-[24px] text-tx-2">Paste a reference list or drop a manuscript. Fabricated DOIs, wrong papers, retractions and mis-copied years are flagged, with a corrected Vancouver list.</p>
+          <p className="mt-3 max-w-[34rem] text-[15px] leading-[24px] text-tx-2">Paste a reference list or drop a manuscript. Fabricated DOIs, wrong papers, retractions and mis-copied years are flagged<Cite n={[3, 4, 5]} />, with a corrected Vancouver list<Cite n={12} />.</p>
           <ul className="mt-6 overflow-hidden rounded-xl bg-page-0 hair" aria-label="Example verdicts">
-            {VERDICTS.map(([t, s, k]) => (
+            {VERDICTS.map(([t, s, k, ref]) => (
               <li key={t} className="flex items-center gap-3 border-b border-tx/[.06] px-4 py-3 last:border-0">
                 <span className={`h-2 w-2 shrink-0 rounded-full ${dot[k]}`} />
                 <span className="w-32 shrink-0 text-sm sm:w-44">{t}</span>
-                <span className="src min-w-0 truncate">{s}</span>
+                <span className="src min-w-0 truncate">{s}{ref && <Cite n={ref} />}</span>
               </li>
             ))}
           </ul>
@@ -274,6 +295,46 @@ function Features() {
             <a href={`${APP}#jclub`} className="mt-5 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">Start a session <ArrowRight size={16} strokeWidth={1.5} /></a>
           </Win>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- inside the app (real screenshots of Evidara) */
+const SHOTS = [
+  ['hub', 'Research hub', 'The Research hub: a topic search across every open database, with umbrella topics to pick from'],
+  ['refcheck', 'Reference checker', 'The Reference checker: paste a reference list; each reference is looked up and flagged'],
+  ['matrix', 'MATRIX', 'MATRIX: the healthcare system atlas, a ring of 245 parameters and 352 typed links'],
+  ['podcasts', 'Podcasts', 'Podcasts: daily episodes made from open-access papers, in their own words'],
+];
+function Gallery() {
+  return (
+    <section id="inside" className="mx-auto max-w-[1440px] px-6 pb-24 md:px-8 md:pb-32">
+      <Head k="Inside Evidara" title="What you will" em="see" sub="Screenshots of the app itself, in the Studio glass look. Open any of them to try it." />
+      <div className="mt-12 grid gap-5 md:grid-cols-2">
+        {SHOTS.map(([r, t, alt]) => (
+          <Win key={r} as="a" href={`${APP}#${r}`} title={t} right="open ↗" className="shot block min-w-0" bodyClass="p-0">
+            <img src={here(`./assets/landing/app-${r}.webp`)} width="1440" height="900" loading="lazy" decoding="async" alt={alt} className="block h-auto w-full rounded-b-[14px]" />
+          </Win>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function References() {
+  return (
+    <section id="references" className="border-t border-tx/[.08]">
+      <div className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-28">
+        <Head k="References" title="Where the numbers and checks" em="come from" sub="The sources behind the figures and checks on this page. Every DOI was looked up in Crossref." />
+        <ol className="mt-10 grid gap-x-10 gap-y-3 md:grid-cols-2">
+          {REFS.map(([text, url, label], i) => (
+            <li key={i} id={`ref-${i + 1}`} className="ref grid grid-cols-[28px_1fr] gap-2 text-[14px] leading-[22px] text-tx-2">
+              <span className="src pt-0.5">{i + 1}.</span>
+              <span>{text} <a href={url} target="_blank" rel="noopener noreferrer" className="break-all text-accent-ink underline underline-offset-4 hover:text-tx">{label}</a></span>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );
@@ -305,8 +366,8 @@ function Figures() {
 
 /* ---------------------------------------------------------------- how it works */
 const STEPS = [
-  ['01', 'Ask', 'One question, every open database', 'Search Europe PMC, OpenAlex, Crossref, DOAJ, ClinicalTrials.gov and more at once, or let the Research hub combine what it finds into a cited chapter you can question.', 'hub', 'Open the Research hub'],
-  ['02', 'Check', 'Test it before you trust it', 'The Validator scores reporting against CONSORT, STROBE and PRISMA. The Reference checker catches fabricated, wrong and retracted citations. Every claim keeps its evidence grade.', 'validate', 'Open the Validator'],
+  ['01', 'Ask', 'One question, every open database', 'Search Europe PMC, OpenAlex, Crossref, DOAJ, ClinicalTrials.gov and more at once, or let the Research hub combine what it finds into a cited chapter you can question.', 'hub', 'Open the Research hub', [1, 3, 4, 11]],
+  ['02', 'Check', 'Test it before you trust it', 'The Validator scores reporting against CONSORT, STROBE and PRISMA. The Reference checker catches fabricated, wrong and retracted citations. Every claim keeps its evidence grade.', 'validate', 'Open the Validator', [7, 8, 9]],
   ['03', 'Connect', 'See where it sits, then share it', 'Open any condition in MATRIX to see biology, environment, tests, treatments and gaps on one orbit. Turn the paper into a reel or a podcast in its own words.', 'matrix', 'Open MATRIX'],
 ];
 function How() {
@@ -315,13 +376,13 @@ function How() {
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="lg:sticky lg:top-28 lg:self-start"><Head k="How it works" title="Ask, check," em="connect" sub="Three steps from a question to evidence you can stand behind." /></div>
         <ol className="border-t border-tx/[.08]">
-          {STEPS.map(([n, k, t, b, r, cta]) => (
+          {STEPS.map(([n, k, t, b, r, cta, refs]) => (
             <li key={n} className="grid gap-4 border-b border-tx/[.08] py-8 md:grid-cols-[64px_1fr]">
               <span className="src pt-1">{n}</span>
               <div>
                 <p className="text-sm text-tx-3">{k}</p>
                 <h3 className="mt-1 text-2xl font-medium leading-tight">{t}</h3>
-                <p className="mt-3 max-w-[36rem] text-[15px] leading-[24px] text-tx-2">{b}</p>
+                <p className="mt-3 max-w-[36rem] text-[15px] leading-[24px] text-tx-2">{b}{refs && <Cite n={refs} />}</p>
                 <a href={`${APP}#${r}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">{cta} <ArrowRight size={16} strokeWidth={1.5} /></a>
               </div>
             </li>
@@ -471,7 +532,7 @@ function Toolkit() {
 /* ---------------------------------------------------------------- trust */
 function Trust() {
   const B = [
-    [Database, 'Open sources only', 'Europe PMC, OpenAlex, Crossref, ClinicalTrials.gov, Open Targets, MeSH and more. Every number links back to where it came from.'],
+    [Database, 'Open sources only', 'Europe PMC, OpenAlex, Crossref, ClinicalTrials.gov, Open Targets, MeSH and more. Every number links back to where it came from.', [1, 2, 3, 4, 10, 11]],
     [Lock, 'No patient data', 'Evidara stores no patient information. Manuscripts you check stay in your browser; only reference strings are looked up.'],
     [Scale, 'Honest about limits', '“Not found” is not proof of fabrication, co-studied is not causal, and automatic links are labelled automatic.'],
   ];
@@ -480,11 +541,11 @@ function Trust() {
       <div className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
         <Head k="Why trust it" title="Built to be" em="checked" />
         <div className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
-          {B.map(([Icon, t, d]) => (
+          {B.map(([Icon, t, d, refs]) => (
             <div key={t}>
               <Icon size={18} strokeWidth={1.5} className="text-tx-2" />
               <h3 className="mt-4 text-lg font-medium">{t}</h3>
-              <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}</p>
+              <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}{refs && <Cite n={refs} />}</p>
             </div>
           ))}
         </div>
@@ -576,7 +637,7 @@ function Footer() {
   const cols = [
     ['Product', [['Explore papers', `${APP}#feed`], ['Research hub', `${APP}#hub`], ['MATRIX', `${APP}#matrix`], ['Reference checker', `${APP}#refcheck`], ['Journal club', `${APP}#jclub`]]],
     ['Community', [['Reels', `${APP}#reels`], ['Podcasts', `${APP}#podcasts`], ['People', `${APP}#people`], ['Publish with us', `${APP}#publish-with-us`]]],
-    ['Open', [['Roadmap', 'https://github.com/inzy0/EviDara/blob/main/docs/ROADMAP.md'], ['Feedback', 'https://github.com/inzy0/EviDara/issues'], ['Data sources', `${APP}#about`]]],
+    ['Open', [['References', '#references'], ['Roadmap', 'https://github.com/inzy0/EviDara/blob/main/docs/ROADMAP.md'], ['Feedback', 'https://github.com/inzy0/EviDara/issues'], ['Data sources', `${APP}#about`]]],
   ];
   return (
     <footer className="border-t border-tx/[.08]">
@@ -615,11 +676,13 @@ export default function App() {
         <Story />
         <Sources />
         <Features />
+        <Gallery />
         <Figures />
         <How />
         <Experiments />
         <Toolkit />
         <Trust />
+        <References />
         <Start />
         <Share />
         <ContactForm />

@@ -11,7 +11,7 @@ import { syncLibrary } from './library.js';
 
 const view = document.getElementById('view');
 const NAV = [
-  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'cap'], ['validate', 'Validator', 'shield'], ['refcheck', 'Reference checker', 'refs'], ['jclub', 'Journal club', 'book'], ['atlas', 'Evidence atlas', 'atlas'], ['map', 'Map', 'globe'], ['matrix', 'MATRIX', 'matrix'],
+  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'cap'], ['validate', 'Validator', 'shield'], ['refcheck', 'Reference checker', 'refs'], ['jclub', 'Journal club', 'book'], ['atlas', 'Evidence atlas', 'atlas'], ['map', 'Map', 'globe'],
   ['publish-with-us', 'Publish with us', 'pdf'], ['lab', 'Experiment Lab', 'flask'], ['share', 'Share Evidara', 'share'], ['people', 'People', 'people'], ['trees', 'Mind trees', 'tree'], ['guide', 'Study guide', 'book'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'flag'], ['about', 'About', 'info'], ['credits', 'Credits', 'medal'], ['attribution', 'Sources & credits', 'quote'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
@@ -32,6 +32,12 @@ const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper
   lab: async r => (await import('./experiment.js')).labPage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
   atlas: async () => (await import('./atlaspage.js')).atlasPage(),
+  // The PICOS evidence map now lives beside the 3D atlas and MATRIX (the Evidence atlas switch); #map/picos/... sends here.
+  picos: async ([q]) => {
+    const stage = h('div', { class: 'mapstage' }), hint = h('span', { class: 'meta maphint' });
+    view.replaceChildren(h('section', { class: 'mapwrap' }, h('div', { class: 'maphead glass' }, h('h2', {}, 'Evidence map (PICOS)'), hint), stage));
+    return (await import('./picosmap.js')).picosMap(stage, hint, q || '');
+  },
   refcheck: async () => (await import('./refcheck.js')).refcheckPage(),
   jclub: async r => (await import('./jclub.js')).jclubPage(r),
   share: async () => { const S = await import('./sharecard.js'); const host = h('div', { class: 'share-host' }); view.replaceChildren(h('section', { class: 'section narrow share-page' }, h('div', { class: 'kicker' }, 'Community'), h('h1', {}, 'Share Evidara'), h('p', { class: 'meta' }, 'The Evidara mark is a QR code. Choose where it leads and its colours, turn the card to see the details, then share it or download it.'), host)); S.mountShare(host, { extra: [{ id: 'profile', label: 'Evidara for professionals', line: 'Join a verified research community', url: S.TARGETS()[0].url + 'app.html#join' }] }); },
@@ -47,8 +53,21 @@ const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper
     (await V()).profilePage();
     if (online() && me) { const cards = await (await PD()).editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
-const parent = { paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
+const parent = { matrix: 'atlas', picos: 'atlas', paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
 let first = true;
+
+// Evidence atlas: the 3D atlas, MATRIX and the PICOS evidence map are one menu item with a switch on top.
+// Each view keeps its own route (deep links still work); the switch is put back first in the page whenever a view redraws.
+const EVX = [['atlas', '3D atlas', 'atlas', '#atlas'], ['matrix', 'MATRIX', 'matrix', '#matrix'], ['picos', 'Evidence map (PICOS)', 'chart', '#picos', 'PICOS map']];
+let evxObs = null;
+function evidenceSwitch(name) {
+  evxObs?.disconnect(); evxObs = null;
+  if (!EVX.some(([k]) => k === name)) return;
+  const bar = h('nav', { class: 'evx', 'aria-label': 'Evidence atlas views' }, ...EVX.map(([k, l, ic, href, short]) =>
+    h('a', { href, class: 'evx-tab' + (k === name ? ' on' : ''), 'aria-current': k === name ? 'page' : null }, icon(ic, 16), h('span', { class: short ? 'evx-long' : null }, l), short ? h('span', { class: 'evx-short', 'aria-hidden': 'true' }, short) : null)));
+  const put = () => { if (view.firstChild !== bar) view.prepend(bar); };
+  put(); evxObs = new MutationObserver(put); evxObs.observe(view, { childList: true });
+}
 
 function route() {
   const [name, ...rest] = (location.hash.slice(1).split('?')[0] || 'feed').split('/');
@@ -61,6 +80,7 @@ function route() {
     view.replaceChildren();
     // Explore is fully styled by critical.css; other pages wait (at most 5 s) for the full stylesheet so they never flash unstyled.
     const css = fn === explore || !window.__evdCss ? null : Promise.race([window.__evdCss, new Promise(r => setTimeout(r, 5000))]);
+    evidenceSwitch(name in routes ? name : '');
     Promise.resolve(css).then(() => fn(rest.map(s => { try { return decodeURIComponent(s); } catch { return s; } })))
       .catch(err => view.replaceChildren(h('div', { class: 'empty' }, `Something went wrong: ${err.message}. `, h('button', { class: 'btn small', type: 'button', onclick: route }, 'Retry'))));
     updateQuotaLine();

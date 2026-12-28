@@ -523,7 +523,7 @@ export function studyChapter(ctx) {
     h('h3', {}, 'Where to go next'),
     h('ul', { class: 'ch-ul' },
       h('li', {}, 'Carry the untested intervention–outcome pairs above into a focused search or a trial design.'),
-      h('li', {}, h('a', { href: '#map/picos/' + encodeURIComponent(topicName) }, 'Map every branch of this topic'), ' to see the full evidence landscape beyond this selection.'),
+      h('li', {}, h('a', { href: '#picos/' + encodeURIComponent(topicName) }, 'Map every branch of this topic'), ' to see the full evidence landscape beyond this selection.'),
       h('li', {}, h('a', { href: '#builder?q=' + encodeURIComponent(topicName) }, 'Open the Idea builder'), ' to turn a gap into an answerable research question.'),
       h('li', {}, 'Discuss the set with Evidara AI (the box below the analysis) to pressure-test the synthesis against the abstracts.')));
 

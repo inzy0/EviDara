@@ -58,8 +58,8 @@ main#view { min-width: 0; padding: 22px 28px calc(40px + var(--player-h)); outli
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .iconbtn { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); cursor: pointer; display: grid; place-items: center; }
 .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); flex-wrap: wrap; }
-.seg button { border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; cursor: pointer; color: var(--muted); font-size: 14px; white-space: nowrap; }
-.seg button.on { background: var(--surface-2); color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+.seg button, .seg > a { border: 0; text-decoration: none; background: transparent; padding: 8px 16px; border-radius: 999px; cursor: pointer; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.seg button.on, .seg > a.on { background: var(--surface-2); color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
 .seg.small button { padding: 5px 12px; font-size: 13px; }
 .seg.wide { margin-top: 18px; border-radius: 16px; }
 .filterbox { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
@@ -5558,3 +5558,32 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
 .atlas-pick-nums b { color: var(--text); font-variant-numeric: tabular-nums; }
 .atlas-pick .btn { margin-left: auto; }
 @media (max-width: 760px) { .atlas-page .atlas-stage { height: 70vh; border-radius: 16px; } .atlas-pick .btn { margin-left: 0; } }
+
+/* ===== Wide pages that fill the window (My Library, History, Credits, Report & help): same width and
+   alignment as the Research hub and the Evidence atlas (.section.wide), and their content uses that width ===== */
+.section.wide.page-fill { width: 100%; margin-top: 8px; }
+.page-fill .lib-stats { max-width: none; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.page-fill .lib-tools .lib-search { flex: 1 1 320px; }
+.page-fill .lib-empty { max-width: none; padding: 40px 26px; }
+.page-fill .lib-empty > * { max-width: 760px; }
+.page-fill .lib-empty .lib-steps { max-width: 900px; }
+.page-fill > .seg { margin: 4px 0 16px; }
+/* Report & help: the form and your past reports sit side by side on wide screens */
+@media (min-width: 1101px) {
+  .report-page { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); column-gap: 28px; align-items: start; }
+  .report-page > :nth-child(-n+3), .report-page > :last-child { grid-column: 1 / -1; }
+  .report-page > :nth-child(5) > h3:first-child { margin-top: 0; }
+}
+
+/* ===== Evidence atlas switch: one place for the 3D atlas, MATRIX and the PICOS evidence map ===== */
+.evx { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; margin: 0 0 18px; padding: 4px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); }
+.evx-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.evx-tab:hover { color: var(--text); background: var(--surface-2); }
+.evx-tab.on { background: var(--surface-2); color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+body[data-route="matrix"] main#view > .evx, body[data-route="picos"] main#view > .evx { margin-bottom: 12px; }
+/* MATRIX is centred at up to 1600px: the switch lines up with its left edge */
+body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 1600px) / 2)); }
+@media (max-width: 760px) { .evx { width: auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .evx-tab { padding: 8px 12px; } }
+.evx-short{display:none}
+@media (max-width:760px){.evx-tab .evx-long{display:none}.evx-tab .evx-short{display:inline}}

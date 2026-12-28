@@ -41,15 +41,15 @@ export async function awardCredit(kind, key, opts = {}) {
 }
 
 export async function creditsPage() {
-  view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'), h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading your credits…')));
+  view.replaceChildren(h('section', { class: 'section wide page-fill' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'), h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading your credits…')));
   if (!online() || !user()) {
-    view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'),
+    view.replaceChildren(h('section', { class: 'section wide page-fill' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'),
       h('div', { class: 'card' }, h('p', {}, 'Sign in to earn and keep Evidara credits across your devices.'), h('button', { class: 'btn', type: 'button', onclick: openSignIn }, 'Sign in')),
       leaderboardWidget(), waysCard()));
     return;
   }
   let data = { credits: [], total: 0 };
-  try { data = await api('/me/credits'); } catch (e) { view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'), h('div', { class: 'empty' }, 'Could not load your credits: ' + e.message))); return; }
+  try { data = await api('/me/credits'); } catch (e) { view.replaceChildren(h('section', { class: 'section wide page-fill' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'), h('div', { class: 'empty' }, 'Could not load your credits: ' + e.message))); return; }
   const total = data.total || 0; const [tierName, lvl] = tier(total);
   // group by kind
   const byKind = new Map();
@@ -66,7 +66,7 @@ export async function creditsPage() {
       h('div', {}, h('b', {}, label(c.kind)), c.title ? h('div', { class: 'meta' }, c.title) : (c.detail?.topic ? h('div', { class: 'meta' }, c.detail.topic) : null)),
       h('span', { class: 'chip ok' }, `+${c.points}`),
       h('span', { class: 'meta' }, new Date(c.at).toLocaleDateString()))))) : h('div', { class: 'card' }, h('p', { class: 'meta' }, 'No credits yet — start with any of the ways below.'));
-  view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'),
+  view.replaceChildren(h('section', { class: 'section wide page-fill' }, h('div', { class: 'kicker' }, 'Your account'), h('h2', {}, 'Credits'),
     h('p', { class: 'sub' }, 'Earn credits for genuine learning and valuable contribution. Quality is checked — on-topic engagement counts, filler does not.'),
     summary, leaderboardWidget(), waysCard(), breakdown, ledger));
 }

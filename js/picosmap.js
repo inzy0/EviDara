@@ -618,7 +618,7 @@ export async function picosMap(stage, hint, initial = '') {
       title: `${(m.studies || 0).toLocaleString()} studies${m.rct ? ' · ' + m.rct.toLocaleString() + ' RCT' : ''}${m.reviews ? ' · ' + m.reviews.toLocaleString() + ' reviews' : ''} — load instantly, no scan`,
       onclick: async () => {
         body.replaceChildren(h('div', { class: 'pm-loading' }, h('span', { class: 'spinner' }), ` Loading “${m.query}” from the public library…`));
-        try { const t = await loadPublicTopic(m); q.value = t.query; store.set('picosQ', t.query); history.replaceState(null, '', `#map/picos/${encodeURIComponent(t.query)}`); finish(t.query, t); drawSaved(); }
+        try { const t = await loadPublicTopic(m); q.value = t.query; store.set('picosQ', t.query); history.replaceState(null, '', `#picos/${encodeURIComponent(t.query)}`); finish(t.query, t); drawSaved(); }
         catch (e) { toast('Could not load that public map: ' + e.message); body.replaceChildren(h('div', { class: 'empty' }, 'Could not load that public map: ' + e.message)); }
       } }, `${m.query} · ${(m.studies || 0).toLocaleString()}`)));
   };
@@ -653,7 +653,7 @@ export async function picosMap(stage, hint, initial = '') {
   };
   const run = async ({ update = false, rescan = false } = {}) => {
     const query = q.value.trim(); if (query.length < 3) { toast('Type a condition'); return; }
-    store.set('picosQ', query); history.replaceState(null, '', `#map/picos/${encodeURIComponent(query)}`);
+    store.set('picosQ', query); history.replaceState(null, '', `#picos/${encodeURIComponent(query)}`);
     go.disabled = true;
     try {
       await cats();

@@ -266,7 +266,7 @@ export function ideas({ gridInt, gridOut, both, topic, interv, outc, designs }) 
         h('span', {}, h('b', {}, 'Design '), design)),
       h('div', { class: 'adv-idea-go' },
         h('a', { class: 'btn small ghost', href: '#builder?q=' + encodeURIComponent(`${i} for ${o} in ${pop}`) }, 'Open in Idea builder →'),
-        h('a', { class: 'btn small ghost', href: '#map/picos/' + encodeURIComponent(cleanTopic(topic) || i) }, 'Map the evidence ↗')));
+        h('a', { class: 'btn small ghost', href: '#picos/' + encodeURIComponent(cleanTopic(topic) || i) }, 'Map the evidence ↗')));
   });
   return advCard('💡', 'Research ideas from the gaps', 'Question templates built mechanically from the empty pairs above — starting points to refine, not claims. Each is a PICO scaffold you can carry into the Idea builder or a Mind tree.',
     h('div', { class: 'adv-ideas' }, ...cards));

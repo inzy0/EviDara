@@ -30,13 +30,13 @@ const hue = code => { let x = 0; for (const c of code) x = (x * 37 + c.charCodeA
 const darkTheme = () => ['room', 'glass', 'bloom', 'pulse', 'midnight'].includes(document.documentElement.dataset.theme);
 
 export async function mapPage([mode = 'universe', arg]) {
+  if (mode === 'picos') { location.replace('#picos' + (arg ? '/' + encodeURIComponent(arg) : '')); return; }   // moved into Evidence atlas
   const pr = profile();
-  const tabs = h('div', { class: 'seg' }, ...[['picos', 'Evidence map (PICOS)'], ['universe', 'Universe'], ['earth', 'Earth'], ['india', 'India'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
+  const tabs = h('div', { class: 'seg' }, ...[['universe', 'Universe'], ['earth', 'Earth'], ['india', 'India'], ['people', 'People'], ['article', 'Articles']].map(([k, l]) =>
     h('button', { type: 'button', class: k === mode ? 'on' : '', onclick: () => (location.hash = `#map/${k}${k === 'earth' ? '/' + (arg && (domainByCode(arg) || arg === 'ALL' || arg === 'UNIV') ? arg : pr.domain) : ''}`) }, l)));
   const stage = h('div', { class: 'mapstage' });
   view.replaceChildren(h('section', { class: 'mapwrap' }, h('div', { class: 'maphead glass' }, h('h2', {}, 'Map'), tabs, h('span', { class: 'meta maphint' })), stage));
   const hint = view.querySelector('.maphint');
-  if (mode === 'picos') return import('./picosmap.js').then(M => M.picosMap(stage, hint, arg ? decodeURIComponent(arg) : ''));
   if (mode === 'india') return indiaMap(stage, hint, arg);
   if (mode === 'earth') return earth(stage, hint, arg && (domainByCode(arg) || arg === 'ALL' || arg === 'UNIV') ? arg : pr.domain);
   if (mode === 'people') return peopleMap(stage, hint);

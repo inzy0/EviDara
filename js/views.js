@@ -289,7 +289,7 @@ export function library() {
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async () => {
     try { const n = Lib.importJSON(await file.files[0].text()); toast(`Imported ${n} items`); render(); } catch (e) { toast('Import failed: ' + e.message); }
   } });
-  view.append(h('section', { class: 'section' },
+  view.append(h('section', { class: 'section wide page-fill' },
     h('div', { class: 'kicker' }, 'Your reading'), 
     h('h2', {}, 'My Library'),
     h('p', { class: 'sub' }, 'Articles you save, gathered into folders. Similar studies pile together automatically; make your own folders and move things around. Stored in this browser and synced to your account; export a backup any time.'),

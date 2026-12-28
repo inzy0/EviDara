@@ -184,7 +184,7 @@ export async function guidePage(rest = []) {
             h('div', { class: 'meta mt-when' }, 'Scanned ' + new Date(t.at).toLocaleDateString()),
             h('div', { class: 'row mt-actions', style: 'gap:8px;margin-top:10px' },
               h('button', { class: 'btn small', type: 'button', onclick: () => P.openStudyGuide(t.query) }, 'Open study guide'),
-              h('a', { class: 'btn small ghost', href: `#map/picos/${encodeURIComponent(t.query)}` }, 'Map'))));
+              h('a', { class: 'btn small ghost', href: `#picos/${encodeURIComponent(t.query)}` }, 'Map'))));
       })));
   };
   paint();
@@ -194,7 +194,7 @@ export async function guidePage(rest = []) {
     h('p', { class: 'sub' }, 'A readable, start-to-finish study guide for any topic — built from a real evidence scan and ordered from the settled basics to the open frontier, with a plain-English study-design legend, a learning path, verbatim findings and flagged agreements and disagreements. Scan a topic once in the evidence map, then open its guide here. Real studies only; quotes verbatim; nothing is AI-generated.'),
     h('div', { class: 'mt-gh-scan' },
       h('b', {}, 'Scan a new topic'),
-      h('div', { class: 'chips' }, ...tissues.map(x => h('a', { class: 'chip pick', href: `#map/picos/${encodeURIComponent(x)}` }, x))),
+      h('div', { class: 'chips' }, ...tissues.map(x => h('a', { class: 'chip pick', href: `#picos/${encodeURIComponent(x)}` }, x))),
       h('p', { class: 'meta' }, 'Opens the evidence map and scans it live. When it finishes, press “Open study guide” — or come back here.')),
     h('b', { class: 'mt-gh-h' }, 'Your scanned topics'),
     gridWrap);
@@ -1065,7 +1065,7 @@ function guideDoc(c, nb) {
     h('p', { class: 'meta' }, 'Want this as a map you can rearrange, or the full study library?'),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
       h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, 'Build it on the map →'),
-      h('a', { class: 'btn ghost', href: `#map/picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
+      h('a', { class: 'btn ghost', href: `#picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
 
   return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), guideFigures(c), ...sections, ...extra, footer);
 }
@@ -1140,7 +1140,7 @@ function guideView(nb) {
     catch (e) { main.replaceChildren(h('div', { class: 'empty' }, 'Could not build the guide: ' + (e?.message || e))); return; }
     if (!c.found) {
       main.replaceChildren(h('div', { class: 'empty' }, 'No scan found for “' + query + '” on this device. Open ',
-        h('a', { href: `#map/picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
+        h('a', { href: `#picos/${encodeURIComponent(query)}`, target: '_blank' }, 'the evidence map'),
         ', scan the topic once, then come back here.'),
         guideNotes(nb));
       scrollWanted();
@@ -1354,11 +1354,11 @@ function picosView(nb) {
         h('div', { class: 'mt-picos-head' },
           h('div', {}, h('b', {}, 'Pull from the evidence map'), h('div', { class: 'meta' }, 'Everything you already mapped in Map ▸ PICOS — findings, limitations, future directions, interventions, outcomes and the untested intervention→outcome gaps — ready to drop into this tree. Real scanned records only; nothing is invented.')),
           h('span', { class: 'spacer' }),
-          h('a', { class: 'btn ghost small', href: `#map/picos/${encodeURIComponent(current)}`, target: '_blank' }, 'Open / scan in Map ↗')),
+          h('a', { class: 'btn ghost small', href: `#picos/${encodeURIComponent(current)}`, target: '_blank' }, 'Open / scan in Map ↗')),
         h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, sel, h('button', { class: 'btn small', type: 'button', onclick: () => load(sel.value) }, 'Load')));
       const pre = topics.find(t => t.query.toLowerCase() === current.toLowerCase());
       if (pre) load(pre.query);
-      else if (!topics.length) body.replaceChildren(h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Open ', h('a', { href: `#map/picos/${encodeURIComponent(current)}`, target: '_blank' }, `the evidence map for “${current}”`), ', build it once, then come back here to pull it in.'));
+      else if (!topics.length) body.replaceChildren(h('div', { class: 'empty' }, 'No topic has been scanned on this device yet. Open ', h('a', { href: `#picos/${encodeURIComponent(current)}`, target: '_blank' }, `the evidence map for “${current}”`), ', build it once, then come back here to pull it in.'));
       else body.replaceChildren(h('div', { class: 'empty' }, 'Pick a scanned topic above and press Load.'));
     } catch (e) { picker.replaceChildren(h('div', { class: 'warn' }, 'Could not read scanned topics: ' + e.message)); }
   }

@@ -160,3 +160,13 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
   .tool-tile { background: rgba(255,255,255,.78); }
   .tool-tile:hover { background: #fff; }
 }
+
+/* ===== Citations and references ===== */
+.cite { margin-left: 2px; font-size: .68em; line-height: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: rgb(var(--c-tx-3)); }
+.cite a { color: rgb(var(--c-accent-ink)); text-decoration: none; }
+.cite a:hover { text-decoration: underline; }
+.ref:target { background: rgb(var(--c-accent) / .12); border-radius: 8px; box-shadow: 0 0 0 6px rgb(var(--c-accent) / .12); }
+section[id^="ref"], li[id^="ref-"] { scroll-margin-top: 96px; }
+/* screenshots open the app: a small lift on hover */
+.shot { transition: transform .25s cubic-bezier(.22,1,.36,1), box-shadow .25s; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .shot:hover { transform: translateY(-3px); } }
