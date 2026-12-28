@@ -15,7 +15,7 @@ export async function atlasPage() {
   view.replaceChildren(h('section', { class: 'section wide atlas-page' },
     h('div', { class: 'kicker' }, 'Research tools'),
     h('h2', {}, 'Evidence atlas'),
-    h('p', { class: 'sub' }, 'Every MeSH 2026 disease heading as one point, raised by how many PubMed papers are indexed with it (2016 to today), plus rare-disease concepts added as PubMed shows papers for them. It updates live, and picking a condition draws its links to the conditions most often studied with it. Drag to turn it, pick a body system on the right, and scrub the lens from the world\u2019s research to India\u2019s. Counts measure research attention, not disease burden.'),
+    h('p', { class: 'sub' }, 'Every MeSH 2026 disease heading as one point, raised by how many papers are indexed with it since 2016 (the source is named under the globe; a live PubMed recount is replacing the older Europe PMC counts), plus rare-disease concepts added as PubMed shows papers for them. It updates live, and picking a condition draws its links to the conditions most often studied with it. Drag to turn it, pick a body system on the right, and scrub the lens from the world\u2019s research to India\u2019s. Counts measure research attention, not disease burden.'),
     stage, pickBar));
 
   let atlas = null;
