@@ -1,7 +1,24 @@
 /* Reading room — hand rules. Loaded after app.css and room.gen.css; every rule is scoped to the
    room theme so the other themes are untouched. Design principles adapted from unslop
    (github.com/heydamir/unslop, CC BY 4.0): quiet chrome, one accent, no decorative glow. */
-html[data-theme="room"] body::before { display: none; }
+/* Background (matches the home page): a restrained warm glow at the top, a faint dot grid that fades out,
+   and the film grain from app.css. Quiet enough to sit under reading text. */
+html[data-theme="room"] body::before { inset: -10vmax; filter: none; opacity: 1;
+  background:
+    radial-gradient(38vmax 28vmax at 82% 6%, rgba(232, 87, 59, .13), transparent 70%),
+    radial-gradient(32vmax 24vmax at 18% 0%, rgba(214, 160, 92, .08), transparent 70%),
+    radial-gradient(40vmax 30vmax at 55% 105%, rgba(140, 92, 170, .06), transparent 70%); }
+html[data-theme="room"] body::after { opacity: 1; mix-blend-mode: normal;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(rgba(239, 233, 222, .09) 1px, transparent 1.4px);
+  background-size: 160px 160px, 28px 28px;
+  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); }
+/* Page titles in Instrument Serif (OFL 1.1, Rodrigo Fuenzalida & Jordan Egstad), the home page's accent face */
+html[data-theme="room"] .section .kicker + :is(h1, h2) { font-family: "Instrument Serif", Georgia, serif; font-weight: 400;
+  font-size: clamp(36px, 4.6vw, 56px); line-height: 1; letter-spacing: -0.01em; }
+html[data-theme="room"] :is(.hero, .podhero, .pwu-hero, .xl-hero) h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400;
+  font-size: clamp(46px, 6vw, 88px); line-height: .95; letter-spacing: -0.01em; }
 
 /* Brand mark: a ring with a coral dot (matches the home page favicon) instead of a filled tile. */
 html[data-theme="room"] .logo { position: relative; width: 26px; height: 26px; border-radius: 50%; font-size: 0; color: transparent;

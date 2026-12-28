@@ -83,7 +83,7 @@ function HeroCopy({ id }) {
   return (
     <div className="rise">
       <p className="src">Free · open sources · no patient data</p>
-      <h1 id={id} className="mt-5 max-w-[14ch] text-[clamp(2.4rem,5.2vw,4.5rem)] font-medium leading-[1.04] tracking-[-0.03em]">Read the research. Check every claim.</h1>
+      <h1 id={id} className="mt-5 max-w-[14ch] text-[clamp(2.4rem,5.2vw,4.5rem)] font-medium leading-[1.04] tracking-[-0.03em]">Read the research. <Em>Check every claim.</Em></h1>
       <p className="mt-6 max-w-[34rem] text-lg leading-[28px] text-tx-2">
         Evidara searches 24 open research services at once, checks reference lists against the record and maps every disease heading by how much it has been studied. Built for students, clinicians and researchers, India to global.
       </p>
@@ -136,19 +136,19 @@ function Story() {
           <div data-ch={0} ref={el => (chapters.current[0] = el)} className="hidden min-h-[100dvh] items-center pt-16 lg:flex"><HeroCopy id="h1" /></div>
           {ch(1, <>
             <p className="src">01 · The globe</p>
-            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Every disease heading, sized by how much it is studied</h2>
+            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Every disease heading, sized by <Em>how much it is studied</Em></h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">Each point is one of {st ? fmt(st.count) : '5,190'} MeSH 2026 disease headings. It rises by the number of papers Europe PMC indexed under it from 2016 to 2026, and each band of the globe is one body system. Drag it, or search for a condition.</p>
             <p className="src mt-4">{st ? `${fmt(st.wSum)} heading tags · a paper under three headings counts three times` : 'Loading the atlas'}</p>
           </>)}
           {ch(2, <>
             <p className="src">02 · The fourth axis</p>
-            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Turn the lens from the world to India</h2>
+            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Turn the lens from the world <Em>to India</Em></h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">The same headings, measured only by papers with an Indian affiliation. The landscape re-forms: what the world studies most is not always what India studies most. Scrub the lens under the globe to move between them.</p>
             <p className="src mt-4">{st ? `India: ${fmt(st.iSum)} tags, ${(st.avgShare * 100).toFixed(1)}% of the world's` : '\u00a0'}</p>
           </>)}
           {ch(3, <>
             <p className="src">03 · Where India looks harder</p>
-            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Coral marks what India studies at twice its share or more</h2>
+            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Coral marks what India studies at <Em>twice its share</Em> or more</h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">
               {st ? `${fmt(st.hot)} headings qualify. ` : ''}
               {lep ? `Leprosy is one: ${fmt(lep.india)} of its ${fmt(lep.world)} papers have an Indian affiliation, ${lep.ratio.toFixed(1)} times India's average share. ` : ''}
@@ -158,7 +158,7 @@ function Story() {
           </>)}
           {ch(4, <>
             <p className="src">04 · Go deeper</p>
-            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Open any heading as its own orbit</h2>
+            <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Open any heading as <Em>its own orbit</Em></h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">In MATRIX the same data becomes the Conditions ring. Open one condition to see linked conditions, drugs by trial stage, genes and the newest studies, each with its evidence grade.</p>
             <a href={`${APP}#matrix/conditions`} className="btn btn-quiet mt-6">Open MATRIX <ArrowUpRight size={18} strokeWidth={1.5} /></a>
           </>)}
@@ -181,11 +181,13 @@ function Sources() {
 }
 
 /* ---------------------------------------------------------------- what it does */
-function Head({ k, title, sub }) {
+/* The serif accent: one phrase per headline in Instrument Serif italic (OFL 1.1, Rodrigo Fuenzalida & Jordan Egstad) */
+function Em({ children }) { return <em className="accent">{children}</em>; }
+function Head({ k, title, em, sub }) {
   return (
     <div className="max-w-[40rem]">
       <p className="src">{k}</p>
-      <h2 className="mt-3 text-[clamp(1.9rem,3.4vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.02em]">{title}</h2>
+      <h2 className="mt-3 text-[clamp(1.9rem,3.4vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.02em]">{title}{em && <> <Em>{em}</Em></>}</h2>
       {sub && <p className="mt-4 text-lg leading-[28px] text-tx-2">{sub}</p>}
     </div>
   );
@@ -216,7 +218,7 @@ function Features() {
   const loop = useLoopStatus();
   return (
     <section id="features" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
-      <Head k="What it does" title="The checks a database leaves to you" sub="Built on open scholarly infrastructure. AI helps you read; it never writes the science." />
+      <Head k="What it does" title="The checks a database leaves" em="to you" sub="Built on open scholarly infrastructure. AI helps you read; it never writes the science." />
       <div className="mt-12 grid gap-4 lg:grid-cols-12">
         <article className="min-w-0 rounded-2xl bg-page-1 p-6 hair lg:col-span-7 md:p-8">
           <div className="flex items-center gap-2 text-sm text-tx-2"><BookOpenCheck size={18} strokeWidth={1.5} /> Reference checker</div>
@@ -292,7 +294,7 @@ function How() {
   return (
     <section id="how" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
       <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="lg:sticky lg:top-28 lg:self-start"><Head k="How it works" title="Ask, check, connect" sub="Three steps from a question to evidence you can stand behind." /></div>
+        <div className="lg:sticky lg:top-28 lg:self-start"><Head k="How it works" title="Ask, check," em="connect" sub="Three steps from a question to evidence you can stand behind." /></div>
         <ol className="border-t border-tx/[.08]">
           {STEPS.map(([n, k, t, b, r, cta]) => (
             <li key={n} className="grid gap-4 border-b border-tx/[.08] py-8 md:grid-cols-[64px_1fr]">
@@ -361,7 +363,7 @@ function Experiments() {
     <section id="experiments" className="border-t border-tx/[.08] bg-page-0">
       <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-24 md:px-8 md:py-32 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center">
         <div>
-          <Head k="Experiment Lab" title="Not a study yet? Run it as an experiment" sub="A case review, a guideline tried in your clinic, an N-of-1 or an idea of your own, built with the evidence, the data and the reasoning in view." />
+          <Head k="Experiment Lab" title="Not a study yet? Run it as" em="an experiment" sub="A case review, a guideline tried in your clinic, an N-of-1 or an idea of your own, built with the evidence, the data and the reasoning in view." />
           <ol className="mt-8 border-t border-tx/[.08]" aria-label="Steps">
             {XSTEPS.map(([t, d], i) => (
               <li key={t} className="border-b border-tx/[.08]">
@@ -388,7 +390,7 @@ function Start() {
     <section id="start" className="border-t border-tx/[.08]">
       <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-8 px-6 py-20 md:px-8 lg:flex-row lg:items-center">
         <div className="max-w-[40rem]">
-          <h2 className="text-[clamp(1.9rem,3.4vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.02em]">Start with a question</h2>
+          <h2 className="text-[clamp(1.9rem,3.4vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.02em]">Start with <Em>a question</Em></h2>
           <p className="mt-3 text-lg leading-[28px] text-tx-2">Free to read, no account needed. Sign in only to save, post or join the community.</p>
         </div>
         <div className="flex flex-wrap gap-3"><a href={`${APP}#feed`} className="btn btn-primary">Open Evidara</a><a href={`${APP}#about`} className="btn btn-quiet">About and sources</a></div>
@@ -409,7 +411,7 @@ function Share() {
     <section id="share" className="border-t border-tx/[.08] bg-page-0">
       <div className="mx-auto grid max-w-[1440px] items-center gap-12 px-6 py-24 md:px-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div>
-          <Head k="Share Evidara" title="The Evidara mark is a QR code" sub="Scan it with any phone camera to open Evidara. Pick where it leads and its colours, then share it or download it for slides, posters, clinics and classrooms." />
+          <Head k="Share Evidara" title="The Evidara mark is" em="a QR code" sub="Scan it with any phone camera to open Evidara. Pick where it leads and its colours, then share it or download it for slides, posters, clinics and classrooms." />
           <ul className="mt-8 space-y-3 text-[15px] leading-[24px] text-tx-2">
             <li className="flex gap-3"><QrCode size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Turn the card to see what Evidara is</li>
             <li className="flex gap-3"><Upload size={18} strokeWidth={1.5} className="mt-0.5 shrink-0 rotate-180" /> Download a 1080 × 1350 share image or the QR mark as SVG</li>
@@ -434,7 +436,7 @@ const TOOLS = [
 function Toolkit() {
   return (
     <section id="tools" className="mx-auto max-w-[1440px] px-6 pb-24 md:px-8 md:pb-32">
-      <Head k="The toolkit" title="Everything in one place to read well" />
+      <Head k="The toolkit" title="Everything in one place" em="to read well" />
       <div className="mt-12 grid gap-px overflow-hidden rounded-2xl bg-tx/[.08] hair sm:grid-cols-2 lg:grid-cols-3">
         {TOOLS.map(([Icon, t, d, r]) => (
           <a key={t} href={`${APP}#${r}`} className="group flex flex-col bg-page p-6 transition-colors duration-150 ease-out hover:bg-page-1 md:p-8">
@@ -458,7 +460,7 @@ function Trust() {
   return (
     <section id="trust" className="border-t border-tx/[.08]">
       <div className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
-        <Head k="Why trust it" title="Built to be checked" />
+        <Head k="Why trust it" title="Built to be" em="checked" />
         <div className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {B.map(([Icon, t, d]) => (
             <div key={t}>
@@ -504,7 +506,7 @@ function ContactForm() {
     <section id="contact" className="border-t border-tx/[.08] bg-page-0">
       <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-24 md:px-8 md:py-32 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div>
-          <Head k="Get involved" title="Tell us what to build next" sub="Evidara grows from what its readers ask for. Ideas, missing data sources, bugs and partnerships all start here." />
+          <Head k="Get involved" title="Tell us what to build" em="next" sub="Evidara grows from what its readers ask for. Ideas, missing data sources, bugs and partnerships all start here." />
           <ul className="mt-8 space-y-4 text-[15px] leading-[24px] text-tx-2">
             <li className="flex gap-3"><Github size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Your message opens as a public GitHub issue, so keep private details out of it.</li>
             <li className="flex gap-3"><FileCheck2 size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Drop a reference list and it waits in the Reference checker, on this device only.</li>

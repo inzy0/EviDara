@@ -7,7 +7,7 @@
   // Web fonts: a script-inserted stylesheet does not block rendering, so text paints at once in the fallback font
   // and swaps (display=swap) when the fonts arrive. Only @font-face rules, so its place in the cascade is irrelevant.
   var fonts = document.createElement('link'); fonts.rel = 'stylesheet';
-  fonts.href = 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Unbounded:wght@400;600;800&family=Red+Hat+Text:wght@400;500;700&family=Fraunces:opsz,wght@9..144,400;9..144,700;9..144,900&family=Inter+Tight:wght@400;600&family=Space+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Yatra+One&family=Mukta:wght@400;600;700&family=Sora:wght@400;600;800&family=Manrope:wght@400;600;700&display=swap';
+  fonts.href = 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Unbounded:wght@400;600;800&family=Red+Hat+Text:wght@400;500;700&family=Fraunces:opsz,wght@9..144,400;9..144,700;9..144,900&family=Inter+Tight:wght@400;600&family=Space+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Yatra+One&family=Mukta:wght@400;600;700&family=Sora:wght@400;600;800&family=Manrope:wght@400;600;700&family=Instrument+Serif:ital@0;1&display=swap';
   document.head.appendChild(fonts);
   var ready = function (fn) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); };
 

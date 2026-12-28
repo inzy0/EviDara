@@ -54,3 +54,25 @@ p { text-wrap: pretty; }
   @view-transition { navigation: auto; }
   .evd-brand { view-transition-name: evd-brand; }
 }
+
+/* ===== Accent type: one phrase per headline in Instrument Serif italic ===== */
+.accent { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.14em; line-height: 0.9; letter-spacing: -0.01em;
+  background: linear-gradient(100deg, #efe9de 10%, #f2b9a5 55%, #E8573B 110%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+
+/* ===== Background: warm aurora + fading dot grid + film grain, all behind the content =====
+   Pure CSS, no image downloads. The grain is an inline SVG turbulence tile. */
+body::before { content: ""; position: fixed; inset: -10vmax; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38vmax 28vmax at 78% 8%, rgba(232, 87, 59, .16), transparent 70%),
+    radial-gradient(32vmax 24vmax at 12% 0%, rgba(214, 160, 92, .10), transparent 70%),
+    radial-gradient(40vmax 30vmax at 55% 105%, rgba(140, 92, 170, .08), transparent 70%); }
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(rgba(239, 233, 222, .10) 1px, transparent 1.4px);
+  background-size: 160px 160px, 28px 28px; opacity: .9;
+  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); }
+@media (prefers-reduced-motion: no-preference) {
+  body::before { animation: aurora 28s ease-in-out infinite alternate; }
+  @keyframes aurora { 50% { transform: translate3d(-3vmax, 2vmax, 0) scale(1.06); } 100% { transform: translate3d(2vmax, -1vmax, 0) scale(.98); } }
+}
