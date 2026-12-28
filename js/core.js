@@ -7,6 +7,7 @@ import { fxSettings, setFx, refreshFx } from './anim.js';
 
 // ---------------- themes ----------------
 export const THEMES = [
+  ['espresso', 'Espresso', 'The home page look: espresso brown, ivory and champagne, Instrument Sans.', 'linear-gradient(135deg,#0d0907,#3a2618 55%,#e0a86a)'],
   ['glass', 'Studio glass', 'Mac-style desktop: frosted sidebar and windows, a dock on phones, system font.', 'linear-gradient(135deg,#0e1531,#3d8bff 55%,#a78bfa)'],
   ['glasslight', 'Studio glass light', 'The Mac-style desktop in daylight: pale wallpaper, white frosted windows.', 'linear-gradient(135deg,#f4f7fd,#9cc4ff 55%,#c9b8ff)'],
   ['room', 'Reading room', 'Warm ink neutrals and one coral accent. Quiet chrome, Geist type.', 'linear-gradient(135deg,#161513,#262421 62%,#E8573B)'],
@@ -18,8 +19,8 @@ export const THEMES = [
   ['saffron', 'Saffron', 'Warm Indian palette, Devanagari-ready fonts.', 'linear-gradient(135deg,#fff5e6,#e86a1f 60%,#8c1c3a)'],
   ['clinic', 'Clinic', 'Clean white and teal.', 'linear-gradient(135deg,#ffffff,#0e7c86)'],
 ];
-const PALETTE_NOTE = { glasslight: 'pale blue-white with soft blue #1F6FE5, lilac and mint light, white frosted glass', glass: 'deep navy with soft blue #3D8BFF, violet and teal light, frosted glass', room: 'warm ink neutrals with one coral accent #E8573B', bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
-const FONT_NOTE = { glasslight: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', glass: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', room: 'Geist with Geist Mono for figures', bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
+const PALETTE_NOTE = { espresso: 'espresso brown #0d0907 with ivory text, champagne #e0a86a and a small green light', glasslight: 'pale blue-white with soft blue #1F6FE5, lilac and mint light, white frosted glass', glass: 'deep navy with soft blue #3D8BFF, violet and teal light, frosted glass', room: 'warm ink neutrals with one coral accent #E8573B', bloom: 'teal, plum, coral #E0563F and orchid #D174D2', midnight: 'deep indigo, cyan and violet', dawn: 'coral, rose and amber on warm white', ink: 'cream paper, ink black and brick red', pulse: 'near-black, neon mint and violet', saffron: 'saffron orange, maroon and deep teal', clinic: 'white, teal and navy', custom: 'your own chosen colours' };
+const FONT_NOTE = { espresso: 'Instrument Sans, bold and slightly condensed', glasslight: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', glass: 'the system font (SF Pro on a Mac, Segoe UI on Windows)', room: 'Geist with Geist Mono for figures', bloom: 'wide geometric display type (Unbounded) with Red Hat Text', midnight: 'Space Grotesk with Manrope', dawn: 'Sora headlines with Manrope', ink: 'Fraunces serif headlines with Inter Tight', pulse: 'Space Grotesk with JetBrains Mono details', saffron: 'Yatra One display with Mukta', clinic: 'Sora headlines with Manrope', custom: 'your chosen font pairing' };
 
 // ---- custom theme builder ----
 const FONT_PAIRS = {
@@ -56,16 +57,16 @@ export function applyCustom(c = customCfg()) {
   const fp = FONT_PAIRS[c.font] || FONT_PAIRS.space; S('--font-display', fp[0]); S('--font-body', fp[1]);
   store.set('customTheme', c);
 }
-// 'auto' (Match device) is Studio glass that follows the device: Studio glass light in light mode, Studio glass in dark.
+// 'auto' (the default) is Espresso, the home page's palette (v123); before v123 it followed the device with Studio glass.
 const lightMQ = matchMedia('(prefers-color-scheme: light)');
-export const resolveTheme = id => id === 'auto' ? (lightMQ.matches ? 'glasslight' : 'glass') : id;
+export const resolveTheme = id => id === 'auto' ? 'espresso' : id;
 export function applyTheme(id) { const r = resolveTheme(id); document.documentElement.dataset.theme = r; store.set('theme', id); if (r === 'custom') applyCustom(); else clearCustomInline(); refreshFx(); }
 // Default for a first visit: Match device. A theme someone picked (or that was saved before) is kept.
 applyTheme(store.get('theme', 'auto'));
 lightMQ.addEventListener('change', () => { if (store.get('theme', 'auto') === 'auto') { applyTheme('auto'); if (!panel.hidden) renderThemePanel(); } });
 
 const panel = document.getElementById('themesPanel');
-const AUTO_THEME = ['auto', 'Match device', 'Studio glass that follows your device: light in light mode, dark in dark mode.', 'linear-gradient(135deg,#f4f7fd 0 50%,#0e1531 50% 100%)'];
+const AUTO_THEME = ['auto', 'Default', 'The Evidara default: Espresso, the same colours as the home page.', 'linear-gradient(135deg,#0d0907,#3a2618 55%,#e0a86a)'];
 function renderThemePanel() {
   const fx = fxSettings(), cur = theme(), c = customCfg(), saved = store.get('theme', 'auto');
   const seg = (label, key, opts) => h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), h('div', { class: 'seg small' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: String(fx[key]) === String(v) ? 'on' : '', onclick: e => { setFx({ [key]: v }); fx[key] = v; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l))));

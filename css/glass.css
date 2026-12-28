@@ -1,10 +1,10 @@
 /* Studio glass — a Mac-style desktop look, built for Evidara (original artwork: no Apple wallpapers, icons or marks).
    Frosted, floating sidebar with window controls; window-like panels and dialogs; a wallpaper made of soft colour
    fields; the system font (SF on a Mac, Segoe UI on Windows); a dock on phones and a magnifying icon rail on tablets.
-   Two versions share every rule below: "glass" (dark) and "glasslight" (light, its overrides are at the end of this file).
+   Three versions share every rule below: "glass" (dark), "glasslight" (light) and "espresso" (the landing page's warm palette); their overrides are at the end of this file.
    Loaded after app.css and room.css; every rule is scoped to those two themes, so the other themes are untouched. */
 
-html:is([data-theme="glass"], [data-theme="glasslight"]) {
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) {
   --bg: #0c1124;
   --bg-grad: linear-gradient(160deg, #0e1531 0%, #161036 48%, #0a1b2c 100%);
   --frame: rgba(255,255,255,.03);
@@ -32,138 +32,138 @@ html:is([data-theme="glass"], [data-theme="glasslight"]) {
   scrollbar-color: rgba(255,255,255,.22) transparent;
   -webkit-font-smoothing: antialiased;
 }
-html:is([data-theme="glass"], [data-theme="glasslight"]) ::selection { background: rgba(61,139,255,.45); color: #fff; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.bgfx, .cursorglow, .fxparticles) { display: none !important; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) ::selection { background: rgba(61,139,255,.45); color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.bgfx, .cursorglow, .fxparticles) { display: none !important; }
 
 /* ---------- wallpaper: three soft colour fields and a light sweep, plus a fine grain ---------- */
-html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { inset: -12vmax; filter: blur(10px); opacity: 1;
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) body::before { inset: -12vmax; filter: blur(10px); opacity: 1;
   background:
     radial-gradient(46vmax 34vmax at 12% 8%, rgba(61,139,255,.42), transparent 68%),
     radial-gradient(40vmax 32vmax at 92% 18%, rgba(167,139,250,.36), transparent 70%),
     radial-gradient(52vmax 36vmax at 70% 100%, rgba(45,212,191,.22), transparent 70%),
     radial-gradient(34vmax 26vmax at 30% 78%, rgba(236,72,153,.16), transparent 72%),
     conic-gradient(from 210deg at 60% 40%, transparent 0deg, rgba(255,255,255,.05) 40deg, transparent 90deg); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) body::after { opacity: .5; mix-blend-mode: overlay; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) body::after { opacity: .5; mix-blend-mode: overlay; }
 @media (prefers-reduced-motion: no-preference) {
-  html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { animation: auroraDrift 40s ease-in-out infinite alternate; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) body::before { animation: auroraDrift 40s ease-in-out infinite alternate; }
 }
-@media (prefers-reduced-motion: reduce) { html:is([data-theme="glass"], [data-theme="glasslight"]) body::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) body::before { animation: none; } }
 
 /* ---------- type ---------- */
-html:is([data-theme="glass"], [data-theme="glasslight"]) body { font-family: var(--font-body); letter-spacing: -0.003em; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; font-stretch: normal; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .section .kicker { letter-spacing: .06em; color: color-mix(in srgb, var(--accent) 70%, #fff); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) body { font-family: var(--font-body); letter-spacing: -0.003em; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(h1, h2, h3) { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; font-stretch: normal; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .section .kicker { letter-spacing: .06em; color: color-mix(in srgb, var(--accent) 70%, #fff); }
 
 /* ---------- sidebar: a floating frosted panel with window controls ---------- */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .side {
-  top: 10px; height: calc(100vh - 20px); margin: 10px 0 10px 10px; padding-top: 44px;
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side {
+  top: calc(10px + var(--ovp-h)); height: calc(100vh - var(--ovp-h) - 20px); margin: 10px 0 10px 10px; padding-top: 44px;
   border: 1px solid var(--glass-border); border-radius: 18px;
   background: linear-gradient(180deg, rgba(34,38,60,.62), rgba(20,22,38,.58));
   -webkit-backdrop-filter: blur(32px) saturate(180%); backdrop-filter: blur(32px) saturate(180%);
   box-shadow: var(--win-shadow); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .logo { flex: none; border-radius: 10px; background: linear-gradient(145deg, #5ea7ff, #7c5cff 70%, #b06cff);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .logo { flex: none; border-radius: 10px; background: linear-gradient(145deg, #5ea7ff, #7c5cff 70%, #b06cff);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px -6px rgba(61,139,255,.7); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .brand-name { font-weight: 700; letter-spacing: -0.02em; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav { gap: 2px; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { padding: 8px 12px; gap: 12px; border-radius: 9px; font-size: 14px; color: rgba(240,242,248,.78); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item .ico { color: color-mix(in srgb, var(--accent) 65%, #fff); transition: transform .22s cubic-bezier(.2,.8,.2,1.2); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on { background: color-mix(in srgb, var(--accent) 34%, transparent); color: #fff; font-weight: 600;
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .brand-name { font-weight: 700; letter-spacing: -0.02em; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav { gap: 2px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item { padding: 8px 12px; gap: 12px; border-radius: 9px; font-size: 14px; color: rgba(240,242,248,.78); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item .ico { color: color-mix(in srgb, var(--accent) 65%, #fff); transition: transform .22s cubic-bezier(.2,.8,.2,1.2); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item.on { background: color-mix(in srgb, var(--accent) 34%, transparent); color: #fff; font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on .ico { color: #fff; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { border-top: 1px solid var(--line); padding-top: 8px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item.on .ico { color: #fff; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot { border-top: 1px solid var(--line); padding-top: 8px; }
 
 /* ---------- panels read as windows ---------- */
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.rcard, .card, .filterbox, .statcard, .herocard) {
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.rcard, .card, .filterbox, .statcard, .herocard) {
   border-radius: 14px; border-color: var(--glass-border);
   background: linear-gradient(180deg, rgba(40,44,66,.55), rgba(26,29,46,.5));
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
   box-shadow: var(--win-shadow); }
 /* feed cards: same look, lighter blur so long feeds scroll smoothly */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .pcard { border-radius: 16px; border-color: var(--glass-border);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .pcard { border-radius: 16px; border-color: var(--glass-border);
   background: linear-gradient(180deg, rgba(40,44,66,.5), rgba(26,29,46,.44)); box-shadow: var(--win-shadow); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .pcard:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-border)); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .pcard:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-border)); }
 /* dialogs and the theme panel get a title bar with the window controls */
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.modal-card, .themes-panel) { border-radius: 16px; border: 1px solid var(--glass-border);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.modal-card, .themes-panel) { border-radius: 16px; border: 1px solid var(--glass-border);
   background: linear-gradient(180deg, rgba(42,46,70,.82), rgba(24,27,44,.82));
   -webkit-backdrop-filter: blur(36px) saturate(180%); backdrop-filter: blur(36px) saturate(180%);
   box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 0 0 .5px rgba(0,0,0,.5), 0 40px 90px -30px rgba(0,0,0,.85); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card { position: relative; padding-top: 46px; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 44px; border-bottom: 1px solid var(--line);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .modal-card { position: relative; padding-top: 46px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .modal-card::before { content: ""; position: absolute; top: 16px; left: 18px; width: 52px; height: 12px; background: var(--win-dots); pointer-events: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .modal-card::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 44px; border-bottom: 1px solid var(--line);
   background: rgba(255,255,255,.035); border-radius: 16px 16px 0 0; pointer-events: none; }
 /* the Evidence atlas viewport is framed like a window too */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .atlas-stage { border-radius: 16px; box-shadow: var(--win-shadow); border: 1px solid var(--glass-border); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .atlas-stage { border-radius: 16px; box-shadow: var(--win-shadow); border: 1px solid var(--glass-border); }
 
 /* ---------- controls ---------- */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .btn { border-radius: 8px; font-weight: 600;
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .btn { border-radius: 8px; font-weight: 600;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #fff), var(--accent));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 1px 2px rgba(0,0,0,.35); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .btn:hover:not(:disabled) { transform: none; filter: brightness(1.08);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .btn:hover:not(:disabled) { transform: none; filter: brightness(1.08);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 14px -4px color-mix(in srgb, var(--accent) 70%, transparent); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .btn.ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); color: var(--text);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .btn.ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); color: var(--text);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .btn.ghost:hover:not(:disabled) { background: rgba(255,255,255,.13); filter: none; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(input[type=text], input[type=search], input[type=url], input[type=password], input[type=datetime-local], select, textarea) {
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .btn.ghost:hover:not(:disabled) { background: rgba(255,255,255,.13); filter: none; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(input[type=text], input[type=search], input[type=url], input[type=password], input[type=datetime-local], select, textarea) {
   border-radius: 8px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.12); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(input, select, textarea):focus-visible { outline: none; border-color: var(--accent);
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(input, select, textarea):focus-visible { outline: none; border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .bigsearch { border-radius: 12px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .bigsearch { border-radius: 12px; }
 /* segmented controls: a raised light pill, as in Mac toolbars */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .seg { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.seg button, .seg > a) { border-radius: 7px; padding: 6px 14px; }
-html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.seg button.on, .seg > a.on, .evx-tab.on) { background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .seg-pill { border-radius: 7px; background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .chip { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.08); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .seg { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.seg button, .seg > a) { border-radius: 7px; padding: 6px 14px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.seg button.on, .seg > a.on, .evx-tab.on) { background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .seg-pill { border-radius: 7px; background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .chip { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.08); }
 
 /* a page opens the way a window does: a short fade and scale up */
 @keyframes glassOpen { from { opacity: 0; transform: scale(.985) translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  html:is([data-theme="glass"], [data-theme="glasslight"]) main#view.page-in { animation: glassOpen .42s cubic-bezier(.2,.8,.2,1) both; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) main#view.page-in { animation: glassOpen .42s cubic-bezier(.2,.8,.2,1) both; }
 }
 
 /* ---------- tablet: the icon rail magnifies under the pointer, like a dock ---------- */
 @media (max-width: 1100px) and (min-width: 761px) {
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side { padding-top: 40px; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { left: 50%; transform: translateX(-50%) scale(.75); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { justify-content: center; padding: 10px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side { padding-top: 40px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side::before { left: 50%; transform: translateX(-50%) scale(.75); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item { justify-content: center; padding: 10px; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) and (max-width: 1100px) and (min-width: 761px) {
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover .ico { transform: scale(1.4); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.snav-item:hover + .snav-item, .snav-item:has(+ .snav-item:hover)) .ico { transform: scale(1.18); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item:hover .ico { transform: scale(1.4); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.snav-item:hover + .snav-item, .snav-item:has(+ .snav-item:hover)) .ico { transform: scale(1.18); }
 }
 
 /* ---------- phone: the menu becomes a floating dock ---------- */
 @media (max-width: 760px) {
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 64px; margin: 0;
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); height: 64px; margin: 0;
     padding: 0 6px; border-radius: 22px; border: 1px solid var(--glass-border);
     background: rgba(30,33,52,.62); -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side::before { display: none; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { border-top: 0; padding: 0 0 0 6px; margin-left: 4px; border-left: 1px solid var(--line); height: 40px; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item { padding: 5px 2px; gap: 3px; border-radius: 12px; background: transparent; position: relative; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:hover { background: transparent; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item .ico { width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,.09);
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side::before { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot { border-top: 0; padding: 0 0 0 6px; margin-left: 4px; border-left: 1px solid var(--line); height: 40px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item { padding: 5px 2px; gap: 3px; border-radius: 12px; background: transparent; position: relative; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item:hover { background: transparent; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item .ico { width: 32px; height: 32px; border-radius: 9px; background: rgba(255,255,255,.09);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on { background: transparent; box-shadow: none; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item.on .ico { background: linear-gradient(145deg, #5ea7ff, #7c5cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 12px -4px rgba(61,139,255,.8); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav-item:active .ico { transform: scale(.88); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side .lbl { font-size: 10px; max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item.on { background: transparent; box-shadow: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item.on .ico { background: linear-gradient(145deg, #5ea7ff, #7c5cff); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 12px -4px rgba(61,139,255,.8); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav-item:active .ico { transform: scale(.88); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side .lbl { font-size: 10px; max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* the dock scrolls sideways when the pages do not all fit; the edges fade to show there is more */
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; gap: 2px;
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; gap: 2px;
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav::-webkit-scrollbar { display: none; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .snav .snav-item { flex: 0 0 56px; min-width: 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav::-webkit-scrollbar { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .snav .snav-item { flex: 0 0 56px; min-width: 0; }
   /* right of the divider: Quick search, sign-in and Theme as icons only; Back to home stays in the page menu on wider screens */
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot { flex: none; gap: 0; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot .lbl, html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot a.snav-item[href="index.html"] { display: none; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .side-foot .snav-item { flex: 0 0 38px; padding: 5px 0; }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) main#view { padding-bottom: calc(92px + var(--player-h)); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .modal-card { border-radius: 16px; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot { flex: none; gap: 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot .lbl, html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot a.snav-item[href="index.html"] { display: none; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .side-foot .snav-item { flex: 0 0 38px; padding: 5px 0; }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) main#view { padding-bottom: calc(92px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .modal-card { border-radius: 16px; }
   /* things that sat on top of the old 62px bar now clear the floating dock */
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .player { bottom: calc(80px + env(safe-area-inset-bottom)); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) .themes-panel { bottom: calc(88px + var(--player-h)); }
-  html:is([data-theme="glass"], [data-theme="glasslight"]) :is(.sp-mini, .pod-audio, .pubactions) { bottom: calc(84px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .player { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .themes-panel { bottom: calc(88px + var(--player-h)); }
+  html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) :is(.sp-mini, .pod-audio, .pubactions) { bottom: calc(84px + var(--player-h)); }
 }
 
 /* ======================================================================
@@ -230,6 +230,123 @@ html[data-theme="glasslight"] .chip { background: rgba(255,255,255,.75); border-
 }
 
 /* Evidence atlas switch: a segmented control, as in a Mac toolbar */
-html:is([data-theme="glass"], [data-theme="glasslight"]) .evx { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
-html:is([data-theme="glass"], [data-theme="glasslight"]) .evx-tab { border-radius: 7px; padding: 6px 14px; }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .evx { border-radius: 10px; padding: 3px; background: rgba(0,0,0,.22); border-color: rgba(255,255,255,.1); }
+html:is([data-theme="glass"], [data-theme="glasslight"], [data-theme="espresso"]) .evx-tab { border-radius: 7px; padding: 6px 14px; }
 html[data-theme="glasslight"] .evx { background: rgba(20,30,60,.07); border-color: rgba(20,30,60,.08); }
+
+
+/* ======================================================================
+   Espresso (v123, 2026-12-28): Studio glass in the landing page's colours. Espresso brown, ivory text,
+   champagne accent; green only as the small "live" light. The default ("Match device") resolves to it.
+   ====================================================================== */
+html[data-theme="espresso"] {
+  --bg: #0d0907;
+  --bg-grad: linear-gradient(170deg, #0a0705 0%, #140d09 52%, #070504 100%);
+  --surface: rgba(255,236,214,.055);
+  --surface-2: rgba(255,236,214,.1);
+  --line: rgba(243,211,168,.14);
+  --text: #f3ede4;
+  --muted: rgba(233,223,210,.72);
+  --accent: #e0a86a;
+  --accent-2: #c98a54;
+  --accent-3: #4ade80;
+  --deep: #1a120d;
+  --ok: #4ade80; --warn: #f2b35b; --bad: #f07b6b;
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-body: "Instrument Sans", system-ui, sans-serif;
+  --petal-a: #e0a86a; --petal-b: #c98a54; --petal-c: #4ade80;
+  --glass-bg: rgba(30,21,15,.6); --glass-border: rgba(243,211,168,.14); --glass-hi: rgba(255,236,214,.1);
+  --win-dots: radial-gradient(circle at 6px 6px, #5a4636 5.5px, transparent 6px), radial-gradient(circle at 26px 6px, #8a6a4c 5.5px, transparent 6px), radial-gradient(circle at 46px 6px, #4ade80 5.5px, transparent 6px);
+  scrollbar-color: rgba(243,211,168,.22) transparent;
+}
+html[data-theme="espresso"] ::selection { background: rgba(224,168,106,.4); color: #fff; }
+html[data-theme="espresso"] body::before {
+  background:
+    radial-gradient(46vmax 34vmax at 14% 4%, rgba(224,168,106,.16), transparent 68%),
+    radial-gradient(40vmax 30vmax at 94% 32%, rgba(201,138,84,.1), transparent 70%),
+    radial-gradient(52vmax 34vmax at 58% 106%, rgba(122,74,40,.22), transparent 70%); }
+html[data-theme="espresso"] :is(h1, h2, h3) { font-stretch: 88%; }
+html[data-theme="espresso"] .side { background: linear-gradient(180deg, rgba(36,25,18,.66), rgba(20,14,10,.6)); }
+html[data-theme="espresso"] .logo { background: linear-gradient(145deg, #f3d3a8, #c98a54); color: #140d08; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 16px -6px rgba(224,168,106,.6); }
+html[data-theme="espresso"] :is(.rcard, .card, .filterbox, .statcard, .herocard) { background: linear-gradient(180deg, rgba(44,31,22,.6), rgba(28,19,14,.5)); }
+html[data-theme="espresso"] .pcard { background: linear-gradient(180deg, rgba(44,31,22,.56), rgba(28,19,14,.44)); }
+html[data-theme="espresso"] :is(.modal-card, .themes-panel) { background: linear-gradient(180deg, rgba(42,30,21,.96), rgba(24,17,12,.94)); }
+/* champagne is light: text on it is dark ink, not white */
+html[data-theme="espresso"] :is(.btn:not(.ghost), .chip.pick.on, .newpill, .orcid, .playbig, .pod-ep-play, .searchbtn) { color: #140d08; }
+html[data-theme="espresso"] .snav-item .ico { color: #e8c193; }
+@media (max-width: 760px) {
+  html[data-theme="espresso"] .side { background: rgba(28,19,14,.72); }
+  html[data-theme="espresso"] .snav-item.on .ico { background: linear-gradient(145deg, #f3d3a8, #c98a54); color: #140d08; }
+}
+
+/* ======================================================================
+   Overhead panel (v123): the landing page's top panel on every app page, in every theme. A solid espresso band
+   with a notch holding the mark; --ovp-h is its height, and every sticky top and full-height calc in app.css
+   subtracts it.
+   ====================================================================== */
+:root { --ovp-h: 52px; }
+html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
+.shell { padding-top: var(--ovp-h); }
+.restrbar, .vbar { top: var(--ovp-h); }
+.ovp { position: fixed; top: 0; left: 0; right: 0; height: var(--ovp-h); z-index: 85; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+  background: #0a0705; box-shadow: inset 0 -1px 0 rgba(243,211,168,.12); color: #f3ede4; font-family: "Instrument Sans", system-ui, sans-serif; }
+.ovp-l, .ovp-r { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ovp-r { margin-left: auto; }
+.ovp-notch { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: calc(var(--ovp-h) + 8px); padding: 0 22px; display: flex; align-items: center; gap: 9px;
+  background: #0a0705; border-radius: 0 0 18px 18px; color: #f3ede4; text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: -.01em; white-space: nowrap; }
+.ovp-notch::before, .ovp-notch::after { content: ""; position: absolute; top: var(--ovp-h); width: 12px; height: 12px; pointer-events: none; }
+.ovp-notch::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 11.5px, #0a0705 12px); }
+.ovp-notch::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 11.5px, #0a0705 12px); }
+.ovp-notch svg { flex: none; }
+.ovp-live { display: inline-flex; align-items: center; gap: 5px; font: 600 10.5px/1 ui-monospace, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: #bdf5d2; opacity: .85; }
+.ovp-live i { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+.ovp-pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(243,211,168,.16); background: transparent;
+  color: #e9dfd2; font: 600 13.5px/1 "Instrument Sans", system-ui, sans-serif; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color .15s, color .15s; }
+.ovp-pill:hover { background: rgba(224,168,106,.14); color: #fff; }
+.ovp-pill.on { background: #f3ede4; color: #140d08; border-color: transparent; }
+.ovp-pill:focus-visible, .ovp-notch:focus-visible { outline: 2px solid #e0a86a; outline-offset: 2px; }
+.ovp-pill kbd { font: 600 10.5px/1 ui-monospace, Consolas, monospace; padding: 3px 5px; border-radius: 5px; background: rgba(243,211,168,.12); color: #e9dfd2; }
+.ovp-clock { cursor: default; font-variant-numeric: tabular-nums; }
+.ovp-clock:hover { background: transparent; color: #e9dfd2; }
+.ovp-cta { padding: 0 4px 0 15px; background: #f3ede4; color: #140d08; border-color: transparent; }
+.ovp-cta:hover { background: #fff; color: #140d08; }
+.ovp-cta b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #140d08; color: #f3d3a8; }
+@media (prefers-reduced-motion: no-preference) { .ovp-live i { animation: ovpPulse 2.4s ease-in-out infinite; } }
+@keyframes ovpPulse { 50% { opacity: .35; } }
+/* narrower screens drop pills from the outside in, so nothing reaches the notch */
+@media (max-width: 1279px) { .ovp-x, .ovp-clock { display: none; } }
+@media (max-width: 1100px) { .ovp-l { display: none; } .ovp-search span, .ovp-search kbd { display: none; } .ovp-search { width: 34px; padding: 0; justify-content: center; } }
+@media (max-width: 760px) {
+  .ovp-notch { position: static; transform: none; height: var(--ovp-h); padding: 0 6px; font-size: 16px; }
+  .ovp-notch::before, .ovp-notch::after { display: none; }
+}
+@media (max-width: 380px) { .ovp-live { display: none; } }
+@media print { .ovp { display: none; } .shell { padding-top: 0; } }
+/* the 3D card tilt (translateZ under perspective) made the right-hand People card poke 6px past the window at ~1100px */
+.section.ppl { overflow-x: clip; }
+
+/* ======================================================================
+   No sidebar (2026-12-28): on desktop and tablet the navigation lives in the top panel, as in a framed screen with a
+   notch. The sidebar element stays (its pages, the nav editor, sign-in, Theme, quota) but opens as a sheet from the
+   panel's Menu button. Phones keep the bottom dock.
+   ====================================================================== */
+.ovp-menu { display: none; }
+.ovp::before, .ovp::after { content: ""; position: absolute; top: 100%; width: 18px; height: 18px; pointer-events: none; }
+.ovp::before { left: 0; background: radial-gradient(circle at 100% 100%, transparent 17.5px, #0a0705 18px); }
+.ovp::after { right: 0; background: radial-gradient(circle at 0 100%, transparent 17.5px, #0a0705 18px); }
+@media (min-width: 761px) {
+  :root { --side-w: 0px; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .ovp-menu { display: inline-flex; }
+  html body:not(.ovp-open) .side { display: none; }
+  html body.ovp-open .side { display: flex; position: fixed; top: calc(var(--ovp-h) + 10px); right: 14px; left: auto; bottom: auto; z-index: 86;
+    width: min(760px, calc(100vw - 28px)); height: auto; max-height: calc(100vh - var(--ovp-h) - 24px); overflow: auto; margin: 0;
+    padding: 44px 16px 14px; border-radius: 18px; border: 1px solid rgba(243,211,168,.16);
+    background: linear-gradient(180deg, rgba(30,21,15,.97), rgba(16,11,8,.97)); box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
+  html body.ovp-open .side .brand { display: none; }
+  html body.ovp-open .snav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; }
+  html body.ovp-open .side-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(243,211,168,.14); }
+  html body.ovp-open .side-foot .quota, html body.ovp-open .side-foot .side-links { flex-basis: 100%; }
+  .ovp-menu[aria-expanded="true"] { background: #f3ede4; color: #140d08; border-color: transparent; }
+}
+@media (min-width: 761px) and (max-width: 1100px) { .ovp-menu span { display: none; } .ovp-menu { width: 34px; padding: 0; justify-content: center; } html body.ovp-open .snav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

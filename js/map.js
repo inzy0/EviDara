@@ -27,7 +27,7 @@ function leaflet() {
 }
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hue = code => { let x = 0; for (const c of code) x = (x * 37 + c.charCodeAt(0)) % 360; return x; };
-const darkTheme = () => ['room', 'glass', 'bloom', 'pulse', 'midnight'].includes(document.documentElement.dataset.theme);
+const darkTheme = () => ['room', 'glass', 'espresso', 'bloom', 'pulse', 'midnight'].includes(document.documentElement.dataset.theme);
 
 export async function mapPage([mode = 'universe', arg]) {
   if (mode === 'picos') { location.replace('#picos' + (arg ? '/' + encodeURIComponent(arg) : '')); return; }   // moved into Evidence atlas

@@ -21,6 +21,7 @@ document.getElementById('themeIco').append(icon('theme', 22));
 // Command palette: Ctrl/Cmd+K or "/" anywhere, plus a button in the sidebar.
 import('./palette.js').then(P => {
   P.installPalette();
+  document.getElementById('ovpSearch')?.addEventListener('click', () => P.openPalette());
   document.querySelector('.side-foot')?.prepend(h('button', { class: 'snav-item', type: 'button', title: 'Search anything (Ctrl K)', onclick: () => P.openPalette() }, h('span', { class: 'ico' }, icon('search', 22)), h('span', { class: 'lbl' }, 'Quick search ', h('kbd', {}, 'Ctrl K'))));
 }).catch(() => {});
 
@@ -89,6 +90,20 @@ function route() {
   if (first) { first = false; run(); } else transition(run);
 }
 window.addEventListener('hashchange', route);
+// Overhead panel: the clock, and which quick link is the current page
+{
+  const clock = document.getElementById('ovpClock');
+  const tick = () => { if (clock) clock.textContent = new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const mark = () => { const r = (location.hash.slice(1).split(/[/?]/)[0] || 'feed').replace(/^home$/, 'feed'); document.querySelectorAll('[data-ovp]').forEach(a => { const on = a.dataset.ovp === r; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); };
+  tick(); setInterval(tick, 30000); mark(); window.addEventListener('hashchange', mark);
+  // Menu: on desktop and tablet the sidebar is gone; its pages, sign-in and Theme open as a sheet under the panel
+  const mb = document.getElementById('ovpMenu'), body = document.body;
+  const setOpen = open => { body.classList.toggle('ovp-open', open); mb?.setAttribute('aria-expanded', String(open)); };
+  mb?.addEventListener('click', e => { e.stopPropagation(); const open = !body.classList.contains('ovp-open'); setOpen(open); if (open) document.querySelector('#sideNav .snav-item')?.focus(); });
+  document.addEventListener('click', e => { if (body.classList.contains('ovp-open') && !e.target.closest('#sideNav, #ovpMenu, .themes-panel')) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && body.classList.contains('ovp-open')) { setOpen(false); mb?.focus(); } });
+  window.addEventListener('hashchange', () => setOpen(false));
+}
 window.addEventListener('unhandledrejection', e => { console.warn('Unhandled:', e.reason); });
 mountAccount(document.getElementById('acct'));
 import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
