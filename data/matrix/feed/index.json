@@ -1,191 +1,219 @@
 {
- "built": "2026-12-28T19:38:53.781Z",
+ "built": "2026-12-28T20:40:08.837Z",
  "lenses": [
   {
+   "lens": "addict",
+   "built": "2026-12-28T20:40:28.585Z",
+   "studies": 92,
+   "newToday": 92,
+   "matching": 1840
+  },
+  {
    "lens": "ageing",
-   "built": "2026-12-28T19:30:34.599Z",
-   "studies": 202,
-   "newToday": 0,
-   "matching": 8805
+   "built": "2026-12-28T20:08:13.963Z",
+   "studies": 199,
+   "newToday": 9,
+   "matching": 8363
   },
   {
    "lens": "blood",
-   "built": "2026-12-28T19:30:44.556Z",
-   "studies": 114,
-   "newToday": 114,
-   "matching": 2377
+   "built": "2026-12-28T20:08:28.701Z",
+   "studies": 113,
+   "newToday": 11,
+   "matching": 2136
   },
   {
    "lens": "bones",
-   "built": "2026-12-28T19:30:55.595Z",
-   "studies": 125,
-   "newToday": 125,
-   "matching": 10780
+   "built": "2026-12-28T20:08:39.634Z",
+   "studies": 122,
+   "newToday": 10,
+   "matching": 9938
   },
   {
    "lens": "cancer",
-   "built": "2026-12-28T19:31:08.858Z",
-   "studies": 209,
-   "newToday": 0,
-   "matching": 20330
+   "built": "2026-12-28T20:08:58.955Z",
+   "studies": 210,
+   "newToday": 5,
+   "matching": 19890
   },
   {
    "lens": "cardio",
-   "built": "2026-12-28T19:31:24.493Z",
-   "studies": 266,
-   "newToday": 0,
-   "matching": 44899
+   "built": "2026-12-28T20:09:34.511Z",
+   "studies": 265,
+   "newToday": 11,
+   "matching": 43803
   },
   {
    "lens": "care",
-   "built": "2026-12-28T19:31:38.957Z",
-   "studies": 290,
-   "newToday": 0,
-   "matching": 17590
+   "built": "2026-12-28T20:10:03.018Z",
+   "studies": 289,
+   "newToday": 19,
+   "matching": 14483
   },
   {
    "lens": "child",
-   "built": "2026-12-28T19:31:49.839Z",
+   "built": "2026-12-28T20:10:22.792Z",
    "studies": 202,
-   "newToday": 0,
-   "matching": 2979
+   "newToday": 7,
+   "matching": 2919
   },
   {
    "lens": "conditions",
-   "built": "2026-12-28T19:33:26.825Z",
+   "built": "2026-12-28T20:12:33.974Z",
    "studies": 1351,
    "newToday": 0,
    "matching": 88985
   },
   {
    "lens": "emerg",
-   "built": "2026-12-28T19:33:34.157Z",
-   "studies": 102,
-   "newToday": 102,
-   "matching": 6727
+   "built": "2026-12-28T20:12:50.475Z",
+   "studies": 101,
+   "newToday": 0,
+   "matching": 5627
   },
   {
    "lens": "ent",
-   "built": "2026-12-28T19:52:18.955Z",
-   "studies": 114,
-   "newToday": 114,
-   "matching": 1245
+   "built": "2026-12-28T20:12:58.951Z",
+   "studies": 112,
+   "newToday": 4,
+   "matching": 1206
   },
   {
    "lens": "env",
-   "built": "2026-12-28T19:52:29.113Z",
-   "studies": 80,
-   "newToday": 80,
-   "matching": 3417
+   "built": "2026-12-28T20:13:23.744Z",
+   "studies": 74,
+   "newToday": 3,
+   "matching": 3267
   },
   {
    "lens": "eyes",
-   "built": "2026-12-28T19:39:06.499Z",
-   "studies": 119,
-   "newToday": 116,
-   "matching": 3461
+   "built": "2026-12-28T20:13:56.715Z",
+   "studies": 115,
+   "newToday": 6,
+   "matching": 3080
   },
   {
    "lens": "gut",
-   "built": "2026-12-28T19:33:51.340Z",
-   "studies": 175,
-   "newToday": 175,
-   "matching": 5769
+   "built": "2026-12-28T20:14:31.434Z",
+   "studies": 173,
+   "newToday": 15,
+   "matching": 4863
   },
   {
    "lens": "health",
-   "built": "2026-12-28T19:34:52.236Z",
-   "studies": 939,
+   "built": "2026-12-28T20:24:31.413Z",
+   "studies": 935,
    "newToday": 0,
    "matching": 146181
   },
   {
    "lens": "infect",
-   "built": "2026-12-28T19:35:06.483Z",
+   "built": "2026-12-28T20:27:27.596Z",
    "studies": 242,
-   "newToday": 0,
-   "matching": 13211
+   "newToday": 9,
+   "matching": 12441
   },
   {
    "lens": "kidliv",
-   "built": "2026-12-28T19:35:17.463Z",
-   "studies": 184,
-   "newToday": 0,
-   "matching": 6498
+   "built": "2026-12-28T20:28:22.956Z",
+   "studies": 180,
+   "newToday": 8,
+   "matching": 6187
   },
   {
    "lens": "lungs",
-   "built": "2026-12-28T19:35:30.223Z",
+   "built": "2026-12-28T20:28:44.947Z",
    "studies": 204,
-   "newToday": 0,
-   "matching": 6936
+   "newToday": 18,
+   "matching": 6419
   },
   {
    "lens": "meds",
-   "built": "2026-12-28T19:52:23.894Z",
-   "studies": 84,
-   "newToday": 84,
-   "matching": 927
+   "built": "2026-12-28T20:28:51.108Z",
+   "studies": 81,
+   "newToday": 7,
+   "matching": 771
   },
   {
    "lens": "neuro",
-   "built": "2026-12-28T19:35:42.890Z",
-   "studies": 180,
-   "newToday": 180,
-   "matching": 16179
+   "built": "2026-12-28T20:29:08.108Z",
+   "studies": 179,
+   "newToday": 19,
+   "matching": 15624
   },
   {
    "lens": "nutrition",
-   "built": "2026-12-28T19:35:59.940Z",
-   "studies": 265,
-   "newToday": 0,
-   "matching": 7081
+   "built": "2026-12-28T20:29:35.744Z",
+   "studies": 266,
+   "newToday": 11,
+   "matching": 5720
   },
   {
    "lens": "oa",
-   "built": "2026-12-28T19:36:48.431Z",
+   "built": "2026-12-28T20:31:09.689Z",
    "studies": 373,
    "newToday": 0,
    "matching": 7819
   },
   {
    "lens": "psychiatry",
-   "built": "2026-12-28T19:37:13.502Z",
+   "built": "2026-12-28T20:32:55.275Z",
    "studies": 384,
    "newToday": 0,
    "matching": 17671
   },
   {
+   "lens": "rehab",
+   "built": "2026-12-28T20:40:44.833Z",
+   "studies": 73,
+   "newToday": 73,
+   "matching": 3147
+  },
+  {
    "lens": "skin",
-   "built": "2026-12-28T19:37:24.010Z",
-   "studies": 145,
-   "newToday": 145,
-   "matching": 3908
+   "built": "2026-12-28T20:34:12.708Z",
+   "studies": 144,
+   "newToday": 7,
+   "matching": 3717
+  },
+  {
+   "lens": "sleep",
+   "built": "2026-12-28T20:40:39.706Z",
+   "studies": 82,
+   "newToday": 82,
+   "matching": 2096
   },
   {
    "lens": "sports",
-   "built": "2026-12-28T19:38:39.378Z",
+   "built": "2026-12-28T20:39:29.114Z",
    "studies": 812,
    "newToday": 0,
    "matching": 17197
   },
   {
    "lens": "tech",
-   "built": "2026-12-28T19:52:34.060Z",
-   "studies": 89,
-   "newToday": 89,
-   "matching": 1987
+   "built": "2026-12-28T20:39:35.617Z",
+   "studies": 88,
+   "newToday": 18,
+   "matching": 1858
   },
   {
    "lens": "teeth",
-   "built": "2026-12-28T19:52:10.841Z",
-   "studies": 117,
-   "newToday": 117,
-   "matching": 2139
+   "built": "2026-12-28T20:39:44.755Z",
+   "studies": 116,
+   "newToday": 0,
+   "matching": 1897
+  },
+  {
+   "lens": "uro",
+   "built": "2026-12-28T20:40:35.287Z",
+   "studies": 90,
+   "newToday": 90,
+   "matching": 3102
   },
   {
    "lens": "women",
-   "built": "2026-12-28T19:38:53.780Z",
+   "built": "2026-12-28T20:40:08.836Z",
    "studies": 235,
    "newToday": 0,
    "matching": 8141

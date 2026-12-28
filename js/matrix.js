@@ -20,7 +20,9 @@ const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/healt
   { id: 'eyes', label: 'Eyes & vision', file: 'data/matrix/eyes.json' }, { id: 'bones', label: 'Bones, joints & pain', file: 'data/matrix/bones.json' }, { id: 'emerg', label: 'Emergency & trauma', file: 'data/matrix/emerg.json' },
   { id: 'blood', label: 'Blood & hormones', file: 'data/matrix/blood.json' }, { id: 'teeth', label: 'Teeth & mouth', file: 'data/matrix/teeth.json' },
   { id: 'ent', label: 'Ears, nose, throat & allergy', file: 'data/matrix/ent.json' }, { id: 'meds', label: 'Medicines & antibiotic resistance', file: 'data/matrix/meds.json' },
-  { id: 'env', label: 'Environment, heat & work', file: 'data/matrix/env.json' }, { id: 'tech', label: 'New medical technology', file: 'data/matrix/tech.json' }];
+  { id: 'env', label: 'Environment, heat & work', file: 'data/matrix/env.json' }, { id: 'tech', label: 'New medical technology', file: 'data/matrix/tech.json' },
+  { id: 'addict', label: 'Addiction & substance use', file: 'data/matrix/addict.json' }, { id: 'uro', label: 'Urology & men’s health', file: 'data/matrix/uro.json' },
+  { id: 'sleep', label: 'Sleep', file: 'data/matrix/sleep.json' }, { id: 'rehab', label: 'Rehabilitation & disability', file: 'data/matrix/rehab.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).

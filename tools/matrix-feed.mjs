@@ -44,7 +44,7 @@ function query(n, from, to) {
   // Same rule as the worker: a MeSH heading (KW:) narrows conditions, except headings with a standalone "A" (KW: drops it).
   if (n.mesh && !/(^|[\s,])A($|[\s,])/.test(n.mesh)) return `KW:${q(n.mesh)} AND (${terms}) AND ${types} AND FIRST_PDATE:[${from} TO ${to}]`;
   const anc = [].concat(n.anchor || []);
-  const a = anc.length ? ' AND (' + anc.map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + q(x)).join(' OR ') + ')' : '';
+  const a = anc.length ? ' AND (' + anc.map(x => (n.anchorField === 'TITLE' || n.d === 'OUT' ? 'TITLE:' : 'TITLE_ABS:') + q(x)).join(' OR ') + ')' : '';
   return `(${terms})${a} AND ${types} AND FIRST_PDATE:[${from} TO ${to}]`;
 }
 async function get(params, tries = 4) {
