@@ -1,10 +1,15 @@
 // Evidence Atlas: every MeSH 2026 disease heading as one point on a globe. Each body system is a band, and a point
-// rises off the surface by how much it has been studied (Europe PMC, 2016–2026). The fourth axis is the lens: scrub
+// rises off the surface by how much it has been studied: PubMed papers indexed with that exact heading, 2016 to today.
+// Live: the Evidara API (worker/src/atlas_live.js) recounts the headings on PubMed in small batches every few minutes,
+// adds MeSH supplementary disease concepts once PubMed shows at least 10 papers for them, and measures which headings
+// are indexed together; the page polls for changes every minute and flares the points whose counts moved. Picking a
+// heading draws arcs to the headings most often studied with it (papers with both, and how many times chance). The fourth axis is the lens: scrub
 // from the world's research to India's and the whole landscape re-forms; in the India lens, coral marks headings India
 // studies at least twice as much as its average share. Drag to turn, hover or search to read a heading, pick a band
-// to light it. Real data only (data/atlas.json, built from conditions_all.json + mesh_tree.json).
+// to light it. Real data only: data/atlas.json is the saved snapshot (first paint, offline), the API is the live source.
 // Three.js r170 (MIT), vendored. Respects reduced motion, pauses off-screen, falls back to a ranked list without WebGL.
 import * as THREE from '../vendor/three/three.module.min.js';
+import { CONFIG } from './config.js';
 
 const ACCENT = [0.91, 0.341, 0.231];               // #E8573B, Evidara coral
 const IVORY = [0.93, 0.91, 0.87];
@@ -59,6 +64,24 @@ const CSS = `
 .atl.compact .atl-bands{display:none}
 .atl.compact .atl-src{display:none}
 @media (max-width:760px){.atl-bands{display:none}.atl-src{display:none}.atl-find{left:16px;right:16px;top:16px;width:auto}.atl-lens{left:16px;bottom:16px;width:calc(100% - 32px)}}
+.atl-tip.pinned{pointer-events:auto;max-width:320px}
+.atl-links{margin-top:10px;padding-top:8px;box-shadow:inset 0 1px 0 rgba(239,233,222,.1)}
+.atl-links p{margin:0 0 6px;font-size:12px;line-height:16px;color:#8a847a}
+.atl-links p.h{color:#d6cfc3}
+.atl-links p.n{margin:6px 0 0;font-size:11px}
+.atl-links button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:3px 6px;margin:0 -6px;border-radius:6px;font-size:13px;line-height:18px;color:#efe9de}
+.atl-links button span:last-child{font:12px "Geist Mono","JetBrains Mono",monospace;color:#f07a62;font-variant-numeric:tabular-nums;white-space:nowrap}
+.atl-links button:hover,.atl-links button:focus-visible{background:rgba(239,233,222,.07)}
+.atl-live{position:absolute;left:24px;top:44px;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;font:12px/16px "Geist Mono","JetBrains Mono",monospace;color:#8a847a;max-width:calc(100% - 340px)}
+.atl-live b{font-weight:500;color:#4ade80}
+.atl-live .sub{flex-basis:100%;color:#7b7266}
+.atl-live .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:atlPing 2s cubic-bezier(.22,1,.36,1) infinite}
+.atl-live .dot.off{background:#7b7266;animation:none}
+@keyframes atlPing{0%{box-shadow:0 0 0 0 rgba(74,222,128,.55)}80%,100%{box-shadow:0 0 0 7px rgba(74,222,128,0)}}
+@media (prefers-reduced-motion:reduce){.atl-live .dot{animation:none}}
+.atl.compact .atl-live{top:24px}
+.atl.compact .atl-live .sub{display:none}
+@media (max-width:760px){.atl-live{left:16px;top:60px;max-width:calc(100% - 32px)}.atl-live .sub{display:none}}
 .atl-fallback{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:32px;max-width:520px}
 .atl-fallback p{margin:0 0 8px;color:#aaa398}
 .atl-fallback div{display:grid;grid-template-columns:1fr auto;gap:12px;font-size:13px;color:#d6cfc3}
@@ -75,44 +98,71 @@ export const loadAtlas = () => (dataP ??= fetch(new URL('data/atlas.json', docum
 // Deterministic per-heading jitter so a band's big headings spread around it instead of bunching.
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
 
+
+// ---------- live data (worker/src/atlas_live.js): PubMed counts, links, added concepts ----------
+const API = () => (CONFIG.apiUrl || '').replace(/\/$/, '');
+const getJson = (path, ms = 9000) => API() ? fetch(API() + path, { signal: AbortSignal.timeout(ms) }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }) : Promise.reject(new Error('no api'));
+let liveP;
+export const loadLive = () => (liveP ??= getJson('/atlas/live').catch(e => { liveP = null; throw e; }));
+const linkCache = new Map();
+export const loadLinks = id => { if (!linkCache.has(id)) linkCache.set(id, getJson('/atlas/links?id=' + encodeURIComponent(id)).catch(e => { linkCache.delete(id); throw e; })); return linkCache.get(id); };
+const hm = iso => { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+
 export async function mountAtlas(root, opts = {}) {
   injectCss();
   root.classList.add('atl');
   if (opts.compact) root.classList.add('compact');
-  const D = await loadAtlas();
-  const N = D.n.length;
+  const S = await loadAtlas();
+  // working copy: the live feed adds headings (MeSH supplementary disease concepts) and replaces counts
+  const D = { groups: S.groups, id: [...S.id], n: [...S.n], g: [...S.g], w: [...S.w], i: [...S.i], basis: S.basis || 'europepmc', from: S.from || 2016 };
+  let N = D.n.length;
+  const CAP = N + 8000;
+  const at = new Map(D.id.map((u, k) => [u, k]));
+  const parentOf = new Map();                                     // added concept -> its MeSH heading
   const reduceQ = matchMedia('(prefers-reduced-motion: reduce)');
   let reduce = reduceQ.matches; reduceQ.addEventListener?.('change', e => { reduce = e.matches; });
   const mobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 
-  const wMax = Math.max(...D.w), iMax = Math.max(...D.i);
-  const wSum = D.w.reduce((a, b) => a + b, 0), iSum = D.i.reduce((a, b) => a + b, 0);
-  const avgShare = iSum / wSum;
-  const groupCount = D.groups.map((_, gi) => D.g.filter(x => x === gi).length);
-
+  let wMax = 1, iMax = 1, wSum = 0, iSum = 0, avgShare = 0, groupCount = [];
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: !mobile, alpha: true, powerPreference: 'high-performance' }); }
   catch { return fallback(); }
 
   // ---------- layout: a Fibonacci sphere walked in group order, so each body system is one band ----------
   const order = [...Array(N).keys()].sort((a, b) => D.g[a] - D.g[b] || hash(D.id[a]) - hash(D.id[b]));
-  const dir = new Float32Array(N * 3), hW = new Float32Array(N), hI = new Float32Array(N), share = new Float32Array(N), grp = new Float32Array(N), idx = new Float32Array(N);
+  const dir = new Float32Array(CAP * 3), hW = new Float32Array(CAP), hI = new Float32Array(CAP), share = new Float32Array(CAP), grp = new Float32Array(CAP), idx = new Float32Array(CAP), pulse = new Float32Array(CAP);
   const golden = Math.PI * (3 - Math.sqrt(5));
   const bandMid = D.groups.map(() => new THREE.Vector3());
   order.forEach((k, j) => {
     const y = 1 - (j + 0.5) / N * 2, r = Math.sqrt(1 - y * y), th = golden * j;
     dir[k * 3] = Math.cos(th) * r; dir[k * 3 + 1] = y; dir[k * 3 + 2] = Math.sin(th) * r;
-    hW[k] = Math.log10(1 + D.w[k]) / Math.log10(1 + wMax);
-    hI[k] = Math.log10(1 + D.i[k]) / Math.log10(1 + iMax);
-    share[k] = D.w[k] >= 20 ? (D.i[k] / D.w[k]) / avgShare : 0;     // tiny counts make ratios meaningless
-    grp[k] = D.g[k]; idx[k] = k;
   });
   // band centre = mean latitude, facing the camera at longitude 0
   D.groups.forEach((_, gi) => { let s = 0, c = 0; order.forEach((k, j) => { if (D.g[k] === gi) { s += 1 - (j + 0.5) / N * 2; c++; } }); const y = c ? s / c : 0; bandMid[gi].set(0, y, Math.sqrt(Math.max(0, 1 - y * y))).normalize(); });
+  // an added concept sits beside its heading, a small deterministic step away
+  const placeNear = (k, p) => {
+    const a = new THREE.Vector3(dir[p * 3], dir[p * 3 + 1], dir[p * 3 + 2]), t = new THREE.Vector3(0, 1, 0).cross(a).normalize(), b = a.clone().cross(t);
+    const ang = hash(D.id[k]) * Math.PI * 2, rad = 0.018 + 0.03 * hash(D.id[k] + 'r');
+    a.addScaledVector(t, Math.cos(ang) * rad).addScaledVector(b, Math.sin(ang) * rad).normalize();
+    dir[k * 3] = a.x; dir[k * 3 + 1] = a.y; dir[k * 3 + 2] = a.z;
+  };
+  function recompute() {
+    wMax = 1; iMax = 1; wSum = 0; iSum = 0;
+    for (let k = 0; k < N; k++) { if (D.w[k] > wMax) wMax = D.w[k]; if (D.i[k] > iMax) iMax = D.i[k]; if (!parentOf.has(D.id[k])) { wSum += D.w[k]; iSum += D.i[k]; } }
+    avgShare = wSum ? iSum / wSum : 0;
+    groupCount = D.groups.map(() => 0);
+    for (let k = 0; k < N; k++) {
+      hW[k] = Math.log10(1 + D.w[k]) / Math.log10(1 + wMax);
+      hI[k] = Math.log10(1 + D.i[k]) / Math.log10(1 + iMax);
+      share[k] = D.w[k] >= 20 && avgShare ? (D.i[k] / D.w[k]) / avgShare : 0;     // tiny counts make ratios meaningless
+      grp[k] = D.g[k]; idx[k] = k; groupCount[D.g[k]]++;
+    }
+  }
+  recompute();
 
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  const canvas = renderer.domElement; canvas.tabIndex = 0; canvas.setAttribute('aria-label', `Evidence Atlas: ${fmt(N)} disease headings on a globe. Use the search box or the band list to read them.`);
+  const canvas = renderer.domElement; canvas.tabIndex = 0;
   root.prepend(canvas);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
@@ -120,9 +170,9 @@ export async function mountAtlas(root, opts = {}) {
   const globe = new THREE.Group(); scene.add(globe);
   globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
 
-  const uni = { uMix: { value: 0 }, uSel: { value: -1 }, uFocus: { value: -1 }, uGrow: { value: reduce ? 1 : 0 }, uPx: { value: 1 }, uAcc: { value: new THREE.Vector3(...ACCENT) }, uIvo: { value: new THREE.Vector3(...IVORY) } };
+  const uni = { uMix: { value: 0 }, uSel: { value: -1 }, uFocus: { value: -1 }, uGrow: { value: reduce ? 1 : 0 }, uPx: { value: 1 }, uTime: { value: 0 }, uAcc: { value: new THREE.Vector3(...ACCENT) }, uIvo: { value: new THREE.Vector3(...IVORY) }, uGreen: { value: new THREE.Vector3(0.29, 0.87, 0.5) } };
   const shared = `
-    uniform float uMix, uSel, uFocus, uGrow, uPx; uniform vec3 uAcc, uIvo;
+    uniform float uMix, uSel, uFocus, uGrow, uPx, uTime; uniform vec3 uAcc, uIvo, uGreen;
     attribute float aHW, aHI, aShare, aGroup, aIdx;
     float heightNow(){ return mix(aHW, aHI, uMix); }
     vec3 tone(float h){
@@ -145,36 +195,85 @@ export async function mountAtlas(root, opts = {}) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     globe.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xefe9de, transparent: true, opacity: 0.07, depthWrite: false }))); }
 
-  // stems: a thin line from the surface to each point, for headings with real volume
-  { const keep = [...Array(N).keys()].filter(k => D.w[k] >= 150);
-    const pos = new Float32Array(keep.length * 6), tip = new Float32Array(keep.length * 2); const a = n => new Float32Array(keep.length * 2 * n);
-    const aHW = a(1), aHI = a(1), aSh = a(1), aG = a(1), aIx = a(1);
+  // stems: a thin line from the surface to each point, for headings with real volume (rebuilt when counts change)
+  const stemMat = new THREE.ShaderMaterial({ uniforms: uni, transparent: true, depthWrite: false,
+    vertexShader: shared + `attribute float aTip; varying vec4 vC;
+      void main(){ float h = heightNow(); vec3 p = position * (${R.toFixed(2)} + aTip * h * ${H.toFixed(2)} * uGrow);
+        vC = vec4(tone(h), (0.10 + 0.32 * aTip) * (1.0 - 0.85 * dimmed()) * (0.4 + 0.6 * h));
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: 'varying vec4 vC; void main(){ gl_FragColor = vC; }' });
+  let stems = null;
+  function buildStems() {
+    if (stems) { globe.remove(stems); stems.geometry.dispose(); }
+    const cut = Math.max(20, wMax * 0.0015);                              // the same share of the largest as 150 of the old scale
+    const keep = []; for (let k = 0; k < N; k++) if (D.w[k] >= cut) keep.push(k);
+    const pos = new Float32Array(keep.length * 6), tip = new Float32Array(keep.length * 2); const a = () => new Float32Array(keep.length * 2);
+    const aHW = a(), aHI = a(), aSh = a(), aG = a(), aIx = a();
     keep.forEach((k, j) => { for (let e = 0; e < 2; e++) { const o = j * 2 + e; pos.set([dir[k * 3], dir[k * 3 + 1], dir[k * 3 + 2]], o * 3); tip[o] = e; aHW[o] = hW[k]; aHI[o] = hI[k]; aSh[o] = share[k]; aG[o] = grp[k]; aIx[o] = k; } });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aTip', new THREE.BufferAttribute(tip, 1));
     g.setAttribute('aHW', new THREE.BufferAttribute(aHW, 1)); g.setAttribute('aHI', new THREE.BufferAttribute(aHI, 1)); g.setAttribute('aShare', new THREE.BufferAttribute(aSh, 1)); g.setAttribute('aGroup', new THREE.BufferAttribute(aG, 1)); g.setAttribute('aIdx', new THREE.BufferAttribute(aIx, 1));
-    globe.add(new THREE.LineSegments(g, new THREE.ShaderMaterial({ uniforms: uni, transparent: true, depthWrite: false,
-      vertexShader: shared + `attribute float aTip; varying vec4 vC;
-        void main(){ float h = heightNow(); vec3 p = position * (${R.toFixed(2)} + aTip * h * ${H.toFixed(2)} * uGrow);
-          vC = vec4(tone(h), (0.10 + 0.32 * aTip) * (1.0 - 0.85 * dimmed()) * (0.4 + 0.6 * h));
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-      fragmentShader: 'varying vec4 vC; void main(){ gl_FragColor = vC; }' }))); }
+    stems = new THREE.LineSegments(g, stemMat); globe.add(stems);
+  }
+  buildStems();
 
-  // points: one per heading
+  // points: one per heading. aPulse = when its count last changed (seconds on uTime): it flares green, then settles.
   const pg = new THREE.BufferGeometry();
   pg.setAttribute('position', new THREE.BufferAttribute(dir, 3));
-  [['aHW', hW], ['aHI', hI], ['aShare', share], ['aGroup', grp], ['aIdx', idx]].forEach(([n, v]) => pg.setAttribute(n, new THREE.BufferAttribute(v, 1)));
+  [['aHW', hW], ['aHI', hI], ['aShare', share], ['aGroup', grp], ['aIdx', idx], ['aPulse', pulse]].forEach(([n, v]) => pg.setAttribute(n, new THREE.BufferAttribute(v, 1)));
+  pg.setDrawRange(0, N);
+  pg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R + H + 0.1);
   const points = new THREE.Points(pg, new THREE.ShaderMaterial({ uniforms: uni, transparent: true, depthWrite: false,
-    vertexShader: shared + `varying vec4 vC;
+    vertexShader: shared + `attribute float aPulse; varying vec4 vC;
       void main(){ float h = heightNow(); vec3 p = position * (${R.toFixed(2)} + h * ${H.toFixed(2)} * uGrow);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float f = abs(aIdx - uFocus) < 0.5 ? 1.0 : 0.0;
         float d = dimmed();
-        vC = vec4(mix(tone(h) * (1.0 - 0.6 * d), vec3(1.0), f), mix((0.35 + 0.65 * h) * (1.0 - 0.8 * d), 1.0, f));
-        gl_PointSize = uPx * (1.6 + 4.2 * h + 7.0 * f) * (5.4 / -mv.z);
+        float pz = aPulse > 0.0 ? exp(-max(uTime - aPulse, 0.0) * 0.8) : 0.0;
+        vec3 c = mix(tone(h) * (1.0 - 0.6 * d), vec3(1.0), f);
+        vC = vec4(mix(c, uGreen, pz * 0.85), max(mix((0.35 + 0.65 * h) * (1.0 - 0.8 * d), 1.0, f), pz));
+        gl_PointSize = uPx * (1.6 + 4.2 * h + 7.0 * f + 6.0 * pz) * (5.4 / -mv.z);
         gl_Position = projectionMatrix * mv; }`,
     fragmentShader: 'varying vec4 vC; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q); float a = smoothstep(0.5, 0.36, r); if (a <= 0.0) discard; gl_FragColor = vec4(vC.rgb, vC.a * a); }' }));
   globe.add(points);
+  const touch = () => { for (const n of ['position', 'aHW', 'aHI', 'aShare', 'aGroup', 'aIdx', 'aPulse']) pg.getAttribute(n).needsUpdate = true; pg.setDrawRange(0, N); };
+
+  // links: arcs from the picked heading to the headings most often indexed with it (measured PubMed counts)
+  const linkMat = new THREE.ShaderMaterial({ uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uTime; attribute float aT, aW; varying float vT, vW; void main(){ vT = aT; vW = aW; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uTime; uniform vec3 uAcc, uGreen; varying float vT, vW;
+      void main(){ float run = pow(0.5 + 0.5 * sin(vT * 18.0 - uTime * 3.0), 6.0);
+        gl_FragColor = vec4(mix(uAcc, uGreen, run * 0.7), (0.22 + 0.5 * vW) * (0.55 + 0.45 * run) * smoothstep(0.0, 0.08, vT) * smoothstep(1.0, 0.92, vT)); }` });
+  let linkObj = null, linkFor = -1, linkList = [];
+  function drawLinks() {
+    if (linkObj) { globe.remove(linkObj); linkObj.geometry.dispose(); linkObj = null; }
+    if (linkFor < 0 || !linkList.length) return;
+    const SEG = 40, pos = [], aT = [], aW = [], A = new THREE.Vector3(), B = new THREE.Vector3(), P = new THREE.Vector3();
+    const wMaxL = Math.max(...linkList.map(l => Math.log10(1 + l.n)));
+    for (const l of linkList) {
+      posOf(linkFor, A); posOf(l.k, B);
+      const ra = A.length(), rb = B.length(), an = A.clone().normalize(), bn = B.clone().normalize(), ang = an.angleTo(bn);
+      const w = wMaxL ? Math.log10(1 + l.n) / wMaxL : 1;
+      let prev = null;
+      for (let s = 0; s <= SEG; s++) {
+        const t = s / SEG;
+        P.copy(an).lerp(bn, t); if (P.lengthSq() < 1e-6) P.set(0, 1, 0); P.normalize().multiplyScalar(ra + (rb - ra) * t + Math.sin(Math.PI * t) * (0.12 + 0.35 * ang / Math.PI));
+        if (prev) { pos.push(prev.x, prev.y, prev.z, P.x, P.y, P.z); aT.push((s - 1) / SEG, t); aW.push(w, w); }
+        prev = P.clone();
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1)); g.setAttribute('aW', new THREE.Float32BufferAttribute(aW, 1));
+    linkObj = new THREE.LineSegments(g, linkMat); globe.add(linkObj);
+  }
+  async function showLinks(k) {
+    linkFor = k; linkList = []; drawLinks(); if (k < 0) return null;
+    let r; try { r = await loadLinks(D.id[k]); } catch { if (linkFor === k) renderLinkInfo(k, null); return null; }
+    if (linkFor !== k) return r;
+    linkList = r.links.map(([id, n, lift]) => ({ id, n, lift, k: at.has(id) ? at.get(id) : -1 })).filter(l => l.k >= 0 && l.n > 0).slice(0, 10);
+    drawLinks(); renderLinkInfo(k, r); kick();
+    return r;
+  }
 
   // ---------- overlay UI ----------
   const tip = el('div', { class: 'atl-tip', role: 'status', 'aria-live': 'polite' });
@@ -186,10 +285,26 @@ export async function mountAtlas(root, opts = {}) {
   const input = el('input', { type: 'search', placeholder: 'Find a condition', 'aria-label': 'Find a condition on the atlas', autocomplete: 'off', spellcheck: 'false' });
   const hits = el('div', { class: 'atl-hits', role: 'listbox' });
   const find = el('div', { class: 'atl-ui atl-find' }, input, hits);
-  const bands = el('div', { class: 'atl-ui atl-bands', role: 'group', 'aria-label': 'Body systems' },
-    ...D.groups.map((name, gi) => el('button', { type: 'button', 'data-g': gi, onclick: () => selectBand(uni.uSel.value === gi ? -1 : gi) }, el('span', {}, name), el('span', {}, fmt(groupCount[gi])))));
-  const src = el('div', { class: 'atl-src' }, `${fmt(N)} disease headings · MeSH 2026 · papers 2016–2026, Europe PMC`);
-  root.append(tip, src, find, lens, bands);
+  const bands = el('div', { class: 'atl-ui atl-bands', role: 'group', 'aria-label': 'Body systems' });
+  const renderBands = () => bands.replaceChildren(...D.groups.map((name, gi) => el('button', { type: 'button', 'data-g': gi, class: uni.uSel.value === gi ? 'on' : '', onclick: () => selectBand(uni.uSel.value === gi ? -1 : gi) }, el('span', {}, name), el('span', {}, fmt(groupCount[gi])))));
+  renderBands();
+  const src = el('div', { class: 'atl-src' });
+  const liveEl = el('div', { class: 'atl-live', role: 'status', 'aria-live': 'polite' });
+  root.append(tip, src, liveEl, find, lens, bands);
+  const live = { on: false, now: null, progress: null, total: null, error: null };
+  const setSrc = () => {
+    const added = parentOf.size;
+    src.textContent = `${fmt(N - added)} MeSH 2026 disease headings${added ? ` + ${fmt(added)} added concepts` : ''} · papers ${D.from}–today, ${D.basis === 'pubmed' ? 'PubMed' : 'Europe PMC'}`;
+    canvas.setAttribute('aria-label', `Evidence Atlas: ${fmt(N)} conditions on a globe. Use the search box or the band list to read them.`);
+  };
+  const setLive = () => {
+    liveEl.replaceChildren();
+    if (!live.on) { if (live.error) liveEl.append(el('span', { class: 'dot off' }), 'Live feed unavailable · showing the saved counts'); return; }
+    const p = live.progress || {};
+    liveEl.append(el('span', { class: 'dot' }), el('b', {}, 'Live'), ` · PubMed · updated ${hm(p.last || live.now)}`,
+      el('span', { class: 'sub' }, `${fmt(p.links || 0)} links measured · ${fmt(parentOf.size)} conditions added`));
+  };
+  setSrc();
 
   const setKey = () => {
     const m = uni.uMix.value;
@@ -201,7 +316,7 @@ export async function mountAtlas(root, opts = {}) {
   };
 
   // ---------- state ----------
-  let mixTarget = 0, focus = -1, pinned = false, visible = true, raf = 0, last = performance.now(), idleAt = 0;
+  let mixTarget = 0, focus = -1, pinned = false, visible = true, raf = 0, last = performance.now(), idleAt = 0, lastPulse = -1e9, linkMix = -1;
   const spin = new THREE.Vector2(reduce ? 0 : 0.05, 0);          // rad/s around world Y, X
   // Idle auto-rotation: opts.spin rad/s about world Y, tipped by opts.tilt about X, so the globe turns at a constant
   // speed round a slanted axis (3D, not a flat turntable). The app page keeps the slow default; the landing page asks for more.
@@ -219,14 +334,30 @@ export async function mountAtlas(root, opts = {}) {
     if (gi >= 0) faceDir(bandMid[gi]);
     kick();
   }
+  const linkBox = el('div', { class: 'atl-links' });
+  function renderLinkInfo(k, r) {
+    if (focus !== k) return;
+    linkBox.replaceChildren();
+    if (!pinned) return;
+    if (!r) { linkBox.append(el('p', {}, 'Linked conditions could not load.')); placeTip(); return; }
+    if (!linkList.length) linkBox.append(el('p', {}, r.pending ? `Links being measured on PubMed (${r.pending} pairs queued).` : r.sampled ? 'No other heading is often indexed with it.' : 'Links not measured yet: the live job reaches it soon.'));
+    else {
+      linkBox.append(el('p', { class: 'h' }, 'Studied together (papers with both headings)'));
+      for (const l of linkList.slice(0, 5)) linkBox.append(el('button', { type: 'button', onclick: e => { e.stopPropagation(); pick(l.k); } }, el('span', {}, D.n[l.k]), el('span', {}, `${fmt(l.n)}${l.lift ? ' · ' + (l.lift >= 10 ? Math.round(l.lift) : l.lift.toFixed(1)) + '×' : ''}`)));
+      linkBox.append(el('p', { class: 'n' }, '× = how many times more often than chance'));
+    }
+    placeTip();
+  }
   function showTip(k, pin) {
     focus = k; pinned = !!pin; uni.uFocus.value = k;
-    if (k < 0) { tip.classList.remove('on'); kick(); return; }
-    const s = D.w[k] ? D.i[k] / D.w[k] : 0;
+    if (k < 0) { tip.classList.remove('on'); showLinks(-1); kick(); return; }
+    const s = D.w[k] ? D.i[k] / D.w[k] : 0, par = parentOf.get(D.id[k]);
     tip.innerHTML = '';
-    tip.append(el('b', {}, D.n[k]), el('i', {}, D.groups[D.g[k]]),
+    tip.append(el('b', {}, D.n[k]), el('i', {}, par && at.has(par) ? `Added concept · under ${D.n[at.get(par)]}` : D.groups[D.g[k]]),
       el('dl', {}, el('dt', {}, 'Papers, world'), el('dd', {}, fmt(D.w[k])), el('dt', {}, 'Papers, India'), el('dd', {}, fmt(D.i[k])),
         el('dt', {}, 'India share'), el('dd', { class: share[k] >= 2 ? 'hot' : '' }, D.w[k] ? (s * 100).toFixed(1) + '%' : '—')));
+    tip.classList.toggle('pinned', pinned);
+    if (pinned) { linkBox.replaceChildren(el('p', {}, 'Finding linked conditions…')); tip.append(linkBox); showLinks(k); } else showLinks(-1);
     tip.classList.add('on'); placeTip(); kick();
   }
   const v3 = new THREE.Vector3(), camDir = new THREE.Vector3();
@@ -241,7 +372,7 @@ export async function mountAtlas(root, opts = {}) {
     const tw = tip.offsetWidth || 220, th = tip.offsetHeight || 100;
     const left = Math.min(w - tw - 12, Math.max(12, x + 16)), top = Math.min(h - th - 12, Math.max(12, y - th - 16));
     tip.style.left = left + 'px'; tip.style.top = top + 'px';
-    tip.style.visibility = front ? 'visible' : 'hidden';
+    tip.style.visibility = front || pinned ? 'visible' : 'hidden';
   }
 
   // search
@@ -297,6 +428,47 @@ export async function mountAtlas(root, opts = {}) {
     if (used) { e.preventDefault(); spin.set(0, 0); faceQ = null; idleAt = performance.now(); kick(); }
   });
 
+  // ---------- live: merge the feed, flare what changed, then poll for changes ----------
+  const t0 = performance.now();
+  // The saved snapshot and the live feed must use the same counting: live counts replace the snapshot only once
+  // (nearly) every heading has been measured on PubMed, or when the snapshot itself is PubMed's.
+  let adopt = D.basis === 'pubmed';
+  function applyLive(L, first) {
+    let changed = 0, grew = 0;
+    if (first && !adopt) {
+      const base = S.id.length, have = (L.nodes || []).filter(([id]) => at.has(id) && !String(id).startsWith('C')).length;
+      if (have >= base * 0.98) { adopt = true; D.basis = 'pubmed'; D.from = L.from || D.from; }
+      else { live.on = false; live.error = null; live.progress = L.progress; liveEl.replaceChildren(el('span', { class: 'dot off' }), `Live recount on PubMed in progress: ${fmt(have)} of ${fmt(base)} headings`); return; }
+    }
+    for (const [id, name, g, parent] of L.extra || []) {
+      if (at.has(id) || !at.has(parent) || N >= CAP) continue;
+      const k = N++; at.set(id, k); parentOf.set(id, parent);
+      D.id[k] = id; D.n[k] = name; D.g[k] = g; D.w[k] = 0; D.i[k] = 0; placeNear(k, at.get(parent)); grew++;
+    }
+    const tNow = (performance.now() - t0) / 1000;
+    for (const [id, w, i] of L.nodes || []) {
+      const k = at.get(id); if (k == null) continue;
+      if (D.w[k] !== w || D.i[k] !== i) { D.w[k] = w; D.i[k] = i; if (!first) { pulse[k] = tNow; changed++; } }
+    }
+    live.on = true; live.error = null; live.now = L.now; live.progress = L.progress; live.total = L.total;
+    if (changed || grew || first) {
+      recompute(); touch(); buildStems(); renderBands(); setSrc(); setKey();
+      if (changed || grew) lastPulse = tNow;
+      if (focus >= 0) showTip(focus, pinned);
+    }
+    setLive(); kick();
+    opts.onLive?.({ changed, grew, progress: L.progress, now: L.now });
+  }
+  let pollT = 0, dead = false;
+  const poll = async () => {
+    if (dead) return;
+    if (visible && !document.hidden && live.now) {
+      try { applyLive(await getJson('/atlas/live?since=' + encodeURIComponent(live.now)), false); } catch { /* keep the last data; try again */ }
+    }
+    pollT = setTimeout(poll, 60e3);
+  };
+  loadLive().then(L => { if (!dead) { applyLive(L, true); pollT = setTimeout(poll, 60e3); } }).catch(e => { live.error = String(e?.message || e); setLive(); });
+
   // ---------- frame loop ----------
   const resize = () => { const w = root.clientWidth, h = root.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); // with the band list showing on the right, draw the globe a little smaller and left of centre so the list stays clear
     // With the list showing, centre the globe in the space left of it and pull the camera back until the spikes fit there.
@@ -309,18 +481,22 @@ export async function mountAtlas(root, opts = {}) {
     camera.updateProjectionMatrix(); uni.uPx.value = renderer.getPixelRatio() * Math.min(1.25, Math.max(0.75, Math.min(w, h) / 640)); kick(); };
   const ro = new ResizeObserver(resize); ro.observe(root); resize();
   const io = new IntersectionObserver(([en]) => { visible = en.isIntersecting; if (visible) kick(); }, { rootMargin: '80px' }); io.observe(root);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+  const onVis = () => { if (!document.hidden) kick(); };
+  document.addEventListener('visibilitychange', onVis);
 
-  const t0 = performance.now();
   function frame(now) {
     raf = 0;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    uni.uTime.value = (now - t0) / 1000;
     let busy = false;
     if (uni.uGrow.value < 1) { const g = Math.min(1, (now - t0) / 1400); uni.uGrow.value = 1 - Math.pow(1 - g, 3); busy = true; }
     if (Math.abs(uni.uMix.value - mixTarget) > 0.001) { uni.uMix.value += (mixTarget - uni.uMix.value) * Math.min(1, dt * 3.2); setKey(); busy = true; } else uni.uMix.value = mixTarget;
     if (faceQ) { globe.quaternion.slerp(faceQ, Math.min(1, dt * 3)); if (globe.quaternion.angleTo(faceQ) < 0.002) faceQ = null; busy = true; }
     else if (!drag && (Math.abs(vel.x) + Math.abs(vel.y)) > 0.0004) { turn(vel.x, vel.y); vel.multiplyScalar(0.92); busy = true; }
     else if (!drag && !reduce && !pinned && now - idleAt > (opts.resumeMs ?? 4000)) { turn(autoY * dt, autoX * dt); busy = true; }
+    if (linkObj && (linkMix !== uni.uMix.value || uni.uGrow.value < 1)) { linkMix = uni.uMix.value; drawLinks(); }
+    if (linkObj && !reduce) busy = true;                                  // the running light along the links
+    if (uni.uTime.value - lastPulse < 5) busy = true;                     // changed points are still flaring
     renderer.render(scene, camera);
     if (focus >= 0) placeTip();
     if (visible && !document.hidden && (busy || drag)) raf = requestAnimationFrame(frame);
@@ -329,19 +505,23 @@ export async function mountAtlas(root, opts = {}) {
   setKey(); kick();
   opts.onReady?.({ count: N });
 
-  const stats = { count: N, wSum, iSum, avgShare, hot: [...Array(N).keys()].filter(k => share[k] >= 2).length };
-  const info = name => { const k = D.n.findIndex(n => n.toLowerCase() === String(name).toLowerCase()); return k < 0 ? null : { name: D.n[k], group: D.groups[D.g[k]], world: D.w[k], india: D.i[k], ratio: D.w[k] ? D.i[k] / D.w[k] / avgShare : 0 }; };
+  const stats = { get count() { return N; }, get wSum() { return wSum; }, get iSum() { return iSum; }, get avgShare() { return avgShare; }, get hot() { let c = 0; for (let k = 0; k < N; k++) if (share[k] >= 2) c++; return c; }, get added() { return parentOf.size; } };
+  const kOf = name => { const s = String(name).toLowerCase(); return D.n.findIndex(n => n.toLowerCase() === s); };
+  const info = name => { const k = kOf(name); return k < 0 ? null : { id: D.id[k], name: D.n[k], group: D.groups[D.g[k]], world: D.w[k], india: D.i[k], ratio: D.w[k] && avgShare ? D.i[k] / D.w[k] / avgShare : 0, added: parentOf.has(D.id[k]), basis: D.basis }; };
+  // measured partners of a heading, with names (for pages that list them)
+  const linksOf = async id => { const r = await loadLinks(id); return { ...r, links: r.links.filter(([o]) => at.has(o)).map(([o, n, lift]) => ({ id: o, name: D.n[at.get(o)], n, lift })) }; };
   return {
-    count: N, stats, info, lensTo, selectBand, pick, clear: () => { showTip(-1); input.value = ''; hits.innerHTML = ''; },
-    find: name => { const k = D.n.findIndex(n => n.toLowerCase() === String(name).toLowerCase()); if (k >= 0) pick(k); return k; },
-    destroy() { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
+    get count() { return N; }, stats, info, linksOf, live, lensTo, selectBand, pick, clear: () => { showTip(-1); input.value = ''; hits.innerHTML = ''; },
+    find: name => { const k = kOf(name); if (k >= 0) pick(k); return k; },
+    findId: id => { const k = at.get(id); if (k != null) pick(k); return k ?? -1; },
+    destroy() { dead = true; clearTimeout(pollT); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
   };
 
   function fallback() {
     const top = [...Array(N).keys()].sort((a, b) => D.w[b] - D.w[a]).slice(0, 12);
-    root.append(el('div', { class: 'atl-fallback' }, el('p', {}, `The 3D atlas needs WebGL. The most-studied of ${fmt(N)} disease headings, 2016–2026:`),
+    root.append(el('div', { class: 'atl-fallback' }, el('p', {}, `The 3D atlas needs WebGL. The most-studied of ${fmt(N)} disease headings, ${D.from} to today:`),
       ...top.map(k => el('div', {}, el('span', {}, D.n[k]), el('span', {}, fmt(D.w[k]))))));
     opts.onReady?.({ count: N, fallback: true });
-    return { count: N, stats: { count: N, wSum, iSum, avgShare, hot: 0 }, info: () => null, lensTo() {}, selectBand() {}, pick() {}, clear() {}, find() { return -1; }, destroy() { root.innerHTML = ''; } };
+    return { count: N, stats: { count: N, wSum: 0, iSum: 0, avgShare: 0, hot: 0, added: 0 }, info: () => null, linksOf: async () => ({ links: [] }), live: { on: false }, lensTo() {}, selectBand() {}, pick() {}, clear() {}, find() { return -1; }, findId() { return -1; }, destroy() { root.innerHTML = ''; } };
   }
 }

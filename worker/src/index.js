@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { atlasTick, atlasLive, atlasLinks } from './atlas_live.js';
 
 // Evidara backend: one Cloudflare Worker with D1 (database) and R2 (files). Free plan.
 // Accounts via Google sign-in (ID token checked with Google, audience must be our client ID), sessions as random
@@ -453,6 +454,11 @@ async function route(req, env, url, u, ctx) {
     if (Object.keys(changes).length) await env.DB.prepare('INSERT INTO profile_history (id, user_id, changes, at) VALUES (?1, ?2, ?3, ?4)').bind(uid(), userId, JSON.stringify(changes), now()).run();
   }
 
+  // Evidence Atlas, live (js/atlas3d.js): PubMed counts, disease links and added concepts, filled by the cron
+  if (p === '/atlas/live' && M === 'GET') return atlasLive(env, url.searchParams.get('since'));
+  if (p === '/atlas/links' && M === 'GET') return atlasLinks(env, url.searchParams.get('id'));
+  // a manual step of the same job, for the first fill; needs the ATLAS_KEY secret (wrangler secret put ATLAS_KEY)
+  if (p === '/atlas/tick' && M === 'POST') { if (!env.ATLAS_KEY || req.headers.get('X-Atlas-Key') !== env.ATLAS_KEY) fail(404, 'Not found'); return atlasTick(env, 36); }
   if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // Admin custom covers: a server-wide cover image for a paper (by its key), shown in feeds, reels and the header.
@@ -4083,6 +4089,12 @@ export default {
   async scheduled(event, env, ctx) {
     // MATRIX research sweep has its own 2-hourly trigger; everything else below is the daily 02:00 run.
     // Alternate lenses: even runs sweep the health-system lens, odd runs the conditions lens.
+    if (event.cron === '* * * * *') { // Evidence Atlas, live: NCBI asks large jobs to run off-peak (weekends, 21:00-05:00 ET)
+      const d = new Date(event.scheduledTime || Date.now()), et = new Date(d.getTime() - 5 * 3600e3), h = et.getUTCHours(), wd = et.getUTCDay();
+      const offPeak = wd === 0 || wd === 6 || h >= 21 || h < 5;
+      if (offPeak || d.getUTCMinutes() % 5 === 0) ctx.waitUntil(atlasTick(env, 36).catch(() => {}));
+      return;
+    }
     if (event.cron === '23 */2 * * *') { const lens = MX_LENSES[Math.floor(new Date().getUTCHours() / 2) % MX_LENSES.length]; ctx.waitUntil(matrixSweep(env, lens).catch(() => {})); return; }
     // Cloud Cron Trigger: generate today's brief. No owner machine involved.
     const pub = (env.PUBLIC_URL || 'https://evidara-api.evidara-health.workers.dev').replace(/\/$/, '');
@@ -4101,7 +4113,7 @@ export default {
     if (origin && !okOrigin && !isFile) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
     // Edge-cache public, non-personalised read endpoints so a burst of identical requests (e.g. 1000 people loading the
     // same feed) collapses to one D1 query. Only cached for signed-out GETs; short TTLs keep counts fresh.
-    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30, '/matrix/intake': 120 };
+    const CACHEABLE = { '/mposts/feed': 45, '/members': 180, '/posts': 180, '/likes/top': 30, '/ev': 25, '/map/members': 300, '/health': 30, '/matrix/intake': 120, '/atlas/links': 300 };
     const edgeTtl = req.method === 'GET' && !req.headers.get('Authorization') ? CACHEABLE[url.pathname] : 0;
     if (edgeTtl) { try { const hit = await caches.default.match(req); if (hit) { const r = new Response(hit.body, hit); r.headers.set('X-Evidara-Cache', 'hit'); for (const [k, v] of Object.entries(corsHeaders(okOrigin || '*'))) r.headers.set(k, v); return r; } } catch { /* no cache */ } }
     try {

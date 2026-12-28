@@ -9,7 +9,9 @@ binding = "AI"
 # Daily research brief: fire the scheduled handler once a day (02:00 UTC = 07:30 IST)
 # to generate that day's cited sports-science digest. Fully cloud-run; no owner machine.
 [triggers]
-crons = ["0 2 * * *", "23 */2 * * *"]
+# Evidence Atlas, live: a small batch of PubMed counts (worker/src/atlas_live.js). The trigger fires every minute; the
+# job runs every minute in NCBI's off-peak hours (weekends, 21:00-05:00 US Eastern) and every 5 minutes otherwise.
+crons = ["0 2 * * *", "23 */2 * * *", "* * * * *"]
 
 [[d1_databases]]
 binding = "DB"

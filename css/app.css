@@ -5557,6 +5557,9 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
 .atlas-pick-nums { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--muted); }
 .atlas-pick-nums b { color: var(--text); font-variant-numeric: tabular-nums; }
 .atlas-pick .btn { margin-left: auto; }
+.atlas-pick-links { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.atlas-pick-links .chip { cursor: pointer; font: inherit; font-size: 13px; border: 0; }
+.atlas-pick-links .chip:hover { filter: brightness(1.15); }
 @media (max-width: 760px) { .atlas-page .atlas-stage { height: 70vh; border-radius: 16px; } .atlas-pick .btn { margin-left: 0; } }
 
 /* ===== Wide pages that fill the window (My Library, History, Credits, Report & help): same width and
