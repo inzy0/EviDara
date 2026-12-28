@@ -5,6 +5,7 @@ import {
   Table2, Image, Mic, Video, Link2, FileText, QrCode,
 } from 'lucide-react';
 import { RingStory } from './Ring.jsx';
+import { Orbit as Planet } from './Orbit.jsx';
 
 /* Evidara landing. Design direction and passes follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
    https://github.com/heydamir/unslop. Pattern and accessibility rules informed by ui-ux-pro-max-skill (MIT).
@@ -21,8 +22,8 @@ function Mark({ size = 22 }) {
   return (
     <span className="app-ico" style={{ width: size + 6, height: size + 6 }} aria-hidden="true">
       <svg width={size - 4} height={size - 4} viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="7.5" fill="none" stroke="#03140b" strokeWidth="2.4" />
-        <circle cx="17.6" cy="6.4" r="2.8" fill="#ecf7f1" />
+        <circle cx="12" cy="12" r="7.5" fill="none" stroke="#140d08" strokeWidth="2.4" />
+        <circle cx="17.6" cy="6.4" r="2.8" fill="#4ade80" />
       </svg>
     </span>
   );
@@ -33,7 +34,7 @@ function Logo({ vt = false }) {
 }
 
 /* ---------------------------------------------------------------- navbar */
-const NAV = [['Try it', '#try'], ['Atlas', '#top'], ['Features', '#features'], ['Experiments', '#experiments'], ['Contact', '#contact']];
+const NAV = [['Try it', '#try'], ['Atlas', '#top'], ['Features', '#features'], ['Share', '#share']];
 function Navbar() {
   const [open, setOpen] = useState(false);
   useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; }, [open]);
@@ -81,7 +82,7 @@ function useAtlas() {
   useEffect(() => {
     let ctl, off = false;
     import(/* @vite-ignore */ here('./js/atlas3d.js'))
-      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#06140e' }))
+      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#140d09' }))
       .then(c => { if (off) c.destroy(); else { ctl = c; setAtlas(c); } })
       .catch(() => !off && setFailed(true));
     return () => { off = true; ctl?.destroy(); };
@@ -312,7 +313,8 @@ const REFS = [
 // An in-text citation: <Cite n={[7, 8, 9]} /> reads [7, 8, 9] and jumps to the list
 function Cite({ n }) {
   const ns = [].concat(n);
-  return <sup className="cite">[{ns.map((k, i) => <span key={k}>{i ? ', ' : ''}<a href={`#ref-${k}`} aria-label={`Reference ${k}`}>{k}</a></span>)}]</sup>;
+  const open = () => { const d = document.getElementById('references'); if (d) d.open = true; };
+  return <sup className="cite">[{ns.map((k, i) => <span key={k}>{i ? ', ' : ''}<a href={`#ref-${k}`} onClick={open} aria-label={`Reference ${k}`}>{k}</a></span>)}]</sup>;
 }
 
 /* Window chrome (Studio glass, the Mac-style look shared with the app): three decorative window controls and a title bar */
@@ -402,45 +404,22 @@ function Features() {
   );
 }
 
-/* ---------------------------------------------------------------- inside the app (real screenshots of Evidara) */
-const SHOTS = [
-  ['hub', 'Research hub', 'The Research hub: a topic search across every open database, with umbrella topics to pick from'],
-  ['refcheck', 'Reference checker', 'The Reference checker: paste a reference list; each reference is looked up and flagged'],
-  ['matrix', 'MATRIX', 'MATRIX: the healthcare system atlas, a ring of 245 parameters and 352 typed links'],
-  ['podcasts', 'Podcasts', 'Podcasts: daily episodes made from open-access papers, in their own words'],
-];
-function Gallery() {
+function References() {
   return (
-    <section id="inside" className="mx-auto max-w-[1440px] px-6 pb-24 md:px-8 md:pb-32">
-      <Head k="Inside Evidara" title="What you will" em="see" sub="Screenshots of the app itself, in the Studio glass look. Open any of them to try it." />
-      <div className="mt-12 grid gap-5 md:grid-cols-2">
-        {SHOTS.map(([r, t, alt]) => (
-          <Win key={r} as="a" href={`${APP}#${r}`} title={t} right="open ↗" className="shot block min-w-0" bodyClass="p-0">
-            <img src={here(`./assets/landing/app-${r}.webp`)} width="1440" height="900" loading="lazy" decoding="async" alt={alt} className="block h-auto w-full rounded-b-[14px]" />
-          </Win>
+    <details id="references" className="refs mx-auto max-w-[1440px] px-6 md:px-8">
+      <summary className="refs-sum">References <span className="src">· {REFS.length} sources behind the figures and checks on this page, every DOI looked up in Crossref</span></summary>
+      <ol className="grid gap-x-10 gap-y-3 pb-10 pt-4 md:grid-cols-2">
+        {REFS.map(([text, url, label], i) => (
+          <li key={i} id={`ref-${i + 1}`} className="ref grid grid-cols-[28px_1fr] gap-2 text-[14px] leading-[22px] text-tx-2">
+            <span className="src pt-0.5">{i + 1}.</span>
+            <span>{text} <a href={url} target="_blank" rel="noopener noreferrer" className="break-all text-accent-ink underline underline-offset-4 hover:text-tx">{label}</a></span>
+          </li>
         ))}
-      </div>
-    </section>
+      </ol>
+    </details>
   );
 }
 
-function References() {
-  return (
-    <section id="references" className="border-t border-tx/[.08]">
-      <div className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-28">
-        <Head k="References" title="Where the numbers and checks" em="come from" sub="The sources behind the figures and checks on this page. Every DOI was looked up in Crossref." />
-        <ol className="mt-10 grid gap-x-10 gap-y-3 md:grid-cols-2">
-          {REFS.map(([text, url, label], i) => (
-            <li key={i} id={`ref-${i + 1}`} className="ref grid grid-cols-[28px_1fr] gap-2 text-[14px] leading-[22px] text-tx-2">
-              <span className="src pt-0.5">{i + 1}.</span>
-              <span>{text} <a href={url} target="_blank" rel="noopener noreferrer" className="break-all text-accent-ink underline underline-offset-4 hover:text-tx">{label}</a></span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
 
 /* ---------------------------------------------------------------- figures */
 function Figures() {
@@ -466,82 +445,19 @@ function Figures() {
   );
 }
 
-/* ---------------------------------------------------------------- experiment lab (product preview) */
-const XSTEPS = [
-  ['Frame it', 'Question, prediction and a time frame, written before the data.'],
-  ['Build in sections', 'Each section carries its justification, its reasoning and how you got there.'],
-  ['Attach the evidence', 'Tables and charts, images, audio, video, links and documents. Talk to write.'],
-  ['Test it', 'Live statistics on your own numbers, with an honest verdict.'],
-  ['Review and publish', 'Filling index, rigour checklist and an optional AI review, then Explore → Experiments.'],
-];
-// example data, shown as an example
-const BEFORE = [6.2, 7.0, 5.8, 7.5, 6.6], AFTER = [3.0, 3.8, 2.6, 4.4, 3.4];
-const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-function Experiments() {
-  const [step, setStep] = useState(0);
-  const Row = ({ k, v }) => <div className="grid grid-cols-[120px_1fr] gap-4 border-b border-tx/[.06] py-3 last:border-0"><span className="text-sm text-tx-3">{k}</span><span className="text-[15px]">{v}</span></div>;
-  const panels = [
-    <div key="0">
-      <Row k="Question" v="Does eccentric loading reduce tendon pain in recreational runners?" />
-      <Row k="Prediction" v="Pain (0 to 10) will be lower after 6 weeks than at baseline" />
-      <Row k="Time frame" v="6 weeks · baseline, week 3, week 6" />
-    </div>,
-    <ol key="1" className="space-y-2">
-      {[['01', 'Idea and rationale', 'Justification · Reasoning'], ['02', 'Hypothesis', 'Prediction stated first'], ['03', 'Method', 'Protocol · Measures'], ['04', 'Data', '5 runners · pain 0 to 10'], ['05', 'Interpretation', 'Limits stated']].map(([n, t, m], i) => (
-        <li key={n} className={`flex items-center justify-between gap-4 rounded-lg px-4 py-3 ${i < 2 ? 'bg-page-2' : 'bg-page-0'} hair`}><span className="flex gap-3"><span className="src">{n}</span><span className="text-[15px]">{t}</span></span><span className="src hidden sm:inline">{m}</span></li>))}
-    </ol>,
-    <div key="2">
-      <table className="w-full text-left text-sm">
-        <thead><tr className="text-tx-3"><th className="py-2 font-normal">Runner</th><th className="py-2 text-right font-normal">Baseline</th><th className="py-2 text-right font-normal">Week 6</th></tr></thead>
-        <tbody className="num">{BEFORE.map((b, i) => <tr key={i} className="border-t border-tx/[.06]"><td className="py-2">R{i + 1}</td><td className="py-2 text-right">{b.toFixed(1)}</td><td className="py-2 text-right">{AFTER[i].toFixed(1)}</td></tr>)}</tbody>
-      </table>
-      <div className="mt-4 flex flex-wrap gap-2">{[[Table2, 'Table'], [Image, 'Image'], [Mic, 'Voice note'], [Video, 'Video'], [Link2, 'Link'], [FileText, 'PDF']].map(([I, t]) => <span key={t} className="inline-flex items-center gap-1.5 rounded-md bg-page-0 px-2.5 py-1 text-sm text-tx-2 hair"><I size={16} strokeWidth={1.5} />{t}</span>)}</div>
-    </div>,
-    <div key="3">
-      {[['Baseline', BEFORE], ['Week 6', AFTER]].map(([t, a]) => (
-        <div key={t} className="grid grid-cols-[88px_1fr_48px] items-center gap-3 py-3">
-          <span className="text-sm text-tx-3">{t}</span>
-          <div className="relative h-6 rounded bg-page-0 hair">{a.map((v, i) => <span key={i} className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${t === 'Week 6' ? 'bg-accent' : 'bg-tx-2'}`} style={{ left: `${v * 10}%` }} />)}</div>
-          <span className="num text-right text-sm">{mean(a).toFixed(1)}</span>
-        </div>))}
-      <div className="src mt-1 flex justify-between pl-[100px] pr-[60px]"><span>0</span><span>5</span><span>10</span></div>
-      <p className="mt-4 rounded-lg bg-page-0 px-4 py-3 text-sm text-tx-2 hair">Example result: mean pain fell from {mean(BEFORE).toFixed(1)} to {mean(AFTER).toFixed(1)}, consistent with the prediction. Five runners, no control group.</p>
-    </div>,
-    <div key="4">
-      <ul className="grid gap-2 sm:grid-cols-2">{['Clear question', 'Baseline recorded', 'Prediction stated first', 'Limits stated'].map(t => <li key={t} className="flex items-center gap-2 text-[15px]"><CheckCircle2 size={16} strokeWidth={1.5} className="text-pos" />{t}</li>)}</ul>
-      <div className="mt-5 rounded-lg bg-page-0 px-4 py-3 hair"><p className="text-[15px]">Submitted for review</p><p className="src mt-1">Published in Explore → Experiments once approved · not peer reviewed</p></div>
-    </div>,
-  ];
+/* ---------------------------------------------------------------- finale: the planet forms behind this (src/Orbit.jsx) */
+function Finale() {
   return (
-    <section id="experiments" className="border-t border-tx/[.08] bg-page-0">
-      <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-24 md:px-8 md:py-32 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center">
-        <div>
-          <Head k="Experiment Lab" title="Not a study yet? Run it as" em="an experiment" sub="A case review, a guideline tried in your clinic, an N-of-1 or an idea of your own, built with the evidence, the data and the reasoning in view." />
-          <ol className="mt-8 border-t border-tx/[.08]" aria-label="Steps">
-            {XSTEPS.map(([t, d], i) => (
-              <li key={t} className="border-b border-tx/[.08]">
-                <button type="button" onClick={() => setStep(i)} aria-pressed={step === i} className={`grid w-full grid-cols-[32px_1fr] gap-2 py-4 text-left transition-colors duration-150 ${step === i ? 'text-tx' : 'text-tx-3 hover:text-tx-2'}`}>
-                  <span className="src pt-0.5">{String(i + 1).padStart(2, '0')}</span>
-                  <span><span className="block text-[15px]">{t}</span>{step === i && <span className="mt-1 block text-sm leading-[22px] text-tx-2">{d}</span>}</span>
-                </button>
-              </li>))}
-          </ol>
-          <div className="mt-8 flex flex-wrap gap-3"><a href={`${APP}#lab`} className="btn btn-primary">Open the Experiment Lab</a><a href={`${APP}#feed?tab=c-exp`} className="btn btn-quiet">Browse experiments</a></div>
+    <section id="finale" className="fin" aria-labelledby="fin-h">
+      <div className="fin-stick">
+        <div className="fin-copy">
+          <p className="src">Free to read · no account needed</p>
+          <h2 id="fin-h" className="mt-4 text-[clamp(2.6rem,6.4vw,5.6rem)] leading-[.95]">Start with <Em>a question</Em></h2>
+          <p className="mx-auto mt-5 max-w-[34rem] text-lg leading-[28px] text-tx-2">Sign in only to save, post or join the community. Everything else is open.</p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3"><a href={`${APP}#feed`} className="btn btn-primary">Open Evidara <ArrowRight size={18} strokeWidth={1.5} /></a><a href={`${APP}#about`} className="btn btn-quiet">About and sources</a></div>
         </div>
-        <Win as="div" title="Experiment Lab" icon={FlaskConical} right={`Example · step ${step + 1} of 5`} className="min-w-0" bodyClass="min-h-[340px] p-5 md:p-6">
-          <div className="rise" key={step}>{panels[step]}</div>
-        </Win>
       </div>
     </section>
-  );
-}
-
-/* ---------------------------------------------------------------- closing call to action */
-function Start() {
-  return (
-    <PhotoBand id="start" src="band-library" k="Free to read · no account needed" title="Start with" em="a question" sub="Sign in only to save, post or join the community. Everything else is open.">
-      <div className="mt-8 flex flex-wrap gap-3"><a href={`${APP}#feed`} className="btn btn-primary">Open Evidara <ArrowRight size={18} strokeWidth={1.5} /></a><a href={`${APP}#about`} className="btn btn-glass">About and sources</a></div>
-    </PhotoBand>
   );
 }
 
@@ -570,108 +486,6 @@ function Share() {
   );
 }
 
-/* ---------------------------------------------------------------- trust */
-function Trust() {
-  const B = [
-    [Database, 'Open sources only', 'Europe PMC, OpenAlex, Crossref, ClinicalTrials.gov, Open Targets, MeSH and more. Every number links back to where it came from.', [1, 2, 3, 4, 10, 11]],
-    [Lock, 'No patient data', 'Evidara stores no patient information. Manuscripts you check stay in your browser; only reference strings are looked up.'],
-    [Scale, 'Honest about limits', '“Not found” is not proof of fabrication, co-studied is not causal, and automatic links are labelled automatic.'],
-  ];
-  return (
-    <section id="trust" className="border-t border-tx/[.08]">
-      <div className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
-        <Head k="Why trust it" title="Built to be" em="checked" />
-        <div className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
-          {B.map(([Icon, t, d, refs]) => (
-            <div key={t}>
-              <Icon size={18} strokeWidth={1.5} className="text-tx-2" />
-              <h3 className="mt-4 text-lg font-medium">{t}</h3>
-              <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}{refs && <Cite n={refs} />}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------------------------------------------------------- contact */
-// The message becomes a public GitHub issue (Evidara's feedback channel); nothing is sent anywhere else.
-// A dropped reference list goes straight into the Reference checker on this device (same site, same storage).
-function ContactForm() {
-  const [f, setF] = useState({ name: '', role: 'Student', country: '', topic: 'Feature idea', message: '' });
-  const [state, setState] = useState('idle');
-  const [file, setFile] = useState(null);
-  const [drag, setDrag] = useState(false);
-  const set = k => e => setF(s => ({ ...s, [k]: e.target.value }));
-  const takeFile = async fl => {
-    if (!fl) return;
-    if (fl.size > 2e6) { setFile({ name: fl.name, err: 'Over 2 MB. Upload PDFs and Word files inside the Reference checker instead.' }); return; }
-    if (!/\.(txt|bib|ris|md|csv)$/i.test(fl.name) && !fl.type.startsWith('text')) { setFile({ name: fl.name, err: 'Text, .bib or .ris here. PDFs and Word files go straight into the Reference checker.' }); return; }
-    const text = await fl.text();
-    try { localStorage.setItem('evd:refcheckDraft', JSON.stringify(text)); } catch {}
-    setFile({ name: fl.name, lines: text.split(/\n/).filter(l => l.trim()).length });
-  };
-  const submit = e => {
-    e.preventDefault();
-    if (f.message.trim().length < 10) return;
-    setState('sending');
-    const title = `[${f.topic}] ${f.message.trim().split('\n')[0].slice(0, 70)}`;
-    const body = `${f.message.trim()}\n\n---\nFrom: ${f.name || 'anonymous'} · ${f.role}${f.country ? ' · ' + f.country : ''}\nSent via the Evidara landing page`;
-    window.open(`https://github.com/inzy0/EviDara/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
-    setTimeout(() => setState('sent'), 900);
-  };
-  const lab = 'mb-2 block text-sm text-tx-2';
-  return (
-    <section id="contact" className="border-t border-tx/[.08] bg-page-0">
-      <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-24 md:px-8 md:py-32 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div>
-          <Head k="Get involved" title="Tell us what to build" em="next" sub="Evidara grows from what its readers ask for. Ideas, missing data sources, bugs and partnerships all start here." />
-          <ul className="mt-8 space-y-4 text-[15px] leading-[24px] text-tx-2">
-            <li className="flex gap-3"><Github size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Your message opens as a public GitHub issue, so keep private details out of it.</li>
-            <li className="flex gap-3"><FileCheck2 size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Drop a reference list and it waits in the Reference checker, on this device only.</li>
-            <li className="flex gap-3"><Map size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Tell us your country so regional sources get priority.</li>
-          </ul>
-        </div>
-        <Win as="form" onSubmit={submit} noValidate title="New message" icon={Send} right="opens on GitHub">
-          {state === 'sent' ? (
-            <div className="flex min-h-[420px] flex-col items-center justify-center text-center rise">
-              <CheckCircle2 size={32} strokeWidth={1.5} className="text-pos" />
-              <h3 className="mt-4 text-2xl font-medium">Opened on GitHub</h3>
-              <p className="mt-3 max-w-sm text-tx-2">Your message is filled in on a new tab. Press “Submit new issue” there to send it, and allow pop-ups if nothing opened.</p>
-              <button type="button" onClick={() => { setState('idle'); setF(s => ({ ...s, message: '' })); }} className="btn btn-quiet mt-6">Write another</button>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block"><span className={lab}>Name, optional</span><input className="field" value={f.name} onChange={set('name')} placeholder="How to credit you" autoComplete="name" /></label>
-              <label className="block"><span className={lab}>Country</span><input className="field" value={f.country} onChange={set('country')} placeholder="India" autoComplete="country-name" /></label>
-              <label className="block"><span className={lab}>I am a</span>
-                <select className="field" value={f.role} onChange={set('role')}>{['Student', 'Clinician', 'Physiotherapist', 'Researcher', 'Educator', 'Creator', 'Other'].map(o => <option key={o} className="bg-page-1">{o}</option>)}</select></label>
-              <label className="block"><span className={lab}>About</span>
-                <select className="field" value={f.topic} onChange={set('topic')}>{['Feature idea', 'Missing data source', 'Bug', 'Partnership', 'Other'].map(o => <option key={o} className="bg-page-1">{o}</option>)}</select></label>
-              <label className="block sm:col-span-2"><span className={lab}>Message</span>
-                <textarea className="field min-h-[132px] resize-y" value={f.message} onChange={set('message')} placeholder="What should Evidara do better" required minLength={10} /></label>
-              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(52,211,134,.7)]' : 'bg-page-0 hair hover:bg-page-2'}`}
-                onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files[0]); }}
-                onClick={() => document.getElementById('refFile').click()} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') document.getElementById('refFile').click(); }}>
-                <input id="refFile" type="file" accept=".txt,.bib,.ris,.md,.csv,text/plain" className="hidden" onChange={e => takeFile(e.target.files[0])} />
-                <Upload size={18} strokeWidth={1.5} className="text-tx-2" />
-                {file ? (file.err ? <p className="text-sm text-warn">{file.name}: {file.err}</p>
-                  : <p className="text-sm">{file.name} · {file.lines} lines ready · <a href={`${APP}#refcheck`} className="text-accent-ink underline underline-offset-4" onClick={e => e.stopPropagation()}>check them now</a></p>)
-                  : <p className="text-sm text-tx-2">Drop a reference list to check it (.txt, .bib, .ris), optional</p>}
-              </div>
-              <button type="submit" disabled={state === 'sending' || f.message.trim().length < 10} className="btn btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2">
-                {state === 'sending' ? <><Loader2 size={18} strokeWidth={1.5} className="spin" /> Opening GitHub</> : <><Send size={16} strokeWidth={1.5} /> Send as a GitHub issue</>}
-              </button>
-              {f.message && f.message.trim().length < 10 && <p className="text-center text-sm text-tx-3 sm:col-span-2">A few more words, at least 10 characters</p>}
-            </div>
-          )}
-        </Win>
-      </div>
-    </section>
-  );
-}
-
 /* ---------------------------------------------------------------- footer */
 function Footer() {
   const s = useLoopStatus();
@@ -681,7 +495,8 @@ function Footer() {
     ['Open', [['References', '#references'], ['Roadmap', 'https://github.com/inzy0/EviDara/blob/main/docs/ROADMAP.md'], ['Feedback', 'https://github.com/inzy0/EviDara/issues'], ['Data sources', `${APP}#about`]]],
   ];
   return (
-    <footer className="border-t border-tx/[.08]">
+    <footer className="relative border-t border-tx/[.08] bg-page">
+      <References />
       <div className="mx-auto grid max-w-[1440px] gap-12 px-6 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)] md:px-8">
         <div>
           <Logo />
@@ -721,15 +536,11 @@ export default function App() {
         <Sources />
         <Features />
         <Mosaic />
-        <Gallery />
         <Figures />
-        <Experiments />
-        <Trust />
-        <References />
-        <Start />
         <Share />
-        <ContactForm />
+        <Finale />
       </main>
+      <Planet />
       <Footer />
     </div>
   );
