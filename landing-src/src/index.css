@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 /* Evidara landing · direction
-   Character: a calm, exact research instrument. World: a reading room at night, warm ink and paper light.
+   Character: a calm, exact research instrument. Look: Studio glass, the Mac-style desktop shared with the app
+   (frosted menu bar, windows with title bars, app-icon tiles, a dock), all original artwork.
    Moment: the Evidence Atlas, 5,190 real disease headings in 3D, with a fourth axis (World ↔ India) that the story scrolls.
    Signature: every figure carries its source in small mono type.
    Design method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0, https://github.com/heydamir/unslop */
@@ -11,26 +12,26 @@
 :root { color-scheme: dark; }
 html { scroll-behavior: smooth; }
 section[id] { scroll-margin-top: 64px; }
-body { font-family: Geist, system-ui, sans-serif; background: #161513; color: #efe9de; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
-::selection { background: rgba(232, 87, 59, .35); color: #fff; }
-:focus-visible { outline: 2px solid #E8573B; outline-offset: 3px; border-radius: 6px; }
-h1, h2, h3 { text-wrap: balance; }
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: #0c1124; color: #f4f5f9; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+::selection { background: rgba(61, 139, 255, .45); color: #fff; }
+:focus-visible { outline: 2px solid #3d8bff; outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { text-wrap: balance; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; }
 p { text-wrap: pretty; }
 
 @layer components {
-  .hair { box-shadow: inset 0 0 0 1px rgba(239, 233, 222, .08); }
+  .hair { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
   .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 10px; font-size: 15px; font-weight: 500; transition: background-color .15s cubic-bezier(.22,1,.36,1), color .15s cubic-bezier(.22,1,.36,1), transform .12s cubic-bezier(.22,1,.36,1); }
   .btn:active { transform: scale(.98); }
-  .btn-primary { background: #E8573B; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
-  .btn-primary:hover { background: #d94c31; }
-  .btn-quiet { background: #1c1a18; color: #efe9de; box-shadow: inset 0 0 0 1px rgba(239,233,222,.1), inset 0 1px 0 rgba(255,255,255,.06); }
-  .btn-quiet:hover { background: #262421; }
+  .btn-primary { background: linear-gradient(180deg, #6aa6ff, #3d8bff); color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 1px 2px rgba(0,0,0,.35), 0 6px 18px -8px rgba(61,139,255,.8); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-quiet { background: rgba(255,255,255,.08); color: #f4f5f9; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.08); }
+  .btn-quiet:hover { background: rgba(255,255,255,.14); }
   .btn-sm { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; }
-  .src { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; line-height: 16px; color: #8a847a; font-variant-numeric: tabular-nums; }
+  .src { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 16px; color: #8b93a7; font-variant-numeric: tabular-nums; }
   .num { font-variant-numeric: tabular-nums; }
-  .field { width: 100%; height: 44px; border-radius: 10px; background: #12110f; padding: 0 14px; font-size: 15px; color: #efe9de; box-shadow: inset 0 0 0 1px rgba(239,233,222,.1); outline: none; transition: box-shadow .15s cubic-bezier(.22,1,.36,1); }
-  .field::placeholder { color: #8a847a; }
-  .field:focus { box-shadow: inset 0 0 0 1px rgba(232,87,59,.85); }
+  .field { width: 100%; height: 44px; border-radius: 8px; background: rgba(0,0,0,.25); padding: 0 14px; font-size: 15px; color: #f4f5f9; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 2px rgba(0,0,0,.25); outline: none; transition: box-shadow .15s cubic-bezier(.22,1,.36,1); }
+  .field::placeholder { color: #8b93a7; }
+  .field:focus { box-shadow: inset 0 0 0 1px #3d8bff, 0 0 0 3px rgba(61,139,255,.4); }
   textarea.field { height: auto; padding: 12px 14px; }
   .rise { animation: rise .5s cubic-bezier(.22,1,.36,1) both; }
 }
@@ -57,22 +58,71 @@ p { text-wrap: pretty; }
 
 /* ===== Accent type: one phrase per headline in Instrument Serif italic ===== */
 .accent { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.14em; line-height: 0.9; letter-spacing: -0.01em;
-  background: linear-gradient(100deg, #efe9de 10%, #f2b9a5 55%, #E8573B 110%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
+  background: linear-gradient(100deg, #f4f5f9 5%, #9cc4ff 50%, #b9a2ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .06em; }
 
-/* ===== Background: warm aurora + fading dot grid + film grain, all behind the content =====
-   Pure CSS, no image downloads. The grain is an inline SVG turbulence tile. */
-body::before { content: ""; position: fixed; inset: -10vmax; z-index: -1; pointer-events: none;
+/* ===== Wallpaper: soft colour fields (blue, violet, teal, a little pink) and a fine grain, all behind the content =====
+   Pure CSS, no image downloads; the same wallpaper as the app's Studio glass theme. */
+body::before { content: ""; position: fixed; inset: -12vmax; z-index: -1; pointer-events: none; filter: blur(10px);
   background:
-    radial-gradient(38vmax 28vmax at 78% 8%, rgba(232, 87, 59, .16), transparent 70%),
-    radial-gradient(32vmax 24vmax at 12% 0%, rgba(214, 160, 92, .10), transparent 70%),
-    radial-gradient(40vmax 30vmax at 55% 105%, rgba(140, 92, 170, .08), transparent 70%); }
-body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    radial-gradient(rgba(239, 233, 222, .10) 1px, transparent 1.4px);
-  background-size: 160px 160px, 28px 28px; opacity: .9;
-  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 85%); }
+    radial-gradient(46vmax 34vmax at 12% 8%, rgba(61,139,255,.42), transparent 68%),
+    radial-gradient(40vmax 32vmax at 92% 18%, rgba(167,139,250,.36), transparent 70%),
+    radial-gradient(52vmax 36vmax at 70% 100%, rgba(45,212,191,.22), transparent 70%),
+    radial-gradient(34vmax 26vmax at 30% 78%, rgba(236,72,153,.16), transparent 72%),
+    linear-gradient(160deg, #0e1531 0%, #161036 48%, #0a1b2c 100%); }
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .6; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px; }
 @media (prefers-reduced-motion: no-preference) {
-  body::before { animation: aurora 28s ease-in-out infinite alternate; }
+  body::before { animation: aurora 40s ease-in-out infinite alternate; }
   @keyframes aurora { 50% { transform: translate3d(-3vmax, 2vmax, 0) scale(1.06); } 100% { transform: translate3d(2vmax, -1vmax, 0) scale(.98); } }
+}
+
+/* ===== Menu bar: the header is a frosted strip, as on a desktop ===== */
+.menubar { background: rgba(16, 20, 40, .55); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,.08); }
+
+/* ===== Windows: a frosted panel with a title bar and three decorative window controls ===== */
+.win { border-radius: 14px; background: linear-gradient(180deg, rgba(38,43,68,.66), rgba(22,26,46,.6));
+  -webkit-backdrop-filter: blur(28px) saturate(170%); backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09), 0 0 0 1px rgba(255,255,255,.1), 0 30px 60px -30px rgba(0,0,0,.8); }
+.win-bar { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.035); border-radius: 14px 14px 0 0; }
+.win-title { position: absolute; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #cfd5e2; white-space: nowrap; }
+.win-right { margin-left: auto; }
+.win-dots { display: inline-flex; gap: 8px; flex: none; }
+.win-dots i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.25); }
+.win-dots i:nth-child(1) { background: #ff6159; } .win-dots i:nth-child(2) { background: #ffbd2e; } .win-dots i:nth-child(3) { background: #29c941; }
+@media (max-width: 480px) { .win-right { display: none; } }
+
+/* ===== App-icon tiles (original gradients, one per tool) ===== */
+.app-ico { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 22%; color: #fff; flex: none;
+  background: linear-gradient(145deg, #5ea7ff, #7c5cff 70%, #b06cff);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -1px 0 rgba(0,0,0,.15), 0 6px 14px -6px rgba(0,0,0,.6); }
+.app-ico-feed { background: linear-gradient(145deg, #5ec8ff, #2f7bff); }
+.app-ico-hub { background: linear-gradient(145deg, #a78bfa, #6d4aff); }
+.app-ico-matrix { background: linear-gradient(145deg, #34e0c2, #0e9f8a); }
+.app-ico-refcheck { background: linear-gradient(145deg, #7ee08a, #22a34a); }
+.app-ico-jclub { background: linear-gradient(145deg, #ffc46b, #f08a24); }
+.app-ico-lab { background: linear-gradient(145deg, #ff8fb1, #e0457b); }
+.app-ico-reels { background: linear-gradient(145deg, #ff8a70, #e8463b); }
+
+/* ===== Dock (desktop): tools along the bottom edge; an icon swells under the pointer and its neighbours a little ===== */
+.dock { display: none; }
+@media (min-width: 1024px) and (hover: hover) {
+  .dock { position: fixed; left: 50%; bottom: 14px; z-index: 40; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; padding: 7px 9px;
+    border-radius: 20px; background: rgba(30,34,56,.5); -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 1px rgba(255,255,255,.12), 0 20px 50px -20px rgba(0,0,0,.8); }
+  .dock { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
+  .dock.dock-hide { transform: translate(-50%, 140%); opacity: 0; pointer-events: none; }
+  .dock-item { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; }
+  .dock-item .app-ico, .dock-item > .app-ico { width: 46px; height: 46px; transform-origin: 50% 100%; transition: transform .2s cubic-bezier(.2,.8,.2,1.2); }
+  .dock-sep { align-self: stretch; width: 1px; margin: 6px 3px; background: rgba(255,255,255,.18); }
+  .dock-tip { position: absolute; bottom: calc(100% + 18px); left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 7px; font-size: 13px; white-space: nowrap;
+    color: #f4f5f9; background: rgba(30,34,56,.85); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 1px rgba(255,255,255,.12);
+    opacity: 0; pointer-events: none; transition: opacity .12s; }
+  .dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; }
+}
+@media (min-width: 1024px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dock-item:hover .app-ico { transform: scale(1.45) translateY(-4px); }
+  .dock-item:hover + .dock-item .app-ico, .dock-item:has(+ .dock-item:hover) .app-ico { transform: scale(1.2) translateY(-2px); }
 }

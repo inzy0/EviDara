@@ -18,10 +18,12 @@ const fmt = n => (n ?? 0).toLocaleString('en-US');
 /* ---------------------------------------------------------------- logo */
 function Mark({ size = 22 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="7.5" fill="none" stroke="#efe9de" strokeWidth="1.6" />
-      <circle cx="17.6" cy="6.4" r="2.6" fill="#E8573B" />
-    </svg>
+    <span className="app-ico" style={{ width: size + 6, height: size + 6 }} aria-hidden="true">
+      <svg width={size - 4} height={size - 4} viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" strokeWidth="2" />
+        <circle cx="17.6" cy="6.4" r="2.8" fill="#ffd27a" />
+      </svg>
+    </span>
   );
 }
 // vt: the header's logo carries a view-transition name, so it glides into the app's logo on navigation (index.css).
@@ -38,13 +40,14 @@ function Navbar() {
   useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; }, [open]);
   return (
     <>
-      <header className={`fixed inset-x-0 top-0 z-50 bg-page transition-shadow duration-200 ease-out ${scrolled ? 'shadow-[inset_0_-1px_0_rgba(239,233,222,.08)]' : ''}`}>
+      <header className={`menubar fixed inset-x-0 top-0 z-50 transition-shadow duration-200 ease-out ${scrolled ? 'shadow-[0_8px_30px_-12px_rgba(0,0,0,.6)]' : ''}`}>
         <nav className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-6 md:px-8" aria-label="Main">
           <Logo vt />
           <ul className="hidden items-center gap-1 lg:flex">
             {NAV.map(([l, h]) => <li key={h}><a href={h} className="rounded-lg px-3 py-2 text-sm text-tx-2 transition-colors duration-150 hover:text-tx">{l}</a></li>)}
           </ul>
           <div className="flex items-center gap-2">
+            <Clock />
             <a href={`${APP}#feed`} className="btn btn-primary btn-sm hidden sm:inline-flex">Open Evidara</a>
             <button type="button" onClick={() => setOpen(true)} className="btn btn-quiet btn-sm w-9 justify-center px-0 lg:hidden" aria-label="Open menu"><Menu size={18} strokeWidth={1.5} /></button>
           </div>
@@ -63,6 +66,15 @@ function Navbar() {
   );
 }
 
+// The menu bar's date and time, as on a desktop. Updates once a minute.
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
+  const d = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const t = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return <span className="mr-2 hidden text-[13px] font-medium text-tx-2 num xl:inline" aria-hidden="true">{d}&nbsp;&nbsp;{t}</span>;
+}
+
 /* ---------------------------------------------------------------- hero + atlas story (the fourth axis) */
 function useAtlas() {
   const host = useRef(null);
@@ -71,7 +83,7 @@ function useAtlas() {
   useEffect(() => {
     let ctl, off = false;
     import(/* @vite-ignore */ here('./js/atlas3d.js'))
-      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024 }))
+      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#141a38' }))
       .then(c => { if (off) c.destroy(); else { ctl = c; setAtlas(c); } })
       .catch(() => !off && setFailed(true));
     return () => { off = true; ctl?.destroy(); };
@@ -128,7 +140,7 @@ function Story() {
       {/* small screens: the headline comes before the globe. Wider than 1440px, the globe's column runs to the window edge so its band list sits in the margin, clear of the globe */}
       <div className="px-6 pb-10 pt-28 lg:hidden"><HeroCopy id="h1m" /></div>
       <div className="relative mx-auto max-w-[1440px] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(239,233,222,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
+        <div className="sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(255,255,255,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
           <div ref={host} className="h-full w-full" />
           {failed && <p className="src absolute inset-x-6 top-1/2">The atlas could not load here. It lives in the app under MATRIX.</p>}
         </div>
@@ -181,6 +193,16 @@ function Sources() {
 }
 
 /* ---------------------------------------------------------------- what it does */
+/* Window chrome (Studio glass, the Mac-style look shared with the app): three decorative window controls and a title bar */
+function Dots() { return <span className="win-dots" aria-hidden="true"><i /><i /><i /></span>; }
+function Win({ title, icon: Icon, right, className = '', bodyClass = 'p-6 md:p-8', as: Tag = 'article', children, ...rest }) {
+  return (
+    <Tag className={'win ' + className} {...rest}>
+      <div className="win-bar"><Dots /><span className="win-title">{Icon && <Icon size={14} strokeWidth={1.75} />}{title}</span><span className="src win-right">{right}</span></div>
+      <div className={bodyClass}>{children}</div>
+    </Tag>
+  );
+}
 /* The serif accent: one phrase per headline in Instrument Serif italic (OFL 1.1, Rodrigo Fuenzalida & Jordan Egstad) */
 function Em({ children }) { return <em className="accent">{children}</em>; }
 function Head({ k, title, em, sub }) {
@@ -200,7 +222,7 @@ const VERDICTS = [
   ['DOI does not exist', 'Not in Crossref or DataCite', 'bad'],
   ['Check details', 'Published 2003, cited as 2004', 'warn'],
 ];
-const dot = { pos: 'bg-pos', bad: 'bg-coral', warn: 'bg-[#d9a54a]' };
+const dot = { pos: 'bg-pos', bad: 'bg-bad', warn: 'bg-[#d9a54a]' };
 function useLoopStatus() {
   const [s, setS] = useState({ state: 'checking' });
   useEffect(() => {
@@ -220,9 +242,8 @@ function Features() {
     <section id="features" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
       <Head k="What it does" title="The checks a database leaves" em="to you" sub="Built on open scholarly infrastructure. AI helps you read; it never writes the science." />
       <div className="mt-12 grid gap-4 lg:grid-cols-12">
-        <article className="min-w-0 rounded-2xl bg-page-1 p-6 hair lg:col-span-7 md:p-8">
-          <div className="flex items-center gap-2 text-sm text-tx-2"><BookOpenCheck size={18} strokeWidth={1.5} /> Reference checker</div>
-          <h3 className="mt-3 text-2xl font-medium leading-tight">Every citation, looked up</h3>
+        <Win title="Reference checker" icon={BookOpenCheck} right="5 verdicts" className="min-w-0 lg:col-span-7">
+          <h3 className="text-2xl font-medium leading-tight">Every citation, looked up</h3>
           <p className="mt-3 max-w-[34rem] text-[15px] leading-[24px] text-tx-2">Paste a reference list or drop a manuscript. Fabricated DOIs, wrong papers, retractions and mis-copied years are flagged, with a corrected Vancouver list.</p>
           <ul className="mt-6 overflow-hidden rounded-xl bg-page-0 hair" aria-label="Example verdicts">
             {VERDICTS.map(([t, s, k]) => (
@@ -233,12 +254,11 @@ function Features() {
               </li>
             ))}
           </ul>
-          <a href={`${APP}#refcheck`} className="mt-6 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-coral-ink">Check a list <ArrowRight size={16} strokeWidth={1.5} /></a>
-        </article>
+          <a href={`${APP}#refcheck`} className="mt-6 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">Check a list <ArrowRight size={16} strokeWidth={1.5} /></a>
+        </Win>
         <div className="grid min-w-0 gap-4 lg:col-span-5">
-          <article className="rounded-2xl bg-page-1 p-6 hair md:p-8">
-            <div className="flex items-center gap-2 text-sm text-tx-2"><Orbit size={18} strokeWidth={1.5} /> Research loop</div>
-            <h3 className="mt-3 text-2xl font-medium leading-tight">It keeps reading between visits</h3>
+          <Win title="Research loop" icon={Orbit} right={loop.state === 'live' ? 'live' : ''}>
+            <h3 className="text-2xl font-medium leading-tight">It keeps reading between visits</h3>
             <p className="mt-3 text-[15px] leading-[24px] text-tx-2">Every two hours Evidara sweeps Europe PMC for new reviews and trials and links each to the conditions it names, labelled automatic.</p>
             <div className="mt-6 flex items-end justify-between gap-4 border-t border-tx/[.08] pt-5">
               <div>
@@ -247,13 +267,12 @@ function Features() {
               </div>
               <p className="src text-right">{loop.state === 'live' ? <>live<br />last sweep {agoText(loop.ago)}</> : loop.state === 'down' ? 'status unavailable' : 'checking'}</p>
             </div>
-          </article>
-          <article className="rounded-2xl bg-page-1 p-6 hair md:p-8">
-            <div className="flex items-center gap-2 text-sm text-tx-2"><BookOpen size={18} strokeWidth={1.5} /> Journal club</div>
-            <h3 className="mt-3 text-2xl font-medium leading-tight">From papers to a handout</h3>
+          </Win>
+          <Win title="Journal club" icon={BookOpen}>
+            <h3 className="text-2xl font-medium leading-tight">From papers to a handout</h3>
             <p className="mt-3 text-[15px] leading-[24px] text-tx-2">Add up to 20 papers and get an evidence table quoted from their abstracts, with retractions flagged and appraisal questions for each design. Export to Word, PDF or CSV.</p>
-            <a href={`${APP}#jclub`} className="mt-5 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-coral-ink">Start a session <ArrowRight size={16} strokeWidth={1.5} /></a>
-          </article>
+            <a href={`${APP}#jclub`} className="mt-5 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">Start a session <ArrowRight size={16} strokeWidth={1.5} /></a>
+          </Win>
         </div>
       </div>
     </section>
@@ -303,7 +322,7 @@ function How() {
                 <p className="text-sm text-tx-3">{k}</p>
                 <h3 className="mt-1 text-2xl font-medium leading-tight">{t}</h3>
                 <p className="mt-3 max-w-[36rem] text-[15px] leading-[24px] text-tx-2">{b}</p>
-                <a href={`${APP}#${r}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-coral-ink">{cta} <ArrowRight size={16} strokeWidth={1.5} /></a>
+                <a href={`${APP}#${r}`} className="mt-4 inline-flex items-center gap-1.5 text-sm text-tx transition-colors hover:text-accent-ink">{cta} <ArrowRight size={16} strokeWidth={1.5} /></a>
               </div>
             </li>
           ))}
@@ -348,7 +367,7 @@ function Experiments() {
       {[['Baseline', BEFORE], ['Week 6', AFTER]].map(([t, a]) => (
         <div key={t} className="grid grid-cols-[88px_1fr_48px] items-center gap-3 py-3">
           <span className="text-sm text-tx-3">{t}</span>
-          <div className="relative h-6 rounded bg-page-0 hair">{a.map((v, i) => <span key={i} className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${t === 'Week 6' ? 'bg-coral' : 'bg-tx-2'}`} style={{ left: `${v * 10}%` }} />)}</div>
+          <div className="relative h-6 rounded bg-page-0 hair">{a.map((v, i) => <span key={i} className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${t === 'Week 6' ? 'bg-accent' : 'bg-tx-2'}`} style={{ left: `${v * 10}%` }} />)}</div>
           <span className="num text-right text-sm">{mean(a).toFixed(1)}</span>
         </div>))}
       <div className="src mt-1 flex justify-between pl-[100px] pr-[60px]"><span>0</span><span>5</span><span>10</span></div>
@@ -375,10 +394,9 @@ function Experiments() {
           </ol>
           <div className="mt-8 flex flex-wrap gap-3"><a href={`${APP}#lab`} className="btn btn-primary">Open the Experiment Lab</a><a href={`${APP}#feed?tab=c-exp`} className="btn btn-quiet">Browse experiments</a></div>
         </div>
-        <div className="min-w-0 overflow-hidden rounded-2xl bg-page-1 hair">
-          <div className="flex h-11 items-center justify-between border-b border-tx/[.08] px-4"><span className="text-sm text-tx-2">Experiment Lab</span><span className="src">Example · step {step + 1} of 5</span></div>
-          <div className="min-h-[340px] p-5 md:p-6" key={step}><div className="rise">{panels[step]}</div></div>
-        </div>
+        <Win as="div" title="Experiment Lab" icon={FlaskConical} right={`Example · step ${step + 1} of 5`} className="min-w-0" bodyClass="min-h-[340px] p-5 md:p-6">
+          <div className="rise" key={step}>{panels[step]}</div>
+        </Win>
       </div>
     </section>
   );
@@ -437,10 +455,10 @@ function Toolkit() {
   return (
     <section id="tools" className="mx-auto max-w-[1440px] px-6 pb-24 md:px-8 md:pb-32">
       <Head k="The toolkit" title="Everything in one place" em="to read well" />
-      <div className="mt-12 grid gap-px overflow-hidden rounded-2xl bg-tx/[.08] hair sm:grid-cols-2 lg:grid-cols-3">
+      <div className="win mt-12 grid gap-px overflow-hidden bg-tx/[.08] sm:grid-cols-2 lg:grid-cols-3">
         {TOOLS.map(([Icon, t, d, r]) => (
-          <a key={t} href={`${APP}#${r}`} className="group flex flex-col bg-page p-6 transition-colors duration-150 ease-out hover:bg-page-1 md:p-8">
-            <div className="flex items-center justify-between text-tx-2"><Icon size={18} strokeWidth={1.5} /><ArrowUpRight size={16} strokeWidth={1.5} className="text-tx-3 transition-colors group-hover:text-tx" /></div>
+          <a key={t} href={`${APP}#${r}`} className="group flex flex-col bg-[rgba(14,19,40,.78)] p-6 transition-colors duration-150 ease-out hover:bg-[rgba(34,40,66,.85)] md:p-8">
+            <div className="flex items-center justify-between text-tx-2"><span className={`app-ico app-ico-${r}`} aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span><ArrowUpRight size={16} strokeWidth={1.5} className="text-tx-3 transition-colors group-hover:text-tx" /></div>
             <h3 className="mt-6 text-lg font-medium">{t}</h3>
             <p className="mt-2 text-[15px] leading-[24px] text-tx-2">{d}</p>
           </a>
@@ -513,7 +531,7 @@ function ContactForm() {
             <li className="flex gap-3"><Map size={18} strokeWidth={1.5} className="mt-0.5 shrink-0" /> Tell us your country so regional sources get priority.</li>
           </ul>
         </div>
-        <form onSubmit={submit} className="rounded-2xl bg-page-1 p-6 hair md:p-8" noValidate>
+        <Win as="form" onSubmit={submit} noValidate title="New message" icon={Send} right="opens on GitHub">
           {state === 'sent' ? (
             <div className="flex min-h-[420px] flex-col items-center justify-center text-center rise">
               <CheckCircle2 size={32} strokeWidth={1.5} className="text-pos" />
@@ -531,13 +549,13 @@ function ContactForm() {
                 <select className="field" value={f.topic} onChange={set('topic')}>{['Feature idea', 'Missing data source', 'Bug', 'Partnership', 'Other'].map(o => <option key={o} className="bg-page-1">{o}</option>)}</select></label>
               <label className="block sm:col-span-2"><span className={lab}>Message</span>
                 <textarea className="field min-h-[132px] resize-y" value={f.message} onChange={set('message')} placeholder="What should Evidara do better" required minLength={10} /></label>
-              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-coral/10 shadow-[inset_0_0_0_1px_rgba(232,87,59,.7)]' : 'bg-page-0 shadow-[inset_0_0_0_1px_rgba(239,233,222,.1)] hover:bg-page-2'}`}
+              <div className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center transition-colors duration-150 sm:col-span-2 ${drag ? 'bg-accent/10 shadow-[inset_0_0_0_1px_rgba(61,139,255,.7)]' : 'bg-page-0 shadow-[inset_0_0_0_1px_rgba(255,255,255,.1)] hover:bg-page-2'}`}
                 onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files[0]); }}
                 onClick={() => document.getElementById('refFile').click()} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') document.getElementById('refFile').click(); }}>
                 <input id="refFile" type="file" accept=".txt,.bib,.ris,.md,.csv,text/plain" className="hidden" onChange={e => takeFile(e.target.files[0])} />
                 <Upload size={18} strokeWidth={1.5} className="text-tx-2" />
                 {file ? (file.err ? <p className="text-sm text-[#d9a54a]">{file.name}: {file.err}</p>
-                  : <p className="text-sm">{file.name} · {file.lines} lines ready · <a href={`${APP}#refcheck`} className="text-coral-ink underline underline-offset-4" onClick={e => e.stopPropagation()}>check them now</a></p>)
+                  : <p className="text-sm">{file.name} · {file.lines} lines ready · <a href={`${APP}#refcheck`} className="text-accent-ink underline underline-offset-4" onClick={e => e.stopPropagation()}>check them now</a></p>)
                   : <p className="text-sm text-tx-2">Drop a reference list to check it (.txt, .bib, .ris), optional</p>}
               </div>
               <button type="submit" disabled={state === 'sending' || f.message.trim().length < 10} className="btn btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2">
@@ -546,7 +564,7 @@ function ContactForm() {
               {f.message && f.message.trim().length < 10 && <p className="text-center text-sm text-tx-3 sm:col-span-2">A few more words, at least 10 characters</p>}
             </div>
           )}
-        </form>
+        </Win>
       </div>
     </section>
   );
@@ -579,11 +597,37 @@ function Footer() {
           </div>
         ))}
       </div>
-      <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 border-t border-tx/[.06] px-6 py-6 text-sm text-tx-3 md:flex-row md:items-center md:px-8">
+      <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 border-t border-tx/[.06] px-6 py-6 text-sm lg:pb-32 text-tx-3 md:flex-row md:items-center md:px-8">
         <p>© {new Date().getFullYear()} Evidara · Educational reference, not individual medical advice</p>
         <div className="flex flex-wrap gap-5"><a href="#/privacy" className="hover:text-tx">Privacy</a><a href="#/terms" className="hover:text-tx">Terms</a><a href="https://github.com/heydamir/unslop" target="_blank" rel="noopener noreferrer" className="hover:text-tx">Design method: unslop by @heydamir</a></div>
       </div>
     </footer>
+  );
+}
+
+/* ---------------------------------------------------------------- dock (desktop) */
+// A Mac-style dock of the app's main tools; icons swell under the pointer and their neighbours a little (index.css).
+const DOCK = [[Search, 'Explore papers', 'feed'], [MessagesSquare, 'Research hub', 'hub'], [Orbit, 'MATRIX', 'matrix'], [FileCheck2, 'Reference checker', 'refcheck'],
+  [BookOpen, 'Journal club', 'jclub'], [FlaskConical, 'Experiment Lab', 'lab'], [Clapperboard, 'Reels', 'reels']];
+// It stays hidden while the atlas story is on screen (its World/India slider sits along the bottom edge) and slides up after.
+function Dock() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const top = document.getElementById('top'); if (!top) { setShow(true); return; }
+    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting), { rootMargin: '0px 0px -100% 0px' });
+    io.observe(top); return () => io.disconnect();
+  }, []);
+  return (
+    <nav className={'dock' + (show ? '' : ' dock-hide')} aria-label="Open a tool in Evidara" inert={!show}>
+      {DOCK.map(([Icon, t, r]) => (
+        <a key={r} href={`${APP}#${r}`} className="dock-item" aria-label={t}>
+          <span className="dock-tip" aria-hidden="true">{t}</span>
+          <span className={`app-ico app-ico-${r}`}><Icon size={24} strokeWidth={1.75} /></span>
+        </a>
+      ))}
+      <span className="dock-sep" aria-hidden="true" />
+      <a href={`${APP}#feed`} className="dock-item" aria-label="Open Evidara"><span className="dock-tip" aria-hidden="true">Open Evidara</span><Mark size={34} /></a>
+    </nav>
   );
 }
 
@@ -607,6 +651,7 @@ export default function App() {
         <ContactForm />
       </main>
       <Footer />
+      <Dock />
     </div>
   );
 }
@@ -633,7 +678,7 @@ export function Legal({ kind }) {
         <p className="src mt-12">Evidara</p>
         <h1 className="mt-3 text-5xl font-medium tracking-[-0.03em]">{t}</h1>
         <div className="mt-10 space-y-8">{items.map(([h, p]) => <section key={h}><h2 className="text-xl font-medium">{h}</h2><p className="mt-2 leading-[26px] text-tx-2">{p}</p></section>)}</div>
-        <p className="mt-12 text-sm text-tx-2">The full terms live in the app: <a className="text-coral-ink underline underline-offset-4" href={`${APP}#terms`}>Evidara terms</a></p>
+        <p className="mt-12 text-sm text-tx-2">The full terms live in the app: <a className="text-accent-ink underline underline-offset-4" href={`${APP}#terms`}>Evidara terms</a></p>
       </div>
     </div>
   );
