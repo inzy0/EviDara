@@ -8,7 +8,6 @@ import { termsPage } from './terms.js';
 import { loadMe, mountAccount, onAuth } from './backend.js';
 import { user, online } from './backend.js';
 import { syncLibrary } from './library.js';
-import { mountWindow, setWindowTitle } from './winframe.js';
 
 const view = document.getElementById('view');
 const NAV = [
@@ -17,7 +16,6 @@ const NAV = [
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
   h('a', { class: 'snav-item', href: `#${r}`, dataset: { nav: r } }, h('span', { class: 'ico' }, icon(ic, 22)), h('span', { class: 'lbl' }, label))));
-mountWindow(NAV);
 import('./navedit.js').then(N => N.installNavEditor(document.getElementById('snav'))).catch(() => {}); // your own menu order / hidden items
 document.getElementById('themeIco').append(icon('theme', 22));
 // Command palette: Ctrl/Cmd+K or "/" anywhere, plus a button in the sidebar.
@@ -79,7 +77,6 @@ function route() {
   const run = () => {
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
     document.body.dataset.route = name in routes ? name : 'feed';
-    setWindowTitle(name in routes ? name : 'feed', navKey, NAV);
     view.replaceChildren();
     // Explore is fully styled by critical.css; other pages wait (at most 5 s) for the full stylesheet so they never flash unstyled.
     const css = fn === explore || !window.__evdCss ? null : Promise.race([window.__evdCss, new Promise(r => setTimeout(r, 5000))]);

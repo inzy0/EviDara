@@ -36,8 +36,8 @@
       var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/build/full.css';
       l.onload = function () { cssDone(); };
       l.onerror = function () {
-        var left = 6;
-        ['themes', 'app', 'room.gen', 'room', 'glass', 'window'].forEach(function (n) { var x = document.createElement('link'); x.rel = 'stylesheet'; x.href = 'css/' + n + '.css'; x.onload = x.onerror = function () { if (!--left) cssDone(); }; document.head.appendChild(x); });
+        var left = 5;
+        ['themes', 'app', 'room.gen', 'room', 'glass'].forEach(function (n) { var x = document.createElement('link'); x.rel = 'stylesheet'; x.href = 'css/' + n + '.css'; x.onload = x.onerror = function () { if (!--left) cssDone(); }; document.head.appendChild(x); });
       };
       document.head.appendChild(l);
     });
