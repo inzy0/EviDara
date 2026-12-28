@@ -429,3 +429,45 @@ main::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-e
 .refs-sum::before { content: "+"; color: var(--glow); font-weight: 700; width: 14px; }
 .refs[open] .refs-sum::before { content: "\2212"; }
 .refs-sum:focus-visible { outline: 2px solid var(--glow); outline-offset: 4px; border-radius: 6px; }
+
+/* ---------------------------------------------------------------- sunset to sunrise (src/sky/) */
+.sky { position: relative; }
+.sky[data-mode="anim"] { height: var(--sky-len-d, 450vh); }
+@media (max-width: 760px) { .sky[data-mode="anim"] { height: var(--sky-len-p, 320vh); } }
+.sky-stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; color: var(--sky-ink, #fbf6ee); background: #0d0907; }
+.sky-backdrop, .sky-cv, .sky-fade { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sky-cv { opacity: 0; transition: opacity .6s ease; }
+.sky-stage.is-live .sky-cv { opacity: 1; }
+.sky-hline { position: absolute; left: 0; right: 0; top: var(--sky-hz, 60%); height: 1px; background: var(--sky-line, #ffe0b0); box-shadow: 0 0 10px 1px var(--sky-line, #ffe0b0); opacity: .8; }
+.sky-fade { top: auto; height: 16%; background: linear-gradient(to bottom, rgba(13,9,7,0), rgba(13,9,7,.85) 100%); opacity: 0; pointer-events: none; }
+/* the four moments: real HTML over the canvas */
+.sky-m { position: absolute; top: 17vh; left: 8vw; max-width: min(36rem, 84vw); }
+.sky-m.sky-right { left: auto; right: 8vw; text-align: right; }
+.sky-stage:not(.is-live) .sky-m:not([data-id="dusk"]) { opacity: 0; }
+.sky-eye { font: 600 12px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .18em; text-transform: uppercase; opacity: .86; margin-bottom: 18px; }
+.sky-h { font-size: clamp(2.3rem, 5.2vw, 4.6rem); line-height: 1.02; font-weight: 700; font-stretch: 84%; letter-spacing: -.025em; }
+.sky-body { margin-top: 20px; font-size: 18px; line-height: 28px; max-width: 30rem; font-weight: 500; }
+.sky-right .sky-body { margin-left: auto; }
+.sky-ln { display: block; overflow: hidden; padding-bottom: .1em; margin-bottom: -.1em; }
+.sky-ln > span { display: block; will-change: transform; }
+/* a soft scrim that follows the ink, so text stays readable over stars, clouds and the sun's glow */
+[data-tone="dark"] .sky-m { text-shadow: 0 1px 2px rgba(8,10,24,.6), 0 0 10px rgba(8,10,24,.45), 0 0 30px rgba(8,10,24,.5); }
+[data-tone="light"] .sky-m { text-shadow: 0 0 18px rgba(255,250,242,.55), 0 0 2px rgba(255,250,242,.6); }
+/* static scenes (reduced motion, no WebGL) */
+.sky-scene { position: relative; min-height: 100vh; overflow: hidden; }
+.sky-scene[data-tone="dark"] { color: #fbf6ee; } .sky-scene[data-tone="light"] { color: #17110c; }
+.sky-scene .sky-m { position: absolute; }
+@media (max-width: 760px) {
+  .sky-m, .sky-m.sky-right { top: 13vh; left: 6vw; right: 6vw; text-align: left; }
+  .sky-right .sky-body { margin-left: 0; }
+  .sky-body { font-size: 16px; line-height: 25px; }
+}
+/* the overhead panel over a bright sky: a darker backing keeps its text above 4.5:1 */
+html[data-sky="light"] .ov-pill:not(.ov-cta) { background: rgba(13,9,7,.86); }
+/* phones: the dusk text sits right above the setting sun's glow; a soft top shade keeps light text above 4.5:1 */
+.sky-m { z-index: 2; }
+@media (max-width: 760px) {
+  .sky-stage::before { content: ""; position: absolute; inset: 0 0 auto; height: 58%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+    background: linear-gradient(rgba(10,10,26,.42), rgba(10,10,26,.18) 55%, rgba(10,10,26,0)); }
+  .sky-stage[data-tone="dark"]::before { opacity: 1; }
+}

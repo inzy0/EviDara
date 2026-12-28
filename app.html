@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="glass">
+<html lang="en" data-theme="espresso">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -25,6 +25,25 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23412653'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23E0563F' font-family='Arial' font-weight='900'%3EE%3C/text%3E%3C/svg%3E">
 </head>
 <body>
+<!-- Overhead panel: the landing page's top panel, on every app page (css/glass.css, wired in js/app.js) -->
+<header class="ovp">
+  <nav class="ovp-l" aria-label="Quick links">
+    <a class="ovp-pill" href="#feed" data-ovp="feed">Explore</a>
+    <a class="ovp-pill" href="#hub" data-ovp="hub">Research hub</a>
+    <a class="ovp-pill" href="#atlas" data-ovp="atlas">Atlas</a>
+    <a class="ovp-pill ovp-x" href="#validate" data-ovp="validate">Validator</a>
+    <a class="ovp-pill ovp-x" href="#learn" data-ovp="learn">Learn</a>
+  </nav>
+  <a class="ovp-notch" href="#feed" aria-label="Evidara: go to Explore">
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="url(#ovpg)"/><defs><linearGradient id="ovpg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d3a8"/><stop offset="1" stop-color="#c98a54"/></linearGradient></defs><circle cx="14" cy="14" r="6.4" fill="none" stroke="#140d08" stroke-width="2.1"/><circle cx="18.8" cy="9.2" r="2.4" fill="#4ade80"/></svg>
+    <span>Evidara</span><span class="ovp-live"><i></i>live</span>
+  </a>
+  <div class="ovp-r">
+    <button class="ovp-pill ovp-search" id="ovpSearch" type="button" aria-label="Search anything (Ctrl K)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+    <span class="ovp-pill ovp-clock" id="ovpClock" aria-hidden="true"></span>
+    <a class="ovp-pill ovp-cta" href="index.html">Home <b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></b></a>
+  </div>
+</header>
 <div class="shell">
   <aside class="side" aria-label="Main navigation">
     <a class="brand" href="#feed"><span class="logo">EV</span><span class="brand-name">Evidara</span></a>
