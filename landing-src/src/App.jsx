@@ -180,16 +180,119 @@ function Story() {
   );
 }
 
+// The 24 open research services Evidara searches together (js/api.js ALL_SOURCES, distinct services).
+const SERVICES = ['Europe PMC', 'PubMed', 'OpenAlex', 'OpenAIRE', 'DOAJ', 'PLOS', 'Crossref', 'Zenodo', 'SportRxiv', 'medRxiv', 'ClinicalTrials.gov', 'Figshare',
+  'Semantic Scholar', 'DataCite', 'Dryad', 'J-STAGE', 'HAL', 'arXiv', 'CORE', 'ERIC', 'NCBI Bookshelf', 'EU Open Data Portal', 'openFDA', 'NIH RePORTER'];
 function Sources() {
-  const S = ['Europe PMC', 'OpenAlex', 'Crossref', 'ClinicalTrials.gov', 'Open Targets', 'MeSH 2026', 'DOAJ', 'Zenodo'];
-  return (
-    <div className="border-y border-tx/[.08] bg-page-0">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-8 gap-y-2 px-6 py-6 md:px-8">
-        <span className="text-sm text-tx-3">Searched together</span>
-        {S.map(s => <span key={s} className="text-sm text-tx-2">{s}</span>)}
-      </div>
+  const half = Math.ceil(SERVICES.length / 2);
+  const row = (list, rev) => (
+    <div className="marquee" aria-hidden="true">
+      <div className={'marquee-track' + (rev ? ' rev' : '')}>{[...list, ...list].map((s, i) => <span key={i} className="mq-chip">{s}</span>)}</div>
     </div>
   );
+  return (
+    <section aria-label="Searched together" className="border-y border-tx/[.08] bg-page-0">
+      <div className="mx-auto max-w-[1440px] px-6 py-7 md:px-8">
+        <p className="src mb-4"><span className="num">{SERVICES.length}</span> open research services, searched together</p>
+        <ul className="sr-only">{SERVICES.map(s => <li key={s}>{s}</li>)}</ul>
+        {row(SERVICES.slice(0, half), false)}
+        {row(SERVICES.slice(half), true)}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- photography (Pexels License; record in index.html) */
+const img = n => here(`./assets/landing/${n}.webp`);
+// A full-bleed photo with a slow zoom, a scroll parallax and a dark scrim, so white text reads on any image and in
+// both light and dark mode.
+function PhotoBand({ src, k, title, em, sub, children, id, align = 'left' }) {
+  return (
+    <section id={id} className="band relative isolate overflow-hidden">
+      <div className="band-media" data-parallax aria-hidden="true"><img src={img(src)} alt="" loading="lazy" decoding="async" /></div>
+      <div className={'band-scrim ' + (align === 'right' ? 'to-l' : '')} aria-hidden="true" />
+      <div className={`relative mx-auto flex max-w-[1440px] px-6 py-28 md:px-8 md:py-40 ${align === 'right' ? 'justify-end text-right' : ''}`}>
+        <div className="max-w-[40rem] text-white">
+          <p className="band-k">{k}</p>
+          <h2 className="mt-4 text-[clamp(2rem,4vw,3.4rem)] font-medium leading-[1.06] tracking-[-0.025em]">{title} <Em>{em}</Em></h2>
+          {sub && <p className="mt-5 text-lg leading-[28px] text-white/80">{sub}</p>}
+          {children}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// What Evidara covers, as a photo mosaic: each tile opens that part of the app.
+const TILES = [
+  ['feature-dna', 'MATRIX', 'Conditions, genes and drugs by trial stage, with an evidence grade on every link', '#matrix', 'big'],
+  ['bento-library', 'Research hub', '24 open services in one search, combined into a cited chapter', '#hub', ''],
+  ['bento-data', 'Statistics workbench', 'Effect sizes, forest plots and an automatic meta-analysis on every paper', '#feed', ''],
+  ['hero-scope', 'Reference checker', 'Fabricated, mismatched and retracted citations, flagged', '#refcheck', 'tall'],
+  ['bento-specimen', 'Experiment Lab', 'Turn an idea into a study plan backed by evidence', '#lab', ''],
+  ['bento-physio', 'Physiotherapy & rehab', '35 rehab journals and the movement-science literature', '#hub', ''],
+  ['hero-run', 'Sports medicine', 'SportRxiv, sports journals and grey literature, side by side', '#reels', 'tall'],
+];
+function Mosaic() {
+  return (
+    <section id="covers" aria-labelledby="covers-h" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
+      <Head k="One place" title="The whole of health research," em="from bench to bedside" sub="Every tile is a working part of Evidara. Open one to try it." />
+      <div className="mosaic mt-12">
+        {TILES.map(([src, t, d, r, size]) => (
+          <a key={t} href={`${APP}${r}`} className={`tile spot ${size}`}>
+            <img src={img(src)} alt="" loading="lazy" decoding="async" />
+            <span className="tile-cap"><b>{t}</b><span>{d}</span></span>
+            <ArrowUpRight className="tile-go" size={18} strokeWidth={1.75} aria-hidden="true" />
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- motion: count-up, spotlight, parallax, progress */
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A number that counts up from zero the first time it scrolls into view.
+function Ticker({ value }) {
+  const ref = useRef(null);
+  const [v, setV] = useState(reduceMotion() ? value : 0);
+  useEffect(() => {
+    if (reduceMotion() || !ref.current) { setV(value); return; }
+    let raf = 0;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return; io.disconnect();
+      const t0 = performance.now(), D = 1400;
+      const step = t => { const p = Math.min(1, (t - t0) / D); setV(Math.round(value * (1 - Math.pow(1 - p, 3)))); if (p < 1) raf = requestAnimationFrame(step); };
+      raf = requestAnimationFrame(step);
+    }, { threshold: 0.4 });
+    io.observe(ref.current);
+    return () => { io.disconnect(); cancelAnimationFrame(raf); };
+  }, [value]);
+  return <span ref={ref}>{fmt(v)}</span>;
+}
+// Page-wide effects: the scroll progress bar, photo parallax and the cursor spotlight on cards.
+function usePageMotion() {
+  useEffect(() => {
+    const bar = document.getElementById('progress');
+    let raf = 0;
+    const frame = () => {
+      raf = 0;
+      const max = document.documentElement.scrollHeight - innerHeight;
+      if (bar) bar.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
+      if (reduceMotion()) return;
+      for (const el of document.querySelectorAll('[data-parallax]')) {
+        const r = el.parentElement.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) continue;
+        const p = (r.top + r.height / 2 - innerHeight / 2) / (innerHeight + r.height);   // -0.5 .. 0.5
+        el.style.transform = `translate3d(0, ${(p * -18).toFixed(2)}%, 0)`;
+      }
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(frame); };
+    const spot = e => { const c = e.target.closest?.('.spot, .win'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--mx', `${e.clientX - r.left}px`); c.style.setProperty('--my', `${e.clientY - r.top}px`); };
+    addEventListener('scroll', on, { passive: true }); addEventListener('resize', on); document.addEventListener('pointermove', spot, { passive: true });
+    frame();
+    return () => { removeEventListener('scroll', on); removeEventListener('resize', on); document.removeEventListener('pointermove', spot); cancelAnimationFrame(raf); };
+  }, []);
 }
 
 /* ---------------------------------------------------------------- what it does */
@@ -216,9 +319,10 @@ function Cite({ n }) {
 
 /* Window chrome (Studio glass, the Mac-style look shared with the app): three decorative window controls and a title bar */
 function Dots() { return <span className="win-dots" aria-hidden="true"><i /><i /><i /></span>; }
-function Win({ title, icon: Icon, right, className = '', bodyClass = 'p-6 md:p-8', as: Tag = 'article', children, ...rest }) {
+function Win({ title, icon: Icon, right, className = '', bodyClass = 'p-6 md:p-8', as: Tag = 'article', beam = false, children, ...rest }) {
   return (
     <Tag className={'win ' + className} {...rest}>
+      {beam && <span className="beam" aria-hidden="true" />}
       <div className="win-bar"><Dots /><span className="win-title">{Icon && <Icon size={14} strokeWidth={1.75} />}{title}</span><span className="src win-right">{right}</span></div>
       <div className={bodyClass}>{children}</div>
     </Tag>
@@ -263,7 +367,7 @@ function Features() {
     <section id="features" className="mx-auto max-w-[1440px] px-6 py-24 md:px-8 md:py-32">
       <Head k="What it does" title="The checks a database leaves" em="to you" sub="Built on open scholarly infrastructure. AI helps you read; it never writes the science." />
       <div className="mt-12 grid gap-4 lg:grid-cols-12">
-        <Win title="Reference checker" icon={BookOpenCheck} right="5 verdicts" className="min-w-0 lg:col-span-7">
+        <Win beam title="Reference checker" icon={BookOpenCheck} right="5 verdicts" className="min-w-0 lg:col-span-7">
           <h3 className="text-2xl font-medium leading-tight">Every citation, looked up</h3>
           <p className="mt-3 max-w-[34rem] text-[15px] leading-[24px] text-tx-2">Paste a reference list or drop a manuscript. Fabricated DOIs, wrong papers, retractions and mis-copied years are flagged<Cite n={[3, 4, 5]} />, with a corrected Vancouver list<Cite n={12} />.</p>
           <ul className="mt-6 overflow-hidden rounded-xl bg-page-0 hair" aria-label="Example verdicts">
@@ -345,16 +449,16 @@ function Figures() {
   const [n, setN] = useState(null);
   useEffect(() => { fetch(here('./data/atlas.json')).then(r => r.json()).then(d => setN(d.n.length)).catch(() => {}); }, []);
   const F = [
-    ['24', 'open research services', 'searched together, each one named in the results'],
-    [n ? fmt(n) : '5,190', 'disease headings mapped', 'MeSH 2026, India to global'],
-    ['0', 'patient records stored', 'no paywall, no ads, nothing about patients'],
+    [SERVICES.length, 'open research services', 'searched together, each one named in the results'],
+    [n || 5190, 'disease headings mapped', 'MeSH 2026, India to global'],
+    [0, 'patient records stored', 'no paywall, no ads, nothing about patients'],
   ];
   return (
     <section aria-label="Evidara in numbers" className="border-y border-tx/[.08] bg-page-0">
       <div className="mx-auto grid max-w-[1440px] md:grid-cols-3">
         {F.map(([v, t, s], i) => (
           <div key={t} className={`px-6 py-10 md:px-8 md:py-12 ${i ? 'border-t border-tx/[.08] md:border-l md:border-t-0' : ''}`}>
-            <div className="num text-[clamp(2.5rem,4vw,3.25rem)] font-medium leading-none tracking-[-0.03em]">{v}</div>
+            <div className="num text-[clamp(2.5rem,4vw,3.25rem)] font-medium leading-none tracking-[-0.03em]"><Ticker key={v} value={v} /></div>
             <p className="mt-4 text-[15px]">{t}</p>
             <p className="src mt-1">{s}</p>
           </div>
@@ -466,15 +570,9 @@ function Experiments() {
 /* ---------------------------------------------------------------- closing call to action */
 function Start() {
   return (
-    <section id="start" className="border-t border-tx/[.08]">
-      <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-8 px-6 py-20 md:px-8 lg:flex-row lg:items-center">
-        <div className="max-w-[40rem]">
-          <h2 className="text-[clamp(1.9rem,3.4vw,2.75rem)] font-medium leading-[1.1] tracking-[-0.02em]">Start with <Em>a question</Em></h2>
-          <p className="mt-3 text-lg leading-[28px] text-tx-2">Free to read, no account needed. Sign in only to save, post or join the community.</p>
-        </div>
-        <div className="flex flex-wrap gap-3"><a href={`${APP}#feed`} className="btn btn-primary">Open Evidara</a><a href={`${APP}#about`} className="btn btn-quiet">About and sources</a></div>
-      </div>
-    </section>
+    <PhotoBand id="start" src="band-library" k="Free to read · no account needed" title="Start with" em="a question" sub="Sign in only to save, post or join the community. Everything else is open.">
+      <div className="mt-8 flex flex-wrap gap-3"><a href={`${APP}#feed`} className="btn btn-primary">Open Evidara <ArrowRight size={18} strokeWidth={1.5} /></a><a href={`${APP}#about`} className="btn btn-glass">About and sources</a></div>
+    </PhotoBand>
   );
 }
 
@@ -659,7 +757,7 @@ function Footer() {
         ))}
       </div>
       <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 border-t border-tx/[.06] px-6 py-6 text-sm text-tx-3 md:flex-row md:items-center md:px-8">
-        <p>© {new Date().getFullYear()} Evidara · Educational reference, not individual medical advice</p>
+        <p>© {new Date().getFullYear()} Evidara · Educational reference, not individual medical advice · Photography via <a href="https://www.pexels.com/license/" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-tx">Pexels</a> (Pexels License)</p>
         <div className="flex flex-wrap gap-5"><a href="#/privacy" className="hover:text-tx">Privacy</a><a href="#/terms" className="hover:text-tx">Terms</a><a href="https://github.com/heydamir/unslop" target="_blank" rel="noopener noreferrer" className="hover:text-tx">Design method: unslop by @heydamir</a></div>
       </div>
     </footer>
@@ -668,14 +766,18 @@ function Footer() {
 
 /* ---------------------------------------------------------------- page + legal */
 export default function App() {
+  usePageMotion();
   return (
     <div className="relative">
+      <div id="progress" className="progress" aria-hidden="true" />
       <a href="#features" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-page-1 focus:px-4 focus:py-2">Skip the atlas</a>
       <Navbar />
       <main>
         <Story />
         <Sources />
+        <PhotoBand src="band-lab" k="From the bench" title="Evidence you can" em="trace to its source" sub="Every number links back to the open record it came from: the study, the trial registration, the retraction notice. Nothing is invented, and AI never writes the science." />
         <Features />
+        <Mosaic />
         <Gallery />
         <Figures />
         <How />
