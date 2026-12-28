@@ -203,6 +203,9 @@ export async function mountAtlas(root, opts = {}) {
   // ---------- state ----------
   let mixTarget = 0, focus = -1, pinned = false, visible = true, raf = 0, last = performance.now(), idleAt = 0;
   const spin = new THREE.Vector2(reduce ? 0 : 0.05, 0);          // rad/s around world Y, X
+  // Idle auto-rotation: opts.spin rad/s about world Y, tipped by opts.tilt about X, so the globe turns at a constant
+  // speed round a slanted axis (3D, not a flat turntable). The app page keeps the slow default; the landing page asks for more.
+  const autoY = opts.spin ?? 0.05, autoX = autoY * (opts.tilt ?? 0);
   let faceQ = null;                                              // quaternion we are easing towards
   const lensTo = v => { mixTarget = v; range.value = String(Math.round(v * 100)); if (reduce) uni.uMix.value = v; setKey(); kick(); opts.onLens?.(v); };
   range.addEventListener('input', () => { mixTarget = +range.value / 100; uni.uMix.value = mixTarget; setKey(); kick(); });
@@ -317,7 +320,7 @@ export async function mountAtlas(root, opts = {}) {
     if (Math.abs(uni.uMix.value - mixTarget) > 0.001) { uni.uMix.value += (mixTarget - uni.uMix.value) * Math.min(1, dt * 3.2); setKey(); busy = true; } else uni.uMix.value = mixTarget;
     if (faceQ) { globe.quaternion.slerp(faceQ, Math.min(1, dt * 3)); if (globe.quaternion.angleTo(faceQ) < 0.002) faceQ = null; busy = true; }
     else if (!drag && (Math.abs(vel.x) + Math.abs(vel.y)) > 0.0004) { turn(vel.x, vel.y); vel.multiplyScalar(0.92); busy = true; }
-    else if (!drag && !reduce && !pinned && now - idleAt > 4000) { turn(0.05 * dt, 0); busy = true; }
+    else if (!drag && !reduce && !pinned && now - idleAt > (opts.resumeMs ?? 4000)) { turn(autoY * dt, autoX * dt); busy = true; }
     renderer.render(scene, camera);
     if (focus >= 0) placeTip();
     if (visible && !document.hidden && (busy || drag)) raf = requestAnimationFrame(frame);

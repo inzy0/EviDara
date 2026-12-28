@@ -82,7 +82,7 @@ function useAtlas() {
   useEffect(() => {
     let ctl, off = false;
     import(/* @vite-ignore */ here('./js/atlas3d.js'))
-      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#140d09' }))
+      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#140d09', spin: .2, tilt: .25, resumeMs: 2000 }))
       .then(c => { if (off) c.destroy(); else { ctl = c; setAtlas(c); } })
       .catch(() => !off && setFailed(true));
     return () => { off = true; ctl?.destroy(); };

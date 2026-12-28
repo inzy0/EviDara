@@ -46,9 +46,41 @@ async function mountRing(canvas, stage, getPose) {
   ring.add(halo.mesh, strands.mesh, sparks.mesh);
   const uni = strands.uni; uni.uReveal.value = still ? 2 : 0;
 
-  let mx = 0, my = 0, cur = null, raf = 0, on = false, hidAt = null, t0 = 0;
-  const onMove = e => { mx = e.clientX / window.innerWidth - .5; my = e.clientY / window.innerHeight - .5; };
-  window.addEventListener('pointermove', onMove, { passive: true });
+  // Interaction. Mouse or finger movement tilts the ring and flicks it into a spin that eases back to the scroll pose;
+  // the strands under the pointer lift and glow; a click or tap on empty space sends a ripple out from that point;
+  // scrolling turns it. Nothing here blocks scrolling (listeners are passive) and reduced motion keeps it still.
+  let mx = 0, my = 0, sx = 0, sy = 0, vx = 0, vy = 0, ax = 0, ay = 0, az = 0, lx = null, ly = null, moveAt = -1e9, hitAmt = 0;
+  let cur = null, raf = 0, on = false, hidAt = null, t0 = 0, lastScroll = window.scrollY, px = -1, py = -1, last = 0;
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), inv = new THREE.Matrix4(), hitV = new THREE.Vector3();
+  const hitAt = (x, y, into) => {                       // where a screen point meets the ring's own plane, in ring space
+    const r = stage.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+    ndc.set((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
+    ring.updateMatrixWorld(); const o = ray.ray.applyMatrix4(inv.copy(ring.matrixWorld).invert());
+    if (Math.abs(o.direction.z) < 1e-3) return false;
+    const k = -o.origin.z / o.direction.z; if (k < 0) return false;
+    into.copy(o.direction).multiplyScalar(k).add(o.origin); return true;
+  };
+  const point = (x, y) => {
+    mx = x / window.innerWidth - .5; my = y / window.innerHeight - .5;
+    // Spin builds up over ~14 frames (velocity decays .93 a frame), so a full-width flick turns it about .4 rad.
+    if (lx !== null) { vy += (x - lx) / window.innerWidth * .05; vx += (y - ly) / window.innerHeight * .035; }
+    vx = Math.max(-.02, Math.min(.02, vx)); vy = Math.max(-.03, Math.min(.03, vy));
+    lx = x; ly = y; px = x; py = y; moveAt = performance.now();
+  };
+  const onMove = e => { if (e.pointerType !== 'touch') point(e.clientX, e.clientY); };
+  const onTouch = e => { const t = e.touches[0]; if (t) point(t.clientX, t.clientY); };
+  const onTouchEnd = () => { lx = ly = null; };
+  const onClick = e => {
+    if (still || e.target.closest?.('a, button, input, textarea, select, label, summary, .rs-mac, .rs-glass')) return;
+    if (hitAt(e.clientX, e.clientY, hitV) && Math.abs(Math.hypot(hitV.x, hitV.y) - 1.15) < .9) {
+      uni.uPulse.value.copy(hitV); uni.uPulseT.value = 0; vy += .012 * Math.sign(hitV.x || 1);
+    }
+  };
+  if (!still) {
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('touchstart', onTouch, { passive: true }); window.addEventListener('touchmove', onTouch, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true }); window.addEventListener('click', onClick);
+  }
   const size = () => { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   const ro = new ResizeObserver(size); ro.observe(stage); size();
   const GAIN = [1, 1, 1.25, 1.1, 1, 1.15, 1];   // scene 3 ("Look inside it") burns brightest
@@ -60,7 +92,20 @@ async function mountRing(canvas, stage, getPose) {
     const goal = [v[0] * half * cam.aspect, v[1], v[2], v[3], v[4]];
     cur = cur && !still ? cur.map((n, i) => n + (goal[i] - n) * .08) : goal;
     ring.position.set(cur[0], cur[1], 0); ring.scale.setScalar(cur[2]);
-    ring.rotation.set(cur[3] + (still ? 0 : my * .3), cur[4] + (still ? 0 : mx * .5), -.15 + (still ? 0 : (t - t0) * .00004));
+    if (!still) {
+      const dt = Math.min(3, last ? (t - last) / 16.7 : 1);    // frames at 60 Hz, so speed does not depend on refresh rate
+      const sc = window.scrollY - lastScroll; lastScroll = window.scrollY;
+      sx += (mx - sx) * .06 * dt; sy += (my - sy) * .06 * dt;
+      ax += vx * dt; ay += vy * dt; az += sc * .0009;
+      const damp = Math.pow(.93, dt), back = Math.pow(.975, dt);
+      vx *= damp; vy *= damp; ax *= back; ay *= Math.pow(.988, dt); az *= back;
+      const live = t - moveAt < 1400 && px >= 0 && hitAt(px, py, hitV);   // glow follows the pointer, fades when it rests
+      if (live) uni.uHit.value.lerp(hitV, uni.uHitAmt.value < .05 ? 1 : .25);
+      hitAmt += ((live ? 1 : 0) - hitAmt) * (live ? .12 : .04) * dt; uni.uHitAmt.value = hitAmt;
+      if (uni.uPulseT.value < 9) uni.uPulseT.value += dt / 60;
+    }
+    last = t;
+    ring.rotation.set(cur[3] + (still ? 0 : sy * .45 + ax), cur[4] + (still ? 0 : sx * .7 + ay), -.15 + (still ? 0 : (t - t0) * .00004 + az));
     if (!still) { ring.position.y += Math.sin(t * .001) * .05; uni.uTime.value = sparks.uni.uTime.value = (t - t0) / 1000; uni.uReveal.value = Math.min(2, (t - t0) / 2600); }
     sparks.uni.uGain.value = Math.min(1, uni.uReveal.value) * uni.uGain.value; halo.mat.opacity = still ? .8 : .6 + .4 * Math.sin((t - t0) * .0012);
     const sceneNow = Math.round(at + f);
@@ -72,7 +117,7 @@ async function mountRing(canvas, stage, getPose) {
   };
   return {
     run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) raf = requestAnimationFrame(frame); },
-    destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); strands.dispose(); sparks.dispose(); halo.dispose(); R.dispose(); },
+    destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); window.removeEventListener('touchstart', onTouch); window.removeEventListener('touchmove', onTouch); window.removeEventListener('touchend', onTouchEnd); window.removeEventListener('click', onClick); strands.dispose(); sparks.dispose(); halo.dispose(); R.dispose(); },
   };
 }
 

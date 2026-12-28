@@ -21,13 +21,21 @@ export function makeStrands(THREE, { S = 300, P = 380, maj = 1.15, tube = .36, s
   geo.setAttribute('aT', new THREE.BufferAttribute(tAt, 1));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  const uni = { uTime: { value: 0 }, uReveal: { value: 2 }, uGain: { value: 1 } };
+  // uHit/uHitAmt: where the pointer or finger touches the ring (local space) and how strongly; uPulse/uPulseT: a tap's
+  // ripple origin and its age in seconds (large = no ripple). Defaults leave the ring untouched (the closing planet).
+  const uni = { uTime: { value: 0 }, uReveal: { value: 2 }, uGain: { value: 1 }, uHit: { value: new THREE.Vector3(9, 9, 9) }, uHitAmt: { value: 0 }, uPulse: { value: new THREE.Vector3(9, 9, 9) }, uPulseT: { value: 9 } };
   const mat = new THREE.ShaderMaterial({
     uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `attribute float aT; attribute float aSeed; varying float vT; varying float vSeed; varying float vDepth; varying float vAng;
+    vertexShader: `attribute float aT; attribute float aSeed; uniform vec3 uHit; uniform float uHitAmt; uniform vec3 uPulse; uniform float uPulseT;
+      varying float vT; varying float vSeed; varying float vDepth; varying float vAng; varying float vNear; varying float vWave;
       void main(){ vT = aT; vSeed = aSeed; vAng = atan(position.y, position.x);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = clamp((-mv.z - 8.4) / 3.2, 0.0, 1.0); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uTime; uniform float uReveal; uniform float uGain; varying float vT; varying float vSeed; varying float vDepth; varying float vAng;
+        vec3 p = position, nrm = normalize(p - vec3(normalize(p.xy) * ${maj.toFixed(3)}, 0.));   // away from the tube's core
+        float d = distance(p, uHit); vNear = exp(-d * d * 7.) * uHitAmt;                    // strands near the pointer lift and glow
+        float w = uPulseT * 1.9, dp = distance(p, uPulse);                                   // a tap ripple spreading out
+        vWave = exp(-pow((dp - w) * 7., 2.)) * clamp(1. - uPulseT / 1.6, 0., 1.);
+        p += nrm * (vNear * (.10 + .05 * aSeed) + vWave * .09);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = clamp((-mv.z - 8.4) / 3.2, 0.0, 1.0); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uTime; uniform float uReveal; uniform float uGain; varying float vT; varying float vSeed; varying float vDepth; varying float vAng; varying float vNear; varying float vWave;
       void main(){
         float k = vT * .82 + vSeed * .18;                                   // where this point falls in the trace-in
         if (k > uReveal) discard;
@@ -38,7 +46,8 @@ export function makeStrands(THREE, { S = 300, P = 380, maj = 1.15, tube = .36, s
         float run2 = smoothstep(0., .02, p2) * pow(1. - p2, 12.) * .6;
         float shine = pow(.5 + .5 * cos(vAng - uTime * .7), 28.);           // a sheen sweeping round the ring
         vec3 titanium = vec3(.42, .36, .30), champagne = vec3(1., .86, .66), led = vec3(.30, .95, .55);
-        vec3 col = titanium * (.46 + .22 * sin(vAng * 3. + vSeed * 6.)) + champagne * shine * .8 + led * (run * 2.4 + run2 * 1.1) + vec3(1.) * (head * 1.1 + run * run * 1.2);
+        vec3 col = titanium * (.46 + .22 * sin(vAng * 3. + vSeed * 6.)) + champagne * shine * .8 + led * (run * 2.4 + run2 * 1.1) + vec3(1.) * (head * 1.1 + run * run * 1.2)
+          + led * vNear * (.9 + 1.6 * run + .5 * sin(uTime * 6. + vSeed * 30.)) + champagne * vWave * 1.5;
         gl_FragColor = vec4(col * mix(1., .35, vDepth) * uGain, 1.);
       }`,
   });

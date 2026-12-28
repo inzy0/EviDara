@@ -67,11 +67,11 @@ async function mountOrbit(canvas, { startEl, finEl }) {
     const sway = Math.sin(p * Math.PI * 2.2 + .3), rx = sway * half * (narrow ? .25 : .62);
     world.position.set(mix(rx, 0, e), mix(narrow ? .9 : 0, narrow ? .95 : .62, e), 0);
     world.scale.setScalar(mix(narrow ? .38 : .5, narrow ? .46 : .7, e));
-    globe.rotation.set(.35, p * 14 + (still ? 0 : (t - t0) * .00008), Math.cos(p * Math.PI * 2.2) * .35 * (1 - e));
+    globe.rotation.set(.35, p * 14 + (still ? 0 : (t - t0) * .0003), Math.cos(p * Math.PI * 2.2) * .35 * (1 - e));   // constant .3 rad/s spin
     // The rings sweep in from wide and flat to tilted round the globe, tracing themselves as they arrive.
     rings.visible = e > .001;
     rings.scale.setScalar(mix(2.6, 1, e));
-    rings.rotation.set(mix(.2, 1.22, e), mix(-.8, .18, e), -.32 + (still ? 0 : (t - t0) * .00005));
+    rings.rotation.set(mix(.2, 1.22, e), mix(-.8, .18, e), -.32 + (still ? 0 : (t - t0) * -.0002));   // rings turn the other way, .2 rad/s
     const tt = still ? 0 : (t - t0) / 1000;
     strands.uni.uTime.value = sparks.uni.uTime.value = tt;
     strands.uni.uReveal.value = still ? 2 : e * 1.25;
