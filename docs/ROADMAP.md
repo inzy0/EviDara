@@ -6,6 +6,12 @@ Each step ends with a check whose result is reported as measured.
 Feed, verification card, citations, verbatim audio overviews, browser video abstracts, prompt studio, content library
 with schedule export, Evidara IDs (local preview), researcher profiles, 5 theme templates.
 
+## Done since v0.1 (from the Later list)
+- Reference checker: paste a reference list; fabricated, mismatched and retracted references are flagged, with a
+  corrected Vancouver list (#refcheck).
+- Journal club: an evidence table and handout from chosen papers, exported as Word (.docx), PDF (print), CSV
+  (#jclub).
+
 ## Next: v0.2, the free cloud backend
 Target: Cloudflare (free plan). Checked 2026-11-27 on Cloudflare's pricing pages:
 - Workers: 100,000 requests/day; static assets free.
@@ -28,8 +34,6 @@ What it adds:
 
 ## Later
 - Paper figures (CC BY) in video abstracts.
-- Reference-list checker: paste references, and fabricated or retracted ones are flagged.
-- Journal-club handout / evidence table export (DOCX/PDF).
 - Indian-language audio (needs a translation step that has passed a quality check).
 - Browser extension that shows the verification card on journal sites.
 - Posting to social platforms (needs each member's own platform accounts).

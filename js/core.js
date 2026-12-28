@@ -56,13 +56,18 @@ export function applyCustom(c = customCfg()) {
   const fp = FONT_PAIRS[c.font] || FONT_PAIRS.space; S('--font-display', fp[0]); S('--font-body', fp[1]);
   store.set('customTheme', c);
 }
-export function applyTheme(id) { document.documentElement.dataset.theme = id; store.set('theme', id); if (id === 'custom') applyCustom(); else clearCustomInline(); refreshFx(); }
-// Default: Studio glass (the Mac-style look, 2026-12). A theme someone picked is kept.
-applyTheme(store.get('theme', 'glass'));
+// 'auto' (Match device) is Studio glass that follows the device: Studio glass light in light mode, Studio glass in dark.
+const lightMQ = matchMedia('(prefers-color-scheme: light)');
+export const resolveTheme = id => id === 'auto' ? (lightMQ.matches ? 'glasslight' : 'glass') : id;
+export function applyTheme(id) { const r = resolveTheme(id); document.documentElement.dataset.theme = r; store.set('theme', id); if (r === 'custom') applyCustom(); else clearCustomInline(); refreshFx(); }
+// Default for a first visit: Match device. A theme someone picked (or that was saved before) is kept.
+applyTheme(store.get('theme', 'auto'));
+lightMQ.addEventListener('change', () => { if (store.get('theme', 'auto') === 'auto') { applyTheme('auto'); if (!panel.hidden) renderThemePanel(); } });
 
 const panel = document.getElementById('themesPanel');
+const AUTO_THEME = ['auto', 'Match device', 'Studio glass that follows your device: light in light mode, dark in dark mode.', 'linear-gradient(135deg,#f4f7fd 0 50%,#0e1531 50% 100%)'];
 function renderThemePanel() {
-  const fx = fxSettings(), cur = theme(), c = customCfg();
+  const fx = fxSettings(), cur = theme(), c = customCfg(), saved = store.get('theme', 'auto');
   const seg = (label, key, opts) => h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), h('div', { class: 'seg small' }, ...opts.map(([v, l]) => h('button', { type: 'button', class: String(fx[key]) === String(v) ? 'on' : '', onclick: e => { setFx({ [key]: v }); fx[key] = v; e.currentTarget.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); } }, l))));
   const range = (label, key, min, max, step) => { const i = h('input', { type: 'range', min, max, step, value: String(fx[key] ?? 1), 'aria-label': label }); i.addEventListener('input', () => setFx({ [key]: Number(i.value) })); return h('div', { class: 'fxrow' }, h('span', { class: 'meta' }, label), i); };
   // custom builder controls
@@ -77,7 +82,7 @@ function renderThemePanel() {
     h('div', { class: 'tb-section' }, 'Look'),
     seg('Style', 'look', [['field', 'Atlas field'], ['modern', 'Modern 3D'], ['classic', 'Classic']]),
     h('div', { class: 'tb-section' }, 'Theme templates'),
-    h('div', { class: 'tb-presets' }, ...THEMES.map(([id, name, desc, sw]) => h('button', { class: 'tb-preset' + (cur === id ? ' on' : ''), type: 'button', title: desc, onclick: () => { applyTheme(id); renderThemePanel(); } },
+    h('div', { class: 'tb-presets' }, ...[AUTO_THEME, ...THEMES].map(([id, name, desc, sw]) => h('button', { class: 'tb-preset' + ((saved === 'auto' ? id === 'auto' : cur === id) ? ' on' : ''), type: 'button', title: desc, onclick: () => { applyTheme(id); renderThemePanel(); } },
       h('span', { class: 'sw', style: `background:${sw}` }), h('span', {}, h('b', {}, name))))),
     h('div', { class: 'tb-section' }, 'Make your own' + (cur === 'custom' ? ' · active' : '')),
     h('div', { class: 'tb-row' }, h('span', {}, 'Base'), modeSeg),

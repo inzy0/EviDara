@@ -5,7 +5,7 @@
 (function () {
   if (!location.hash || location.hash.length <= 1) { location.replace('index.html'); return; }
   // The saved theme goes on <html> now, so the first paint is already in it (core.js applies it again later).
-  try { var th = JSON.parse(localStorage.getItem('evd:theme') || '"glass"'); if (typeof th === 'string' && /^[a-z]+$/.test(th)) document.documentElement.dataset.theme = th; } catch (e) {}
+  try { var th = JSON.parse(localStorage.getItem('evd:theme') || '"auto"'); if (th === 'auto') th = matchMedia('(prefers-color-scheme: light)').matches ? 'glasslight' : 'glass'; if (typeof th === 'string' && /^[a-z]+$/.test(th)) document.documentElement.dataset.theme = th; } catch (e) {}
   // Web fonts: a script-inserted stylesheet does not block rendering, so text paints at once in the fallback font
   // and swaps (display=swap) when the fonts arrive. Only @font-face rules, so its place in the cascade is irrelevant.
   var fonts = document.createElement('link'); fonts.rel = 'stylesheet';
