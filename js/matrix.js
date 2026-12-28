@@ -15,7 +15,10 @@ const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/healt
   { id: 'cardio', label: 'Heart & metabolic', file: 'data/matrix/cardio.json' }, { id: 'women', label: "Women's & maternal health", file: 'data/matrix/women.json' },
   { id: 'infect', label: 'Infectious disease & public health', file: 'data/matrix/infect.json' }, { id: 'child', label: 'Child & adolescent health', file: 'data/matrix/child.json' },
   { id: 'cancer', label: 'Cancer', file: 'data/matrix/cancer.json' }, { id: 'ageing', label: 'Ageing & dementia', file: 'data/matrix/ageing.json' },
-  { id: 'lungs', label: 'Lungs & breathing', file: 'data/matrix/lungs.json' }, { id: 'kidliv', label: 'Kidney & liver', file: 'data/matrix/kidliv.json' }];
+  { id: 'lungs', label: 'Lungs & breathing', file: 'data/matrix/lungs.json' }, { id: 'kidliv', label: 'Kidney & liver', file: 'data/matrix/kidliv.json' },
+  { id: 'neuro', label: 'Brain & nerves', file: 'data/matrix/neuro.json' }, { id: 'gut', label: 'Gut & digestion', file: 'data/matrix/gut.json' }, { id: 'skin', label: 'Skin & hair', file: 'data/matrix/skin.json' },
+  { id: 'eyes', label: 'Eyes & vision', file: 'data/matrix/eyes.json' }, { id: 'bones', label: 'Bones, joints & pain', file: 'data/matrix/bones.json' }, { id: 'emerg', label: 'Emergency & trauma', file: 'data/matrix/emerg.json' },
+  { id: 'blood', label: 'Blood & hormones', file: 'data/matrix/blood.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
@@ -695,12 +698,22 @@ function build(root, D, deep, crumbs = []) {
 
   // ---------- live intake (network)
   let poll = 0, seen = new Set(), firstLoad = true;
+  // Daily full sweep of every parameter (tools/matrix-feed.mjs, run by GitHub Actions). The raw GitHub copy is current as
+  // soon as the job commits; the site copy is the fallback.
+  let feedP = null;
+  const feedOnce = () => feedP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null);
   async function pullLive() {
     if (!real) return;
-    if (!online()) { liveBox.update(null, 'Live intake needs the Evidara server.'); return; }
-    let r; try { r = await api('/matrix/intake?lens=' + encodeURIComponent(D.lens) + '&limit=150'); } catch (e) { liveBox.update(null, 'Could not reach the research loop: ' + e.message); return; }
-    liveTotal = r.total || 0;
-    const items = (r.items || []).filter(it => it.links && it.links.length);
+    const feed = await feedOnce();
+    let r = null, err = 'Live intake needs the Evidara server.';
+    if (online()) { try { r = await api('/matrix/intake?lens=' + encodeURIComponent(D.lens) + '&limit=150'); } catch (e) { err = 'Could not reach the research loop: ' + e.message; } }
+    if (!r && !feed) { liveBox.update(null, err); return; }
+    const wItems = r?.items || [], wIds = new Set(wItems.map(x => x.id));
+    const fItems = (feed?.items || []).filter(x => !wIds.has(x.id));
+    liveTotal = (r?.total || 0) + fItems.length;
+    const items = [...wItems, ...fItems.slice(0, 400)].filter(it => it.links && it.links.length);
     let fresh = 0;
     for (const it of items.slice().reverse()) {
       if (seen.has(it.id)) continue; seen.add(it.id); fresh++;
@@ -712,7 +725,7 @@ function build(root, D, deep, crumbs = []) {
     }
     lit = lit.slice(-120);
     if (fresh) { index(); if (!firstLoad) toast(`MATRIX: ${fresh} new stud${fresh === 1 ? 'y' : 'ies'} linked`); }
-    firstLoad = false; setStats(); liveBox.update(r);
+    firstLoad = false; setStats(); liveBox.update({ ...(r || {}), total: liveTotal, items: [...wItems, ...fItems], feed, worker: !!r });
   }
 
   // ---------- panels
@@ -728,8 +741,11 @@ function build(root, D, deep, crumbs = []) {
   const liveBox = {
     update(r, err) {
       if (err) { liveStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' ' + err); return; }
-      const ago = r.last?.at ? Math.round((Date.now() - Date.parse(r.last.at)) / 6e4) : null;
-      liveStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` research loop live · ${r.total} studies linked`, h('small', {}, ago == null ? ' · first sweep starting' : ` · last sweep ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago (${(r.last.nodes || []).map(id => byId[id]?.label || id).slice(0, 3).join(', ')}) · every 2 h`));
+      const ago = r.last?.at ? Math.round((Date.now() - Date.parse(r.last.at)) / 6e4) : null, f = r.feed;
+      const fAgo = f?.built ? Math.round((Date.now() - Date.parse(f.built)) / 36e5) : null;
+      liveStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` research loop live · ${r.total} studies linked`,
+        h('small', {}, !r.worker ? ' · 2-hourly loop offline' : ago == null ? ' · first sweep starting' : ` · last sweep ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'} ago (${(r.last.nodes || []).map(id => byId[id]?.label || id).slice(0, 3).join(', ')}) · every 2 h`,
+          f ? ` · daily full sweep of all ${Object.keys(f.nodes || {}).length} parameters ${fAgo < 24 ? fAgo + ' h' : Math.round(fAgo / 24) + ' d'} ago: ${f.total} reviews & trials, ${f.newToday} new` : ''));
       liveList.replaceChildren(...(r.items || []).slice(0, 14).map(it => h('div', { class: 'mx-li' }, h('a', { href: '#paper/' + encodeURIComponent(it.pmcid || (it.pmid ? 'MED:' + it.pmid : it.id)) }, it.title), h('div', { class: 'mx-dim' }, it.design + ' · ' + (it.year || '') + ' → ', ...it.links.slice(0, 4).map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => focusNode(byId[id]) }, byId[id].label) : '')))));
       if (!(r.items || []).length) liveList.replaceChildren(h('p', { class: 'mx-dim' }, 'The first sweep has started — studies appear here within a few minutes.'));
     },

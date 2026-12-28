@@ -1,0 +1,32 @@
+# Daily MATRIX evidence feed: sweeps every lens parameter on Europe PMC (reviews, meta-analyses, RCTs from the last
+# 5 years) and commits data/matrix/feed/*.json. No secrets; uses the built-in token to commit only that folder.
+# Pause it from the Actions tab (Disable workflow) or delete this file.
+name: matrix-feed
+on:
+  schedule:
+    - cron: '17 1 * * *'   # 01:17 UTC daily
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: matrix-feed
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Sweep Europe PMC
+        run: node tools/matrix-feed.mjs
+      - name: Commit feed
+        run: |
+          git config user.name 'evidara-matrix-feed'
+          git config user.email 'actions@users.noreply.github.com'
+          git add data/matrix/feed
+          if git diff --cached --quiet; then echo 'no change'; exit 0; fi
+          git commit -m "matrix feed: daily Europe PMC sweep $(date -u +%F)"
+          git pull --rebase --autostash -q && git push -q
