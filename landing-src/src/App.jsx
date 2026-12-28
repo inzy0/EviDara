@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import { RingStory } from './Ring.jsx';
 import { Orbit as Planet } from './Orbit.jsx';
-import { SkySection } from './sky/SkySection.jsx';
 
 /* Evidara landing. Design direction and passes follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
    https://github.com/heydamir/unslop. Pattern and accessibility rules informed by ui-ux-pro-max-skill (MIT).
@@ -539,7 +538,6 @@ export default function App() {
         <Mosaic />
         <Figures />
         <Share />
-        <SkySection />
         <Finale />
       </main>
       <Planet />

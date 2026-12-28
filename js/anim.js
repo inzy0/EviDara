@@ -38,7 +38,7 @@ export function startReveal() {
 // Evidence Atlas), Studio glass (dark and light) starts Classic (its wallpaper is the backdrop), every other theme starts Modern. A saved choice wins.
 const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
-const defaultLook = () => ({ room: 'field', glass: 'classic', glasslight: 'classic', espresso: 'classic' })[document.documentElement.dataset.theme] || 'modern';
+const defaultLook = () => ({ room: 'field', glass: 'classic', glasslight: 'classic' })[document.documentElement.dataset.theme] || 'modern';
 // Load a backdrop module once the page has loaded, so it never competes with the page itself
 // (after the load event, then idle time: idle alone can fire while the page is still waiting on the network).
 const idle = fn => {
