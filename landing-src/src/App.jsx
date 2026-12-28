@@ -4,6 +4,7 @@ import {
   Upload, Send, CheckCircle2, Loader2, Github, Map, FileCheck2, ArrowUpRight, MessagesSquare, BookOpen,
   Table2, Image, Mic, Video, Link2, FileText, QrCode,
 } from 'lucide-react';
+import { RingStory } from './Ring.jsx';
 
 /* Evidara landing. Design direction and passes follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
    https://github.com/heydamir/unslop. Pattern and accessibility rules informed by ui-ux-pro-max-skill (MIT).
@@ -32,7 +33,7 @@ function Logo({ vt = false }) {
 }
 
 /* ---------------------------------------------------------------- navbar */
-const NAV = [['The atlas', '#top'], ['What it does', '#features'], ['How it works', '#how'], ['Experiments', '#experiments'], ['Share', '#share'], ['Contact', '#contact']];
+const NAV = [['Try it', '#try'], ['The atlas', '#top'], ['What it does', '#features'], ['How it works', '#how'], ['Experiments', '#experiments'], ['Share', '#share'], ['Contact', '#contact']];
 function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -95,7 +96,7 @@ function HeroCopy({ id }) {
   return (
     <div className="rise">
       <p className="src">Free · open sources · no patient data</p>
-      <h1 id={id} className="mt-5 max-w-[14ch] text-[clamp(2.4rem,5.2vw,4.5rem)] font-medium leading-[1.04] tracking-[-0.03em]">Read the research. <Em>Check every claim.</Em></h1>
+      <h2 id={id} className="mt-5 max-w-[14ch] text-[clamp(2.4rem,5.2vw,4.5rem)] font-medium leading-[1.04] tracking-[-0.03em]">Read the research. <Em>Check every claim.</Em></h2>
       <p className="mt-6 max-w-[34rem] text-lg leading-[28px] text-tx-2">
         Evidara searches 24 open research services at once, checks reference lists against the record and maps every disease heading by how much it has been studied. Built for students, clinicians and researchers, India to global.
       </p>
@@ -138,14 +139,14 @@ function Story() {
   return (
     <section id="top" aria-label="Evidence Atlas" className="relative overflow-x-clip">
       {/* small screens: the headline comes before the globe. Wider than 1440px, the globe's column runs to the window edge so its band list sits in the margin, clear of the globe */}
-      <div className="px-6 pb-10 pt-28 lg:hidden"><HeroCopy id="h1m" /></div>
+      <div className="px-6 pb-10 pt-28 lg:hidden"><HeroCopy id="atlas-m" /></div>
       <div className="relative mx-auto max-w-[1440px] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="atlas-col sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(255,255,255,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
           <div ref={host} className="h-full w-full" />
           {failed && <p className="src absolute inset-x-6 top-1/2">The atlas could not load here. It lives in the app under MATRIX.</p>}
         </div>
         <div className="relative z-10 px-6 pb-24 md:px-8 lg:col-start-1 lg:row-start-1 lg:pb-0 lg:pl-8 lg:pr-0">
-          <div data-ch={0} ref={el => (chapters.current[0] = el)} className="hidden min-h-[100dvh] items-center pt-16 lg:flex"><HeroCopy id="h1" /></div>
+          <div data-ch={0} ref={el => (chapters.current[0] = el)} className="hidden min-h-[100dvh] items-center pt-16 lg:flex"><HeroCopy id="atlas-h" /></div>
           {ch(1, <>
             <p className="src">01 · The globe</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Every disease heading, sized by <Em>how much it is studied</Em></h2>
@@ -770,9 +771,10 @@ export default function App() {
   return (
     <div className="relative">
       <div id="progress" className="progress" aria-hidden="true" />
-      <a href="#features" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-page-1 focus:px-4 focus:py-2">Skip the atlas</a>
+      <a href="#top" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-page-1 focus:px-4 focus:py-2">Skip to the atlas</a>
       <Navbar />
       <main>
+        <RingStory />
         <Story />
         <Sources />
         <PhotoBand src="band-lab" k="From the bench" title="Evidence you can" em="trace to its source" sub="Every number links back to the open record it came from: the study, the trial registration, the retraction notice. Nothing is invented, and AI never writes the science." />
