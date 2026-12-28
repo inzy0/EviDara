@@ -65,6 +65,20 @@
    "matching": 6727
   },
   {
+   "lens": "ent",
+   "built": "2026-12-28T19:52:18.955Z",
+   "studies": 114,
+   "newToday": 114,
+   "matching": 1245
+  },
+  {
+   "lens": "env",
+   "built": "2026-12-28T19:52:29.113Z",
+   "studies": 80,
+   "newToday": 80,
+   "matching": 3417
+  },
+  {
    "lens": "eyes",
    "built": "2026-12-28T19:39:06.499Z",
    "studies": 119,
@@ -107,6 +121,13 @@
    "matching": 6936
   },
   {
+   "lens": "meds",
+   "built": "2026-12-28T19:52:23.894Z",
+   "studies": 84,
+   "newToday": 84,
+   "matching": 927
+  },
+  {
    "lens": "neuro",
    "built": "2026-12-28T19:35:42.890Z",
    "studies": 180,
@@ -147,6 +168,20 @@
    "studies": 812,
    "newToday": 0,
    "matching": 17197
+  },
+  {
+   "lens": "tech",
+   "built": "2026-12-28T19:52:34.060Z",
+   "studies": 89,
+   "newToday": 89,
+   "matching": 1987
+  },
+  {
+   "lens": "teeth",
+   "built": "2026-12-28T19:52:10.841Z",
+   "studies": 117,
+   "newToday": 117,
+   "matching": 2139
   },
   {
    "lens": "women",
