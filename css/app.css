@@ -5519,7 +5519,7 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
 }
 @media (max-width: 640px) {
   .mx-feed-in > div, .mx-feed-in b, .mx td, .mx p, .mx p em { font-size: 12px; }
-  .mx-ty, .mx-ic, .mx-v, .mx small, .mx-arr label, .mx-loop, .mx-mute em, .mx th, .mx-pn h3, .mx-pn h3 em, .mx-foot, .mx-note, .mx-stg > span, .mx-stg > b, .mx-idx > .st, .mx-tools label, .mx-brand span, .mx-b { font-size: 11px; }
+  .mx-ty, .mx-ic, .mx-v, .mx-chip, .mx small, .mx-arr label, .mx-loop, .mx-mute em, .mx th, .mx-pn h3, .mx-pn h3 em, .mx-foot, .mx-note, .mx-stg > span, .mx-stg > b, .mx-idx > .st, .mx-tools label, .mx-brand span, .mx-b { font-size: 11px; }
 }
 /* ===== Touch screens: tap targets at least 32px tall (WCAG 2.2 asks 24px) ===== */
 @media (pointer: coarse) {
@@ -5529,7 +5529,7 @@ main#view > .section.refcheck.rc-wide { max-width: none; width: auto; margin: 24
   .lb-seg button, .lb-chip { min-height: 32px; }
   .attr-name, .attr-row a { display: inline-flex; align-items: center; min-height: 32px; }
   .mx-b { min-height: 32px; }
-  .mx-ic { min-height: 28px; }
+  .mx-ic, .mx-chip { min-height: 28px; }
   .dbchk { width: 24px; height: 24px; }
   .rhead a, .linkbtn { display: inline-flex; align-items: center; min-height: 32px; }
   .rscore { min-height: 32px; }
