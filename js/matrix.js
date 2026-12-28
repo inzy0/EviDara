@@ -10,7 +10,8 @@ import { renderFocus, arrange } from './matrixfocus.js';
 
 const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' },
   { id: 'sports', label: 'Sports physio · S&C · biomechanics', file: 'data/matrix/sports.json' }, { id: 'oa', label: 'Osteoarthritis', file: 'data/matrix/oa.json' },
-  { id: 'psychiatry', label: 'Psychiatry & mental health', file: 'data/matrix/psychiatry.json' }, { id: 'nutrition', label: 'Sports nutrition', file: 'data/matrix/nutrition.json' }];
+  { id: 'psychiatry', label: 'Psychiatry & mental health', file: 'data/matrix/psychiatry.json' }, { id: 'nutrition', label: 'Sports nutrition', file: 'data/matrix/nutrition.json' },
+  { id: 'care', label: 'Healthcare & care', file: 'data/matrix/care.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
