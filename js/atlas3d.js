@@ -296,8 +296,12 @@ export async function mountAtlas(root, opts = {}) {
 
   // ---------- frame loop ----------
   const resize = () => { const w = root.clientWidth, h = root.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); // with the band list showing on the right, draw the globe a little smaller and left of centre so the list stays clear
-    const bandsOn = !root.classList.contains('compact') && w > 760, shift = bandsOn ? Math.round(w * 0.09) : 0;
-    camera.aspect = w / h; camera.position.z = w / h < 0.9 ? 6.8 : bandsOn ? 6.6 : 5.4;
+    // With the list showing, centre the globe in the space left of it and pull the camera back until the spikes fit there.
+    const bandsOn = !root.classList.contains('compact') && w > 760;
+    const reserve = bandsOn ? (bands.offsetWidth || 240) + 24 + 32 : 0, shift = Math.round(reserve / 2);
+    const fitR = bandsOn ? Math.max(120, Math.min((w - reserve) / 2, h / 2 - 48)) : 0; // px the globe may reach from its centre
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.aspect = w / h; camera.position.z = w / h < 0.9 ? 6.8 : bandsOn ? Math.max(5.4, (h / 2) * (R + H * 0.7) / (fitR * tan)) : 5.4;
     if (shift) camera.setViewOffset(w, h, shift, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix(); uni.uPx.value = renderer.getPixelRatio() * Math.min(1.25, Math.max(0.75, Math.min(w, h) / 640)); kick(); };
   const ro = new ResizeObserver(resize); ro.observe(root); resize();

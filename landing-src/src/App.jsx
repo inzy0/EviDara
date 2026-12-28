@@ -124,11 +124,11 @@ function Story() {
   );
 
   return (
-    <section id="top" aria-label="Evidence Atlas" className="relative">
-      {/* small screens: the headline comes before the globe */}
+    <section id="top" aria-label="Evidence Atlas" className="relative overflow-x-clip">
+      {/* small screens: the headline comes before the globe. Wider than 1440px, the globe's column runs to the window edge so its band list sits in the margin, clear of the globe */}
       <div className="px-6 pb-10 pt-28 lg:hidden"><HeroCopy id="h1m" /></div>
       <div className="relative mx-auto max-w-[1440px] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(239,233,222,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
+        <div className="sticky top-16 z-20 h-[50vh] bg-page shadow-[0_1px_0_rgba(239,233,222,.08)] lg:top-0 lg:z-0 lg:col-start-2 lg:row-start-1 lg:mr-[min(0px,calc((1440px_-_100vw)/2))] lg:h-[100dvh] lg:bg-transparent lg:pt-16 lg:shadow-none">
           <div ref={host} className="h-full w-full" />
           {failed && <p className="src absolute inset-x-6 top-1/2">The atlas could not load here. It lives in the app under MATRIX.</p>}
         </div>
