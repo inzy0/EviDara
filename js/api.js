@@ -98,7 +98,7 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 864e5); return d.to
 
 export async function searchArticles({ query, raw = '', days = 30, openOnly = true, pageSize = 24, cursor = '*', sort = 'date', field = 'TITLE_ABS' }) {
   // Title + abstract only: full-text matching pulls in papers that merely mention a term. field: '' = query is already
-  // a full Europe PMC expression (e.g. MESH:"…").
+  // a full Europe PMC expression (e.g. KW:"…" for a MeSH heading).
   let q = field ? `${field}:(${query})${raw}` : `(${query})${raw}`;
   if (openOnly) q += ' AND OPEN_ACCESS:y';
   if (days) q += ` AND FIRST_PDATE:[${isoDaysAgo(days)} TO ${isoDaysAgo(0)}]`;

@@ -647,11 +647,11 @@ function build(root, D, deep, crumbs = []) {
     const row = a => h('div', { class: 'mx-st' }, h('a', { href: a.href }, a.title), h('div', { class: 'mx-dim' }, [a.design, a.journal, a.year, a.cited ? a.cited + ' citations' : ''].filter(Boolean).join(' · ')));
     const query = terms.slice(0, 4).map(t => `"${t.replace(/"/g, '')}"`).join(' OR ');
     // Terms must be in the TITLE: abstracts of big trials list conditions (e.g. hypertension as a side effect) in passing.
-    // Conditions use their MeSH heading instead, which indexers assign only when the paper is about it.
+    // Conditions use their MeSH heading instead, which indexers assign only when the paper is about it (Europe PMC: KW:, not MESH:).
     const inTitle = ' AND (' + terms.slice(0, 4).map(t => `TITLE:"${t.replace(/"/g, '')}"`).join(' OR ') + ')';
     const design = ' AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")';
     const runEv = scope => { liveEv.replaceChildren(h('p', { class: 'mx-dim' }, 'Loading studies…')); const aff = scope === 'in' ? ' AND AFF:"India"' : '';
-    (n.mesh ? searchArticles({ query: `MESH:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
+    (n.mesh ? searchArticles({ query: `KW:"${n.mesh.replace(/"/g, '')}"`, field: '', raw: inTitle + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' })
       : searchArticles({ query, raw: inTitle + anchorQ(n) + design + aff, days: 5 * 365, openOnly: false, pageSize: 6, sort: 'cited' }))
       .then(r => {
         if (!side.classList.contains('open') || lock !== n) return;
@@ -670,7 +670,7 @@ function build(root, D, deep, crumbs = []) {
     const kids = meshKids(byTree, x.tree);
     box.replaceChildren(
       trail.length ? h('div', { class: 'mx-crumb' }, ...[top, ...trail.slice(0, -1)].map((t, i) => h('button', { type: 'button', class: 'mx-chip', onclick: () => showDeep(t, box, top, trail.slice(0, i)) }, t.label || t.name)), h('b', {}, ' › ' + (x.label || x.name))) : '',
-      trail.length ? h('p', {}, h('a', { href: `#hub?q=${encodeURIComponent(x.name)}` }, 'Research hub: ' + x.name), ' · ', h('a', { href: `https://europepmc.org/search?query=${encodeURIComponent('MESH:"' + x.name + '"')}`, target: '_blank', rel: 'noopener' }, 'Europe PMC ↗')) : '',
+      trail.length ? h('p', {}, h('a', { href: `#hub?q=${encodeURIComponent(x.name)}` }, 'Research hub: ' + x.name), ' · ', h('a', { href: `https://europepmc.org/search?query=${encodeURIComponent('KW:"' + x.name + '"')}`, target: '_blank', rel: 'noopener' }, 'Europe PMC ↗')) : '',
       kids.length ? h('div', { class: 'mx-kids' }, ...kids.slice(0, 80).map(k => h('button', { type: 'button', class: 'mx-chip', title: 'MeSH ' + k.tree, onclick: () => showDeep({ ...k, label: k.name }, box, top, [...trail, { ...k, label: k.name }]) }, k.name))) : h('p', { class: 'mx-dim' }, 'Deepest level — no narrower MeSH headings.'),
       h('div', { class: 'mx-scen' }, kids.length ? h('button', { type: 'button', class: 'mx-b', onclick: () => subRing({ label: x.label || x.name, tree: x.tree }, D, crumbs) }, /^(C|F03)/.test(x.tree || '') ? 'Open full orbit ◎' : 'Open as ring ◎') : '', h('span', { class: 'mx-dim' }, `${kids.length} narrower heading${kids.length === 1 ? '' : 's'} · ${meshSize(byTree, x.tree)} in total below`)));
   }

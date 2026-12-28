@@ -3618,8 +3618,10 @@ async function matrixSweep(env, lens = 'health', count = 4) {
   for (const n of picked) {
     try {
       const terms = (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4).map(t => 'TITLE:' + mxQ(t)).join(' OR ');
-      // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition.
-      const q = n.mesh ? `MESH:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${[].concat(n.anchor || []).length ? ' AND (' + [].concat(n.anchor).map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + mxQ(x)).join(' OR ') + ')' : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
+      // Conditions carry a MeSH heading: indexers assign it only when a paper is about the condition. Europe PMC searches
+      // MeSH headings (and author keywords) through KW:; its MESH: field is not a heading search (Tuberculosis reviews and
+      // trials since 2016: MESH: 319, KW: 2,033, title only 2,067).
+      const q = n.mesh ? `KW:${mxQ(n.mesh)} AND (${terms}) AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]` : `(${terms})${[].concat(n.anchor || []).length ? ' AND (' + [].concat(n.anchor).map(x => (n.anchorField === 'TITLE' ? 'TITLE:' : 'TITLE_ABS:') + mxQ(x)).join(' OR ') + ')' : ''} AND (PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial") AND FIRST_PDATE:[${from} TO ${to}]`;
       const r = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + new URLSearchParams({ query: q, format: 'json', resultType: 'core', pageSize: '3', sort: 'CITED desc' }),
         { headers: { 'User-Agent': 'Evidara/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (!r.ok) continue;

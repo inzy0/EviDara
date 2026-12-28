@@ -29,15 +29,17 @@ async function epCount(q) {
 const ot = (query, variables) => fetch(OT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) }).then(r => r.ok ? r.json() : Promise.reject(new Error('Open Targets ' + r.status))).then(j => { if (j.errors) throw new Error(j.errors[0].message); return j.data; });
 
 // Europe PMC expression for "papers about this node".
-// Counts: the MeSH heading OR the name in the title (Europe PMC's MeSH index alone is patchy — e.g. tuberculosis has
-// 12.9k heading-indexed papers since 2016 but 56.8k with the word in the title). Study lists: the name must be in the
+// Counts: the MeSH heading OR the name in the title (tuberculosis since 2016: 65.6k by heading, 56.8k by title, 76.3k
+// either). Study lists: the name must be in the
 // title, because a heading search also returns loosely indexed papers (an eye-imaging review under "Tuberculosis").
-// Every clause in its own brackets: Europe PMC misreads (MESH:"x" OR TITLE:"x") — 457k hits instead of 68k.
+// Every clause in its own brackets: Europe PMC misreads (KW:"x" OR TITLE:"x") without them (457k hits instead of 68k).
+// Europe PMC searches MeSH headings through KW: (headings + author keywords). Its MESH: field is not a heading search:
+// tuberculosis since 2016 has 65.6k papers by KW: but 12.9k by MESH:, so the old "patchy index" was the wrong field.
 const tClauses = n => (n.terms?.length ? n.terms : [n.label.replace(/\(.*?\)/g, '').trim()]).slice(0, 4).map(t => `(TITLE:"${t.replace(/"/g, '')}")`);
 // Lens anchors (e.g. "osteoarthritis" for every Osteoarthritis-lens point) keep generic labels like "Age" on topic.
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `(${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}")`).join(' OR ') + ')' : ''; };
 const titleQ = n => '(' + tClauses(n).join(' OR ') + ')' + anchorQ(n);
-const baseQ = n => n.mesh ? '(' + [`(MESH:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : '(' + titleQ(n) + ')';
+const baseQ = n => n.mesh ? '(' + [`(KW:"${n.mesh.replace(/"/g, '')}")`, ...tClauses(n)].join(' OR ') + ')' : '(' + titleQ(n) + ')';
 const dates = (a = `${FROM}-01-01`, b = today()) => ` AND FIRST_PDATE:[${a} TO ${b}]`;
 const IN = ' AND AFF:"India"';
 const TYPES = [['Systematic reviews', 'PUB_TYPE:"systematic review"'], ['Meta-analyses', 'PUB_TYPE:"meta-analysis"'], ['Randomised trials', 'PUB_TYPE:"randomized controlled trial"'], ['All clinical trials', 'PUB_TYPE:"clinical trial"'],
