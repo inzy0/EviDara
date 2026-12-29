@@ -81,7 +81,7 @@ function renderThemePanel() {
 
   panel.replaceChildren(
     h('div', { class: 'tb-section' }, 'Look'),
-    seg('Style', 'look', [['field', 'Atlas field'], ['modern', 'Modern 3D'], ['classic', 'Classic']]),
+    seg('Style', 'look', [['cinema', 'Cinema'], ['field', 'Atlas field'], ['modern', 'Modern 3D'], ['classic', 'Classic']]),
     h('div', { class: 'tb-section' }, 'Theme templates'),
     h('div', { class: 'tb-presets' }, ...[AUTO_THEME, ...THEMES].map(([id, name, desc, sw]) => h('button', { class: 'tb-preset' + ((saved === 'auto' ? id === 'auto' : cur === id) ? ' on' : ''), type: 'button', title: desc, onclick: () => { applyTheme(id); renderThemePanel(); } },
       h('span', { class: 'sw', style: `background:${sw}` }), h('span', {}, h('b', {}, name))))),

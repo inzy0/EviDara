@@ -638,6 +638,8 @@ function build(root, D, deep, crumbs = []) {
     const comm = h('div', { class: 'mx-ev' });
     const terms = n.terms && n.terms.length ? n.terms : [n.label.replace(/\(.*?\)/g, '').trim()];
     const deepBox = h('div', { class: 'mx-deep' }, h('p', { class: 'mx-dim' }, 'Loading the hierarchy…'));
+    const depthBox = h('div', { class: 'mx-depth' }, h('p', { class: 'mx-dim' }, 'Loading the depth map…'));
+    if (real && !D.metric && n.d !== 'LIT') depthOnce().then(M => showDepth(n, depthBox, M));
     const evScope = h('div', { class: 'mx-scen' }, ...[['world', 'Worldwide'], ['in', 'India-affiliated']].map(([v, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': String(v === 'world'), dataset: { v }, onclick: () => { evScope.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); runEv(v); } }, l)));
     side.replaceChildren(
       h('button', { type: 'button', class: 'mx-b mx-x', 'aria-label': 'Close', onclick: () => { unlock(); camTo({ zoom: 1, px: 0, py: 0 }); } }, '✕'),
@@ -654,6 +656,7 @@ function build(root, D, deep, crumbs = []) {
       D.orbit && n.d !== 'LIT' && n.terms?.length && !n.cond ? h('p', {}, h('a', { class: 'mx-b', target: '_blank', rel: 'noopener', href: 'https://europepmc.org/search?query=' + encodeURIComponent('(' + D.cond.terms.slice(0, 3).map(t => `TITLE_ABS:"${t}"`).join(' OR ') + ') AND (' + n.terms.slice(0, 3).map(t => `TITLE_ABS:"${t}"`).join(' OR ') + ')') }, `Papers on ${D.title} + ${n.label} ↗`)) : '',
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
       n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
+      real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Depth map', h('em', {}, 'subtopics, surface → deep · grows every run')), depthBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
       grp('Drives / acts on →', curOut, 'out'), grp('← Driven / acted on by', curIn, 'in'),
       n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Live evidence', h('em', {}, 'Europe PMC · reviews & trials, last 5 years')), evScope, liveEv) : grp('Linked parameters', n.out, 'out'),
@@ -724,6 +727,34 @@ function build(root, D, deep, crumbs = []) {
   const blendOnce = () => blendP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/blend.json', { cache: 'no-cache' })
     .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
     .catch(() => fetch('data/matrix/feed/blend.json').then(x => x.ok ? x.json() : null)).catch(() => null);
+  // Rolling depth map (tools/matrix-deep.mjs): subtopics found from index terms, each searched inside its parent.
+  var depthP = null;   // var + function: the side panel may ask before this line has run
+  function depthOnce() { return depthP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/deep/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/deep/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null); }
+  function depthTopic(M, key) {
+    const t = M.topics[key]; if (!t) return '';
+    const kids = (t.kids || []).filter(k => M.topics[k]);
+    const body = h('div', { class: 'mx-dbody' });
+    const fill = () => {
+      if (body.childElementCount) return;
+      body.append(
+        ...(t.top || t.ex || []).slice(0, 3).map(a => h('div', { class: 'mx-st' }, h('a', { href: '#paper/' + encodeURIComponent(a.id) }, a.title), h('div', { class: 'mx-dim' }, [a.design, a.year, a.cited ? a.cited + ' citations' : ''].filter(Boolean).join(' · ')))),
+        (t.also || []).length ? h('div', { class: 'mx-dim' }, 'Also under ', ...t.also.slice(0, 6).map(x => h('button', { type: 'button', class: 'mx-chip', onclick: () => x.lens === D.lens && byId[x.node] ? focusNode(byId[x.node]) : openLens(x.lens, x.node) }, x.lens === D.lens ? (byId[x.node]?.label || x.node) : (LENSES.find(l => l.id === x.lens)?.label || x.lens)))) : '',
+        h('a', { class: 'mx-chip', href: '#feed?q=' + encodeURIComponent(t.label) }, 'Search papers →'),
+        ...kids.map(k => depthTopic(M, k)));
+    };
+    const d = h('details', { class: 'mx-dt', ontoggle: () => d.open && fill() },
+      h('summary', {}, h('span', {}, t.label), h('em', {}, t.n != null ? fmtN(t.n) + ' studies' : t.seen + ' of the top studies'), kids.length ? h('small', {}, ' · ' + kids.length + ' deeper') : ''), body);
+    return d;
+  }
+  function showDepth(n, box, M) {
+    const root = M?.roots?.[n.id];
+    if (!root) { box.replaceChildren(h('p', { class: 'mx-dim' }, M ? 'Not mapped yet: the rolling sweep reaches every parameter within a few runs.' : 'The depth map is not available yet.')); return; }
+    box.replaceChildren(
+      h('p', { class: 'mx-dim' }, `${fmtN(root.n)} reviews and trials in 10 years · ${root.kids.length} subtopics · mapped ${root.at}. Index terms that recur in the most-cited of them; open one to see its own studies and the next level. Found automatically, not graded.`),
+      ...root.kids.map(k => depthTopic(M, k)));
+  }
   async function pullLive() {
     if (!real) return;
     const feed = await feedOnce();
@@ -792,6 +823,15 @@ function build(root, D, deep, crumbs = []) {
           h('div', {}, ...(rise.length ? rise : riseAll).map(r => h('button', { type: 'button', class: 'mx-chip', onclick: () => r.lens === D.lens && byId[r.node] ? focusNode(byId[r.node]) : openLens(r.lens, r.node) }, (r.lens === D.lens ? '' : lensName(r.lens) + ' · ') + r.label, h('small', {}, ` +${r.d} (${r.pct}%)`))))) : '');
     },
   };
+  // 2c depth map overview
+  const depthStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading the depth map…'), depthHubs = h('div', {});
+  if (real && !D.metric) depthOnce().then(M => {
+    if (!M) { depthStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' The depth map has not been built for this lens yet.'); return; }
+    const st = M.stats || {}, ago = M.built ? Math.round((Date.now() - Date.parse(M.built)) / 36e5) : null;
+    depthStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${st.params}/${st.of} parameters mapped · ${fmtN(st.topics)} subtopics · ${fmtN(st.expanded)} searched in depth · ${fmtN(st.links)} interconnections`, h('small', {}, ago == null ? '' : ` · grew ${ago < 24 ? ago + ' h' : Math.round(ago / 24) + ' d'} ago, grows daily`));
+    depthHubs.replaceChildren(h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
+      h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
+  });
   // 3 determinant × burden field
   const heat = h('canvas', { class: 'mx-pc', height: 300 }), heatRead = h('div', { class: 'mx-foot' }, 'hover a cell · click to open the driver');
   // 4 cascades
@@ -841,6 +881,7 @@ function build(root, D, deep, crumbs = []) {
     pn('Investigation feed', 'typed links · click to trace', feed),
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
+    pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
     pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
     cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
     pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),

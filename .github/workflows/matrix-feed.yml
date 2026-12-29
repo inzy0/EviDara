@@ -12,6 +12,7 @@ on:
     paths:
       - 'data/matrix/*.json'
       - 'tools/matrix-feed.mjs'
+      - 'tools/matrix-deep.mjs'
       - '.github/workflows/matrix-feed.yml'
   workflow_dispatch: {}
 permissions:
@@ -30,7 +31,13 @@ jobs:
           node-version: '20'
       - name: Sweep Europe PMC
         run: node tools/matrix-feed.mjs
+      - name: Grow the depth maps
+        if: github.event_name != 'schedule' || github.event.schedule == '17 1 * * *'   # once a day: keeps history small
+        continue-on-error: true
+        timeout-minutes: 60
+        run: node tools/matrix-deep.mjs
       - name: Commit feed
+        if: always()
         run: |
           git config user.name 'evidara-matrix-feed'
           git config user.email 'actions@users.noreply.github.com'

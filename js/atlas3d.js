@@ -10,6 +10,7 @@
 // Three.js r170 (MIT), vendored. Respects reduced motion, pauses off-screen, falls back to a ranked list without WebGL.
 import * as THREE from '../vendor/three/three.module.min.js';
 import { CONFIG } from './config.js';
+import { makeFX, makeEnv, makeBeads } from './fx3d.js';
 
 const ACCENT = [0.91, 0.341, 0.231];               // #E8573B, Evidara coral
 const IVORY = [0.93, 0.91, 0.87];
@@ -170,6 +171,19 @@ export async function mountAtlas(root, opts = {}) {
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
   camera.position.set(0, 0, 5.4);
   const globe = new THREE.Group(); scene.add(globe);
+  // Cinematic pass (js/fx3d.js, same as the home page ring): HDR bloom on the bright points, volumetric light from
+  // behind the globe, colour grade, a mirror floor with procedural PBR maps, and an instanced ring of metal and
+  // emissive beads round the globe. Needs float render targets; opts.cinema === false keeps the plain renderer.
+  const fxOK = opts.cinema !== false && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+  const fx = fxOK ? makeFX(THREE, renderer, { small: mobile }) : null;
+  let env = null, beads = null;
+  const lightW = new THREE.Vector3(-0.4, 0.5, -3);
+  if (fx) {
+    fx.bloom = 0.6; scene.add(fx.floor);
+    env = makeEnv(THREE, renderer);
+    beads = makeBeads(THREE, { N: mobile ? 70 : 150, glow: mobile ? 26 : 54, maj: 1.15, tube: 0.14, env, seed: 11, size: 0.38, green: false });
+    beads.mesh.scale.setScalar(1.3); beads.mesh.rotation.set(1.05, 0.22, 0); scene.add(beads.mesh);
+  }
   globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.6, 0));
 
   const uni = { uMix: { value: 0 }, uSel: { value: -1 }, uFocus: { value: -1 }, uGrow: { value: reduce ? 1 : 0 }, uPx: { value: 1 }, uTime: { value: 0 }, uAcc: { value: new THREE.Vector3(...ACCENT) }, uIvo: { value: new THREE.Vector3(...IVORY) }, uGreen: { value: new THREE.Vector3(0.29, 0.87, 0.5) } };
@@ -499,6 +513,7 @@ export async function mountAtlas(root, opts = {}) {
   const onVis = () => { if (!document.hidden) kick(); };
   document.addEventListener('visibilitychange', onVis);
 
+  let beadT = 0;
   function frame(now) {
     raf = 0;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -514,7 +529,11 @@ export async function mountAtlas(root, opts = {}) {
     if (linkObj && (linkMix !== uni.uMix.value || uni.uGrow.value < 1)) { linkMix = uni.uMix.value; drawLinks(); }
     if (linkObj && !reduce) busy = true;                                  // the running light along the links
     if (uni.uTime.value - lastPulse < 5) busy = true;                     // changed points are still flaring
-    renderer.render(scene, camera);
+    if (fx) {
+      if (!paused) { beadT += dt * (reduce ? 0.4 : 1); busy = true; }
+      beads.update(beadT);
+      fx.render(scene, camera, { light: lightW, sun: 0.18, rays: 0.38, floorAmt: 0.75, floorY: -(R + H) - 0.3, floorX: 0, time: uni.uTime.value });
+    } else renderer.render(scene, camera);
     if (focus >= 0) placeTip();
     if (visible && !document.hidden && (busy || drag)) raf = requestAnimationFrame(frame);
   }
@@ -531,7 +550,7 @@ export async function mountAtlas(root, opts = {}) {
     get count() { return N; }, stats, info, linksOf, live, lensTo, selectBand, pick, clear: () => { showTip(-1); input.value = ''; hits.innerHTML = ''; },
     find: name => { const k = kOf(name); if (k >= 0) pick(k); return k; },
     findId: id => { const k = at.get(id); if (k != null) pick(k); return k ?? -1; },
-    destroy() { dead = true; window.removeEventListener('evd-motion', onMotionEv); clearTimeout(pollT); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
+    destroy() { dead = true; window.removeEventListener('evd-motion', onMotionEv); clearTimeout(pollT); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); fx?.dispose(); beads?.dispose(); env?.dispose?.(); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
   };
 
   function fallback() {

@@ -38,14 +38,14 @@ export function startReveal() {
 // Evidence Atlas), Studio glass (dark and light) starts Classic (its wallpaper is the backdrop), every other theme starts Modern. A saved choice wins.
 const FX_DEFAULT = { style: 'aurora', motion: 'full', glow: true, intensity: 1, parallax: 1, reveal: 'rise' };
 let parAmp = 34;   // pointer-parallax amplitude (px), scaled by the Parallax control
-const defaultLook = () => ({ room: 'field', glass: 'classic', glasslight: 'classic', espresso: 'classic' })[document.documentElement.dataset.theme] || 'modern';
+const defaultLook = () => ({ room: 'field', glass: 'classic', glasslight: 'classic', espresso: 'cinema', midnight: 'cinema' })[document.documentElement.dataset.theme] || 'modern';
 // Load a backdrop module once the page has loaded, so it never competes with the page itself
 // (after the load event, then idle time: idle alone can fire while the page is still waiting on the network).
 const idle = fn => {
   const go = () => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 300));
   if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
 };
-let fieldLoaded = false;
+let fieldLoaded = false, cinemaLoaded = false;
 export function fxSettings() { let v; try { v = { ...FX_DEFAULT, ...JSON.parse(localStorage.getItem('evd:fx') || '{}') }; } catch { v = { ...FX_DEFAULT }; } if (!v.look) v.look = defaultLook(); return v; }
 export function refreshFx() { if (bgEl) applyFx(); }
 export function setFx(patch) { const v = { ...fxSettings(), ...patch }; try { localStorage.setItem('evd:fx', JSON.stringify(v)); } catch {} applyFx(v); return v; }
@@ -62,7 +62,11 @@ function applyFx(v = fxSettings()) {
   root.style.setProperty('--fx-par', String(par));
   // Look: Atlas field (quiet 3D point sphere, see field3d.js), Modern (3D glass backdrop, glossy tilting cards, spiral
   // page transitions) or Classic (the flat original).
-  const look = ['classic', 'field'].includes(v.look) ? v.look : 'modern'; root.dataset.look = look;
+  const look = ['classic', 'field', 'cinema'].includes(v.look) ? v.look : 'modern'; root.dataset.look = look;
+  // Cinema (the home page ring + a small atlas globe, bloom and light, js/cinema3d.js). The OS reduced-motion setting
+  // slows it to 40% instead of freezing it (Windows "Animation effects" off sets it on many laptops); Motion: Off stops it.
+  if (look === 'cinema') { cinemaLoaded = true; const cm = v.motion === 'off' ? 'off' : reduced() || v.motion === 'calm' ? 'calm' : 'on'; idle(() => import('./cinema3d.js').then(M => M.startCinema({ motion: cm })).catch(() => {})); }
+  else if (cinemaLoaded) import('./cinema3d.js').then(M => M.stopCinema()).catch(() => {});
   if (look === 'modern' && motion !== 'off') import('./ambient3d.js').then(M => M.startAmbient()).catch(() => {});
   else import('./ambient3d.js').then(M => M.stopAmbient()).catch(() => {});
   if (look === 'field') { fieldLoaded = true; idle(() => import('./field3d.js').then(M => M.startField({ still: motion === 'off' })).catch(() => {})); }
