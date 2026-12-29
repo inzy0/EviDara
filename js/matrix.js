@@ -26,7 +26,10 @@ const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/healt
   { id: 'endo', label: 'Type 1 diabetes & hormones', file: 'data/matrix/endo.json' }, { id: 'sexual', label: 'Sexual health, HIV & STIs', file: 'data/matrix/sexual.json' },
   { id: 'neurodev', label: 'Autism, ADHD & child development', file: 'data/matrix/neurodev.json' }, { id: 'palliat', label: 'Palliative & end-of-life care', file: 'data/matrix/palliat.json' },
   { id: 'surg', label: 'Surgery & anaesthesia', file: 'data/matrix/surg.json' }, { id: 'vacc', label: 'Vaccines & immunisation', file: 'data/matrix/vacc.json' },
-  { id: 'food', label: 'Food policy & obesity', file: 'data/matrix/food.json' }, { id: 'lgbtq', label: 'LGBTQ+ health', file: 'data/matrix/lgbtq.json' }];
+  { id: 'food', label: 'Food policy & obesity', file: 'data/matrix/food.json' }, { id: 'lgbtq', label: 'LGBTQ+ health', file: 'data/matrix/lgbtq.json' },
+  { id: 'occ', label: 'Work & occupational health', file: 'data/matrix/occ.json' }, { id: 'hum', label: 'Humanitarian & refugee health', file: 'data/matrix/hum.json' },
+  { id: 'menmh', label: 'Men’s mental health', file: 'data/matrix/menmh.json' }, { id: 'pgx', label: 'Pharmacogenomics', file: 'data/matrix/pgx.json' },
+  { id: 'fert', label: 'Fertility & contraception', file: 'data/matrix/fert.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
