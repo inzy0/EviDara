@@ -4,6 +4,7 @@
 // AI section briefs, full guideline item-level scoring, cross-verification and a Word report. HONEST SCOPE: this is a
 // reporting-completeness and rigour appraisal — a signal and a gap list, never a verdict on truth or a guarantee of
 // journal acceptance. Every item shows the sentence it was found in; nothing is invented.
+import { influenceCard } from './icite.js';
 import { h, toast, store, download, splitSentences } from './util.js';
 import { icon } from './icons.js';
 import { pFromT, pFromChi2, ibeta } from './statkit.js';
@@ -2604,7 +2605,7 @@ function render(doc) {
       ])),
 
     // ===== 6. Where it sits in the evidence =====
-    chapter('v-evidence', 'Where it sits in the evidence', null, VC.evidencePositionCard(doc) || topicCard(doc)),
+    chapter('v-evidence', 'Where it sits in the evidence', null, VC.evidencePositionCard(doc) || topicCard(doc), doc.rec?.pmid ? influenceCard(doc.rec.pmid) : null),
 
     // ===== 7. What to fix (one prioritised place) =====
     chapter('v-fix', 'What to fix', null,

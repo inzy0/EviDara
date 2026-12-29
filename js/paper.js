@@ -1,4 +1,5 @@
 // Paper page (alphaXiv /abs style, landscape): Overview · Read paper · Figures · Author statements · Discuss.
+import { influenceCard } from './icite.js';
 import { h, store, toast, copyText, download, spinner, splitSentences, uid } from './util.js';
 import { icon } from './icons.js';
 import { getArticle, getFullText, abstractSections, keyOf, relatedPapers, articleKeyFromWork, openAccessLink } from './api.js';
@@ -302,6 +303,8 @@ function overview(box, ctx) {
     box.append(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Key figures'), h('button', { class: 'linkbtn', type: 'button', onclick: () => document.querySelectorAll('.seg.wide button')[2].click() }, 'All figures ›')),
       h('div', { class: 'figstrip' }, ...ctx.full.figures.filter(f => f.href).slice(0, 4).map(f => h('figure', {}, figImg(a.pmcid, f), h('figcaption', {}, f.label || 'Figure'))))));
   }
+  if (a.source === 'PPR') { const slot = h('div', {}); box.prepend(slot); import('./preprint.js').then(P => slot.replaceWith(P.preprintCard(a))).catch(() => {}); }
+  if (a.pmid) box.append(influenceCard(a.pmid));
   const rel = h('div', { class: 'card' }, h('h3', {}, 'Related papers'), h('div', { class: 'meta' }, a.doi ? 'Loading…' : 'Needs a DOI.'));
   box.append(rel);
   if (a.doi) relatedPapers(a.doi).then(list => {

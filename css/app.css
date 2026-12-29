@@ -5763,3 +5763,32 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
   .section.validator .valchap > .valchap-h, .section.validator .valchap > p.meta { grid-column: 1 / -1; margin-bottom: 0; }
   .section.validator .valchap > .card + .card, .section.validator .valchap > * + .card { margin-top: 0; }
 }
+/* v158: podcast category grids sized to their column (a wide card was stretching the track to ~3000px and getting clipped) */
+.ch-cats, .ch-cat, .ch-list { grid-template-columns: minmax(0, 1fr); }
+.ch-list > * { min-width: 0; }
+/* v158: Influence & translation (NIH iCite) */
+.icite .ic-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.icite .ic-stat { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.icite .ic-stat b { font-family: var(--font-display); font-size: 26px; line-height: 1.1; letter-spacing: -0.02em; }
+.icite .ic-stat span { font-size: 12.5px; font-weight: 700; }
+.icite .ic-stat small { font-size: 11.5px; color: var(--muted); }
+.icite .ic-viz { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: end; margin: 8px 0; }
+.icite figure { margin: 0; display: grid; gap: 6px; }
+.icite figcaption { font-size: 12px; color: var(--muted); }
+.ic-spark { width: 100%; height: auto; max-height: 130px; }
+.ic-spark rect { fill: var(--accent); opacity: .85; }
+.ic-spark rect:hover { opacity: 1; }
+.ic-spark text, .ic-tri text { fill: var(--muted); font-size: 10px; }
+.ic-tri { width: 100%; max-width: 220px; height: auto; justify-self: center; }
+.ic-tri polygon { fill: color-mix(in srgb, var(--accent) 8%, transparent); stroke: var(--line); stroke-width: 1.2; }
+.ic-tri circle { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.icite .ic-clin h4 { margin: 10px 0 4px; font-size: 14px; }
+.icite .ic-note { font-size: 12px; margin-top: 10px; }
+@media (max-width: 640px) { .icite .ic-viz { grid-template-columns: 1fr; } }
+/* v158: preprint status */
+.pprcard .ppr-pubbox { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--good, #3fb27f) 40%, var(--line)); background: color-mix(in srgb, var(--good, #3fb27f) 7%, transparent); margin-bottom: 8px; }
+.pprcard .ppr-pubbox .chip { justify-self: start; }
+.pprcard .ppr-pubbox a { font-weight: 700; }
+.ppr-versions { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 3px; }
+.ppr-versions li.on a { font-weight: 800; }
+.pcard .chip.ppr-pub { text-decoration: none; }

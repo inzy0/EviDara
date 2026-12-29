@@ -154,7 +154,7 @@ export function paperCard(a) {
   const href = `#paper/${encodeURIComponent(key)}`;
   const likeBtn = actionBtn('heart', 'Like', () => toggleLike(key, likeBtn), likes.has(key));
   likeBtn.dataset.like = key;
-  return h('article', { class: 'pcard', 'data-doi': a.doi || null },
+  return h('article', { class: 'pcard', 'data-doi': a.doi || null, 'data-ppr': a.source === 'PPR' && a.id ? a.id : null },
     h('a', { class: 'ptitle', href }, a.title),
     authorChips(a),
     h('div', { class: 'pmeta' }, `${a.journal || 'Journal'} · ${a.date} · ${studyDesign(a)}`),
