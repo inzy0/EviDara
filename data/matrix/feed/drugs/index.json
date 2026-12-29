@@ -1,0 +1,306 @@
+{
+ "built": "2026-12-29T17:19:09.779Z",
+ "source": "drugs",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "drugs": 6
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "drugs": 4
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 15,
+   "drugs": 2
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 29,
+   "drugs": 3
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 31,
+   "drugs": 6
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 48,
+   "drugs": 7
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 67,
+   "drugs": 10
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 68,
+   "drugs": 0
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 47,
+   "drugs": 6
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 28,
+   "drugs": 3
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 21,
+   "drugs": 3
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 32,
+   "drugs": 1
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 24,
+   "drugs": 1
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 31,
+   "drugs": 3
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 21,
+   "drugs": 0
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 12,
+   "drugs": 0
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 16,
+   "drugs": 0
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 16,
+   "drugs": 2
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 41,
+   "drugs": 3
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 245,
+   "drugs": 2
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 15,
+   "drugs": 0
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 55,
+   "drugs": 7
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 12,
+   "drugs": 0
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 45,
+   "drugs": 7
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 14,
+   "drugs": 0
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 48,
+   "drugs": 9
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 21,
+   "drugs": 0
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 15,
+   "drugs": 2
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 42,
+   "drugs": 6
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 21,
+   "drugs": 4
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 75,
+   "drugs": 4
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 208,
+   "drugs": 8
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 20,
+   "drugs": 0
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 15,
+   "drugs": 3
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 23,
+   "drugs": 2
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 18,
+   "drugs": 4
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 96,
+   "drugs": 7
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 20,
+   "drugs": 0
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 18,
+   "drugs": 2
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 35,
+   "drugs": 7
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 17,
+   "drugs": 2
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 312,
+   "drugs": 3
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 18,
+   "drugs": 0
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 23,
+   "drugs": 0
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 31,
+   "drugs": 2
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 13,
+   "drugs": 1
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 24,
+   "drugs": 3
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 15,
+   "drugs": 0
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 15,
+   "drugs": 0
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 58,
+   "drugs": 3
+  }
+ ]
+}

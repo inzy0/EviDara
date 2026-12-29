@@ -82,8 +82,12 @@ function useAtlas() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let ctl, off = false;
-    import(/* @vite-ignore */ here('./js/atlas3d.js'))
-      .then(M => M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#140d09', spin: .2, tilt: .25, resumeMs: 2000 }))
+    // Start once the browser is idle, after the hero ring has built its shaders: two scenes compiling at once queue
+    // behind each other in the GPU driver and freeze the page.
+    const idle = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 300)));
+    idle().then(() => off ? null : import(/* @vite-ignore */ here('./js/atlas3d.js')))
+      .then(M => M && !off ? M.mountAtlas(host.current, { compact: window.innerWidth < 1024, globe: '#140d09', spin: .2, tilt: .25, resumeMs: 2000 }) : null)
+      .then(c => c || Promise.reject(new Error('cancelled')))
       .then(c => { if (off) c.destroy(); else { ctl = c; setAtlas(c); } })
       .catch(() => !off && setFailed(true));
     return () => { off = true; ctl?.destroy(); };

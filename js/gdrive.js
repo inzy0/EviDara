@@ -19,7 +19,13 @@ function ensureClient() { if (!tokenClient && window.google?.accounts?.oauth2) t
 // Preload the Google script AND build the token client ahead of time, so the OAuth popup can be opened synchronously from
 // the user's click. Any await (even an already-resolved one) between the click and requestAccessToken() makes the browser
 // treat the popup as not user-initiated and block it ("Failed to open popup window").
-if (CONFIG.googleClientId) loadGis().then(ensureClient).catch(() => {});
+// Started once the page has loaded and the browser is idle, so the 100 KB script never competes with first paint;
+// still long before anyone can reach an Upload button.
+if (CONFIG.googleClientId) {
+  const pre = () => loadGis().then(ensureClient).catch(() => {});
+  const idle = () => (window.requestIdleCallback ? requestIdleCallback(pre, { timeout: 6000 }) : setTimeout(pre, 2000));
+  if (document.readyState === 'complete') idle(); else addEventListener('load', idle, { once: true });
+}
 // Resolves the token. MUST be reached from a direct click with no await in front of it when the client is already built
 // (the common case, since we preload). Only the very first use before preload finishes awaits loadGis().
 function requestToken() {

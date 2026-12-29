@@ -18,7 +18,7 @@ let renderer;
 if (classic) stage?.classList.add('no-gl');
 else try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' }); }
 catch { stage?.classList.add('no-gl'); }
-if (renderer) run();
+if (renderer) { renderer.debug.checkShaderErrors = false; run(); }
 
 function run() {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.75));

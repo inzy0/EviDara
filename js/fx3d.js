@@ -26,7 +26,8 @@ export function makeFX(THREE, R, { small = false, reflect = !small, rays = true,
   tri.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
   const quad = new THREE.Mesh(tri); quad.frustumCulled = false;
   const fs = new THREE.Scene(); fs.add(quad); const ocam = new THREE.Camera();
-  const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+  const mats = [];
+  const mat = (frag, uniforms) => { const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending }); mats.push(m); return m; };
   const pass = (m, target) => { quad.material = m; R.setRenderTarget(target); R.render(fs, ocam); };
 
   const mPre = mat(`uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThresh, uKnee; varying vec2 vUv;
@@ -143,7 +144,16 @@ export function makeFX(THREE, R, { small = false, reflect = !small, rays = true,
     mOut.uniforms.uTime.value = (o.time || 0) % 100;
     pass(mOut, null);
   }
-  return {
+  // Compile every shader before the first frame without blocking the page: compileAsync lets the GPU driver build
+  // programs in parallel (KHR_parallel_shader_compile) instead of one long freeze on the first render.
+  async function warm(scene, camera) {
+    if (!R.compileAsync) return;
+    try {
+      if (scene && camera) { const had = floor.parent; if (!had) scene.add(floor); await R.compileAsync(scene, camera); if (!had) scene.remove(floor); }
+      for (const m of mats) { quad.material = m; await R.compileAsync(fs, ocam); }
+    } catch {}
+  }
+  return { warm,
     floor, render, setSize, get level() { return level; },
     set bloom(v) { mOut.uniforms.uBloom.value = v; }, set exposure(v) { mOut.uniforms.uExposure.value = v; },
     dispose() { [sceneRT, reflRT, raysRT, ...down, ...up].forEach(t => t.dispose()); [mPre, mDown, mUp, mRays, mOut, floor.material].forEach(m => m.dispose()); tri.dispose(); floor.geometry.dispose(); pbr.dispose(); },

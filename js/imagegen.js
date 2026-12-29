@@ -304,6 +304,21 @@ export function designCover(a, { w = 1280, h = 720, withText = true } = {}) {
   return c;
 }
 export function coverDataUrl(a, opts) { try { return designCover(a, opts).toDataURL('image/jpeg', 0.86); } catch { return ''; } }
+// Feed covers without jank: one at a time, the browser gets a turn between them, the JPEG encode runs off the main
+// thread (toBlob), and finished covers are kept for the session so scrolling back or returning costs nothing.
+const coverCache = new Map(); let coverChain = Promise.resolve();
+const yieldNow = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 120 }) : setTimeout(r, 16)));
+export function coverUrlAsync(a, opts = {}) {
+  const key = (a.id || a.title || 'x') + '|' + opts.w + 'x' + opts.h + '|' + (opts.withText !== false);
+  if (coverCache.has(key)) return coverCache.get(key);
+  const job = coverChain.then(yieldNow).then(() => new Promise(res => {
+    try { designCover(a, opts).toBlob(b => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.84); } catch { res(''); }
+  }));
+  coverChain = job.catch(() => '');
+  coverCache.set(key, job);
+  if (coverCache.size > 400) coverCache.delete(coverCache.keys().next().value);   // the blob stays valid for cards still showing it
+  return job;
+}
 
 // ---------- AI illustrations through the Evidara AI Worker ----------
 export const aiReady = () => online() || !!CONFIG.aiWorkerUrl;

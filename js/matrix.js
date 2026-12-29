@@ -340,6 +340,8 @@ function build(root, D, deep, crumbs = []) {
     const m = Math.min(W, H); R = Math.max(70, Math.min(m * 0.34, (m / 2 - 46) / 1.38)); L = Math.min(46, R * 0.35);
   };
   const ro = new ResizeObserver(geom); ro.observe(stage); geom();
+  let onScreen = true;
+  const vis = new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; }); vis.observe(stage);
 
   // Focus a parameter: rotate it to face right, zoom in and shift the centre left (the reel's fan view).
   // The node lands at ~58% of the visible width (the side panel covers the right of wide screens), so its name fits.
@@ -487,19 +489,55 @@ function build(root, D, deep, crumbs = []) {
   const qpt = (c, t) => { const u = 1 - t; return [u * u * c[0] + 2 * u * t * c[2] + t * t * c[4], u * u * c[1] + 2 * u * t * c[3] + t * t * c[5]]; };
   let last = performance.now(), raf = 0;
   function frame(now) {
-    if (!cv.isConnected) { cancelAnimationFrame(raf); ro.disconnect(); pro.disconnect(); clearInterval(poll); stopTour(); removeEventListener('keydown', onKey); return; }
+    if (!cv.isConnected) { cancelAnimationFrame(raf); ro.disconnect(); pro.disconnect(); vis.disconnect(); clearInterval(poll); stopTour(); removeEventListener('keydown', onKey); return; }
     raf = requestAnimationFrame(frame);
-    if (document.hidden) return;
+    if (document.hidden || !onScreen) { last = now; return; }   // scrolled away: nothing to draw
     const dt = Math.min(64, now - last); last = now;
     if (anim) { const p = Math.min(1, (now - anim.t0) / anim.dur), e = ease(p); for (const k of ['rot', 'zoom', 'px', 'py']) cam[k] = anim.from[k] + (anim.to[k] - anim.from[k]) * e; if (p >= 1) anim = null; }
     else if (orbit && !lock && !hover && !drag && !tour.on) { cam.rot += dt * 0.00004; camT.rot = cam.rot; }
+    // Draw only when something can have changed: a camera move, the slow orbit (about 30 fps is plenty for it),
+    // moving particles on lit links, a new-study pulse, or any input (sig changes). Otherwise the ring costs nothing.
+    const busy = anim || drag || born.size || ((lock || hover || filter !== 'ALL') && !reduce());
+    const sig = [W, H, cam.rot.toFixed(5), cam.zoom, cam.px, cam.py, filter, hoverDom, hover?.id, lock?.id, geo, nodes.length, edges.length].join('|');
+    if (!busy && sig === lastSig) return;
+    if (!busy && !anim && now - lastDraw < 33 && sig.split('|').slice(3).join() === lastSig.split('|').slice(3).join()) return;
+    for (const [id, t] of born) if (now - t > 4000) born.delete(id);
+    lastSig = sig; lastDraw = now;
     draw(now);
   }
+  let lastSig = '', lastDraw = 0;
+  // The ring without its rotation-dependent text, drawn once into an image and then only rotated while the view is
+  // otherwise unchanged (the idle orbit): hundreds of link curves and bars cost one drawImage per frame instead.
+  let base = null, baseKey = '';
+  const baseCv = document.createElement('canvas'), bctx = baseCv.getContext('2d');
   function draw(now) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    ctx.save(); ctx.translate(W / 2 + cam.px, H / 2 + cam.py); ctx.scale(cam.zoom, cam.zoom); ctx.rotate(cam.rot);
-    const z = cam.zoom, lw = 1 / z, focus = lock || hover;
+    const z = cam.zoom, focus = lock || hover;
+    // Cache only the calm state (no focus, filter or pulse), where the whole ring fits the image.
+    const calm = !focus && filter === 'ALL' && !born.size && !big;
+    if (calm) {
+      const ext = (R + L + 20) * z, side = Math.ceil(ext * 2 * dpr);
+      const key = [W, H, dpr, R, L, z, hoverDom, geo, nodes.length, edges.length].join('|');
+      if (key !== baseKey || !base) {
+        baseCv.width = side; baseCv.height = side;
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.clearRect(0, 0, side, side);
+        bctx.save(); bctx.translate(ext, ext); bctx.scale(z, z);
+        drawBody(bctx, now, null, null); bctx.restore();
+        base = baseCv; baseKey = key;
+      }
+      ctx.save(); ctx.translate(W / 2 + cam.px, H / 2 + cam.py); ctx.rotate(cam.rot);
+      ctx.drawImage(base, -ext, -ext, ext * 2, ext * 2); ctx.restore();
+      ctx.save(); ctx.translate(W / 2 + cam.px, H / 2 + cam.py); ctx.scale(z, z); ctx.rotate(cam.rot);
+      drawLabels(now, null, null); ctx.restore();
+      drawCentre(focus); return;
+    }
+    ctx.save(); ctx.translate(W / 2 + cam.px, H / 2 + cam.py); ctx.scale(z, z); ctx.rotate(cam.rot);
     const nb = focus ? new Set([focus.id, ...focus.out.map(e => e.t), ...focus.inn.map(e => e.s)]) : null;
+    drawBody(ctx, now, focus, nb); drawLabels(now, focus, nb);
+    ctx.restore(); drawCentre(focus);
+  }
+  function drawBody(ctx, now, focus, nb) {
+    const z = cam.zoom, lw = 1 / z;
     // domain wedges + ring
     doms.forEach((g, i) => {
       ctx.beginPath(); ctx.arc(0, 0, R + 2, g.a0, g.a1); ctx.arc(0, 0, R + L + 12, g.a1, g.a0, true); ctx.closePath();
@@ -554,6 +592,9 @@ function build(root, D, deep, crumbs = []) {
       const b = born.get(n.id); if (b && now - b < 4000) { const p = (now - b) / 4000; ctx.globalAlpha = 1 - p; ctx.beginPath(); ctx.arc(cx * R, cy * R, (4 + p * 26) * lw, 0, Math.PI * 2); ctx.strokeStyle = C.live; ctx.lineWidth = 1.5 * lw; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
+  }
+  function drawLabels(now, focus, nb) {
+    const z = cam.zoom, step = nodes.length ? nodes[0].step : 0.01, kz = big ? Math.max(1, z / 2) : 1;
     // labels: domain codes always; parameter names when zoomed in, or for the focus and its neighbours
     ctx.textBaseline = 'middle';
     const lab = (a, r, text, col, size, bold) => {
@@ -570,7 +611,8 @@ function build(root, D, deep, crumbs = []) {
       const t = n.label.length > 42 ? n.label.slice(0, 40) + '…' : n.label;
       lab(n.a, R + (12 + bw0(n) * L + 4) / kz, t, isF ? '#fff' : isN ? C.fg : C.mute, isF ? 12 : 10, isF);
     }
-    ctx.restore();
+  }
+  function drawCentre(focus) {
     // centre text (not rotated)
     if (!focus || cam.zoom < 1.4) {
       ctx.save(); ctx.translate(W / 2 + cam.px, H / 2 + cam.py); ctx.textAlign = 'center'; ctx.fillStyle = C.bone;
@@ -659,7 +701,7 @@ function build(root, D, deep, crumbs = []) {
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
       n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
       real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Depth map', h('em', {}, 'subtopics, surface → deep · grows every run')), depthBox) : '',
-      real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Beyond the papers', h('em', {}, 'trials · preprints · trend · plain language · automatic')), intakeBox) : '',
+      real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Beyond the papers', h('em', {}, 'trials · funding · guidelines · safety · preprints · trend · automatic')), intakeBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
       grp('Drives / acts on →', curOut, 'out'), grp('← Driven / acted on by', curIn, 'in'),
       n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Live evidence', h('em', {}, 'Europe PMC · reviews & trials, last 5 years')), evScope, liveEv) : grp('Linked parameters', n.out, 'out'),
@@ -741,13 +783,24 @@ function build(root, D, deep, crumbs = []) {
   function srcOnce(name) { return srcP[name] ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/' + name + '/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
     .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
     .catch(() => fetch('data/matrix/feed/' + name + '/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null); }
+  // Lens-panel copies without per-parameter records (a few KB); the full files load when a parameter is opened.
+  var sumP = {};
+  function srcSumOnce(name) { return sumP[name] ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/' + name + '/sum/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/' + name + '/sum/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : Promise.reject(new Error('no sum'))))
+    .catch(() => srcOnce(name)); }
   const ST_TXT = { RECRUITING: 'Recruiting', ACTIVE_NOT_RECRUITING: 'Active, not recruiting', NOT_YET_RECRUITING: 'Not yet recruiting', ENROLLING_BY_INVITATION: 'Enrolling by invitation' };
   const trialRow = (t, node) => h('div', { class: 'mx-li' }, h('a', { href: 'https://clinicaltrials.gov/study/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.id), ' ',
     h('small', { class: 'mx-dim' }, [ST_TXT[t.st] || t.st, t.ph ? 'phase ' + t.ph : '', t.s ? 'start ' + t.s : '', t.en ? fmtN(t.en) + ' people' : '', t.sp].filter(Boolean).join(' · ')),
     node && byId[node] ? h('div', {}, h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[node]); } }, byId[node].label)) : '');
-  const preRow = (t, node) => h('div', { class: 'mx-li' }, h('a', { href: t.doi ? 'https://doi.org/' + t.doi : 'https://europepmc.org/article/PPR/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.id), ' ',
-    h('small', { class: 'mx-dim' }, ['Preprint', t.by, t.d].filter(Boolean).join(' · ')),
+  const preRow = (t, node, kind = 'Preprint') => h('div', { class: 'mx-li' }, h('a', { href: t.doi ? 'https://doi.org/' + t.doi : 'https://europepmc.org/article/' + encodeURIComponent(t.src || 'PPR') + '/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.id), ' ',
+    h('small', { class: 'mx-dim' }, [kind, t.by, t.d].filter(Boolean).join(' · ')),
     node && byId[node] ? h('div', {}, h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[node]); } }, byId[node].label)) : '');
+  const usd = v => v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + ' bn' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + ' m' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : '$' + v;
+  const fundRow = (t, node) => h('div', { class: 'mx-li' }, h('a', { href: 'https://reporter.nih.gov/project-details/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.num), ' ',
+    h('small', { class: 'mx-dim' }, [t.ic, t.org, t.s ? 'start ' + t.s : '', t.usd ? usd(t.usd) + ' this award' : ''].filter(Boolean).join(' · ')),
+    node && byId[node] ? h('div', {}, h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[node]); } }, byId[node].label)) : '');
+  const SAFETY_NOTE = 'FDA adverse-event reports (FAERS) count reports sent in, not proven harm: a report does not show the drug caused the event, and totals rise with how widely a drug is used.';
   // Papers per year as bars; the current year is still filling, so it is drawn hollow and left out of the growth figure.
   function trendSvg(c) {
     const yrs = Object.keys(c).map(Number).sort((a, b) => a - b); if (!yrs.length) return '';
@@ -762,23 +815,59 @@ function build(root, D, deep, crumbs = []) {
     for (const [y, anchor] of [[yrs[0], 'start'], [yrs[yrs.length - 1], 'end']]) { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', anchor === 'start' ? 0 : W); t.setAttribute('y', H + 11); t.setAttribute('text-anchor', anchor); t.setAttribute('font-size', '9'); t.setAttribute('fill', 'currentColor'); t.textContent = y; svg.append(t); }
     return svg;
   }
+  // Monthly page views as small bars (Wikipedia public interest).
+  function monthSvg(m) {
+    if (!m || !m.length) return '';
+    const max = Math.max(1, ...m.map(x => x.v)), W = 220, H = 36, bw = W / m.length, NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'mx-spark'); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Monthly page views: ' + m.map(x => `${x.m.slice(0, 4)}-${x.m.slice(4)} ${x.v}`).join(', '));
+    m.forEach((x, i) => { const r = document.createElementNS(NS, 'rect'), hh = Math.max(1, H * x.v / max); r.setAttribute('x', (i * bw + 1).toFixed(1)); r.setAttribute('y', (H - hh).toFixed(1)); r.setAttribute('width', (bw - 2).toFixed(1)); r.setAttribute('height', hh.toFixed(1)); r.setAttribute('fill', 'currentColor');
+      const tt = document.createElementNS(NS, 'title'); tt.textContent = `${x.m.slice(0, 4)}-${x.m.slice(4)}: ${x.v.toLocaleString()} views`; r.append(tt); svg.append(r); });
+    return svg;
+  }
+  const focusChip = (id, text) => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, text || byId[id].label) : '';
+  const grantRow = (t, node) => h('div', { class: 'mx-li' }, h('span', {}, t.t), ' ', h('small', { class: 'mx-dim' }, [t.f, t.org, t.s ? t.s + (t.e ? ' → ' + t.e : '') : ''].filter(Boolean).join(' · ')), node ? h('div', {}, focusChip(node)) : '');
+  const OT_NOTE = 'Open Targets association scores (0–1) combine genetics, known drugs, animal models and literature; a link is a research lead, not proof of cause.';
   function showIntake(n, box) {
-    Promise.all(['trials', 'trend', 'plain', 'preprints'].map(srcOnce)).then(([T, Y, P, R]) => {
-      const tr = T?.nodes?.[n.id], yr = Y?.nodes?.[n.id], pl = P?.nodes?.[n.id], pr = R?.nodes?.[n.id];
+    Promise.all(['trials', 'trend', 'plain', 'preprints', 'guidelines', 'retractions', 'funding', 'safety', 'results', 'interest', 'targets', 'eugrants', 'drugs'].map(srcOnce)).then(([T, Y, P, R, G, X, F, S, RS, WI, OT, EU, DR]) => {
+      const tr = T?.nodes?.[n.id], yr = Y?.nodes?.[n.id], pl = P?.nodes?.[n.id], pr = R?.nodes?.[n.id], gl = G?.nodes?.[n.id], rt = X?.nodes?.[n.id], fu = F?.nodes?.[n.id], sf = S?.nodes?.[n.id];
+      const rs = RS?.nodes?.[n.id], wi = WI?.nodes?.[n.id], ot = OT?.nodes?.[n.id], eu = EU?.nodes?.[n.id], dr = DR?.nodes?.[n.id];
+      const matched = r => h('small', { class: 'mx-dim' }, `· matched on “${r.q}”${r.mode ? ' (broad word match)' : ''} · checked ${r.at}`);
       const later = what => h('p', { class: 'mx-dim' }, what + ': not fetched yet for this parameter; the daily run fills it in.');
       box.replaceChildren(
         h('div', { class: 'mx-foot' }, h('b', {}, 'Trials under way '), h('span', { class: 'mx-dim' }, '· ClinicalTrials.gov: recruiting, active or about to start')),
         tr ? h('div', {}, h('p', {}, h('b', {}, fmtN(tr.n)), ` registered trial${tr.n === 1 ? '' : 's'} `, h('small', { class: 'mx-dim' }, `· matched on “${tr.q}”${tr.mode ? ' (broad word match)' : ''} · checked ${tr.at}`)),
           ...(tr.top || []).map(t => trialRow(t)),
           tr.n > (tr.top || []).length ? h('p', {}, h('a', { href: 'https://clinicaltrials.gov/search?term=' + encodeURIComponent(tr.q.replace(/ \+ .*$/, '').split(' | ')[0]) + '&aggFilters=status:not%20rec%20act', target: '_blank', rel: 'noopener' }, 'See all on ClinicalTrials.gov ↗')) : '') : later('Trials'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Finished trials with results '), h('span', { class: 'mx-dim' }, '· ClinicalTrials.gov, completed or stopped, results posted · most relevant first')),
+        rs ? h('div', {}, h('p', {}, h('b', {}, fmtN(rs.n)), ` trial${rs.n === 1 ? '' : 's'} with posted results `, matched(rs)), ...(rs.top || []).slice(0, 3).map(t => h('div', { class: 'mx-li' }, h('a', { href: 'https://clinicaltrials.gov/study/' + encodeURIComponent(t.id) + '?tab=results', target: '_blank', rel: 'noopener' }, t.t || t.id), ' ', h('small', { class: 'mx-dim' }, [t.ph ? 'phase ' + t.ph : '', t.en ? fmtN(t.en) + ' people' : '', t.r ? 'results posted ' + t.r : '', t.sp].filter(Boolean).join(' · '))))) : later('Trial results'),
+        dr && !dr.none ? h('div', { class: 'mx-foot' }, h('b', {}, 'How the drug works '), h('span', { class: 'mx-dim' }, '· ChEMBL (EMBL-EBI) · official label from DailyMed')) : '',
+        dr && !dr.none ? h('div', {}, h('p', {}, h('b', {}, dr.drug), dr.moa?.length ? ' · ' + dr.moa.join('; ') : '', dr.phase === 4 ? ' · approved medicine' : dr.phase != null ? ` · highest trial phase ${dr.phase}` : '', dr.approved ? ` · first approved ${dr.approved}` : '', dr.atc ? ` · ATC ${dr.atc}` : ''),
+          h('div', { class: 'mx-chips' }, dr.setid ? h('a', { class: 'mx-chip', href: 'https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=' + encodeURIComponent(dr.setid), target: '_blank', rel: 'noopener' }, 'Official US label (DailyMed) ↗') : '', dr.chembl ? h('a', { class: 'mx-chip', href: 'https://www.ebi.ac.uk/chembl/explore/compound/' + encodeURIComponent(dr.chembl), target: '_blank', rel: 'noopener' }, 'ChEMBL ' + dr.chembl + ' ↗') : '')) : '',
+        ot && !ot.none ? h('div', { class: 'mx-foot' }, h('b', {}, 'Genes & proteins linked '), h('span', { class: 'mx-dim' }, `· Open Targets, “${ot.name}”`)) : '',
+        ot && !ot.none ? h('div', {}, h('p', {}, h('b', {}, fmtN(ot.n)), ' targets with any evidence; strongest:'), h('div', { class: 'mx-chips' }, ...(ot.top || []).map(t => h('a', { class: 'mx-chip', href: 'https://platform.opentargets.org/evidence/' + encodeURIComponent(t.id) + '/' + encodeURIComponent(ot.id), target: '_blank', rel: 'noopener', title: t.name }, `${t.sym} ${t.sc}`))), h('p', { class: 'mx-dim' }, h('small', {}, OT_NOTE))) : '',
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Research funding '), h('span', { class: 'mx-dim' }, '· NIH RePORTER, projects in the last two US fiscal years')),
+        fu ? h('div', {}, h('p', {}, h('b', {}, fmtN(fu.n)), ` NIH-funded project${fu.n === 1 ? '' : 's'}`, fu.usd ? ` · ${usd(fu.usd)} awarded` : '', (fu.ic || []).length ? ' · mostly ' + fu.ic.map(x => x.k).join(', ') : '', ' ', matched(fu)), ...(fu.top || []).map(t => fundRow(t))) : later('Funding'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'UK & European grants '), h('span', { class: 'mx-dim' }, '· Europe PMC grant index (Wellcome, NIHR, UKRI, ERC and more)')),
+        eu ? h('div', {}, h('p', {}, h('b', {}, fmtN(eu.n)), ` grant${eu.n === 1 ? '' : 's'}`, eu.of ? ` · ${eu.live} of the ${eu.of} read still running` : '', ' ', matched(eu)), ...(eu.top || []).map(t => grantRow(t))) : later('Grants'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Clinical guidelines '), h('span', { class: 'mx-dim' }, '· practice guidelines indexed in Europe PMC, last 10 years')),
+        gl ? h('div', {}, h('p', {}, h('b', {}, fmtN(gl.n)), ` guideline${gl.n === 1 ? '' : 's'} `, matched(gl)), ...(gl.top || []).map(t => preRow(t, null, 'Guideline'))) : later('Guidelines'),
+        sf && !sf.none ? h('div', { class: 'mx-foot' }, h('b', {}, 'Drug safety reports '), h('span', { class: 'mx-dim' }, '· openFDA FAERS, all years')) : '',
+        sf && !sf.none ? h('div', {}, h('p', {}, h('b', {}, fmtN(sf.reports)), ` reports name ${sf.drug}`, sf.kind === 'class' ? ' (drug class)' : '', sf.serious != null ? ` · ${fmtN(sf.serious)} marked serious` : '', h('small', { class: 'mx-dim' }, ` · data to ${sf.upd || '—'} · checked ${sf.at}`)),
+          (sf.top || []).length ? h('p', { class: 'mx-dim' }, 'Most-reported reactions: ' + sf.top.map(x => `${x.t} (${fmtN(x.c)})`).join(', ')) : '',
+          h('p', { class: 'mx-dim' }, h('small', {}, SAFETY_NOTE))) : '',
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Retracted papers '), h('span', { class: 'mx-dim' }, '· Europe PMC, any year · an integrity signal, not a verdict on the field')),
+        rt ? (rt.n ? h('div', {}, h('p', {}, h('b', {}, fmtN(rt.n)), ` retracted publication${rt.n === 1 ? '' : 's'} `, matched(rt)), ...(rt.top || []).map(t => preRow(t, null, 'Retracted'))) : h('p', { class: 'mx-dim' }, 'No retracted publications match this parameter.')) : later('Retractions'),
         h('div', { class: 'mx-foot' }, h('b', {}, 'Papers per year '), h('span', { class: 'mx-dim' }, '· OpenAlex, title or abstract, all study types')),
         yr ? h('div', {}, trendSvg(yr.c || {}), h('p', { class: 'mx-dim' }, `${fmtN(yr.total || 0)} papers since ${Math.min(...Object.keys(yr.c || { x: 0 }).map(Number).filter(Boolean)) || '—'}`, yr.g != null ? ` · last two full years ${yr.g >= 0 ? '+' : ''}${Math.round(yr.g * 100)}% on the two before` : '', h('small', {}, ` · search “${yr.q}” · checked ${yr.at}`))) : later('Yearly counts'),
         h('div', { class: 'mx-foot' }, h('b', {}, 'Newest preprints '), h('span', { class: 'mx-dim' }, '· last 12 months · NOT peer reviewed · Europe PMC preprint index')),
         pr ? h('div', {}, h('p', {}, h('b', {}, fmtN(pr.n)), ` preprint${pr.n === 1 ? '' : 's'} `, h('small', { class: 'mx-dim' }, `· matched on “${pr.q}”${pr.mode ? ' (broad word match)' : ''} · checked ${pr.at}`)),
           ...(pr.top || []).map(preRow)) : later('Preprints'),
+        wi && !wi.none ? h('div', { class: 'mx-foot' }, h('b', {}, 'Public interest '), h('span', { class: 'mx-dim' }, '· English Wikipedia page views, last 12 months')) : '',
+        wi && !wi.none ? h('div', {}, monthSvg(wi.m), h('p', { class: 'mx-dim' }, h('a', { href: wi.url, target: '_blank', rel: 'noopener' }, wi.title + ' ↗'), ` · ${fmtN(wi.total)} views · checked ${wi.at}`)) : '',
         h('div', { class: 'mx-foot' }, h('b', {}, 'Plain-language reading '), h('span', { class: 'mx-dim' }, '· MedlinePlus, US National Library of Medicine')),
         pl ? (pl.l && pl.l.length ? h('div', { class: 'mx-chips' }, ...pl.l.map(x => h('a', { class: 'mx-chip', href: x.u, target: '_blank', rel: 'noopener' }, x.t + ' ↗'))) : h('p', { class: 'mx-dim' }, 'No MedlinePlus page matches this parameter closely.')) : later('Plain-language pages'),
-        h('p', { class: 'mx-dim' }, h('small', {}, 'Found automatically by search; not graded or checked by Evidara. A registered trial is a plan, not a result; a preprint has not been peer reviewed.')));
+        h('p', { class: 'mx-dim' }, h('small', {}, 'Found automatically by search; not graded or checked by Evidara. A registered trial is a plan, not a result; a preprint has not been peer reviewed; funding shows where research money goes, not what works.')));
     });
   }
   function depthTopic(M, key) {
@@ -874,14 +963,20 @@ function build(root, D, deep, crumbs = []) {
   };
   // 2c depth map overview
   const depthStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading the depth map…'), depthHubs = h('div', {});
-  if (real && !D.metric) depthOnce().then(M => {
+  // Big per-lens files load only when their panel is about to scroll into view (no buffering on opening a lens).
+  const whenNear = (el, fn) => { if (!('IntersectionObserver' in window)) return fn(); const o = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { o.disconnect(); fn(); } }, { rootMargin: '600px 0px' }); o.observe(el); };
+  // The lens panel reads a few-KB summary; the full map (hundreds of KB for big lenses) waits for a parameter.
+  const sumOnce = () => fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/deep/sum/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/deep/sum/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null);
+  if (real && !D.metric) whenNear(depthStat, () => sumOnce().then(Sm => Sm || depthOnce().then(M => M && { ...M, chains: null })).then(M => {
     if (!M) { depthStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' The depth map has not been built for this lens yet.'); return; }
     const st = M.stats || {}, ago = M.built ? Math.round((Date.now() - Date.parse(M.built)) / 36e5) : null;
     depthStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${st.params}/${st.of} parameters mapped · ${fmtN(st.topics)} subtopics · ${fmtN(st.expanded)} searched in depth · ${fmtN(st.links)} interconnections`, h('small', {}, ago == null ? '' : ` · grew ${ago < 24 ? ago + ' h' : Math.round(ago / 24) + ' d'} ago, grows daily`));
     // Deepest paths: whole chains from a parameter down to its narrowest searched subtopic (each level nested).
-    const ends = Object.entries(M.topics).filter(([, t]) => t.at && t.depth >= 3 && !(t.kids || []).some(k => M.topics[k]?.at));
+    const ends = M.chains ? [] : Object.entries(M.topics).filter(([, t]) => t.at && t.depth >= 3 && !(t.kids || []).some(k => M.topics[k]?.at));
     const seenNode = new Map();
-    const chains = ends.sort((a, b) => b[1].depth - a[1].depth || (b[1].n || 0) - (a[1].n || 0)).filter(([, t]) => { const c = seenNode.get(t.node) || 0; seenNode.set(t.node, c + 1); return c < 1; }).slice(0, 8)
+    const chains = M.chains || ends.sort((a, b) => b[1].depth - a[1].depth || (b[1].n || 0) - (a[1].n || 0)).filter(([, t]) => { const c = seenNode.get(t.node) || 0; seenNode.set(t.node, c + 1); return c < 1; }).slice(0, 8)
       .map(([key]) => { const out = []; for (let k = key; k; k = M.topics[k]?.parent) out.unshift(M.topics[k]); return out; });
     depthHubs.replaceChildren(
       chains.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Deepest paths '), h('span', { class: 'mx-dim' }, '· surface → deep; each level is searched inside the one above, so the counts narrow')) : '',
@@ -889,12 +984,12 @@ function build(root, D, deep, crumbs = []) {
         ...ch.flatMap((t, i) => [h('span', { class: 'mx-dim' }, ' › '), i === ch.length - 1 ? h('a', { href: '#feed?q=' + encodeURIComponent(ch.map(x => '"' + x.label + '"').join(' AND ')) }, t.label) : h('span', {}, t.label), t.n != null ? h('small', { class: 'mx-dim' }, ' ' + fmtN(t.n)) : '']))),
       h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
       h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
-  });
+  }));
   // 2d trials and trends across the lens
   const inStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading trials and trends…'), inBody = h('div', {});
-  if (real && !D.metric) Promise.all(['trials', 'trend', 'plain', 'preprints'].map(srcOnce)).then(([T, Y, P, R]) => {
+  if (real && !D.metric) whenNear(inStat, () => Promise.all(['trials', 'trend', 'plain', 'preprints', 'guidelines', 'retractions', 'funding', 'safety', 'results', 'interest', 'targets', 'eugrants', 'drugs'].map(srcSumOnce)).then(([T, Y, P, R, G, X, F, S, RS, WI, OT, EU, DR]) => {
     if (!T && !Y) { inStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' Trials and trends have not been fetched for this lens yet.'); return; }
-    const of = D.nodes.filter(n => n.d !== 'LIT').length, ty = Object.keys(Y?.nodes || {}).length, tp = P?.sum?.withPages || 0;
+    const of = D.nodes.filter(n => n.d !== 'LIT').length, ty = Y?.sum?.withTrend ?? Object.keys(Y?.nodes || {}).length, tp = P?.sum?.withPages || 0;
     inStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${fmtN(T?.sum?.trials || 0)} trial matches under way (one trial can match several parameters) · ${T?.sum?.withTrials || 0}/${of} parameters with trials · yearly trend for ${ty}/${of} · plain-language pages for ${tp}`, h('small', {}, ' · refreshed on a rolling daily schedule'));
     const rising = (Y?.rising || []).filter(r => byId[r.node]);
     inBody.replaceChildren(
@@ -904,8 +999,24 @@ function build(root, D, deep, crumbs = []) {
       h('div', { class: 'mx-scroll' }, ...(T?.newest || []).filter(t => byId[t.node]).slice(0, 10).map(t => trialRow(t, t.node))),
       (R?.newest || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Newest preprints '), h('span', { class: 'mx-dim' }, `· ${fmtN(R.sum?.preprints || 0)} matches in the last 12 months · NOT peer reviewed`)) : '',
       h('div', { class: 'mx-scroll' }, ...(R?.newest || []).filter(t => byId[t.node]).slice(0, 8).map(t => preRow(t, t.node))),
-      h('div', { class: 'mx-foot' }, 'ClinicalTrials.gov (NLM) · OpenAlex (CC0) · Europe PMC preprints · MedlinePlus (NLM). Matched automatically by search words, not graded.'));
-  });
+      (F?.most || []).filter(r => byId[r.node]).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Most NIH-funded '), h('span', { class: 'mx-dim' }, `· projects in the last two US fiscal years · ${fmtN(F.sum?.projects || 0)} matches across the lens`)) : '',
+      h('div', { class: 'mx-chips' }, ...(F?.most || []).filter(r => byId[r.node]).map(r => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[r.node]); } }, `${byId[r.node].label} · ${fmtN(r.n)}`))),
+      (G?.newest || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Newest guidelines '), h('span', { class: 'mx-dim' }, `· ${G.sum?.withAny || 0} parameters have practice guidelines from the last 10 years`)) : '',
+      h('div', { class: 'mx-scroll' }, ...(G?.newest || []).filter(t => byId[t.node]).slice(0, 8).map(t => preRow(t, t.node, 'Guideline'))),
+      (S?.drugs || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Drugs in this lens '), h('span', { class: 'mx-dim' }, '· FDA adverse-event reports, all years')) : '',
+      (S?.drugs || []).length ? h('div', { class: 'mx-scroll' }, ...S.drugs.map(d => h('div', { class: 'mx-li' }, h('b', {}, d.drug), h('span', { class: 'mx-dim' }, ` · ${fmtN(d.reports)} reports${d.serious != null ? ', ' + fmtN(d.serious) + ' serious' : ''} `), ...d.nodes.filter(id => byId[id]).slice(0, 4).map(id => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label)))), h('p', { class: 'mx-dim' }, h('small', {}, SAFETY_NOTE))) : '',
+      RS?.sum ? h('div', { class: 'mx-foot' }, h('b', {}, 'Trial results '), h('span', { class: 'mx-dim' }, `· ${fmtN(RS.sum.total || 0)} finished trials with posted results match ${RS.sum.withAny || 0} parameters`)) : '',
+      (OT?.shared || []).filter(g => g.nodes.some(id => byId[id])).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Shared genes & proteins '), h('span', { class: 'mx-dim' }, '· strongly linked to two or more parameters (Open Targets)')) : '',
+      (OT?.shared || []).length ? h('div', { class: 'mx-scroll' }, ...OT.shared.map(g => h('div', { class: 'mx-li' }, h('a', { href: 'https://platform.opentargets.org/target/' + encodeURIComponent(g.id), target: '_blank', rel: 'noopener' }, g.sym), h('span', { class: 'mx-dim' }, ' · ' + (g.diseases || []).join(', ') + ' '), ...[...new Set(g.nodes)].slice(0, 5).map(id => focusChip(id))))) : '',
+      (DR?.list || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'How the drugs work '), h('span', { class: 'mx-dim' }, '· ChEMBL mechanisms')) : '',
+      (DR?.list || []).length ? h('div', { class: 'mx-scroll' }, ...DR.list.map(d => h('div', { class: 'mx-li' }, h('b', {}, d.drug), h('span', { class: 'mx-dim' }, (d.moa || []).length ? ' · ' + d.moa.join('; ') : ''), ' ', ...d.nodes.slice(0, 3).map(id => focusChip(id))))) : '',
+      (WI?.most || []).filter(r => byId[r.node]).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Most-read on Wikipedia '), h('span', { class: 'mx-dim' }, '· page views, last 12 months')) : '',
+      h('div', { class: 'mx-chips' }, ...(WI?.most || []).filter(r => byId[r.node]).map(r => focusChip(r.node, `${r.title} · ${fmtN(r.total)}`))),
+      (EU?.newest || []).filter(t => byId[t.node]).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Newest UK & European grants '), h('span', { class: 'mx-dim' }, `· ${fmtN(EU.sum?.grants || 0)} grant matches across the lens`)) : '',
+      h('div', { class: 'mx-scroll' }, ...(EU?.newest || []).filter(t => byId[t.node]).slice(0, 6).map(t => grantRow(t, t.node))),
+      X?.sum ? h('div', { class: 'mx-foot' }, h('b', {}, 'Retractions '), h('span', { class: 'mx-dim' }, `· ${fmtN(X.sum.total || 0)} retracted papers match ${X.sum.withAny || 0} parameters (any year)`)) : '',
+      h('div', { class: 'mx-foot' }, 'ClinicalTrials.gov (NLM) · NIH RePORTER · Europe PMC grants · openFDA · ChEMBL (CC BY-SA 3.0) · DailyMed · Open Targets (CC0) · OpenAlex (CC0) · Europe PMC (guidelines, preprints, retractions) · Wikipedia page views · MedlinePlus (NLM). Matched automatically by search words, not graded.'));
+  }));
   // 3 determinant × burden field
   const heat = h('canvas', { class: 'mx-pc', height: 300 }), heatRead = h('div', { class: 'mx-foot' }, 'hover a cell · click to open the driver');
   // 4 cascades
@@ -956,7 +1067,7 @@ function build(root, D, deep, crumbs = []) {
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
-    pn('Trials & trends', 'trials · preprints · papers per year · auto-updating', inStat, inBody),
+    pn('Trials & trends', 'trials · funding · guidelines · drug safety · preprints · auto-updating', inStat, inBody),
     pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
     cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
     pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),

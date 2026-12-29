@@ -22,6 +22,7 @@ async function mountOrbit(canvas, { startEl, finEl }) {
   const offMotion = onMotion(() => { still = motionOff(); sp = calm() ? .4 : 1; });
   const small = window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
   const R = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true, powerPreference: 'high-performance' });
+  R.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
   R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.5));
   const fx = (R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float')) ? makeFX(THREE, R, { small, reflect: false }) : null;
   const lightW = new THREE.Vector3();
@@ -99,13 +100,18 @@ export function Orbit({ startSel = '#top' }) {
   useEffect(() => {
     const startEl = document.querySelector(startSel), finEl = document.getElementById('finale');
     if (!startEl || !finEl) return;
-    let ctl, off = false;
-    // Draw only once the page has scrolled past the atlas, and stop again above it.
-    const vis = () => { const b = startEl.getBoundingClientRect().bottom; ctl?.run(b < window.innerHeight * 1.05); };
+    let ctl, off = false, mounting = false;
+    // Draw only once the page has scrolled past the atlas, and stop again above it. The 3D scene (a WebGL context,
+    // shaders, geometry) is not even built until the reader comes within two screens of it: no load-time cost.
+    const mount = () => {
+      if (mounting) return; mounting = true;
+      mountOrbit(cv.current, { startEl, finEl })
+        .then(c => { if (off) c.destroy(); else { ctl = c; vis(); } })
+        .catch(() => { if (cv.current) cv.current.style.display = 'none'; });
+    };
+    const vis = () => { const b = startEl.getBoundingClientRect().bottom; if (!mounting && b < window.innerHeight * 2) mount(); ctl?.run(b < window.innerHeight * 1.05); };
     window.addEventListener('scroll', vis, { passive: true });
-    mountOrbit(cv.current, { startEl, finEl })
-      .then(c => { if (off) c.destroy(); else { ctl = c; vis(); } })
-      .catch(() => { if (cv.current) cv.current.style.display = 'none'; });
+    vis();
     return () => { off = true; window.removeEventListener('scroll', vis); ctl?.destroy(); };
   }, [startSel]);
   return <canvas ref={cv} className="orb-cv" aria-hidden="true" />;

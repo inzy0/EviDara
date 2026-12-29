@@ -39,6 +39,7 @@ async function mountRing(canvas, stage, getPose) {
   let still = motionOff(), sp = calm() ? .4 : 1;
   const small = window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
   const R = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true, powerPreference: 'high-performance' });
+  R.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
   R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.5));
   // Cinematic pass (src/fx.js): bloom, volumetric light, grade, mirror floor. Needs float render targets.
   const fxOK = R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float');
@@ -135,8 +136,10 @@ async function mountRing(canvas, stage, getPose) {
     }
     if (on) raf = requestAnimationFrame(frame);
   };
+  // Shaders compile in the background first (compileAsync): no long freeze on the first frame.
+  const ready = fx?.warm ? fx.warm(sc, cam) : R.compileAsync ? R.compileAsync(sc, cam).catch(() => {}) : Promise.resolve();
   return {
-    run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) raf = requestAnimationFrame(frame); },
+    run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) ready.then(() => { if (on) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } }); },
     destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); window.removeEventListener('touchstart', onTouch); window.removeEventListener('touchmove', onTouch); window.removeEventListener('touchend', onTouchEnd); window.removeEventListener('click', onClick); offMotion(); strands.dispose(); sparks.dispose(); halo.dispose(); beads.dispose(); env.dispose(); fx?.dispose(); R.dispose(); },
   };
 }
@@ -283,10 +286,17 @@ export function RingStory() {
     let ctl, off = false, vis = false;
     const io = new IntersectionObserver(([e]) => { vis = e.isIntersecting; ctl?.run(vis); });
     io.observe(el);
-    mountRing(cv.current, stage.current, () => pose.current)
-      .then(c => { if (off) c.destroy(); else { ctl = c; c.run(vis); } })
-      .catch(() => !off && setGl(false));
-    return () => { off = true; io.disconnect(); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); ctl?.destroy(); };
+    // Build the 3D scene only when the section is within a screen of view, and in an idle moment: creating a WebGL
+    // context while the page is still painting for the first time waits on the busy GPU process (a long freeze).
+    const idle = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 1200 }) : setTimeout(r, 200)));
+    const near = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return; near.disconnect();
+      idle().then(() => off ? null : mountRing(cv.current, stage.current, () => pose.current))
+        .then(c => { if (!c) return; if (off) c.destroy(); else { ctl = c; c.run(vis); } })
+        .catch(() => !off && setGl(false));
+    }, { rootMargin: '100% 0px' });
+    near.observe(el);
+    return () => { off = true; io.disconnect(); near.disconnect(); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); ctl?.destroy(); };
   }, []);
 
   const [name, bg] = SCENES[scene];

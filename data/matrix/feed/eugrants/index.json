@@ -1,0 +1,356 @@
+{
+ "built": "2026-12-29T17:19:09.559Z",
+ "source": "eugrants",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "grants": 9738,
+   "withAny": 23
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "grants": 16015,
+   "withAny": 43
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 15,
+   "grants": 1263,
+   "withAny": 14
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 29,
+   "grants": 16634,
+   "withAny": 26
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 31,
+   "grants": 32566,
+   "withAny": 31
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 48,
+   "grants": 25968,
+   "withAny": 46
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 67,
+   "grants": 24963,
+   "withAny": 65
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 68,
+   "grants": 23295,
+   "withAny": 65
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 47,
+   "grants": 5033,
+   "withAny": 43
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 28,
+   "grants": 20755,
+   "withAny": 28
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 21,
+   "grants": 7973,
+   "withAny": 20
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 32,
+   "grants": 9402,
+   "withAny": 31
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 24,
+   "grants": 10838,
+   "withAny": 21
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 31,
+   "grants": 18487,
+   "withAny": 31
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 21,
+   "grants": 15370,
+   "withAny": 18
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 12,
+   "grants": 11209,
+   "withAny": 7
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 16,
+   "grants": 9913,
+   "withAny": 15
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 16,
+   "grants": 8897,
+   "withAny": 12
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 41,
+   "grants": 16722,
+   "withAny": 38
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 99,
+   "grants": 37266,
+   "withAny": 99
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 0,
+   "grants": 0,
+   "withAny": 0
+  }
+ ]
+}

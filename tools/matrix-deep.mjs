@@ -225,6 +225,14 @@ for (const [l, S] of Object.entries(maps)) {
   S.hubs = [...hub.entries()].filter(([, s]) => s.size >= 2).sort((a, b) => b[1].size - a[1].size).slice(0, 20).map(([label, s]) => ({ label, nodes: [...s].slice(0, 12) }));
   S.stats = { ...(S.stats || {}), links };
   writeFileSync(join(OUT, l + '.json'), JSON.stringify(S));
+  // A few-KB summary for the lens panel (stats, deepest chains, hubs): the page opens without fetching the full map,
+  // which loads only when a parameter is opened.
+  const T = S.topics || {}, ends = Object.entries(T).filter(([, t]) => t.at && t.depth >= 3 && !(t.kids || []).some(k => T[k]?.at));
+  const seenNode = new Map();
+  const chains = ends.sort((a, b) => b[1].depth - a[1].depth || (b[1].n || 0) - (a[1].n || 0)).filter(([, t]) => { const c = seenNode.get(t.node) || 0; seenNode.set(t.node, c + 1); return c < 1; }).slice(0, 8)
+    .map(([key]) => { const out = []; for (let k = key; k; k = T[k]?.parent) out.unshift({ label: T[k].label, n: T[k].n ?? null, node: T[k].node }); return out; });
+  mkdirSync(join(OUT, 'sum'), { recursive: true });
+  writeFileSync(join(OUT, 'sum', l + '.json'), JSON.stringify({ lens: l, built: S.built, stats: S.stats, hubs: S.hubs, chains }));
   index.push({ lens: l, built: S.built, ...S.stats });
 }
 writeFileSync(join(OUT, 'index.json'), JSON.stringify({ built: new Date().toISOString(), lenses: index }, null, 1));

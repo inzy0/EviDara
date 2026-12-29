@@ -27,7 +27,8 @@ function makeGlobe(n) {
   const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(lines, 3)); g2.setAttribute('color', new THREE.BufferAttribute(lcol, 3));
   const m1 = new THREE.PointsMaterial({ size: 0.028, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const m2 = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.985, 48, 32), new THREE.MeshBasicMaterial({ color: 0x0d0907 }));
+  // Depth only: hides the far side of the globe without painting a dark disc over the page behind it.
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.985, 48, 32), new THREE.MeshBasicMaterial({ colorWrite: false }));
   const grp = new THREE.Group(); grp.add(core, new THREE.LineSegments(g2, m2), new THREE.Points(g1, m1));
   return { mesh: grp, dispose() { g1.dispose(); g2.dispose(); m1.dispose(); m2.dispose(); core.geometry.dispose(); core.material.dispose(); } };
 }
@@ -38,6 +39,7 @@ export function startCinema({ motion = 'on' } = {}) {
   const canvas = document.createElement('canvas'); canvas.className = 'cine3d'; canvas.setAttribute('aria-hidden', 'true');
   let R;
   try { R = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' }); } catch { return; }
+  R.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
   document.body.prepend(canvas);
   const mob = mobile();
   R.setPixelRatio(1);
@@ -91,7 +93,9 @@ export function startCinema({ motion = 'on' } = {}) {
     draw(now);
     if (sp) raf = requestAnimationFrame(loop);
   }
-  raf = requestAnimationFrame(loop);
+  // First frame only after the shaders are built in the background (no startup freeze).
+  const go = () => { if (!raf && S) raf = requestAnimationFrame(loop); };
+  if (fx && fx.warm) fx.warm(sc, cam).then(go); else if (R.compileAsync) R.compileAsync(sc, cam).then(go, go); else go();
   S = {
     setMotion(m) { sp = m === 'off' ? 0 : m === 'calm' ? 0.4 : 1; if (!raf) raf = requestAnimationFrame(loop); },
     stop() {

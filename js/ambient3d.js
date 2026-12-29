@@ -16,6 +16,7 @@ export function startAmbient() {
   const canvas = document.createElement('canvas'); canvas.className = 'amb3d'; canvas.setAttribute('aria-hidden', 'true');
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' }); } catch { return; }
+  renderer.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
   document.body.prepend(canvas);
   const mob = mobile();
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mob ? 1 : 1.25));

@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T16:44:05.141Z",
+ "built": "2026-12-29T17:19:07.443Z",
  "source": "trend",
  "lenses": [
   {
@@ -17,26 +17,26 @@
   {
    "lens": "allergy",
    "of": 15,
-   "have": 15,
-   "withTrend": 15
+   "have": 11,
+   "withTrend": 11
   },
   {
    "lens": "blood",
    "of": 29,
-   "have": 29,
-   "withTrend": 29
+   "have": 0,
+   "withTrend": 0
   },
   {
    "lens": "bones",
    "of": 31,
-   "have": 31,
-   "withTrend": 31
+   "have": 0,
+   "withTrend": 0
   },
   {
    "lens": "cancer",
    "of": 48,
-   "have": 26,
-   "withTrend": 26
+   "have": 0,
+   "withTrend": 0
   },
   {
    "lens": "cardio",

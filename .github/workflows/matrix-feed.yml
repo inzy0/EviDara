@@ -37,13 +37,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 60
         run: node tools/matrix-deep.mjs
-      - name: More databases (ClinicalTrials.gov, OpenAlex, MedlinePlus, preprints)
+      - name: More databases (ClinicalTrials.gov, NIH RePORTER, Europe PMC grants/guidelines/preprints/retractions, openFDA, ChEMBL, DailyMed, Open Targets, OpenAlex, Wikipedia, MedlinePlus)
         continue-on-error: true
         timeout-minutes: 40
         env:
           OPENALEX_KEY: ${{ secrets.OPENALEX_KEY }}   # optional; without it OpenAlex allows about 100 calls a day
         run: |
-          node tools/matrix-intake.mjs trials & node tools/matrix-intake.mjs plain & node tools/matrix-intake.mjs trend & node tools/matrix-intake.mjs preprints & wait
+          node tools/matrix-intake.mjs trials results & node tools/matrix-intake.mjs plain & node tools/matrix-intake.mjs trend & node tools/matrix-intake.mjs preprints & node tools/matrix-intake.mjs guidelines retractions & node tools/matrix-intake.mjs funding & node tools/matrix-intake.mjs safety drugs & node tools/matrix-intake.mjs interest targets & node tools/matrix-intake.mjs eugrants & wait
       - name: Commit feed
         if: always()
         run: |

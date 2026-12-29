@@ -7,7 +7,7 @@ import { searchArticles, getArticle, getFullText, abstractSections, keyOf, openA
 import { checks, score, studyDesign, reuse } from './verify.js';
 import { STYLES as CITE } from './cite.js';
 import { figImg } from './figures.js';
-import { coverDataUrl, aiImages, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
+import { coverDataUrl, coverUrlAsync, aiImages, coverChoice, adminCover, ensureAdminCovers } from './imagegen.js';
 import { articleHref } from './artstore.js';
 // The podcast player loads on first use (the queue starts empty on every page load, so nothing to show before).
 let PodMod = null;
@@ -126,8 +126,10 @@ function mediaFor(a, tall = false) {
     if (choice?.ai != null) { const ai = await aiImages(k); if (ai[choice.ai]) { box.replaceChildren(h('img', { class: 'media-img cover-img kb', src: ai[choice.ai].src, alt: 'AI illustration of the study topic' }), h('div', { class: 'media-cap' }, h('b', {}, 'AI illustration'), ' · not from the paper')); return true; } }
     await ensureAdminCovers(); const admin = adminCover(k);
     if (admin && choice?.ai == null) { box.replaceChildren(h('img', { class: 'media-img cover-img', src: admin, alt: `${studyDesign(a)} cover` })); return true; }
-    const src = coverDataUrl(a, tall ? { w: 540, h: 960 } : { w: 960, h: 540 });
-    if (src) box.replaceChildren(h('img', { class: 'media-img cover-img', src, alt: `${studyDesign(a)} cover` }));
+    // Drawn at the size the card is shown (capped at 960 px), not always full size.
+    const px = Math.round(Math.min(960, Math.max(360, (box.clientWidth || 640) * Math.min(2, devicePixelRatio || 1))) / 8) * 8, sm = Math.round(px * 9 / 16);
+    const src = await coverUrlAsync(a, tall ? { w: sm, h: px } : { w: px, h: sm });
+    if (src && box.isConnected) box.replaceChildren(h('img', { class: 'media-img cover-img', src, alt: `${studyDesign(a)} cover`, decoding: 'async' }));
     return choice === 'design';
   };
   box._cover = cover;
@@ -799,8 +801,10 @@ async function paperOfTheDay(box, feeds) {
 
 // A design cover (canvas wallpaper) for any open-access article that has no figure of its own.
 function oaCoverEl(obj, href, external) {
-  const src = coverDataUrl({ id: obj.id, title: obj.title, journal: obj.journal, year: obj.year, mesh: obj.keywords || [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 960, h: 540 });
-  const img = src ? h('img', { class: 'media-img cover-img', src, alt: `${obj.title} cover`, loading: 'lazy' }) : h('div', { class: 'media-fallback' });
+  // Placeholder first; the cover is drawn in the shared queue (one at a time, off the critical path).
+  const img = h('img', { class: 'media-img cover-img', alt: `${obj.title} cover`, decoding: 'async', style: 'aspect-ratio:16/9;background:var(--surface)' });
+  coverUrlAsync({ id: obj.id, title: obj.title, journal: obj.journal, year: obj.year, mesh: obj.keywords || [], pubTypes: [], source: 'OA', abstractHtml: '', corrections: [] }, { w: 640, h: 360 })
+    .then(src => { if (src) img.src = src; else img.replaceWith(h('div', { class: 'media-fallback' })); });
   return external
     ? h('a', { class: 'media-link', href: href || '#', target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Open article' }, img)
     : h('a', { class: 'media-link', href: href || '#', 'aria-label': 'Open article' }, img);

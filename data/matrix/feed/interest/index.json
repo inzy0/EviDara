@@ -1,0 +1,306 @@
+{
+ "built": "2026-12-29T17:19:09.083Z",
+ "source": "interest",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "withArticle": 17
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "withArticle": 34
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 15,
+   "withArticle": 7
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 29,
+   "withArticle": 17
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 31,
+   "withArticle": 25
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 48,
+   "withArticle": 38
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 67,
+   "withArticle": 50
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 68,
+   "withArticle": 43
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 47,
+   "withArticle": 29
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 28,
+   "withArticle": 20
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 21,
+   "withArticle": 14
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 32,
+   "withArticle": 16
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 24,
+   "withArticle": 19
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 31,
+   "withArticle": 23
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 21,
+   "withArticle": 16
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 12,
+   "withArticle": 6
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 16,
+   "withArticle": 6
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 16,
+   "withArticle": 10
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 41,
+   "withArticle": 33
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 245,
+   "withArticle": 144
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 15,
+   "withArticle": 11
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 55,
+   "withArticle": 39
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 12,
+   "withArticle": 7
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 45,
+   "withArticle": 28
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 14,
+   "withArticle": 11
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 48,
+   "withArticle": 35
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 21,
+   "withArticle": 13
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 15,
+   "withArticle": 8
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 42,
+   "withArticle": 35
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 21,
+   "withArticle": 9
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 75,
+   "withArticle": 41
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 191,
+   "withArticle": 98
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 0,
+   "withArticle": 0
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 0,
+   "withArticle": 0
+  }
+ ]
+}

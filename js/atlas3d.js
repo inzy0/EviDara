@@ -128,8 +128,12 @@ export async function mountAtlas(root, opts = {}) {
 
   let wMax = 1, iMax = 1, wSum = 0, iSum = 0, avgShare = 0, groupCount = [];
   let renderer;
+  // Create the WebGL context in an idle moment: while the page is still painting (or another 3D scene is starting),
+  // context creation waits on the busy GPU process and freezes the page for a second or more.
+  await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 1200 }) : setTimeout(r, 120)));
   try { renderer = new THREE.WebGLRenderer({ antialias: !mobile, alpha: true, powerPreference: 'high-performance' }); }
   catch { return fallback(); }
+  renderer.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
 
   // ---------- layout: a Fibonacci sphere walked in group order, so each body system is one band ----------
   const order = [...Array(N).keys()].sort((a, b) => D.g[a] - D.g[b] || hash(D.id[a]) - hash(D.id[b]));
@@ -537,8 +541,12 @@ export async function mountAtlas(root, opts = {}) {
     if (focus >= 0) placeTip();
     if (visible && !document.hidden && (busy || drag)) raf = requestAnimationFrame(frame);
   }
-  function kick() { if (!raf && visible && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
-  setKey(); kick();
+  // First frame only once the shaders are compiled in the background (no freeze while the GPU driver builds them).
+  var warmed = false;   // var: resize and visibility handlers above may call kick() before this line runs
+  function kick() { if (warmed && !raf && visible && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  setKey();
+  { const go = () => { warmed = true; kick(); };
+    if (fx?.warm) fx.warm(scene, camera).then(go); else if (renderer.compileAsync) renderer.compileAsync(scene, camera).then(go, go); else go(); }
   opts.onReady?.({ count: N });
 
   const stats = { get count() { return N; }, get wSum() { return wSum; }, get iSum() { return iSum; }, get avgShare() { return avgShare; }, get hot() { let c = 0; for (let k = 0; k < N; k++) if (share[k] >= 2) c++; return c; }, get added() { return parentOf.size; } };
