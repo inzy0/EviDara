@@ -43,6 +43,17 @@ function baseQuery(n, from, to) {
   const a = anc.length ? ' AND (' + anc.map(x => 'TITLE_ABS:' + q(x)).join(' OR ') + ')' : '';
   return `(${terms})${a} AND ${types} AND FIRST_PDATE:[${from} TO ${to}]`;
 }
+// Fallbacks for parameters whose exact phrase finds almost nothing (a specific finding such as "omalizumab food
+// allergy"): mode 1 needs every important word of a term (any order, no lens anchor); mode 2 every word of the label.
+const WSTOP = new Set('the and for with from into over under after before during within without among between via per of in on at to by or vs versus all any one two 2 3 6'.split(' '));
+const words = t => String(t).toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !WSTOP.has(w)).slice(0, 5);
+function rootQuery(n, mode, from, to) {
+  if (!mode) return baseQuery(n, from, to);
+  const types = '(PUB_TYPE:"review" OR PUB_TYPE:"systematic review" OR PUB_TYPE:"meta-analysis" OR PUB_TYPE:"randomized controlled trial")';
+  const src = mode === 1 ? (n.terms && n.terms.length ? n.terms : [n.label]).slice(0, 4) : [n.label];
+  const parts = src.map(words).filter(w => w.length).map(w => '(' + w.map(x => 'TITLE_ABS:' + q(x)).join(' AND ') + ')');
+  return parts.length ? `(${parts.join(' OR ')}) AND ${types} AND FIRST_PDATE:[${from} TO ${to}]` : baseQuery(n, from, to);
+}
 async function get(params, tries = 4) {
   for (let i = 0; i < tries; i++) {
     try {
@@ -79,13 +90,22 @@ async function deepLens(lens) {
     S.topics = T;
     for (const r of Object.values(S.roots)) r.kids = (r.kids || []).map(x => map.get(x)).filter(Boolean);
   }
+  // Near the cap, drop the weakest unsearched leaves (level 2+, fewest of the top studies) to make room for depth.
+  { const cap0 = Math.max(MAX_TOPICS, nodes.length * 20), all = Object.entries(S.topics);
+    if (all.length > cap0 * 0.9) {
+      const drop = all.filter(([, t]) => !t.at && t.depth >= 2 && !(t.kids || []).length).sort((a, b) => a[1].seen - b[1].seen || b[1].depth - a[1].depth).slice(0, Math.round(cap0 * 0.2)).map(([k]) => k);
+      const gone = new Set(drop);
+      for (const k of drop) delete S.topics[k];
+      for (const t of Object.values(S.topics)) if (t.kids) t.kids = t.kids.filter(k => !gone.has(k));
+      S.pruned = (S.pruned || 0) + drop.length;
+    } }
   const kidKey = new Map(Object.entries(S.topics).map(([k, t]) => [(t.parent || t.node) + '|' + t.label, k]));
   const today = new Date().toISOString().slice(0, 10), to = today, from = new Date(Date.now() - YEARS * 365.25 * 864e5).toISOString().slice(0, 10);
   const own = n => [n.label, ...(n.terms || []), n.mesh || ''].map(t => natural(String(t).toLowerCase())).filter(t => t.length >= 4);
   const clash = (key, words) => words.some(w => w === key || (w.length >= 6 && key.includes(w)) || (key.length >= 6 && w.includes(key)));
   let jobs = [];
   // Seed: parameters never mapped first, then the stalest.
-  const seedable = nodes.filter(n => !S.roots[n.id] || (Date.parse(today) - Date.parse(S.roots[n.id].at)) / 864e5 > RESEED_DAYS)
+  const seedable = nodes.filter(n => !S.roots[n.id] || (S.roots[n.id].n < 10 && S.roots[n.id].mode == null) || (Date.parse(today) - Date.parse(S.roots[n.id].at)) / 864e5 > RESEED_DAYS)
     .sort((a, b) => (S.roots[a.id] ? 1 : 0) - (S.roots[b.id] ? 1 : 0) || String(S.roots[a.id]?.at || '').localeCompare(String(S.roots[b.id]?.at || '')));
   // Big lenses: a seed budget, topic cap and first-level width that scale with their size.
   const big = nodes.length > 100, cap = Math.max(MAX_TOPICS, nodes.length * 20), k1 = big ? 6 : KIDS[1], KW = big ? [0, 6, 3, 3, 2, 2] : KIDS;
@@ -109,11 +129,17 @@ async function deepLens(lens) {
     while (i < jobs.length) {
       const j = jobs[i++];
       if (j.kind === 'seed') {
-        const n = j.n, r = await get({ query: baseQuery(n, from, to), format: 'json', resultType: 'core', pageSize: String(PAGE), sort: 'CITED desc' });
+        const n = j.n;
+        let r = null, mode = 0;
+        for (let m = 0; m <= 2; m++) {
+          const x = await get({ query: rootQuery(n, m, from, to), format: 'json', resultType: 'core', pageSize: String(PAGE), sort: 'CITED desc' });
+          if (x && (!r || (x.hitCount || 0) > (r.hitCount || 0))) { r = x; mode = m; }
+          if (r && (r.hitCount || 0) >= 10) break;
+        }
         if (!r) { failed++; continue; }
         const words = own(n), recs = (r.resultList && r.resultList.result) || [];
         const old = S.roots[n.id]?.kids || [];
-        S.roots[n.id] = { at: today, n: r.hitCount || 0, kids: addKids(null, n.id, 1, recurring(recs, k => clash(k, words), k1), []) };
+        S.roots[n.id] = { at: today, n: r.hitCount || 0, mode, kids: addKids(null, n.id, 1, recurring(recs, k => clash(k, words), k1), []) };
         for (const k of old) if (!S.roots[n.id].kids.includes(k)) S.roots[n.id].kids.push(k);   // keep earlier branches
         ok++;
       } else {
@@ -122,7 +148,7 @@ async function deepLens(lens) {
         const used = new Set(Object.values(S.topics).filter(x => x.node === t.node).map(x => x.label));
         // Nested: the search keeps every topic on the path, so a level can only narrow the one above it.
         const path = []; for (let k = j.key; k; k = S.topics[k]?.parent) path.push(S.topics[k]);
-        const tq = `(${baseQuery(n, from, to)})` + path.map(x => ` AND (TITLE_ABS:${q(x.label)} OR KW:${q(x.raw)})`).join('');
+        const tq = `(${rootQuery(n, S.roots[t.node]?.mode || 0, from, to)})` + path.map(x => ` AND (TITLE_ABS:${q(x.label)} OR KW:${q(x.raw)})`).join('');
         const r = await get({ query: tq, format: 'json', resultType: 'core', pageSize: String(PAGE), sort: 'CITED desc' });
         if (!r) { failed++; continue; }
         const recs = (r.resultList && r.resultList.result) || [];
