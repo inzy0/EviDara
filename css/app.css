@@ -5799,3 +5799,11 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .meshdefs .meshdl dt a:first-child { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--accent); }
 .meshdefs .meshdl dd { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, transparent); }
 .meshdefs .meshdl dt a.meta { margin-left: 8px; font-weight: 600; font-size: 12px; }
+/* v160: registered trials & missing results */
+.tbias .tb-big { font-family: var(--font-display); font-size: 22px; letter-spacing: -0.02em; }
+.tb-bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--surface-2); margin: 8px 0 6px; gap: 2px; }
+.tb-seg.ok, .tb-legend i.ok { background: #3fb27f; } .tb-seg.mid, .tb-legend i.mid { background: #c8a46e; } .tb-seg.bad, .tb-legend i.bad { background: #d9644a; }
+.tb-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.tb-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.tb-list summary { cursor: pointer; font-weight: 700; margin-top: 6px; }
+.tb-list ol { padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; }

@@ -13,6 +13,7 @@ import { h, toast, download } from './util.js';
 import * as X from './statextract.js';
 import { studyDesign } from './verify.js';
 import * as QF from './qfollow.js';
+import * as TB from './trialbias.js';
 
 const PIC = [
   ['P', 'Population & condition'], ['I', 'Intervention or exposure'], ['C', 'Comparison'], ['O', 'Outcomes'], ['M', 'Methods'],
@@ -243,6 +244,7 @@ export function customAnalysis({ a, text, self, combinedLab }) {
           h('button', { class: 'btn small ghost', type: 'button', onclick: () => { download(base + '-screened.csv', toCSV(recs()), 'text/csv'); toast('CSV saved'); } }, 'CSV (all screened)'),
           h('button', { class: 'btn small ghost', type: 'button', title: 'Exact queries, counts, PICOS and selection, so the search can be repeated', onclick: () => { download(base + '-search-log.md', searchLog(a, st, recs()), 'text/markdown'); toast('Search log saved'); } }, 'Search log')),
         h('div', { class: 'row cus-exp' }, followBtn(), h('span', { class: 'meta' }, 'Get a notice when new reviews or trials on this PICOS appear (checked daily, kept in this browser).'))));
+    insight.append(TB.registryCard(TB.termsFromPicos(st.P)));
     const own = tierById(st.tier)?.lvl || 0;
     const count = st.sel.length;
     resBox.replaceChildren(

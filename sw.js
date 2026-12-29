@@ -7,7 +7,7 @@
 // did not show up until the cache expired (users had to hard-reload, and even that did not always work behind
 // the SW). We now revalidate every own-asset request (cache: 'no-cache' → conditional GET, 304 when unchanged),
 // so a deploy is reflected on the very next load with no hard refresh.
-const CACHE = 'evidara-v159';
+const CACHE = 'evidara-v160';
 // Offline reading: public, read-only data that pages read from other hosts (Matrix lens data, Europe PMC
 // records and full text, OpenAlex lists). Network first, as before; when the network fails or stalls, the copy
 // saved the last time this device opened it is used. Capped, and kept across deploys. Account calls are never stored.

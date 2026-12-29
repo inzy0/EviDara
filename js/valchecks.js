@@ -262,6 +262,7 @@ export function evidencePositionCard(doc) {
         latest.length ? h('div', {}, h('b', {}, 'Most recent reviews: '), h('ul', { class: 'gaplist' }, ...latest.map(r => h('li', {}, h('a', { href: `#paper/${encodeURIComponent(r.pmcid || (r.pmid ? 'MED:' + r.pmid : r.id))}` }, r.title), h('span', { class: 'meta' }, ` · ${r.journal || ''} ${r.year || ''}`))))) : null,
         doc.pmcid || rec.pmid ? h('p', {}, h('a', { href: `#paper/${encodeURIComponent(doc.pmcid || 'MED:' + rec.pmid)}/analysis` }, 'Open the customised analysis to pull these into a combined analysis ›')) : null,
         h('p', { class: 'meta' }, 'Counts are Europe PMC records matching the PICOS terms; some will be off-topic. Edit the PICOS in the customised analysis for a tighter search.'));
+      import('./trialbias.js').then(TB => { const t = TB.termsFromPicos(p.P); if (t.cond || t.intr) body.append(TB.registryCard(t)); }).catch(() => {});
     } catch (e) { body.replaceChildren(h('p', { class: 'meta' }, 'Could not search right now: ' + e.message), h('div', { class: 'row' }, go)); go.disabled = false; }
   }
   return el;
