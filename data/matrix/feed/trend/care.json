@@ -1,1 +1,1 @@
-{"lens":"care","nodes":{},"sum":{"withTrend":0},"rising":[],"built":"2026-12-29"}
+{"lens":"care","nodes":{"sys_quality":{"at":"2026-12-29","q":"quality not just access","c":{"2016":628,"2017":576,"2018":602,"2019":639,"2020":785,"2021":788,"2022":760,"2023":766,"2024":888,"2025":1226,"2026":1423},"total":9081,"g":0.39}},"sum":{"withTrend":1},"rising":[{"node":"sys_quality","g":39}],"built":"2026-12-29"}

@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:19:09.559Z",
+ "built": "2026-12-29T17:52:50.554Z",
  "source": "eugrants",
  "lenses": [
   {
@@ -138,86 +138,86 @@
   {
    "lens": "health",
    "of": 245,
-   "have": 99,
-   "grants": 37266,
-   "withAny": 99
+   "have": 245,
+   "grants": 64202,
+   "withAny": 236
   },
   {
    "lens": "hum",
    "of": 15,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 15,
+   "grants": 27656,
+   "withAny": 13
   },
   {
    "lens": "infect",
    "of": 55,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 55,
+   "grants": 64005,
+   "withAny": 50
   },
   {
    "lens": "injury",
    "of": 12,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 12,
+   "grants": 126,
+   "withAny": 8
   },
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 45,
+   "grants": 11200,
+   "withAny": 43
   },
   {
    "lens": "lgbtq",
    "of": 14,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 14,
+   "grants": 3971,
+   "withAny": 9
   },
   {
    "lens": "lungs",
    "of": 48,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 48,
+   "grants": 20172,
+   "withAny": 47
   },
   {
    "lens": "meds",
    "of": 21,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 21,
+   "grants": 9823,
+   "withAny": 21
   },
   {
    "lens": "menmh",
    "of": 15,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 15,
+   "grants": 10789,
+   "withAny": 13
   },
   {
    "lens": "neuro",
    "of": 42,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 42,
+   "grants": 16446,
+   "withAny": 41
   },
   {
    "lens": "neurodev",
    "of": 21,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 21,
+   "grants": 1568,
+   "withAny": 16
   },
   {
    "lens": "nutrition",
    "of": 75,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 66,
+   "grants": 30288,
+   "withAny": 54
   },
   {
    "lens": "oa",

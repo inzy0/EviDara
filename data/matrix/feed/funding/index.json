@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:19:08.615Z",
+ "built": "2026-12-29T17:52:06.704Z",
  "source": "funding",
  "lenses": [
   {
@@ -166,65 +166,65 @@
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 7,
-   "projects": 3757,
-   "withFunding": 7
+   "have": 45,
+   "projects": 19748,
+   "withFunding": 41
   },
   {
    "lens": "lgbtq",
    "of": 14,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 14,
+   "projects": 421,
+   "withFunding": 12
   },
   {
    "lens": "lungs",
    "of": 48,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 48,
+   "projects": 21244,
+   "withFunding": 47
   },
   {
    "lens": "meds",
    "of": 21,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 21,
+   "projects": 6017,
+   "withFunding": 18
   },
   {
    "lens": "menmh",
    "of": 15,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 15,
+   "projects": 853,
+   "withFunding": 12
   },
   {
    "lens": "neuro",
    "of": 42,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 42,
+   "projects": 38558,
+   "withFunding": 41
   },
   {
    "lens": "neurodev",
    "of": 21,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 21,
+   "projects": 7714,
+   "withFunding": 19
   },
   {
    "lens": "nutrition",
    "of": 75,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 75,
+   "projects": 2011,
+   "withFunding": 51
   },
   {
    "lens": "oa",
    "of": 208,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 126,
+   "projects": 8018,
+   "withFunding": 111
   },
   {
    "lens": "occ",

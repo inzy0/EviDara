@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:19:09.083Z",
+ "built": "2026-12-29T17:45:40.253Z",
  "source": "interest",
  "lenses": [
   {
@@ -191,74 +191,74 @@
   {
    "lens": "oa",
    "of": 208,
-   "have": 191,
-   "withArticle": 98
+   "have": 207,
+   "withArticle": 111
   },
   {
    "lens": "occ",
    "of": 20,
-   "have": 0,
-   "withArticle": 0
+   "have": 19,
+   "withArticle": 14
   },
   {
    "lens": "pain",
    "of": 15,
-   "have": 0,
-   "withArticle": 0
+   "have": 15,
+   "withArticle": 14
   },
   {
    "lens": "palliat",
    "of": 23,
-   "have": 0,
-   "withArticle": 0
+   "have": 23,
+   "withArticle": 18
   },
   {
    "lens": "pgx",
    "of": 18,
-   "have": 0,
-   "withArticle": 0
+   "have": 18,
+   "withArticle": 11
   },
   {
    "lens": "psychiatry",
    "of": 96,
-   "have": 0,
-   "withArticle": 0
+   "have": 96,
+   "withArticle": 78
   },
   {
    "lens": "rehab",
    "of": 20,
-   "have": 0,
-   "withArticle": 0
+   "have": 20,
+   "withArticle": 15
   },
   {
    "lens": "sexual",
    "of": 18,
-   "have": 0,
-   "withArticle": 0
+   "have": 18,
+   "withArticle": 14
   },
   {
    "lens": "skin",
    "of": 35,
-   "have": 0,
-   "withArticle": 0
+   "have": 35,
+   "withArticle": 30
   },
   {
    "lens": "sleep",
    "of": 17,
-   "have": 0,
-   "withArticle": 0
+   "have": 17,
+   "withArticle": 15
   },
   {
    "lens": "sports",
    "of": 312,
-   "have": 0,
-   "withArticle": 0
+   "have": 312,
+   "withArticle": 169
   },
   {
    "lens": "surg",
    "of": 18,
-   "have": 0,
-   "withArticle": 0
+   "have": 9,
+   "withArticle": 4
   },
   {
    "lens": "tech",
