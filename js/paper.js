@@ -295,6 +295,7 @@ function overview(box, ctx) {
   { const slot = h('div', {}); box.append(slot);
     const txt = [...ctx.abs.map(s => s.text), ...((ctx.full?.sections) || []).map(s => s.text || '')].join('\n') || String(a.abstract || '');
     import('./glance.js').then(({ glanceCard }) => { const c = glanceCard(txt, { primary: ctx.abs.map(s => s.text).join('\n'), onOpen: () => [...document.querySelectorAll('.seg.wide button')].find(b => /^Analysis$/.test(b.textContent))?.click() }); if (c) slot.replaceWith(c); else slot.remove(); }).catch(() => slot.remove()); }
+  if (a.mesh?.length) { const slot = h('div', {}); box.append(slot); import('./meshdefs.js').then(M => { const c = M.meshCard(a); c ? slot.replaceWith(c) : slot.remove(); }).catch(() => slot.remove()); }
   box.append(podcastCard(ctx));
   if (reuse(a).derivatives) box.append(videoCard(ctx));
   if (online()) box.append(sharedVideos(ctx));

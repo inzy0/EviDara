@@ -5792,3 +5792,10 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .ppr-versions { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 3px; }
 .ppr-versions li.on a { font-weight: 800; }
 .pcard .chip.ppr-pub { text-decoration: none; }
+/* v159: Key terms, defined (MeSH scope notes) */
+.meshdefs .meshdl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 4px 22px; margin: 6px 0 0; }
+.meshdefs .meshrow { padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.meshdefs .meshdl dt { font-weight: 800; }
+.meshdefs .meshdl dt a:first-child { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--accent); }
+.meshdefs .meshdl dd { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, transparent); }
+.meshdefs .meshdl dt a.meta { margin-left: 8px; font-weight: 600; font-size: 12px; }
