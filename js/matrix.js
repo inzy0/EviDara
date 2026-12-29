@@ -640,6 +640,8 @@ function build(root, D, deep, crumbs = []) {
     const deepBox = h('div', { class: 'mx-deep' }, h('p', { class: 'mx-dim' }, 'Loading the hierarchy…'));
     const depthBox = h('div', { class: 'mx-depth' }, h('p', { class: 'mx-dim' }, 'Loading the depth map…'));
     if (real && !D.metric && n.d !== 'LIT') depthOnce().then(M => showDepth(n, depthBox, M));
+    const intakeBox = h('div', { class: 'mx-intake' }, h('p', { class: 'mx-dim' }, 'Loading trials and trends…'));
+    if (real && !D.metric && n.d !== 'LIT') showIntake(n, intakeBox);
     const evScope = h('div', { class: 'mx-scen' }, ...[['world', 'Worldwide'], ['in', 'India-affiliated']].map(([v, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': String(v === 'world'), dataset: { v }, onclick: () => { evScope.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); runEv(v); } }, l)));
     side.replaceChildren(
       h('button', { type: 'button', class: 'mx-b mx-x', 'aria-label': 'Close', onclick: () => { unlock(); camTo({ zoom: 1, px: 0, py: 0 }); } }, '✕'),
@@ -657,6 +659,7 @@ function build(root, D, deep, crumbs = []) {
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
       n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
       real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Depth map', h('em', {}, 'subtopics, surface → deep · grows every run')), depthBox) : '',
+      real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Beyond the papers', h('em', {}, 'trials · preprints · trend · plain language · automatic')), intakeBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
       grp('Drives / acts on →', curOut, 'out'), grp('← Driven / acted on by', curIn, 'in'),
       n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Live evidence', h('em', {}, 'Europe PMC · reviews & trials, last 5 years')), evScope, liveEv) : grp('Linked parameters', n.out, 'out'),
@@ -732,6 +735,52 @@ function build(root, D, deep, crumbs = []) {
   function depthOnce() { return depthP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/deep/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
     .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
     .catch(() => fetch('data/matrix/feed/deep/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null); }
+  // More databases (tools/matrix-intake.mjs): ClinicalTrials.gov trials under way, OpenAlex papers per year,
+  // MedlinePlus plain-language pages. Each refreshes on a rolling schedule; every result is labelled automatic.
+  var srcP = {};
+  function srcOnce(name) { return srcP[name] ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/' + name + '/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/' + name + '/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null); }
+  const ST_TXT = { RECRUITING: 'Recruiting', ACTIVE_NOT_RECRUITING: 'Active, not recruiting', NOT_YET_RECRUITING: 'Not yet recruiting', ENROLLING_BY_INVITATION: 'Enrolling by invitation' };
+  const trialRow = (t, node) => h('div', { class: 'mx-li' }, h('a', { href: 'https://clinicaltrials.gov/study/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.id), ' ',
+    h('small', { class: 'mx-dim' }, [ST_TXT[t.st] || t.st, t.ph ? 'phase ' + t.ph : '', t.s ? 'start ' + t.s : '', t.en ? fmtN(t.en) + ' people' : '', t.sp].filter(Boolean).join(' · ')),
+    node && byId[node] ? h('div', {}, h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[node]); } }, byId[node].label)) : '');
+  const preRow = (t, node) => h('div', { class: 'mx-li' }, h('a', { href: t.doi ? 'https://doi.org/' + t.doi : 'https://europepmc.org/article/PPR/' + encodeURIComponent(t.id), target: '_blank', rel: 'noopener' }, t.t || t.id), ' ',
+    h('small', { class: 'mx-dim' }, ['Preprint', t.by, t.d].filter(Boolean).join(' · ')),
+    node && byId[node] ? h('div', {}, h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[node]); } }, byId[node].label)) : '');
+  // Papers per year as bars; the current year is still filling, so it is drawn hollow and left out of the growth figure.
+  function trendSvg(c) {
+    const yrs = Object.keys(c).map(Number).sort((a, b) => a - b); if (!yrs.length) return '';
+    const now = new Date().getFullYear(), max = Math.max(1, ...yrs.map(y => c[y])), W = 220, H = 48, bw = W / yrs.length;
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H + 12}`); svg.setAttribute('class', 'mx-spark'); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Papers per year: ' + yrs.map(y => `${y} ${c[y]}`).join(', '));
+    yrs.forEach((y, i) => { const r = document.createElementNS(NS, 'rect'), hh = Math.max(1, H * c[y] / max);
+      r.setAttribute('x', (i * bw + 1).toFixed(1)); r.setAttribute('y', (H - hh).toFixed(1)); r.setAttribute('width', (bw - 2).toFixed(1)); r.setAttribute('height', hh.toFixed(1));
+      if (y === now) { r.setAttribute('fill', 'none'); r.setAttribute('stroke', 'currentColor'); r.setAttribute('stroke-dasharray', '2 2'); } else r.setAttribute('fill', 'currentColor');
+      const tt = document.createElementNS(NS, 'title'); tt.textContent = `${y}${y === now ? ' (so far)' : ''}: ${c[y].toLocaleString()} papers`; r.append(tt); svg.append(r); });
+    for (const [y, anchor] of [[yrs[0], 'start'], [yrs[yrs.length - 1], 'end']]) { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', anchor === 'start' ? 0 : W); t.setAttribute('y', H + 11); t.setAttribute('text-anchor', anchor); t.setAttribute('font-size', '9'); t.setAttribute('fill', 'currentColor'); t.textContent = y; svg.append(t); }
+    return svg;
+  }
+  function showIntake(n, box) {
+    Promise.all(['trials', 'trend', 'plain', 'preprints'].map(srcOnce)).then(([T, Y, P, R]) => {
+      const tr = T?.nodes?.[n.id], yr = Y?.nodes?.[n.id], pl = P?.nodes?.[n.id], pr = R?.nodes?.[n.id];
+      const later = what => h('p', { class: 'mx-dim' }, what + ': not fetched yet for this parameter; the daily run fills it in.');
+      box.replaceChildren(
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Trials under way '), h('span', { class: 'mx-dim' }, '· ClinicalTrials.gov: recruiting, active or about to start')),
+        tr ? h('div', {}, h('p', {}, h('b', {}, fmtN(tr.n)), ` registered trial${tr.n === 1 ? '' : 's'} `, h('small', { class: 'mx-dim' }, `· matched on “${tr.q}”${tr.mode ? ' (broad word match)' : ''} · checked ${tr.at}`)),
+          ...(tr.top || []).map(t => trialRow(t)),
+          tr.n > (tr.top || []).length ? h('p', {}, h('a', { href: 'https://clinicaltrials.gov/search?term=' + encodeURIComponent(tr.q.replace(/ \+ .*$/, '').split(' | ')[0]) + '&aggFilters=status:not%20rec%20act', target: '_blank', rel: 'noopener' }, 'See all on ClinicalTrials.gov ↗')) : '') : later('Trials'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Papers per year '), h('span', { class: 'mx-dim' }, '· OpenAlex, title or abstract, all study types')),
+        yr ? h('div', {}, trendSvg(yr.c || {}), h('p', { class: 'mx-dim' }, `${fmtN(yr.total || 0)} papers since ${Math.min(...Object.keys(yr.c || { x: 0 }).map(Number).filter(Boolean)) || '—'}`, yr.g != null ? ` · last two full years ${yr.g >= 0 ? '+' : ''}${Math.round(yr.g * 100)}% on the two before` : '', h('small', {}, ` · search “${yr.q}” · checked ${yr.at}`))) : later('Yearly counts'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Newest preprints '), h('span', { class: 'mx-dim' }, '· last 12 months · NOT peer reviewed · Europe PMC preprint index')),
+        pr ? h('div', {}, h('p', {}, h('b', {}, fmtN(pr.n)), ` preprint${pr.n === 1 ? '' : 's'} `, h('small', { class: 'mx-dim' }, `· matched on “${pr.q}”${pr.mode ? ' (broad word match)' : ''} · checked ${pr.at}`)),
+          ...(pr.top || []).map(preRow)) : later('Preprints'),
+        h('div', { class: 'mx-foot' }, h('b', {}, 'Plain-language reading '), h('span', { class: 'mx-dim' }, '· MedlinePlus, US National Library of Medicine')),
+        pl ? (pl.l && pl.l.length ? h('div', { class: 'mx-chips' }, ...pl.l.map(x => h('a', { class: 'mx-chip', href: x.u, target: '_blank', rel: 'noopener' }, x.t + ' ↗'))) : h('p', { class: 'mx-dim' }, 'No MedlinePlus page matches this parameter closely.')) : later('Plain-language pages'),
+        h('p', { class: 'mx-dim' }, h('small', {}, 'Found automatically by search; not graded or checked by Evidara. A registered trial is a plan, not a result; a preprint has not been peer reviewed.')));
+    });
+  }
   function depthTopic(M, key) {
     const t = M.topics[key]; if (!t) return '';
     const kids = (t.kids || []).filter(k => M.topics[k]);
@@ -841,6 +890,22 @@ function build(root, D, deep, crumbs = []) {
       h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
       h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
   });
+  // 2d trials and trends across the lens
+  const inStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading trials and trends…'), inBody = h('div', {});
+  if (real && !D.metric) Promise.all(['trials', 'trend', 'plain', 'preprints'].map(srcOnce)).then(([T, Y, P, R]) => {
+    if (!T && !Y) { inStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' Trials and trends have not been fetched for this lens yet.'); return; }
+    const of = D.nodes.filter(n => n.d !== 'LIT').length, ty = Object.keys(Y?.nodes || {}).length, tp = P?.sum?.withPages || 0;
+    inStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${fmtN(T?.sum?.trials || 0)} trial matches under way (one trial can match several parameters) · ${T?.sum?.withTrials || 0}/${of} parameters with trials · yearly trend for ${ty}/${of} · plain-language pages for ${tp}`, h('small', {}, ' · refreshed on a rolling daily schedule'));
+    const rising = (Y?.rising || []).filter(r => byId[r.node]);
+    inBody.replaceChildren(
+      rising.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Fastest-growing literature '), h('span', { class: 'mx-dim' }, '· OpenAlex papers, last two full years against the two before')) : '',
+      rising.length ? h('div', { class: 'mx-chips' }, ...rising.map(r => h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[r.node]); } }, `${byId[r.node].label} +${r.g}%`))) : '',
+      (T?.newest || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Newest registered trials '), h('span', { class: 'mx-dim' }, '· by planned start date; a trial is a plan, not a result')) : '',
+      h('div', { class: 'mx-scroll' }, ...(T?.newest || []).filter(t => byId[t.node]).slice(0, 10).map(t => trialRow(t, t.node))),
+      (R?.newest || []).length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Newest preprints '), h('span', { class: 'mx-dim' }, `· ${fmtN(R.sum?.preprints || 0)} matches in the last 12 months · NOT peer reviewed`)) : '',
+      h('div', { class: 'mx-scroll' }, ...(R?.newest || []).filter(t => byId[t.node]).slice(0, 8).map(t => preRow(t, t.node))),
+      h('div', { class: 'mx-foot' }, 'ClinicalTrials.gov (NLM) · OpenAlex (CC0) · Europe PMC preprints · MedlinePlus (NLM). Matched automatically by search words, not graded.'));
+  });
   // 3 determinant × burden field
   const heat = h('canvas', { class: 'mx-pc', height: 300 }), heatRead = h('div', { class: 'mx-foot' }, 'hover a cell · click to open the driver');
   // 4 cascades
@@ -891,6 +956,7 @@ function build(root, D, deep, crumbs = []) {
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
+    pn('Trials & trends', 'trials · preprints · papers per year · auto-updating', inStat, inBody),
     pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
     cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
     pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),

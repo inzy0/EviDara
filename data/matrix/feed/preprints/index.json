@@ -1,0 +1,356 @@
+{
+ "built": "2026-12-29T16:19:43.203Z",
+ "source": "preprints",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "preprints": 1914,
+   "withPreprints": 24
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "preprints": 8420,
+   "withPreprints": 43
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 15,
+   "preprints": 392,
+   "withPreprints": 14
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 29,
+   "preprints": 2415,
+   "withPreprints": 28
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 31,
+   "preprints": 4020,
+   "withPreprints": 28
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 48,
+   "preprints": 14814,
+   "withPreprints": 47
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 67,
+   "preprints": 27883,
+   "withPreprints": 67
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 68,
+   "preprints": 31283,
+   "withPreprints": 68
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 47,
+   "preprints": 2994,
+   "withPreprints": 46
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 28,
+   "preprints": 6796,
+   "withPreprints": 28
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 21,
+   "preprints": 865,
+   "withPreprints": 19
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 32,
+   "preprints": 1075,
+   "withPreprints": 29
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 24,
+   "preprints": 6235,
+   "withPreprints": 23
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 31,
+   "preprints": 2929,
+   "withPreprints": 31
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 21,
+   "preprints": 595,
+   "withPreprints": 19
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 12,
+   "preprints": 253,
+   "withPreprints": 11
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 16,
+   "preprints": 1993,
+   "withPreprints": 16
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 16,
+   "preprints": 1484,
+   "withPreprints": 15
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 41,
+   "preprints": 3632,
+   "withPreprints": 40
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 245,
+   "preprints": 173302,
+   "withPreprints": 245
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 15,
+   "preprints": 748,
+   "withPreprints": 12
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 55,
+   "preprints": 18034,
+   "withPreprints": 54
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 12,
+   "preprints": 35,
+   "withPreprints": 7
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 45,
+   "preprints": 5413,
+   "withPreprints": 44
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 14,
+   "preprints": 215,
+   "withPreprints": 12
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 48,
+   "preprints": 5111,
+   "withPreprints": 47
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 21,
+   "preprints": 2824,
+   "withPreprints": 19
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 15,
+   "preprints": 509,
+   "withPreprints": 12
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 42,
+   "preprints": 12358,
+   "withPreprints": 41
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 21,
+   "preprints": 1597,
+   "withPreprints": 20
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 75,
+   "preprints": 951,
+   "withPreprints": 57
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 208,
+   "preprints": 4150,
+   "withPreprints": 177
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 20,
+   "preprints": 614,
+   "withPreprints": 19
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 15,
+   "preprints": 1196,
+   "withPreprints": 12
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 23,
+   "preprints": 404,
+   "withPreprints": 19
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 18,
+   "preprints": 102,
+   "withPreprints": 16
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 96,
+   "preprints": 12167,
+   "withPreprints": 96
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 20,
+   "preprints": 3539,
+   "withPreprints": 19
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 18,
+   "preprints": 1102,
+   "withPreprints": 18
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 35,
+   "preprints": 2397,
+   "withPreprints": 35
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 17,
+   "preprints": 2156,
+   "withPreprints": 17
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 312,
+   "preprints": 3560,
+   "withPreprints": 253
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 18,
+   "preprints": 1855,
+   "withPreprints": 14
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 23,
+   "preprints": 4936,
+   "withPreprints": 22
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 31,
+   "preprints": 1018,
+   "withPreprints": 31
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 13,
+   "preprints": 522,
+   "withPreprints": 12
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 24,
+   "preprints": 1587,
+   "withPreprints": 24
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 15,
+   "preprints": 1138,
+   "withPreprints": 14
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 15,
+   "preprints": 361,
+   "withPreprints": 12
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 58,
+   "preprints": 5951,
+   "withPreprints": 58
+  }
+ ]
+}

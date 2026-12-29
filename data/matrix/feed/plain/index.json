@@ -1,0 +1,306 @@
+{
+ "built": "2026-12-29T15:34:55.329Z",
+ "source": "plain",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "withPages": 8
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "withPages": 15
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 15,
+   "withPages": 6
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 29,
+   "withPages": 8
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 31,
+   "withPages": 12
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 48,
+   "withPages": 19
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 67,
+   "withPages": 27
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 68,
+   "withPages": 11
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 47,
+   "withPages": 21
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 28,
+   "withPages": 8
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 21,
+   "withPages": 9
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 32,
+   "withPages": 17
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 24,
+   "withPages": 9
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 31,
+   "withPages": 11
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 21,
+   "withPages": 4
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 12,
+   "withPages": 3
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 16,
+   "withPages": 2
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 16,
+   "withPages": 6
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 41,
+   "withPages": 19
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 245,
+   "withPages": 46
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 15,
+   "withPages": 3
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 55,
+   "withPages": 19
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 12,
+   "withPages": 3
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 45,
+   "withPages": 19
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 14,
+   "withPages": 3
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 48,
+   "withPages": 20
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 21,
+   "withPages": 6
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 15,
+   "withPages": 2
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 42,
+   "withPages": 18
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 21,
+   "withPages": 7
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 75,
+   "withPages": 15
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 207,
+   "withPages": 30
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 20,
+   "withPages": 7
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 15,
+   "withPages": 6
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 23,
+   "withPages": 5
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 18,
+   "withPages": 4
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 96,
+   "withPages": 25
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 20,
+   "withPages": 9
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 18,
+   "withPages": 4
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 35,
+   "withPages": 12
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 17,
+   "withPages": 8
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 312,
+   "withPages": 34
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 18,
+   "withPages": 4
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 23,
+   "withPages": 5
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 31,
+   "withPages": 13
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 13,
+   "withPages": 2
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 24,
+   "withPages": 11
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 15,
+   "withPages": 8
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 15,
+   "withPages": 5
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 58,
+   "withPages": 25
+  }
+ ]
+}

@@ -1,0 +1,306 @@
+{
+ "built": "2026-12-29T14:37:23.122Z",
+ "source": "trend",
+ "lenses": [
+  {
+   "lens": "addict",
+   "of": 24,
+   "have": 24,
+   "withTrend": 24
+  },
+  {
+   "lens": "ageing",
+   "of": 45,
+   "have": 45,
+   "withTrend": 45
+  },
+  {
+   "lens": "allergy",
+   "of": 15,
+   "have": 11,
+   "withTrend": 11
+  },
+  {
+   "lens": "blood",
+   "of": 29,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "bones",
+   "of": 31,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "cancer",
+   "of": 48,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "cardio",
+   "of": 67,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "care",
+   "of": 68,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "child",
+   "of": 47,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "emerg",
+   "of": 28,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "endo",
+   "of": 21,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "ent",
+   "of": 32,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "env",
+   "of": 24,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "eyes",
+   "of": 31,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "fert",
+   "of": 21,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "finance",
+   "of": 12,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "food",
+   "of": 16,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "genetic",
+   "of": 16,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "gut",
+   "of": 41,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "health",
+   "of": 245,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "hum",
+   "of": 15,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "infect",
+   "of": 55,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "injury",
+   "of": 12,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "kidliv",
+   "of": 45,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "lgbtq",
+   "of": 14,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "lungs",
+   "of": 48,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "meds",
+   "of": 21,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "menmh",
+   "of": 15,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "neuro",
+   "of": 42,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "neurodev",
+   "of": 21,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "nutrition",
+   "of": 75,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "oa",
+   "of": 208,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "occ",
+   "of": 20,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "pain",
+   "of": 15,
+   "have": 4,
+   "withTrend": 4
+  },
+  {
+   "lens": "palliat",
+   "of": 23,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "pgx",
+   "of": 18,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "psychiatry",
+   "of": 96,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "rehab",
+   "of": 20,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "sexual",
+   "of": 18,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "skin",
+   "of": 35,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "sleep",
+   "of": 17,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "sports",
+   "of": 312,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "surg",
+   "of": 18,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "tech",
+   "of": 23,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "teeth",
+   "of": 31,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "transp",
+   "of": 13,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "uro",
+   "of": 24,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "vacc",
+   "of": 15,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "violence",
+   "of": 15,
+   "have": 0,
+   "withTrend": 0
+  },
+  {
+   "lens": "women",
+   "of": 58,
+   "have": 0,
+   "withTrend": 0
+  }
+ ]
+}

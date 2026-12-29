@@ -5624,3 +5624,4 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .mx-dbody{display:flex;flex-direction:column;gap:6px;padding:4px 0 6px}
 .mx-dbody>a.mx-chip{align-self:flex-start}
 .mx-chain{line-height:1.7}.mx-chain small{font-size:.8em}
+.mx-spark{display:block;width:100%;max-width:320px;height:auto;color:var(--accent,#c8a46e);margin:4px 0 2px}.mx-intake .mx-li small{display:block;font-size:.8em}.mx-intake .mx-chips{flex-wrap:wrap;gap:6px}

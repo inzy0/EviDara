@@ -1,6 +1,6 @@
 # MATRIX evidence feed: sweeps every lens parameter on Europe PMC (reviews, meta-analyses, RCTs from the last
-# 5 years), keeps a growing per-lens library, per-parameter history, emerging terms and the cross-lens blend, and
-# commits data/matrix/feed/*.json. Runs twice a day and whenever a lens or the sweep itself changes. No secrets; uses the built-in token to commit only that folder.
+# 5 years), keeps a growing per-lens library, adds trials under way, yearly paper counts and plain-language pages, per-parameter history, emerging terms and the cross-lens blend, and
+# commits data/matrix/feed/*.json. Runs twice a day and whenever a lens or the sweep itself changes. Needs no secrets (an optional OPENALEX_KEY speeds up the yearly counts); uses the built-in token to commit only that folder.
 # Pause it from the Actions tab (Disable workflow) or delete this file.
 name: matrix-feed
 on:
@@ -13,6 +13,7 @@ on:
       - 'data/matrix/*.json'
       - 'tools/matrix-feed.mjs'
       - 'tools/matrix-deep.mjs'
+      - 'tools/matrix-intake.mjs'
       - '.github/workflows/matrix-feed.yml'
   workflow_dispatch: {}
 permissions:
@@ -36,6 +37,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 60
         run: node tools/matrix-deep.mjs
+      - name: More databases (ClinicalTrials.gov, OpenAlex, MedlinePlus, preprints)
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          OPENALEX_KEY: ${{ secrets.OPENALEX_KEY }}   # optional; without it OpenAlex allows about 100 calls a day
+        run: |
+          node tools/matrix-intake.mjs trials & node tools/matrix-intake.mjs plain & node tools/matrix-intake.mjs trend & node tools/matrix-intake.mjs preprints & wait
       - name: Commit feed
         if: always()
         run: |
