@@ -88,7 +88,7 @@ const groupQ = terms => terms.length ? '(' + terms.map(t => `TITLE_ABS:"${esc(t)
 export function picosQuery(P, drop = []) {
   return ['P', 'I', 'C', 'O', 'M'].filter(k => !drop.includes(k)).map(k => groupQ(P[k].filter(x => x.on).map(x => x.t))).filter(Boolean).join(' AND ');
 }
-async function searchTiers(P, tiers, perTier = 12, years = 0) {
+export async function searchTiers(P, tiers, perTier = 12, years = 0) {
   const yr = years ? ` AND PUB_YEAR:[${new Date().getFullYear() - years + 1} TO 3000]` : '';
   const { searchArticles } = await import('./api.js');
   // Relax when too few studies match: drop Methods, then Comparison, then Outcomes (said on screen).

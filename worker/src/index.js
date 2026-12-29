@@ -2176,6 +2176,84 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       return { ok: true, id };
     }
   }
+  // Member reviews of any study (Validator "Reviews" chapter). One structured review per member per study, editable;
+  // verified healthcare members are marked. Community review, never journal peer review. Keyed by PMCID or DOI (query
+  // parameter, since DOIs contain slashes). Uploaded manuscripts are never stored, so they cannot be reviewed here.
+  if (seg[0] === 'study-reviews') {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS study_reviews (
+      id TEXT PRIMARY KEY, study_key TEXT NOT NULL, user_id TEXT NOT NULL, member_id TEXT, name TEXT, verified INTEGER DEFAULT 0, role_title TEXT,
+      scores TEXT, verdict TEXT, summary TEXT, strengths TEXT, concerns TEXT, coi TEXT, read_full INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL, updated_at TEXT, hidden INTEGER DEFAULT 0, reports INTEGER DEFAULT 0, UNIQUE(study_key, user_id))`).run();
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS study_review_votes (review_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, at TEXT, PRIMARY KEY (review_id, user_id, kind))').run();
+    const DOMAINS = ['question', 'methods', 'analysis', 'reporting', 'conclusions'];
+    const VERDICTS = ['sound', 'sound with caveats', 'serious concerns', 'unreliable'];
+    const skey = () => { const k = clip(String(url.searchParams.get('key') || '').trim(), 200); if (!/^(PMC\d+|MED:\d+|PPR:[\w.]+|10\.\d{4,9}\/\S+)$/i.test(k)) fail(400, 'Reviews need a study PMCID, PMID or DOI'); return /^10\./.test(k) ? k.toLowerCase() : k.toUpperCase().replace(/^MED:/, 'MED:'); };
+    if (!seg[1] && M === 'GET') {
+      const k = skey();
+      const rows = (await env.DB.prepare(`SELECT r.id, r.user_id, r.member_id AS memberId, r.name, r.verified, r.role_title AS roleTitle, r.scores, r.verdict, r.summary, r.strengths, r.concerns, r.coi, r.read_full AS readFull, r.created_at AS at, r.updated_at AS updated,
+        (SELECT COUNT(*) FROM study_review_votes v WHERE v.review_id = r.id AND v.kind = 'helpful') AS helpful
+        FROM study_reviews r WHERE r.study_key = ?1 AND r.hidden = 0 ORDER BY r.verified DESC, helpful DESC, r.created_at DESC LIMIT 200`).bind(k).all()).results;
+      const mineVotes = u ? new Set((await env.DB.prepare(`SELECT review_id FROM study_review_votes WHERE user_id = ?1 AND kind = 'helpful' AND review_id IN (SELECT id FROM study_reviews WHERE study_key = ?2)`).bind(u.id, k).all()).results.map(x => x.review_id)) : new Set();
+      const reviews = rows.map(r => ({ id: r.id, memberId: r.memberId, name: r.name, verified: !!r.verified, roleTitle: r.roleTitle, scores: JSON.parse(r.scores || '{}'), verdict: r.verdict, summary: r.summary,
+        strengths: JSON.parse(r.strengths || '[]'), concerns: JSON.parse(r.concerns || '[]'), coi: r.coi, readFull: !!r.readFull, at: r.at, updated: r.updated, helpful: r.helpful, votedHelpful: mineVotes.has(r.id), mine: !!u && u.id === r.user_id }));
+      const mean = d => { const v = reviews.map(r => +r.scores[d]).filter(x => x >= 1 && x <= 5); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
+      const verdicts = Object.fromEntries(VERDICTS.map(v => [v, reviews.filter(r => r.verdict === v).length]));
+      return { key: k, reviews, summary: { n: reviews.length, verified: reviews.filter(r => r.verified).length, means: Object.fromEntries(DOMAINS.map(d => [d, mean(d)])), verdicts } };
+    }
+    if (!seg[1] && M === 'POST') {
+      need(u); allowed(u, 'comment');
+      await rate(env, 'sreview:' + u.id, 30);
+      const k = skey();
+      const b = await body(60000);
+      const scores = {}; for (const d of DOMAINS) { const v = Math.round(Number(b.scores?.[d])); if (!(v >= 1 && v <= 5)) fail(400, 'Rate every domain from 1 to 5'); scores[d] = v; }
+      const verdict = VERDICTS.includes(b.verdict) ? b.verdict : fail(400, 'Choose an overall verdict');
+      const summary = clip(String(b.summary || '').trim(), 4000);
+      if (summary.length < 40) fail(400, 'Write a review summary of at least 40 characters');
+      const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map(s => clip(String(s || '').trim(), 400)).filter(Boolean);
+      const strengths = list(b.strengths, 12), concerns = list(b.concerns, 20);
+      const coi = clip(String(b.coi || '').trim(), 600);
+      if (coi.length < 2) fail(400, 'Declare any conflicts of interest (write "None" if you have none)');
+      if (!b.readFull) fail(400, 'Confirm that you read the full paper before reviewing it');
+      if (screenText([summary, strengths.join(' '), concerns.join(' '), coi].join(' '))) fail(400, 'Possible patient identifiers found. Remove them before posting.');
+      const existing = await env.DB.prepare('SELECT id FROM study_reviews WHERE study_key = ?1 AND user_id = ?2').bind(k, u.id).first();
+      const id = existing?.id || uid();
+      await env.DB.prepare(`INSERT INTO study_reviews (id, study_key, user_id, member_id, name, verified, role_title, scores, verdict, summary, strengths, concerns, coi, read_full, created_at, updated_at)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,1,?14,?14)
+        ON CONFLICT(study_key, user_id) DO UPDATE SET name=?5, verified=?6, role_title=?7, scores=?8, verdict=?9, summary=?10, strengths=?11, concerns=?12, coi=?13, read_full=1, updated_at=?14`)
+        .bind(id, k, u.id, u.profile?.member_id || '', u.profile?.name || u.name || 'Member', u.verified ? 1 : 0, clip(u.profile?.role_title || '', 120), JSON.stringify(scores), verdict, summary, JSON.stringify(strengths), JSON.stringify(concerns), coi, now()).run();
+      return { ok: true, id };
+    }
+    if (!seg[1] && M === 'DELETE') {
+      need(u); const k = skey();
+      const r = await env.DB.prepare('SELECT id FROM study_reviews WHERE study_key = ?1 AND user_id = ?2').bind(k, u.id).first();
+      if (!r) fail(404, 'You have no review on this study');
+      await env.DB.prepare('DELETE FROM study_review_votes WHERE review_id = ?1').bind(r.id).run();
+      await env.DB.prepare('DELETE FROM study_reviews WHERE id = ?1').bind(r.id).run();
+      return { ok: true };
+    }
+    if (seg[1] === 'id' && seg[2] && M === 'POST' && ['helpful', 'report', 'hide'].includes(seg[3])) {
+      need(u); const rid = clip(seg[2], 40);
+      const r = await env.DB.prepare('SELECT id, user_id FROM study_reviews WHERE id = ?1').bind(rid).first(); if (!r) fail(404, 'Review not found');
+      if (seg[3] === 'hide') { needPerm(u, 'moderate'); const b = await body(2000); await env.DB.prepare('UPDATE study_reviews SET hidden = ?2 WHERE id = ?1').bind(rid, b.hidden === false ? 0 : 1).run(); return { ok: true }; }
+      if (r.user_id === u.id) fail(400, seg[3] === 'helpful' ? 'You cannot vote on your own review' : 'You cannot report your own review');
+      await rate(env, 'srvote:' + u.id, 120);
+      if (seg[3] === 'helpful') {
+        const had = await env.DB.prepare(`SELECT 1 FROM study_review_votes WHERE review_id = ?1 AND user_id = ?2 AND kind = 'helpful'`).bind(rid, u.id).first();
+        if (had) await env.DB.prepare(`DELETE FROM study_review_votes WHERE review_id = ?1 AND user_id = ?2 AND kind = 'helpful'`).bind(rid, u.id).run();
+        else await env.DB.prepare(`INSERT INTO study_review_votes (review_id, user_id, kind, at) VALUES (?1, ?2, 'helpful', ?3)`).bind(rid, u.id, now()).run();
+        return { ok: true, helpful: !had };
+      }
+      const had = await env.DB.prepare(`SELECT 1 FROM study_review_votes WHERE review_id = ?1 AND user_id = ?2 AND kind = 'report'`).bind(rid, u.id).first();
+      if (!had) { await env.DB.prepare(`INSERT INTO study_review_votes (review_id, user_id, kind, at) VALUES (?1, ?2, 'report', ?3)`).bind(rid, u.id, now()).run(); await env.DB.prepare('UPDATE study_reviews SET reports = reports + 1 WHERE id = ?1').bind(rid).run(); }
+      return { ok: true, reported: true };
+    }
+    if (seg[1] === 'reported' && M === 'GET') {
+      needPerm(u, 'moderate');
+      const rows = (await env.DB.prepare('SELECT id, study_key AS studyKey, name, member_id AS memberId, verdict, summary, reports, hidden, created_at AS at FROM study_reviews WHERE reports > 0 ORDER BY reports DESC, created_at DESC LIMIT 100').all()).results;
+      return { reviews: rows };
+    }
+    fail(404, 'Not found');
+  }
   if (seg[0] === 'videos' && seg[1] && M === 'GET' && seg[1] !== 'id') {
     const rows = (await env.DB.prepare(`SELECT v.id, v.name, v.size, v.mime, v.created_at AS at, v.r2_key, p.name AS byName, p.member_id AS memberId, v.user_id
       FROM videos v LEFT JOIN profiles p ON p.user_id = v.user_id WHERE v.paper_key = ?1 AND v.removed = 0 ORDER BY v.created_at DESC LIMIT 50`).bind(clip(seg[1], 200)).all()).results;

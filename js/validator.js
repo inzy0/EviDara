@@ -8,6 +8,8 @@ import { h, toast, store, download, splitSentences } from './util.js';
 import { icon } from './icons.js';
 import { pFromT, pFromChi2, ibeta } from './statkit.js';
 import { figCandidates } from './figures.js';
+import * as VC from './valchecks.js';
+import { tableData } from './visuals.js';
 
 // ---------- Numerical audit (statcheck-style recompute, GRIM, CI<->p agreement, fragility) ----------
 const pFromF = (F, d1, d2) => (F <= 0 || d1 <= 0 || d2 <= 0) ? 1 : Math.max(0, Math.min(1, ibeta(d2 / (d2 + d1 * F), d2 / 2, d1 / 2)));
@@ -160,14 +162,14 @@ function noveltyBrief(doc) {
   return { aim: aim ? aim.trim().slice(0, 300) : '', novelty: novelty.map(s => s.trim().slice(0, 300)) };
 }
 
-function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta, figures, tables, pmcid, doi, references }) {
+function normalizeDoc({ title, sections, design, journal, year, source, retracted, meta, figures, tables, pmcid, doi, references, rec }) {
   const secs = (sections || []).map(s => {
     const paras = (s.paras || (s.text ? [s.text] : [])).filter(Boolean);
     const text = paras.join(' ');
     return { title: s.title || 'Section', paras, text, sentences: splitSentences(text).filter(t => t && t.length > 2) };
   }).filter(s => s.paras.length);
   const fullText = secs.map(s => s.text).join('\n');
-  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null, pmcid: pmcid || null, doi: doi || null, references: references || null, figures: figures || [], tables: tables || [] };
+  return { title: title || 'Untitled study', design: design || '', journal, year, source, retracted, sections: secs, fullText, meta: meta || null, pmcid: pmcid || null, doi: doi || null, references: references || null, figures: figures || [], tables: tables || [], rec: rec || null };
 }
 
 function reportingReport(doc) {
@@ -2494,6 +2496,7 @@ function render(doc) {
     h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'kicker' }, 'Research validator'), h('h2', {}, doc.title)),
       h('a', { class: 'btn ghost small', href: '#validate' }, 'Validate another')),
     doc.retracted ? h('div', { class: 'note bad' }, '⚠ This work is marked as RETRACTED in the record.') : null,
+    chapterNav(),
     h('p', { class: 'sub' }, 'A reporting-completeness and rigour appraisal, read from the study’s own text. It is a signal and a gap list — not a verdict on whether the findings are true, and not a guarantee of journal acceptance.'),
 
     // RVVI headline (Gold-Standard Framework RV-1.0) with the three strictness levels
@@ -2522,165 +2525,200 @@ function render(doc) {
       h('p', { class: 'valverdict' }, plainVerdict(doc, rep, RV)),
       h('p', { class: 'meta' }, 'Aligned to the Research Validator Gold-Standard Framework (RV-1.0): design-specific, evidence-anchored, reporting kept separate from rigour, with gates that cap the score. A signal and a gap list — never a verdict on truth or journal acceptance.')),
 
-    // Validation proof — how the headline number was reached (diagram + derivation)
-    proofCard(doc, rep, RV),
+    // ===== 1. Score: how the headline was reached, with its breakdown in tabs (reporting, rigour, visuals, relevance) =====
+    chapter('v-score', 'How the score was reached', null,
+      proofCard(doc, rep, RV),
+      tabsCard('Score breakdown', 'Everything the Validity Index is built from, in one place.', [
+        [`Reporting checklist · ${rep.pct}%`, () => h('div', {},
+          h('p', { class: 'meta' }, `${bandLabel}: ${rep.present} of ${rep.total} expected reporting items found. Each item is matched in the study’s own text; the sentence it was found in is shown so you can check it. Items not applicable to this design are greyed out and excluded.`),
+          h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Found'), h('th', {}, 'Evidence (from the text)'))),
+            h('tbody', {}, ...rep.items.map(i => h('tr', { class: i.applicable ? '' : 'na' },
+              h('td', {}, h('b', {}, i.label), WHY[i.id] ? h('div', { class: 'meta valwhy' }, WHY[i.id]) : null, REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null),
+              h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
+              h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design')))))))],
+        ['Rigour dimensions', () => h('div', {},
+          h('p', { class: 'meta' }, 'Grouped from the reporting items reviewers weigh. A low score flags a reporting gap, not necessarily a flawed study.'),
+          h('div', { class: 'valdims' }, ...dims.map(d => {
+            const items = (DIMS[d.name] || []).map(x => byId[x]).filter(i => i && i.applicable);
+            return h('details', { class: 'valdim' },
+              h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, d.name), h('b', {}, d.score + '%')), h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })), h('div', { class: 'meta' }, `${d.present} of ${d.total} items reported · click to expand`)),
+              h('div', { class: 'valdim-detail' }, h('p', { class: 'meta' }, DIM_WHY[d.name] || ''),
+                h('ul', { class: 'dimitems' }, ...items.map(i => h('li', { class: i.present ? 'done' : 'todo' },
+                  h('div', { class: 'dimitem-head' }, h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Done' : 'Missing'), ' ', h('b', {}, i.label)),
+                  WHY[i.id] ? h('div', { class: 'meta' }, WHY[i.id]) : null,
+                  i.present ? (i.evidence ? h('div', { class: 'ev' }, '“' + i.evidence.slice(0, 180) + '…”') : null) : h('div', { class: 'meta' }, 'To fix: ' + gapAdvice(i.id, rep.guidelines.type)),
+                  REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null)))));
+          })))],
+        ['Visuals', () => visualsCard(doc, rep, RV)],
+        ['Relevance & impact', () => relevanceCard(doc, rep, RV)],
+      ])),
 
-    // Relevance, burden & impact (§22): the does-it-matter layer — bounded, separate from quality
-    relevanceCard(doc, rep, RV),
+    // ===== 2. The study: type, what was read, aim & novelty, classification =====
+    chapter('v-study', 'The study', null,
+      h('div', { class: 'valtop' },
+        h('div', { class: 'card' }, h('h3', {}, 'Detected study type'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, rep.guidelines.type)),
+          h('div', { class: 'meta', style: 'margin-top:6px' }, 'Guidelines a high-impact journal would apply:'),
+          h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => GUIDE_LINK[l] ? h('a', { class: 'chip', href: GUIDE_LINK[l], target: '_blank', rel: 'noopener noreferrer' }, l + ' ↗') : h('span', { class: 'chip' }, l)))),
+        h('div', { class: 'card' }, h('h3', {}, 'What was read'),
+          h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences · ${(doc.fullText.match(/\S+/g) || []).length.toLocaleString()} words`),
+          doc.meta && doc.meta.pages ? h('div', { class: 'meta', style: 'margin-top:2px' },
+            doc.meta.read >= doc.meta.pages ? `Full document read — all ${doc.meta.pages} ${doc.meta.pages === 1 ? 'page' : 'pages'} of the ${doc.meta.kind || 'file'}.` : `Read ${doc.meta.read} of ${doc.meta.pages} pages (${doc.meta.kind || 'file'}; capped at 400).`) : null,
+          h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'chip' }, `${numStats.nn} × n=`), h('span', { class: 'chip' }, `${numStats.p} p-values`), h('span', { class: 'chip' }, `${numStats.ci} CIs`), h('span', { class: 'chip' }, `${numStats.eff} effect terms`)))),
+      noveltyCard(doc),
+      classificationCard(doc)),
 
-    // Detailed classification
-    classificationCard(doc),
+    // ===== 3. Integrity: notices, references, journal, registry, baseline table, data & code, duplicates, images =====
+    chapter('v-integrity', 'Integrity', 'Checked against public records (Crossref, Retraction Watch, DOAJ, NLM, ClinicalTrials.gov, repositories) or recomputed from the paper\'s own numbers. Screening signals, never accusations.',
+      VC.integrityCard(doc),
+      referencesCard(doc),
+      registryCard(doc, rep),
+      VC.baselineCard(doc, tableData),
+      VC.dataLinksCard(doc),
+      siblingCard(doc),
+      imageIntegrityCard(doc),
+      tabsCard('Claims & consistency', 'Whether the conclusions match the evidence the paper itself reports.', [
+        ['Cross-verification', () => h('div', {},
+          h('p', { class: 'meta' }, 'Simple internal checks on the study’s own text: consistency, effect/sample reporting, over-claiming and references. Prompts to verify, not verdicts.'),
+          ...cv.consistency.map(c => h('div', { class: 'note ' + (c.tone === 'ok' ? '' : 'bad') }, (c.tone === 'ok' ? '✓ ' : '⚠ ') + c.text)),
+          h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
+          cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.'))],
+        ['Claim-evidence graph', () => claimGraphCard(doc)],
+        ['Spin, harms, E-value & equity', () => extendedCard(doc, rep)],
+      ])),
 
-    // Validation visuals (radar, heat map, traffic lights, forest)
-    visualsCard(doc, rep, RV),
+    // ===== 4. Reporting & risk of bias =====
+    chapter('v-reporting', 'Reporting & risk of bias', null,
+      guidelineItemsCard(doc, rep),
+      robCard(doc, rep),
+      systematicReviewCard(doc, rep),
+      sportsCard(doc)),
 
-    // Summary row
-    h('div', { class: 'valtop' },
-      h('div', { class: 'card valscore' }, h('div', { class: 'valbig ' + bandCls }, `${rep.pct}%`),
-        h('div', {}, h('b', {}, bandLabel), h('div', { class: 'meta' }, `${rep.present} of ${rep.total} expected reporting items found`))),
-      h('div', { class: 'card' }, h('h3', {}, 'Detected study type'), h('div', { class: 'chips' }, h('span', { class: 'chip ok' }, rep.guidelines.type)),
-        h('div', { class: 'meta', style: 'margin-top:6px' }, 'Guidelines a high-impact journal would apply:'),
-        h('div', { class: 'chips' }, ...rep.guidelines.lists.map(l => GUIDE_LINK[l] ? h('a', { class: 'chip', href: GUIDE_LINK[l], target: '_blank', rel: 'noopener noreferrer' }, l + ' ↗') : h('span', { class: 'chip' }, l)))),
-      h('div', { class: 'card' }, h('h3', {}, 'What was read'),
-        h('div', { class: 'meta' }, `${doc.sections.length} sections · ${doc.sections.reduce((n, s) => n + s.sentences.length, 0).toLocaleString()} sentences · ${(doc.fullText.match(/\S+/g) || []).length.toLocaleString()} words`),
-        doc.meta && doc.meta.pages ? h('div', { class: 'meta', style: 'margin-top:2px' },
-          doc.meta.read >= doc.meta.pages ? `Full document read — all ${doc.meta.pages} ${doc.meta.pages === 1 ? 'page' : 'pages'} of the ${doc.meta.kind || 'file'}.` : `Read ${doc.meta.read} of ${doc.meta.pages} pages (${doc.meta.kind || 'file'}; capped at 400).`) : null,
-        h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'chip' }, `${numStats.nn} × n=`), h('span', { class: 'chip' }, `${numStats.p} p-values`), h('span', { class: 'chip' }, `${numStats.ci} CIs`), h('span', { class: 'chip' }, `${numStats.eff} effect terms`)))),
+    // ===== 5. Numbers & statistics (one card) =====
+    chapter('v-numbers', 'Numbers & statistics', null,
+      tabsCard('Numbers & statistics', 'The study\'s numbers: what is reported, what recomputes, and what they mean for a decision.', [
+        ['Statistical appraisal', () => statCard(doc)],
+        ['Numerical audit', () => numericalAuditCard(doc)],
+        ['Sample size', () => VC.sampleSizeCard(doc)],
+        ['Key numbers', () => keyNumbersCard(doc)],
+        ['Decision threshold', () => decisionThresholdCard(doc)],
+      ])),
 
-    // Aim & novelty
-    noveltyCard(doc),
+    // ===== 6. Where it sits in the evidence =====
+    chapter('v-evidence', 'Where it sits in the evidence', null, VC.evidencePositionCard(doc) || topicCard(doc)),
 
-    // Reporting checklist
-    h('div', { class: 'card' }, h('h3', {}, 'Reporting completeness checklist'),
-      h('p', { class: 'meta' }, 'Each item is matched in the study’s own text; the sentence it was found in is shown so you can check it. Items not applicable to this design are greyed out and excluded from the score.'),
-      h('table', { class: 'stattable valcheck' }, h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Found'), h('th', {}, 'Evidence (from the text)'))),
-        h('tbody', {}, ...rep.items.map(i => h('tr', { class: i.applicable ? '' : 'na' },
-          h('td', {}, h('b', {}, i.label), WHY[i.id] ? h('div', { class: 'meta valwhy' }, WHY[i.id]) : null, REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null),
-          h('td', {}, i.applicable ? h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Present' : 'Not found') : h('span', { class: 'chip' }, 'n/a')),
-          h('td', {}, i.evidence ? h('span', { class: 'ev' }, '“' + i.evidence + '…”') : h('span', { class: 'meta' }, i.applicable ? '—' : 'not applicable to this design'))))))),
+    // ===== 7. What to fix (one prioritised place) =====
+    chapter('v-fix', 'What to fix', null,
+      tabsCard(`What to fix (${missing.length} reporting gap${missing.length === 1 ? '' : 's'})`, 'Highest-impact first. A reporting item “not found” may be reported in wording this scan did not catch: check the paper.', [
+        ['Priorities', () => suggestionsCard(doc, rep, dims, cv, missing)],
+        ['Section by section', () => improvementNotesCard(doc, rep)],
+        ['Gap list', () => missing.length ? h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type), REF[i.id] ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗')) : null))) : h('p', { class: 'meta' }, 'No reporting gaps found.')],
+        ['What this design must report', () => requirementsCard(rep)],
+      ])),
 
-    // Added improvement notes — precise, article-anchored, section by section (the whole article read into fix-notes)
-    improvementNotesCard(doc, rep),
+    // ===== 8. Reviews: people, then the simulated panel =====
+    chapter('v-reviews', 'Reviews', 'Structured reviews from Evidara members, and a simulated expert panel built from the checks above.',
+      reviewsSlot(doc, rep, RV),
+      expertPanelCard(doc, rep, dims, cv, RV)),
 
-    // Full guideline item-level compliance (CONSORT/STROBE/PRISMA) — a dropdown
-    guidelineItemsCard(doc, rep),
+    // ===== 9. AI second opinion (one card) =====
+    chapter('v-ai', 'AI second opinion', 'Free AI reads of the paper. Each one says which engine wrote it; check every point against the text.',
+      tabsCard('AI second opinion', null, [
+        ['Section briefs', () => aiBriefsCard(doc)],
+        ['Two-engine judgement', () => judgmentCard(doc, state)],
+        ['Dual-pipeline extraction', () => dualPipelineCard(doc, state)],
+        ['Talk to the validator', () => talkCard(doc, rep)],
+      ])),
 
-    // Risk-of-bias tool for the design (RoB 2 / ROBINS-I / QUADAS-2)
-    robCard(doc, rep),
+    // ===== 10. Reports & exports, then the full text (collapsed) =====
+    chapter('v-export', 'Reports & exports', null,
+      reproCard(doc, RV),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn small', type: 'button', title: 'A journal-style peer-review report: summary, major concerns, minor concerns, comments by section', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); downloadDocx(`evidara-reviewer-report-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reviewerBlocks(doc, rep, dims, cv, RV)); } catch (e) { toast('Could not build the reviewer report: ' + e.message); } } }, 'Reviewer report (.docx)'),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim()); const cert = { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID }; downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement, cert, state.dual)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Full validation report (.docx)'),
+        h('button', { class: 'btn ghost small', type: 'button', title: 'Open your browser’s print dialog and choose “Save as PDF”', onclick: () => {
+          const opened = [...document.querySelectorAll('#view details:not([open])')]; opened.forEach(d => d.open = true);
+          const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
+          setTimeout(() => window.print(), 60);
+        } }, 'Save as PDF'),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportMd(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the Markdown file: ' + e.message); } } }, 'Markdown'),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportJson(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the JSON file: ' + e.message); } } }, 'JSON')),
+      h('p', { class: 'meta' }, 'The reviewer report is written like a journal referee report from the checks on this page. The full report carries everything shown here with the reproducibility fingerprint.'),
+      h('details', { class: 'card valfull' }, h('summary', {}, h('h3', {}, 'The full text, section by section'), h('span', { class: 'meta' }, ` · ${doc.sections.length} sections, exactly as written`)),
+        h('div', { class: 'row', style: 'gap:8px;margin:6px 0' },
+          h('button', { class: 'btn ghost small', type: 'button', onclick: e => { const op = e.currentTarget.closest('.valfull').querySelectorAll('details.valsec'); const anyClosed = [...op].some(d => !d.open); op.forEach(d => (d.open = anyClosed)); e.currentTarget.textContent = anyClosed ? 'Collapse all' : 'Expand all'; } }, 'Expand all')),
+        h('div', { class: 'valsecs' }, ...doc.sections.map(s => h('details', { class: 'valsec' },
+          h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'} · ${(s.text.match(/\S+/g) || []).length} words`)),
+          h('div', { class: 'valsec-body' }, ...s.paras.map(p => h('p', {}, p)))))))),
+  ));
+}
 
-    // Rigour dimensions (P3) — each a dropdown with what it means and what's done vs missing
-    h('div', { class: 'card' }, h('h3', {}, 'Rigour dimensions'),
-      h('p', { class: 'meta' }, 'Grouped from the reporting items reviewers weigh. A low score flags a reporting gap, not necessarily a flawed study. Click a dimension to see what it means and exactly what is done and what is missing.'),
-      h('div', { class: 'valdims' }, ...dims.map(d => {
-        const items = (DIMS[d.name] || []).map(x => byId[x]).filter(i => i && i.applicable);
-        return h('details', { class: 'valdim' },
-          h('summary', {}, h('div', { class: 'valdim-top' }, h('span', {}, d.name), h('b', {}, d.score + '%')),
-            h('div', { class: 'valbar' }, h('i', { style: `width:${d.score}%` })),
-            h('div', { class: 'meta' }, `${d.present} of ${d.total} items reported · click to expand`)),
-          h('div', { class: 'valdim-detail' },
-            h('p', { class: 'meta' }, DIM_WHY[d.name] || ''),
-            h('ul', { class: 'dimitems' }, ...items.map(i => h('li', { class: i.present ? 'done' : 'todo' },
-              h('div', { class: 'dimitem-head' }, h('span', { class: 'chip ' + (i.present ? 'ok' : 'warn') }, i.present ? 'Done' : 'Missing'), ' ', h('b', {}, i.label)),
-              WHY[i.id] ? h('div', { class: 'meta' }, WHY[i.id]) : null,
-              i.present ? (i.evidence ? h('div', { class: 'ev' }, '“' + i.evidence.slice(0, 180) + '…”') : null) : h('div', { class: 'meta' }, 'To fix: ' + gapAdvice(i.id, rep.guidelines.type)),
-              REF[i.id] ? h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗') : null)))));
-      }))),
-
-    // Statistical appraisal
-    statCard(doc),
-
-    // Sports & S&C context (only for sports/rehab studies)
-    sportsCard(doc),
-
-    // Key reported numbers
-    keyNumbersCard(doc),
-
-    // Numerical audit (statcheck / GRIM / CI<->p / fragility)
-    numericalAuditCard(doc),
-
-    // Extended appraisal (advisory): harms balance, spin, E-value, estimand, equity — never changes Q
-    extendedCard(doc, rep),
-
-    // Decision-threshold calculator (§38.4): your own action bar applied to the paper's estimate (user-specific)
-    decisionThresholdCard(doc),
-
-    // Systematic-review & meta-analysis visuals (§33.7): funnel+Egger, p-curve, leave-one-out, heterogeneity, PRISMA, GRADE
-    systematicReviewCard(doc, rep),
-
-    // References & written literature
-    referencesCard(doc),
-
-    // Cross-verification (P4)
-    h('div', { class: 'card' }, h('h3', {}, 'Cross-verification'),
-      h('p', { class: 'meta' }, 'Simple internal checks on the study’s own text — consistency, effect/sample reporting, over-claiming and references. Prompts to verify, not verdicts.'),
-      ...cv.consistency.map(c => h('div', { class: 'note ' + (c.tone === 'ok' ? '' : 'bad') }, (c.tone === 'ok' ? '✓ ' : '⚠ ') + c.text)),
-      h('div', { class: 'chips', style: 'margin-top:8px' }, ...cv.effs.map(e => h('span', { class: 'chip' }, e)), ...cv.ns.map(n => h('span', { class: 'chip' }, 'n=' + n)), h('span', { class: 'chip' }, `${cv.refs} references`)),
-      cv.claims.length ? h('div', {}, h('div', { class: 'meta', style: 'margin-top:8px' }, 'Statements to double-check for over-claiming:'), h('ul', { class: 'gaplist' }, ...cv.claims.map(c => h('li', {}, h('span', { class: 'ev' }, '“' + c.slice(0, 200) + '”'))))) : h('p', { class: 'meta' }, 'No strong causal/absolute over-claim wording detected.')),
-
-    // Registry-vs-paper diff (§23.3): registration timing, outcome switching, planned-vs-reported N — live, advisory
-    registryCard(doc, rep),
-
-    // Claim-evidence graph (§23.5): every conclusion tied to its support; unsupported claims flagged
-    claimGraphCard(doc),
-
-    // Sibling publications & duplicate/split-reporting check (§23.3)
-    siblingCard(doc),
-
-    // Topic landscape & currency (§26): field volume/trend + possible newer evidence — live, on request
-    topicCard(doc),
-
-    // Image integrity & figure similarity (§25.1/§33): in-browser forensics on figures the user adds
-    imageIntegrityCard(doc),
-
-    // Expert-review panel simulation (§25.2): role reports, disagreement, red team, decision letter
-    expertPanelCard(doc, rep, dims, cv, RV),
-
-    // Where to improve · pending tasks (prioritised, with links)
-    suggestionsCard(doc, rep, dims, cv, missing),
-
-    // Gap list (each with a reference link)
-    missing.length ? h('div', { class: 'card' }, h('h3', {}, `Gaps to close for a top-journal submission (${missing.length})`),
-      h('ul', { class: 'gaplist' }, ...missing.map(i => h('li', {}, h('b', {}, i.label + '. '), gapAdvice(i.id, rep.guidelines.type), REF[i.id] ? h('span', {}, ' ', h('a', { class: 'linkbtn', href: REF[i.id][1], target: '_blank', rel: 'noopener noreferrer' }, REF[i.id][0] + ' ↗')) : null))),
-      h('p', { class: 'meta' }, 'A reporting item “not found” may be reported in wording this scan did not catch — check the paper. These are prompts, not failures.')) : null,
-
-    // What this design must report (requirements listing)
-    requirementsCard(rep),
-
-    // Section-by-section structure
-    h('div', { class: 'card' }, h('h3', {}, 'Section-by-section (full text)'),
-      h('p', { class: 'meta' }, 'Every section of the study, in full, exactly as written. Click a heading to read it.'),
-      h('div', { class: 'row', style: 'gap:8px;margin:6px 0' },
-        h('button', { class: 'btn ghost small', type: 'button', onclick: e => { const op = e.currentTarget.closest('.card').querySelectorAll('details.valsec'); const anyClosed = [...op].some(d => !d.open); op.forEach(d => (d.open = anyClosed)); e.currentTarget.textContent = anyClosed ? 'Collapse all' : 'Expand all'; } }, 'Expand all')),
-      h('div', { class: 'valsecs' }, ...doc.sections.map(s => h('details', { class: 'valsec' },
-        h('summary', {}, h('b', {}, s.title), h('span', { class: 'meta' }, ` · ${s.sentences.length} sentence${s.sentences.length === 1 ? '' : 's'} · ${(s.text.match(/\S+/g) || []).length} words`)),
-        h('div', { class: 'valsec-body' }, ...s.paras.map(p => h('p', {}, p))))))),
-
-    // AI section briefs (P2)
-    aiBriefsCard(doc),
-
-    // AI judgement, two-engine cross-check (P4b)
-    judgmentCard(doc, state),
-
-    // Dual-pipeline extraction (§39.3): two independent pipelines → Verified-by-agreement / Contested + agreement %
-    dualPipelineCard(doc, state),
-
-    // Talk to the validator
-    talkCard(doc, rep),
-
-    // Reproducibility certificate & change log (determinism §21)
-    reproCard(doc, RV),
-
-    // Exports (P0: Markdown + JSON; Word .docx report is the next phase)
-    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn small', type: 'button', onclick: async () => { try { const { downloadDocx } = await import('./docx.js'); const fp = await sha256Hex(doc.fullText.replace(/\s+/g, ' ').trim()); const cert = { fp: fp.slice(0, 16), rubric: RUBRIC_VERSION, snapshot: SNAPSHOT_ID }; downloadDocx(`evidara-validation-${String(doc.title).replace(/[^\w]+/g, '-').slice(0, 40)}`, reportBlocks(doc, rep, dims, cv, state.judgement, cert, state.dual)); } catch (e) { toast('Could not build the Word file: ' + e.message); } } }, 'Download Word report (.docx)'),
-      h('button', { class: 'btn ghost small', type: 'button', title: 'Open your browser’s print dialog and choose “Save as PDF”', onclick: () => {
-        const opened = [...document.querySelectorAll('#view details:not([open])')]; opened.forEach(d => d.open = true);
-        const restore = () => opened.forEach(d => d.open = false); window.addEventListener('afterprint', restore, { once: true });
-        setTimeout(() => window.print(), 60);
-      } }, 'Save as PDF'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportMd(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the Markdown file: ' + e.message); } } }, 'Export as Markdown'),
-      h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await exportJson(doc, rep, dims, cv, state.judgement, state.dual); } catch (e) { toast('Could not build the JSON file: ' + e.message); } } }, 'Export as JSON')),
-    h('p', { class: 'meta' }, 'Every export (Word, PDF, Markdown, JSON) carries the full report: the Validity Index and its derivation, relevance, the complete checklist with evidence, rigour dimensions, numerical audit, expert-panel simulation and the full section-by-section text — identical to what is shown above, with the reproducibility fingerprint.')));
+// ---------- page structure helpers ----------
+const CHAPTERS = [['v-score', 'Score'], ['v-study', 'Study'], ['v-integrity', 'Integrity'], ['v-reporting', 'Reporting & bias'], ['v-numbers', 'Numbers'], ['v-evidence', 'Evidence'], ['v-fix', 'What to fix'], ['v-reviews', 'Reviews'], ['v-ai', 'AI'], ['v-export', 'Export']];
+function chapterNav() {
+  return h('nav', { class: 'valnav', 'aria-label': 'Validator chapters' }, ...CHAPTERS.map(([id, l]) => h('a', { href: '#', onclick: e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, l)));
+}
+function chapter(id, title, intro, ...nodes) {
+  return h('section', { class: 'valchap', id }, h('h2', { class: 'valchap-h' }, title), intro ? h('p', { class: 'meta' }, intro) : null, ...nodes.filter(Boolean));
+}
+// One card holding several former cards as tabs. Each tab builds when first opened; empty tabs are left out.
+function tabsCard(title, intro, tabs) {
+  const built = tabs.map(([label, make]) => { let node = null; try { node = make(); } catch (e) { node = h('p', { class: 'meta' }, 'Could not build this part: ' + e.message); } return node ? [label, node] : null; }).filter(Boolean);
+  if (!built.length) return null;
+  const body = h('div', { class: 'vtab-body' });
+  const btns = built.map(([label, node], i) => h('button', { type: 'button', role: 'tab', class: i === 0 ? 'on' : '', 'aria-selected': String(i === 0), onclick: () => show(i) }, label));
+  const show = i => { btns.forEach((b, j) => { b.classList.toggle('on', i === j); b.setAttribute('aria-selected', String(i === j)); }); body.replaceChildren(built[i][1]); };
+  show(0);
+  return h('div', { class: 'card vtabs' }, h('h3', {}, title), intro ? h('p', { class: 'meta' }, intro) : null, h('div', { class: 'seg small vtab-bar', role: 'tablist' }, ...btns), body);
+}
+// Human reviews (js/reviews.js): structured reviews by signed-in members, shown beside the automatic checks.
+function reviewsSlot(doc, rep, RV) {
+  const slot = h('div', { class: 'card' }, h('h3', {}, 'Member reviews'), h('p', { class: 'meta' }, h('span', { class: 'spinner' }), ' Loading reviews…'));
+  import('./reviews.js').then(R => slot.replaceWith(R.reviewsCard({ key: doc.pmcid || doc.doi || null, title: doc.title, design: rep.guidelines.type, autoQ: RV.retracted ? null : RV.Qadj })))
+    .catch(e => slot.replaceChildren(h('h3', {}, 'Member reviews'), h('p', { class: 'meta' }, 'Could not load reviews: ' + e.message)));
+  return slot;
+}
+// A journal-style referee report from this page's checks (deterministic; no AI).
+function reviewerBlocks(doc, rep, dims, cv, RV) {
+  const B = []; const push = (t, text, extra = {}) => B.push({ t, text, ...extra });
+  const IN = improvementNotes(doc, rep), NA = numericalAudit(doc), nb = noveltyBrief(doc);
+  const ss = VC.sampleSize(doc), bl = VC.baselineCheck(doc, tableData), dl = VC.dataLinks(doc), integ = doc._integrity || {};
+  push('h1', 'Peer-review report'); push('p', doc.title);
+  push('small', `${doc.journal || ''}${doc.year ? ' · ' + doc.year : ''}${doc.doi ? ' · doi:' + doc.doi : ''} · prepared with Evidara Validator (rubric ${RUBRIC_VERSION}) on ${new Date().toISOString().slice(0, 10)}`);
+  push('line');
+  push('h2', 'Summary of the submission');
+  push('p', `Design: ${rep.guidelines.type}. Applicable reporting guidelines: ${rep.guidelines.lists.join(', ')}.`);
+  if (nb.aim) push('quote', nb.aim, { label: 'Stated aim' });
+  if (nb.novelty[0]) push('quote', nb.novelty[0], { label: 'Claimed novelty' });
+  push('p', `Validity Index ${RV.retracted ? 'withheld (retracted)' : RV.Qadj + '/100 (' + RV.band[0] + ')'}; reporting completeness ${rep.pct}% (${rep.present} of ${rep.total} items).`);
+  push('h2', 'Major concerns');
+  const major = [];
+  if (doc.retracted) major.push('The record marks this work as retracted.');
+  for (const n of integ.status || []) if (/retraction|expression_of_concern|withdrawal|removal/.test(n.type)) major.push(`${n.label} on record${n.date ? ' (' + n.date + ')' : ''}: notice doi:${n.doi}.`);
+  for (const g of RV.gates) if (!(g.note || g.provisional)) major.push(g.text);
+  for (const g of IN.groups) for (const n of g.notes) if (n.sev === 'key') major.push(`${g.section}: ${n.text}${n.fix ? ' Suggested: ' + n.fix : ''}`);
+  const statFail = NA.checks.filter(c => !c.ok);
+  if (statFail.length) major.push(`${statFail.length} reported test statistic${statFail.length > 1 ? 's do' : ' does'} not reproduce the stated p-value: ${statFail.slice(0, 3).map(c => `"${c.text}" (recomputed p = ${c.computed})`).join('; ')}.`);
+  if (NA.cip.some(c => !c.ok)) major.push('At least one confidence interval disagrees with its p-value (the interval and the significance statement point in different directions).');
+  if (NA.grim.length) major.push(`${NA.grim.length} reported mean${NA.grim.length > 1 ? 's are' : ' is'} not possible for the stated sample size (GRIM test).`);
+  if (ss && ss.diff != null && ss.diff < -0.15) major.push(`The sample size calculation does not reproduce: recomputed ${ss.calc} per group (${ss.how}, power ${Math.round(ss.power * 100)}%, α ${ss.alpha}) versus ${Math.round(ss.statedPer)} stated. Please give the full assumptions.`);
+  if (bl.ks && bl.ks.p < 0.001) major.push(`Baseline-table p-values are not uniformly distributed (${bl.rows.length} variables, uniformity test p = ${bl.ks.p < 0.001 ? '< 0.001' : bl.ks.p.toFixed(3)}). Please describe the randomisation method and confirm the baseline values.`);
+  if ((integ.refsSerious || []).length) major.push(`Cited works now retracted or under an expression of concern: ${integ.refsSerious.slice(0, 5).join('; ')}. Please check whether any conclusion depends on them.`);
+  if (!major.length) push('p', 'No major concerns were raised by the automatic checks.'); else major.forEach(m => push('li', m));
+  push('h2', 'Minor concerns');
+  const minor = [];
+  for (const g of IN.groups) for (const n of g.notes) if (n.sev !== 'key') minor.push(`${g.section}: ${n.text}${n.fix ? ' Suggested: ' + n.fix : ''}`);
+  if (cv.claims.length) minor.push(`Soften or support ${cv.claims.length} strongly worded claim${cv.claims.length > 1 ? 's' : ''}, e.g. "${cv.claims[0].slice(0, 160)}".`);
+  if (dl.onRequest) minor.push('Data are "available on request"; please deposit them in a public repository with a persistent identifier.');
+  if (!dl.stmt.length) minor.push('Add a data and code availability statement.');
+  if (!minor.length) push('p', 'None.'); else minor.slice(0, 40).forEach(m => push('li', m));
+  push('h2', 'Reporting items not found');
+  const miss = rep.items.filter(i => i.applicable && !i.present);
+  if (!miss.length) push('p', 'All expected items were found.'); else miss.forEach(i => push('li', `${i.label}: ${gapAdvice(i.id, rep.guidelines.type)}`));
+  push('h2', 'Comments by section');
+  for (const g of IN.groups) { push('h3', g.section); for (const n of g.notes) { push('li', n.text); if (n.quote) push('quote', n.quote, { label: 'Text' }); } }
+  push('line');
+  push('small', 'Generated from deterministic checks on the paper\'s own text and public records; no AI wrote it and it makes no accept/reject recommendation. A reviewer should verify each point against the manuscript before sending.');
+  return B;
 }
 
 function gapAdvice(id, type) {
@@ -2858,7 +2896,7 @@ async function fromEvidara(rawKey) {
   // brand-new records), so the References card has nothing to read; this gives a real, resolved list either way.
   let references = null;
   try { const { openAlexReferences } = await import('./api.js'); references = await openAlexReferences({ pmcid: a.pmcid, pmid: a.pmid, doi: a.doi }); } catch { /* references stay from text only */ }
-  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')), pmcid: a.pmcid || null, doi: a.doi || null, references, figures: (full?.figures) || [], tables: (full?.tables) || [] });
+  return normalizeDoc({ title: a.title, sections, design: studyDesign(a), journal: a.journal, year: a.year, source: a.source, retracted: (a.corrections || []).some(c => /retract/i.test(c.type || c.title || '')), pmcid: a.pmcid || null, doi: a.doi || null, references, figures: (full?.figures) || [], tables: (full?.tables) || [], rec: { mesh: a.mesh || [], keywords: a.keywords || [], pubTypes: a.pubTypes || [], pmid: a.pmid || null, abstract: a.abstractHtml || '' } });
 }
 
 async function fromFile(file) {

@@ -5708,3 +5708,39 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .cus-gap { font-size: 13px; padding: 6px 10px; border-left: 3px solid #d99a2b; background: color-mix(in srgb, #d99a2b 8%, transparent); border-radius: 6px; margin: 6px 0; }
 .cus-exp { gap: 6px; flex-wrap: wrap; align-items: center; }
 .cus-years { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+
+/* Validator: chapters, tabbed cards, integrity checks, member reviews */
+.valnav { position: sticky; top: 64px; z-index: 20; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; margin: 8px 0 14px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.valnav a { font-size: 12.5px; font-weight: 700; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.valnav a:hover { border-color: var(--accent); color: var(--accent); }
+.valchap { scroll-margin-top: 130px; margin-top: 26px; }
+.valchap-h { font-size: 20px; margin: 0 0 4px; padding-bottom: 6px; border-bottom: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.vtabs .vtab-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 10px; }
+.vtabs .vtab-bar button { white-space: nowrap; }
+.vtab-body > .card { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+.vtab-body > .card > h3:first-child { display: none; }
+.vchk h4 { margin: 12px 0 4px; font-size: 14px; }
+.vchk .gaplist li.bad { color: var(--bad, #e5484d); }
+.vchk-hist { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; height: 90px; align-items: end; margin: 10px 0 4px; }
+.vchk-bin { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; }
+.vchk-bin i { display: block; background: color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 4px 4px 0 0; min-height: 2px; }
+.vchk-bin span { font-size: 10px; color: var(--muted); }
+.valfull > summary { cursor: pointer; list-style: none; }
+.valfull > summary h3 { display: inline; }
+.revsum { display: grid; gap: 8px; margin: 6px 0 12px; }
+.revsum-n b { font-size: 26px; }
+.revdoms { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; }
+.revitem { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+.revitem.mine { border-color: var(--accent); }
+.revitem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.revitem-head .chip:last-child { margin-left: auto; }
+.revscores { margin: 6px 0; }
+.revacts { gap: 6px; flex-wrap: wrap; }
+.revform { margin: 8px 0 14px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.revform > summary { cursor: pointer; }
+.revrate { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.revfield { display: grid; gap: 4px; margin: 10px 0; }
+.revfield textarea, .revfield input, .revfield select { width: 100%; }
+.revtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.revcheck { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+@media (max-width: 640px) { .revtwo, .revrate { grid-template-columns: 1fr; } .valnav { top: 56px; } }
