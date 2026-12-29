@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:45:40.253Z",
+ "built": "2026-12-29T21:05:58.440Z",
  "source": "interest",
  "lenses": [
   {
@@ -257,50 +257,50 @@
   {
    "lens": "surg",
    "of": 18,
-   "have": 9,
-   "withArticle": 4
+   "have": 18,
+   "withArticle": 9
   },
   {
    "lens": "tech",
    "of": 23,
-   "have": 0,
-   "withArticle": 0
+   "have": 23,
+   "withArticle": 16
   },
   {
    "lens": "teeth",
    "of": 31,
-   "have": 0,
-   "withArticle": 0
+   "have": 31,
+   "withArticle": 21
   },
   {
    "lens": "transp",
    "of": 13,
-   "have": 0,
-   "withArticle": 0
+   "have": 13,
+   "withArticle": 10
   },
   {
    "lens": "uro",
    "of": 24,
-   "have": 0,
-   "withArticle": 0
+   "have": 24,
+   "withArticle": 17
   },
   {
    "lens": "vacc",
    "of": 15,
-   "have": 0,
-   "withArticle": 0
+   "have": 15,
+   "withArticle": 13
   },
   {
    "lens": "violence",
    "of": 15,
-   "have": 0,
-   "withArticle": 0
+   "have": 15,
+   "withArticle": 9
   },
   {
    "lens": "women",
    "of": 58,
-   "have": 0,
-   "withArticle": 0
+   "have": 10,
+   "withArticle": 8
   }
  ]
 }

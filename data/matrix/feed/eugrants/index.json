@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:52:50.554Z",
+ "built": "2026-12-29T21:14:17.103Z",
  "source": "eugrants",
  "lenses": [
   {
@@ -215,86 +215,86 @@
   {
    "lens": "nutrition",
    "of": 75,
-   "have": 66,
-   "grants": 30288,
-   "withAny": 54
+   "have": 75,
+   "grants": 30405,
+   "withAny": 62
   },
   {
    "lens": "oa",
    "of": 208,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 208,
+   "grants": 144854,
+   "withAny": 183
   },
   {
    "lens": "occ",
    "of": 20,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 20,
+   "grants": 5489,
+   "withAny": 18
   },
   {
    "lens": "pain",
    "of": 15,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 15,
+   "grants": 4551,
+   "withAny": 9
   },
   {
    "lens": "palliat",
    "of": 23,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 23,
+   "grants": 16868,
+   "withAny": 21
   },
   {
    "lens": "pgx",
    "of": 18,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 18,
+   "grants": 4306,
+   "withAny": 12
   },
   {
    "lens": "psychiatry",
    "of": 96,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 96,
+   "grants": 27396,
+   "withAny": 94
   },
   {
    "lens": "rehab",
    "of": 20,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 20,
+   "grants": 5667,
+   "withAny": 19
   },
   {
    "lens": "sexual",
    "of": 18,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 18,
+   "grants": 1711,
+   "withAny": 15
   },
   {
    "lens": "skin",
    "of": 35,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 35,
+   "grants": 13870,
+   "withAny": 34
   },
   {
    "lens": "sleep",
    "of": 17,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 17,
+   "grants": 22127,
+   "withAny": 17
   },
   {
    "lens": "sports",
    "of": 312,
-   "have": 0,
-   "grants": 0,
-   "withAny": 0
+   "have": 21,
+   "grants": 2087,
+   "withAny": 19
   },
   {
    "lens": "surg",

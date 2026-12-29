@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:52:06.704Z",
+ "built": "2026-12-29T21:16:18.018Z",
  "source": "funding",
  "lenses": [
   {
@@ -222,16 +222,16 @@
   {
    "lens": "oa",
    "of": 208,
-   "have": 126,
-   "projects": 8018,
-   "withFunding": 111
+   "have": 208,
+   "projects": 11866,
+   "withFunding": 170
   },
   {
    "lens": "occ",
    "of": 20,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 20,
+   "projects": 1673,
+   "withFunding": 16
   },
   {
    "lens": "pain",
@@ -243,58 +243,58 @@
   {
    "lens": "palliat",
    "of": 23,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 23,
+   "projects": 3035,
+   "withFunding": 18
   },
   {
    "lens": "pgx",
    "of": 18,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 18,
+   "projects": 102,
+   "withFunding": 15
   },
   {
    "lens": "psychiatry",
    "of": 96,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 96,
+   "projects": 44917,
+   "withFunding": 94
   },
   {
    "lens": "rehab",
    "of": 20,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 20,
+   "projects": 8736,
+   "withFunding": 19
   },
   {
    "lens": "sexual",
    "of": 18,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 18,
+   "projects": 6875,
+   "withFunding": 16
   },
   {
    "lens": "skin",
    "of": 35,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 35,
+   "projects": 6729,
+   "withFunding": 32
   },
   {
    "lens": "sleep",
    "of": 17,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 17,
+   "projects": 6124,
+   "withFunding": 17
   },
   {
    "lens": "sports",
    "of": 312,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 71,
+   "projects": 589,
+   "withFunding": 39
   },
   {
    "lens": "surg",

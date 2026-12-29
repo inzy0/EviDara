@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T17:48:13.901Z",
+ "built": "2026-12-29T21:13:29.642Z",
  "source": "results",
  "lenses": [
   {
@@ -138,72 +138,72 @@
   {
    "lens": "health",
    "of": 245,
-   "have": 242,
-   "total": 118649,
-   "withAny": 218
+   "have": 245,
+   "total": 119480,
+   "withAny": 221
   },
   {
    "lens": "hum",
    "of": 15,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 15,
+   "total": 225,
+   "withAny": 10
   },
   {
    "lens": "infect",
    "of": 55,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 55,
+   "total": 9320,
+   "withAny": 51
   },
   {
    "lens": "injury",
    "of": 12,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 12,
+   "total": 44,
+   "withAny": 6
   },
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 45,
+   "total": 4968,
+   "withAny": 43
   },
   {
    "lens": "lgbtq",
    "of": 14,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 14,
+   "total": 190,
+   "withAny": 8
   },
   {
    "lens": "lungs",
    "of": 48,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 48,
+   "total": 5123,
+   "withAny": 44
   },
   {
    "lens": "meds",
    "of": 21,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 21,
+   "total": 599,
+   "withAny": 20
   },
   {
    "lens": "menmh",
    "of": 15,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 15,
+   "total": 18,
+   "withAny": 9
   },
   {
    "lens": "neuro",
    "of": 42,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 22,
+   "total": 5100,
+   "withAny": 22
   },
   {
    "lens": "neurodev",
