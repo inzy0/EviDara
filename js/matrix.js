@@ -829,7 +829,16 @@ function build(root, D, deep, crumbs = []) {
     if (!M) { depthStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' The depth map has not been built for this lens yet.'); return; }
     const st = M.stats || {}, ago = M.built ? Math.round((Date.now() - Date.parse(M.built)) / 36e5) : null;
     depthStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${st.params}/${st.of} parameters mapped · ${fmtN(st.topics)} subtopics · ${fmtN(st.expanded)} searched in depth · ${fmtN(st.links)} interconnections`, h('small', {}, ago == null ? '' : ` · grew ${ago < 24 ? ago + ' h' : Math.round(ago / 24) + ' d'} ago, grows daily`));
-    depthHubs.replaceChildren(h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
+    // Deepest paths: whole chains from a parameter down to its narrowest searched subtopic (each level nested).
+    const ends = Object.entries(M.topics).filter(([, t]) => t.at && t.depth >= 3 && !(t.kids || []).some(k => M.topics[k]?.at));
+    const seenNode = new Map();
+    const chains = ends.sort((a, b) => b[1].depth - a[1].depth || (b[1].n || 0) - (a[1].n || 0)).filter(([, t]) => { const c = seenNode.get(t.node) || 0; seenNode.set(t.node, c + 1); return c < 1; }).slice(0, 8)
+      .map(([key]) => { const out = []; for (let k = key; k; k = M.topics[k]?.parent) out.unshift(M.topics[k]); return out; });
+    depthHubs.replaceChildren(
+      chains.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Deepest paths '), h('span', { class: 'mx-dim' }, '· surface → deep; each level is searched inside the one above, so the counts narrow')) : '',
+      ...chains.map(ch => h('div', { class: 'mx-li mx-chain' }, byId[ch[0].node] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[ch[0].node]); } }, byId[ch[0].node].label) : '',
+        ...ch.flatMap((t, i) => [h('span', { class: 'mx-dim' }, ' › '), i === ch.length - 1 ? h('a', { href: '#feed?q=' + encodeURIComponent(ch.map(x => '"' + x.label + '"').join(' AND ')) }, t.label) : h('span', {}, t.label), t.n != null ? h('small', { class: 'mx-dim' }, ' ' + fmtN(t.n)) : '']))),
+      h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
       h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
   });
   // 3 determinant × burden field

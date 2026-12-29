@@ -14,9 +14,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DIR = join(ROOT, 'data/matrix'), OUT = join(DIR, 'feed/deep');
-const SEED = +(process.env.DEEP_SEED || 12), EXPAND = +(process.env.DEEP_EXPAND || 24);
-const MAX_DEPTH = 4, KIDS = [0, 8, 6, 5, 4], MAX_TOPICS = 1500, RESEED_DAYS = 21, YEARS = 10, CONC = 3, PAGE = 25;
+const DIR = join(ROOT, 'data/matrix'), OUT = process.env.DEEP_OUT || join(DIR, 'feed/deep');
+const SEED = +(process.env.DEEP_SEED || 12), EXPAND = +(process.env.DEEP_EXPAND || 36);
+const MAX_DEPTH = 5, KIDS = [0, 8, 5, 4, 3, 3], MAX_TOPICS = 2200, LEAF = 4, ROUND = 12, RESEED_DAYS = 21, YEARS = 10, CONC = 3, PAGE = 25;
 const API = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?';
 const UA = { 'User-Agent': 'Evidara-matrix-deep/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -105,13 +105,16 @@ async function deepLens(lens) {
         ok++;
       } else {
         const t = S.topics[j.key], n = byId[t.node], words = own(n), anc = pathLabels(j.key);
-        const sib = (t.parent ? S.topics[t.parent]?.kids : S.roots[t.node]?.kids || []).map(k => S.topics[k]?.label).filter(Boolean);
-        const tq = `(${baseQuery(n, from, to)}) AND (TITLE_ABS:${q(t.label)} OR KW:${q(t.raw)})`;
+        // A topic appears once per parameter, so deeper levels must bring new, narrower terms.
+        const used = new Set(Object.values(S.topics).filter(x => x.node === t.node).map(x => x.label));
+        // Nested: the search keeps every topic on the path, so a level can only narrow the one above it.
+        const path = []; for (let k = j.key; k; k = S.topics[k]?.parent) path.push(S.topics[k]);
+        const tq = `(${baseQuery(n, from, to)})` + path.map(x => ` AND (TITLE_ABS:${q(x.label)} OR KW:${q(x.raw)})`).join('');
         const r = await get({ query: tq, format: 'json', resultType: 'core', pageSize: String(PAGE), sort: 'CITED desc' });
         if (!r) { failed++; continue; }
         const recs = (r.resultList && r.resultList.result) || [];
         t.n = r.hitCount || 0; t.at = today; t.top = recs.slice(0, 3).map(study);
-        if (t.depth < MAX_DEPTH) t.kids = addKids(j.key, t.node, t.depth + 1, recurring(recs, k => clash(k, words) || anc.some(a => clash(k, [a])) || sib.includes(k), KIDS[t.depth + 1]), anc);
+        if (t.depth < MAX_DEPTH && t.n >= LEAF) t.kids = addKids(j.key, t.node, t.depth + 1, recurring(recs, k => clash(k, words) || anc.some(a => clash(k, [a])) || used.has(k), KIDS[t.depth + 1]), anc);
         // Already-expanded children of a topic are not re-queued; a topic with too few studies simply stays a leaf.
         ok++;
       }
@@ -119,12 +122,30 @@ async function deepLens(lens) {
     }
   }
   total += jobs.length; await Promise.all(Array.from({ length: CONC }, worker));
-  // Expand (after seeding, so new branches can grow in the same run): shallowest, most-studied unexpanded topics first.
-  const front = Object.entries(S.topics).filter(([, t]) => !t.at && t.depth <= MAX_DEPTH && byId[t.node]).sort((a, b) => a[1].depth - b[1].depth || b[1].seen - a[1].seen);
-  jobs = front.slice(0, EXPAND).map(([key]) => ({ kind: 'expand', key })); i = 0;
-  total += jobs.length; await Promise.all(Array.from({ length: CONC }, worker));
+  // Expansion in rounds, so one run can go several levels down. In each round half the picks widen the shallowest
+  // level and half follow the best-studied branches straight down (a child of a topic with many studies outranks one
+  // of a thin topic), so every lens gains depth on every run, not only width.
+  const parentN = t => (t.parent ? S.topics[t.parent]?.n : S.roots[t.node]?.n) || 0;
+  // Big lenses get a bigger budget (about one expansion per parameter), so they deepen at the pace of small ones.
+  for (let left = Math.max(EXPAND, Math.min(nodes.length, 3 * EXPAND)); left > 0;) {
+    const open = Object.entries(S.topics).filter(([, t]) => !t.at && t.depth <= MAX_DEPTH && byId[t.node]);
+    if (!open.length) break;
+    const wide = [...open].sort((a, b) => a[1].depth - b[1].depth || b[1].seen - a[1].seen);
+    // Depth picks take turns across parameters (best branch of each first), so every parameter deepens, not one.
+    const byNode = new Map();
+    for (const e of [...open].sort((a, b) => b[1].depth - a[1].depth || parentN(b[1]) * b[1].seen - parentN(a[1]) * a[1].seen)) { const l = byNode.get(e[1].node) || []; l.push(e); byNode.set(e[1].node, l); }
+    const lanes = [...byNode.values()].sort((a, b) => b[0][1].depth - a[0][1].depth), deep = [];
+    for (let r = 0; deep.length < open.length; r++) { let any = false; for (const l of lanes) if (l[r]) { deep.push(l[r]); any = true; } if (!any) break; }
+    const want = Math.min(ROUND, left, open.length), pick = new Set();
+    for (let w = 0, d = 0; pick.size < want && (d < deep.length || w < wide.length);) {
+      while (d < deep.length && pick.has(deep[d][0])) d++; if (d < deep.length && pick.size < want) pick.add(deep[d++][0]);
+      while (w < wide.length && pick.has(wide[w][0])) w++; if (w < wide.length && pick.size < want) pick.add(wide[w++][0]);
+    }
+    jobs = [...pick].map(key => ({ kind: 'expand', key })); i = 0; left -= jobs.length;
+    total += jobs.length; await Promise.all(Array.from({ length: CONC }, worker));
+  }
   S.lens = lens; S.built = new Date().toISOString();
-  S.rule = 'Subtopics are index terms (author keywords and MeSH headings) that recur across the most-cited reviews, meta-analyses and RCTs of the last 5 years for a parameter, then for each subtopic inside it. Counts are Europe PMC matches. Found automatically, not graded.';
+  S.rule = 'Subtopics are index terms (author keywords and MeSH headings) that recur across the most-cited reviews and trials of the last 10 years for a parameter; each deeper level is searched inside the whole path above it. Counts are Europe PMC matches. Found automatically, not graded.';
   const ts = Object.values(S.topics);
   S.stats = { params: Object.keys(S.roots).length, of: nodes.length, topics: ts.length, expanded: ts.filter(t => t.at).length, depth: ts.reduce((m, t) => Math.max(m, t.at ? t.depth : t.depth - 1), 0) };
   return { S, ok, failed, jobs: total };
@@ -140,6 +161,7 @@ for (const l of lenses) {
   maps[l] = S; writeFileSync(join(OUT, l + '.json'), JSON.stringify(S));   // saved now, so a cut-short run keeps its work
   console.log(`${l.padEnd(12)} jobs ${jobs} ok ${ok} failed ${failed} · params ${S.stats.params}/${S.stats.of} topics ${S.stats.topics} expanded ${S.stats.expanded} depth ${S.stats.depth} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
 }
+if (process.env.DEEP_NOLINK) process.exit(0);   // parallel passes: link once at the end, never from several processes
 // Interconnections: the same topic label anywhere else, in this lens (another parameter) or another lens.
 for (const f of readdirSync(OUT).filter(f => f.endsWith('.json') && f !== 'index.json')) { const l = f.slice(0, -5); if (!maps[l]) try { maps[l] = JSON.parse(readFileSync(join(OUT, f), 'utf8')); } catch {} }
 const where = new Map();
@@ -151,6 +173,7 @@ for (const [l, S] of Object.entries(maps)) {
     const seen = new Set([l + '/' + t.node]);
     t.also = (where.get(t.label) || []).filter(x => { const k = x.lens + '/' + x.node; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5).map(x => ({ lens: x.lens, node: x.node }));
     if (t.at) delete t.ex;   // searched topics carry their own top studies
+    else if (t.depth > 1) { delete t.ex; t.also = t.also.slice(0, 3); }   // not searched yet: a label, a count, a few links
     links += t.also.length;
   }
   // Hubs: topics that sit under the most parameters of this lens.

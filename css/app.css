@@ -5623,3 +5623,4 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .mx-dt>summary small{color:var(--mxlil);font-size:.8em}
 .mx-dbody{display:flex;flex-direction:column;gap:6px;padding:4px 0 6px}
 .mx-dbody>a.mx-chip{align-self:flex-start}
+.mx-chain{line-height:1.7}.mx-chain small{font-size:.8em}
