@@ -9,7 +9,7 @@
 // 3. The chosen studies go into the combined workbench (pivots, charts, pooled meta-analysis from reported numbers).
 // Everything (PICOS edits, tiers, found studies, selection, whether the analysis was built) saves automatically on
 // this device and comes back the next time the study is opened.
-import { h, toast } from './util.js';
+import { h, toast, download } from './util.js';
 import * as X from './statextract.js';
 import { studyDesign } from './verify.js';
 
@@ -88,19 +88,21 @@ const groupQ = terms => terms.length ? '(' + terms.map(t => `TITLE_ABS:"${esc(t)
 export function picosQuery(P, drop = []) {
   return ['P', 'I', 'C', 'O', 'M'].filter(k => !drop.includes(k)).map(k => groupQ(P[k].filter(x => x.on).map(x => x.t))).filter(Boolean).join(' AND ');
 }
-async function searchTiers(P, tiers, perTier = 12) {
+async function searchTiers(P, tiers, perTier = 12, years = 0) {
+  const yr = years ? ` AND PUB_YEAR:[${new Date().getFullYear() - years + 1} TO 3000]` : '';
   const { searchArticles } = await import('./api.js');
   // Relax when too few studies match: drop Methods, then Comparison, then Outcomes (said on screen).
   const ladders = [[], ['M'], ['M', 'C'], ['M', 'C', 'O']];
   for (const drop of ladders) {
     const base = picosQuery(P, drop); if (!base) return { base: '', drop, groups: [] };
     const groups = await Promise.all(tiers.map(async id => {
-      try { const r = await searchArticles({ query: `(${base}) AND ${tierById(id).q}`, field: '', days: 0, openOnly: false, pageSize: perTier, sort: 'relevance' });
-        return { id, hits: r.hitCount || 0, results: r.results }; }
-      catch (e) { return { id, hits: 0, results: [], err: e.message }; }
+      const q = `(${base}) AND ${tierById(id).q}${yr}`;
+      try { const r = await searchArticles({ query: q, field: '', days: 0, openOnly: false, pageSize: perTier, sort: 'relevance' });
+        return { id, q, hits: r.hitCount || 0, results: r.results }; }
+      catch (e) { return { id, q, hits: 0, results: [], err: e.message }; }
     }));
     const total = groups.reduce((s, g) => s + g.results.length, 0);
-    if (total >= 3 || drop.length === 3) return { base, drop, groups };
+    if (total >= 3 || drop.length === 3) return { base, drop, groups, years, at: Date.now() };
   }
 }
 
@@ -111,6 +113,78 @@ const slim = r => ({ id: r.id, source: r.source, pmid: r.pmid, pmcid: r.pmcid, d
 async function loadState(id) { try { const { idb } = await import('./idb.js'); return await idb.get(SK(id)); } catch { return null; } }
 async function saveState(id, st) { try { const { idb } = await import('./idb.js'); return await idb.set(SK(id), { ...st, at: Date.now() }); } catch { return false; } }
 const recKey = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : r.source && r.id ? `${r.source}:${r.id}` : r.doi || r.title);
+
+// ---------- the reproducible record: pyramid, flow, exports ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, String(v)); for (const c of kids.flat()) if (c != null) el.append(c instanceof Node ? c : document.createTextNode(String(c))); return el; };
+const plain = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const urlOf = r => r.pmcid ? `https://europepmc.org/article/PMC/${r.pmcid}` : r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : r.doi ? `https://doi.org/${r.doi}` : '';
+// How many studies exist at each evidence level for this PICOS (Europe PMC's own counts), highest level on top.
+function pyramid(groups, ownTier) {
+  const rows = TIERS.map(t => ({ t, g: groups.find(g => g.id === t.id) })).filter(x => x.g);
+  const max = Math.max(1, ...rows.map(x => x.g.hits));
+  const W = 520, rh = 30, H = rows.length * (rh + 6) + 8, mid = 360;
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'cus-pyr', role: 'img', 'aria-label': 'Number of matching studies at each evidence level' });
+  rows.forEach(({ t, g }, i) => {
+    const w = g.hits ? 36 + 280 * Math.log10(g.hits + 1) / Math.log10(max + 1) : 6, y = 4 + i * (rh + 6);
+    svg.append(sv('text', { x: 196, y: y + rh / 2 + 5, 'text-anchor': 'end', class: 'cus-pl' }, t.name.replace(' & meta-analyses', ' & MAs').replace('Other clinical & controlled trials', 'Other trials').replace('Cohort & case-control studies', 'Cohort & case-control').replace('Case series & case reports', 'Case series & reports')),
+      sv('rect', { x: mid - w / 2, y, width: w, height: rh, rx: 6, class: 'cus-pb' + (t.id === ownTier ? ' own' : '') + (g.hits ? '' : ' none') }, sv('title', {}, `${t.name}: ${g.hits.toLocaleString()}`)),
+      sv('text', { x: mid, y: y + rh / 2 + 4, 'text-anchor': 'middle', class: 'cus-pv' }, g.err ? 'error' : g.hits.toLocaleString()));
+  });
+  return svg;
+}
+function gapNotes(groups) {
+  const zero = groups.filter(g => !g.err && !g.hits).map(g => tierById(g.id).name.toLowerCase());
+  const notes = [];
+  if (zero.length) notes.push(`No ${zero.join(', ')} matched this PICOS in Europe PMC. That can be a real evidence gap, or the terms may need widening or synonyms.`);
+  const ma = groups.find(g => g.id === 'ma'), rct = groups.find(g => g.id === 'rct');
+  if (ma && rct && rct.hits >= 2 && !ma.hits) notes.push('Two or more randomised trials but no systematic review or meta-analysis matched: this question may be ready for a synthesis.');
+  if (rct && !rct.hits && groups.some(g => ['obs', 'xs', 'case'].includes(g.id) && g.hits >= 3)) notes.push('Observational studies exist but no randomised trial matched: the question may not yet have been tested in a trial.');
+  return notes;
+}
+// Search flow, PRISMA-style (a record of this search, not a formal systematic review).
+function flow(found, nSel) {
+  const hits = found.groups.reduce((s, g) => s + g.hits, 0), shown = found.groups.reduce((s, g) => s + g.results.length, 0);
+  const boxes = [
+    [`Records matching the PICOS in Europe PMC: ${hits.toLocaleString()}`, found.groups.map(g => `${tierById(g.id).name}: ${g.hits.toLocaleString()}`).join(' · ')],
+    [`Shown for screening: ${shown}`, 'Top results by relevance in each tier, duplicates and this study removed'],
+    [`Selected by you: ${nSel}`, 'Screened by title, abstract and PICOS match'],
+    [`In the combined analysis: ${nSel + 1}`, 'Your selection plus this study'],
+  ];
+  const W = 520, bh = 58, gap = 20, H = boxes.length * (bh + gap);
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'cus-flow', role: 'img', 'aria-label': 'Search flow' });
+  boxes.forEach(([a, b], i) => {
+    const y = i * (bh + gap);
+    svg.append(sv('rect', { x: 20, y, width: W - 40, height: bh, rx: 10, class: 'cus-fb' }), sv('text', { x: W / 2, y: y + 22, 'text-anchor': 'middle', class: 'cus-ft' }, a),
+      sv('text', { x: W / 2, y: y + 41, 'text-anchor': 'middle', class: 'cus-fs' }, b.length > 74 ? b.slice(0, 73) + '…' : b));
+    if (i < boxes.length - 1) svg.append(sv('path', { d: `M${W / 2} ${y + bh + 2} v${gap - 6} m-5 -6 l5 6 l5 -6`, class: 'cus-fa' }));
+  });
+  return svg;
+}
+function toRIS(recs) {
+  return recs.map(({ r, tier, match }) => [`TY  - ${tier === 'ma' ? 'JOUR' : 'JOUR'}`, `TI  - ${plain(r.title)}`, ...(r.authors || []).map(x => `AU  - ${x.last ? `${x.last}, ${x.first || x.initials || ''}`.replace(/, $/, '') : x.name}`),
+    r.journal ? `JO  - ${r.journal}` : '', r.year ? `PY  - ${r.year}` : '', r.doi ? `DO  - ${r.doi}` : '', r.pmid ? `AN  - PMID:${r.pmid}` : '', urlOf(r) ? `UR  - ${urlOf(r)}` : '',
+    ...(r.keywords || []).map(k => `KW  - ${k}`), r.abstractHtml ? `AB  - ${plain(r.abstractHtml).slice(0, 4000)}` : '',
+    `N1  - Evidara customised analysis. Evidence tier: ${tier ? tierById(tier).name : 'not classified'}. Matched PICOS: ${match || 'none'}.`, 'ER  - '].filter(Boolean).join('\r\n')).join('\r\n\r\n') + '\r\n';
+}
+const csvCell = v => { const t = String(v ?? ''); return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+function toCSV(recs) {
+  const head = ['evidence_tier', 'selected', 'title', 'journal', 'year', 'doi', 'pmid', 'pmcid', 'matched_picos', 'cited_by', 'url'];
+  return [head.join(','), ...recs.map(({ r, tier, match, sel }) => [tier ? tierById(tier).name : '', sel ? 'yes' : 'no', plain(r.title), r.journal, r.year, r.doi, r.pmid, r.pmcid, match, r.citedBy, urlOf(r)].map(csvCell).join(','))].join('\r\n') + '\r\n';
+}
+function searchLog(a, st, recs) {
+  const f = st.found, L = [];
+  L.push(`# Evidara search log`, '', `Study: ${plain(a.title)}${a.doi ? ` (doi:${a.doi})` : ''}`, `Searched: ${new Date(f.at || Date.now()).toISOString()} in Europe PMC (relevance order)`, `Years: ${f.years ? 'last ' + f.years : 'any'}`, '', '## PICOS');
+  for (const [k, name] of PIC) { const xs = st.P[k]; if (!xs.length) continue; L.push(`- **${name}**: ` + xs.map(x => `${x.on ? '[x]' : '[ ]'} ${x.t} (${x.src})`).join('; ')); }
+  L.push(`- **Study design**: ${st.design}`, '');
+  if (f.drop.length) L.push(`Widened automatically by leaving out: ${f.drop.map(k => PIC.find(p => p[0] === k)[1]).join(', ')}`, '');
+  L.push('## Searches by evidence tier', '');
+  for (const g of f.groups) L.push(`### ${tierById(g.id).name}: ${g.hits.toLocaleString()} records`, '', '```', g.q || '', '```', '');
+  L.push('## Selected studies', '');
+  recs.filter(x => x.sel).forEach((x, i) => L.push(`${i + 1}. ${plain(x.r.title)}. ${x.r.journal || ''} ${x.r.year || ''}. ${x.r.doi ? 'doi:' + x.r.doi : urlOf(x.r)} [${x.tier ? tierById(x.tier).name : 'tier not classified'}; PICOS ${x.match || '-'}]`));
+  L.push('', 'Note: one database, relevance-ranked, screened by the reader. This records the search so it can be repeated; it is not a formal systematic review.');
+  return L.join('\n') + '\n';
+}
 
 // ---------- the panel ----------
 // self: this study in combinedLab's shape. combinedLab: the workbench builder from statlab.js.
@@ -147,16 +221,30 @@ export function customAnalysis({ a, text, self, combinedLab }) {
     tierBox.replaceChildren(h('b', {}, 'Evidence tiers to pull in'), h('span', { class: 'meta' }, ' · higher tiers on the same question are added for a combined analysis'),
       h('div', { class: 'chips' }, ...TIERS.map(t => h('button', { type: 'button', class: 'chip vchip' + (st.tiers.includes(t.id) ? ' on' : ''), 'aria-pressed': String(st.tiers.includes(t.id)),
         onclick: () => { const i = st.tiers.indexOf(t.id); if (i >= 0) { if (st.tiers.length > 1) st.tiers.splice(i, 1); } else st.tiers.push(t.id); changed(); } },
-        t.name, t.lvl > own && own ? h('small', {}, ' ↑ higher') : t.id === st.tier ? h('small', {}, ' = this study') : null))));
+        t.name, t.lvl > own && own ? h('small', {}, ' ↑ higher') : t.id === st.tier ? h('small', {}, ' = this study') : null))),
+      h('div', { class: 'chips cus-years' }, h('span', { class: 'meta' }, 'Published: '), ...[[0, 'any year'], [10, 'last 10 years'], [5, 'last 5 years'], [2, 'last 2 years']].map(([y, l]) => h('button', { type: 'button', class: 'chip vchip' + ((st.years || 0) === y ? ' on' : ''), 'aria-pressed': String((st.years || 0) === y), onclick: () => { st.years = y; changed(); } }, l))));
   };
   const drawResults = () => {
     if (!st.found) { resBox.replaceChildren(); return; }
     const { groups, drop } = st.found;
     const onTerms = Object.fromEntries(['P', 'I', 'C', 'O'].map(k => [k, st.P[k].filter(x => x.on).map(x => x.t.toLowerCase())]));
-    const matchChips = r => { const hay = `${r.title} ${r.abstractHtml} ${(r.mesh || []).join(' ')}`.toLowerCase(); return ['P', 'I', 'C', 'O'].filter(k => onTerms[k].length && onTerms[k].some(t => hay.includes(t))).map(k => h('span', { class: 'cus-m' }, k)); };
+    const matchKeys = r => { const hay = `${r.title} ${r.abstractHtml} ${(r.mesh || []).join(' ')}`.toLowerCase(); return ['P', 'I', 'C', 'O'].filter(k => onTerms[k].length && onTerms[k].some(t => hay.includes(t))); };
+    const matchChips = r => matchKeys(r).map(k => h('span', { class: 'cus-m' }, k));
+    const recs = () => groups.flatMap(g => g.results.map(r => ({ r, tier: g.id, match: matchKeys(r).join(''), sel: st.sel.includes(recKey(r)) })));
+    const stamp = new Date(st.found.at || Date.now()).toISOString().slice(0, 10), base = `evidara-picos-${stamp}`;
+    const notes = gapNotes(groups);
+    const insight = h('div', { class: 'cus-insight' },
+      h('div', { class: 'card soft' }, h('h4', {}, 'Evidence at each level for this PICOS'), h('p', { class: 'meta' }, 'Europe PMC\'s own counts of matching records per tier (bar length on a log scale; your study\'s tier outlined).'), pyramid(groups, st.tier),
+        ...notes.map(n => h('p', { class: 'cus-gap' }, n))),
+      h('div', { class: 'card soft' }, h('h4', {}, 'Search flow'), h('p', { class: 'meta' }, `PRISMA-style record of this search on ${stamp}, not a formal systematic review.`), flow(st.found, st.sel.length),
+        h('div', { class: 'row cus-exp' }, h('span', { class: 'meta' }, 'Export: '),
+          h('button', { class: 'btn small ghost', type: 'button', disabled: !st.sel.length, title: 'For Zotero, EndNote, Mendeley', onclick: () => { download(base + '-selected.ris', toRIS(recs().filter(x => x.sel)), 'application/x-research-info-systems'); toast('RIS file saved'); } }, 'RIS (selected)'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { download(base + '-screened.csv', toCSV(recs()), 'text/csv'); toast('CSV saved'); } }, 'CSV (all screened)'),
+          h('button', { class: 'btn small ghost', type: 'button', title: 'Exact queries, counts, PICOS and selection, so the search can be repeated', onclick: () => { download(base + '-search-log.md', searchLog(a, st, recs()), 'text/markdown'); toast('Search log saved'); } }, 'Search log'))));
     const own = tierById(st.tier)?.lvl || 0;
     const count = st.sel.length;
     resBox.replaceChildren(
+      insight,
       drop.length ? h('p', { class: 'warn' }, `Too few studies matched every element, so the search was widened by leaving out: ${drop.map(k => PIC.find(p => p[0] === k)[1]).join(', ')}.`) : null,
       ...groups.map(g => { const t = tierById(g.id); return h('div', { class: 'cus-tier' }, h('h4', {}, t.name, ' ', h('span', { class: 'meta' }, `· ${g.hits.toLocaleString()} in Europe PMC${g.hits > g.results.length ? `, top ${g.results.length} by relevance` : ''}`), t.lvl > own && own ? h('span', { class: 'chip ok' }, '↑ higher evidence') : null),
         g.err ? h('p', { class: 'meta' }, 'Could not search this tier: ' + g.err) : !g.results.length ? h('p', { class: 'meta' }, 'None found with this PICOS.') : null,
@@ -172,7 +260,7 @@ export function customAnalysis({ a, text, self, combinedLab }) {
     findBtn.disabled = true; labBox.replaceChildren(); st.built = false;
     resBox.replaceChildren(h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ` Searching Europe PMC tier by tier (${st.tiers.length})…`));
     try {
-      const r = await searchTiers(st.P, TIERS.filter(t => st.tiers.includes(t.id)).map(t => t.id));
+      const r = await searchTiers(st.P, TIERS.filter(t => st.tiers.includes(t.id)).map(t => t.id), 12, st.years || 0);
       const selfKey = recKey(a), seen = new Set([selfKey, a.doi].filter(Boolean));
       r.groups.forEach(g => { g.results = g.results.filter(x => { const k = recKey(x); if (seen.has(k) || (x.doi && seen.has(x.doi))) return false; seen.add(k); if (x.doi) seen.add(x.doi); return true; }).map(slim); });
       st.found = r;

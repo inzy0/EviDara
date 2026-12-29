@@ -5692,3 +5692,19 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .cus .chip.on, .cus .cus-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .cus .chip:not(.on) { opacity: .82; }
 .cus input.cus-add { width: 150px; min-height: 0; height: 28px; padding: 3px 10px; margin: 0; border-radius: 999px; font-size: 12.5px; }
+/* customised analysis: evidence pyramid, search flow, exports */
+.cus-insight { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 12px 0; }
+.cus-insight h4 { margin: 0 0 4px; }
+.cus-pyr, .cus-flow { width: 100%; height: auto; display: block; margin: 6px 0; }
+.cus-pl { font-size: 14px; fill: var(--text); }
+.cus-pb { fill: color-mix(in srgb, var(--accent) 55%, transparent); }
+.cus-pb.own { stroke: var(--text); stroke-width: 2; }
+.cus-pb.none { fill: var(--line); }
+.cus-pv { font-size: 14px; font-weight: 800; fill: var(--text); }
+.cus-fb { fill: var(--surface); stroke: color-mix(in srgb, var(--accent) 55%, var(--line)); stroke-width: 1.5; }
+.cus-ft { font-size: 16px; font-weight: 800; fill: var(--text); }
+.cus-fs { font-size: 12.5px; fill: var(--muted); }
+.cus-fa { stroke: var(--accent); stroke-width: 2; fill: none; }
+.cus-gap { font-size: 13px; padding: 6px 10px; border-left: 3px solid #d99a2b; background: color-mix(in srgb, #d99a2b 8%, transparent); border-radius: 6px; margin: 6px 0; }
+.cus-exp { gap: 6px; flex-wrap: wrap; align-items: center; }
+.cus-years { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
