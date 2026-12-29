@@ -333,31 +333,14 @@ export function analysisLab(a, full, opts = {}) {
   // ---- Customised analysis: the full combined workbench (variable explorer, pivots, charts, pooled meta, distributions,
   // talk) run over this study placed beside the related studies OpenAlex lists. Lazy-built and cached.
   let customEl = null;
+  // Customised analysis: built from this study's PICOS (MeSH + abstract), pulling in similar studies tier by tier
+  // (systematic reviews, meta-analyses, trials ... on the same question), then the combined workbench. Autosaves.
   function panelCustom() {
     if (customEl) return customEl;
-    const out = h('div', {});
-    const info = h('p', { class: 'meta' }, 'A full customised workbench: this study placed beside the related studies OpenAlex lists, with the variable explorer (group-by / measure, pivot, recommended chart, sparklines, evidence map), pooled meta-analysis, distributions and a talk-to-the-analysis — all from the papers’ own reported numbers.');
-    const run = h('button', { class: 'btn', type: 'button', onclick: () => load() }, 'Build customised analysis');
-    let built = false;
-    async function load() {
-      if (built) return; built = true; run.disabled = true;
-      out.replaceChildren(info, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Gathering this study and its related studies…'));
-      const self = { id: a.doi || a.pmcid || a.id, title: a.title, abstract: text, journal: a.journal, year: a.year, doi: a.doi, pmid: a.pmid, pmcid: a.pmcid, authors: a.authors, keywords: a.keywords, mesh: a.mesh, pubTypes: a.pubTypes, design, preprint: a.source === 'PPR', source: a.source, dbs: [a.source === 'PPR' ? 'Preprint' : (a.source || 'Europe PMC')], citedBy: a.citedBy };
-      let set = [self];
-      try {
-        const { relatedPapers, getArticle } = await import('./api.js');
-        const rel = a.doi ? await relatedPapers(a.doi) : [];
-        const arts = await Promise.all(rel.slice(0, 8).map(async w => {
-          try { const key = w.pmcid || (w.pmid ? 'MED:' + w.pmid : (w.doi || '')); const art = key ? await getArticle(key) : null;
-            if (art) return { id: key, title: art.title, abstract: X.articleText(art, null), journal: art.journal, year: art.year, doi: art.doi, pmid: art.pmid, pmcid: art.pmcid, authors: art.authors, keywords: art.keywords, mesh: art.mesh, pubTypes: art.pubTypes, design: studyDesign(art), preprint: art.source === 'PPR', source: art.source, citedBy: art.citedBy };
-          } catch {}
-          return { id: w.doi || w.title, title: w.title, abstract: '', journal: w.venue || '', year: w.year, doi: w.doi || null, design: '', preprint: false, source: 'OpenAlex', citedBy: w.cites };
-        }));
-        set = [self, ...arts.filter(Boolean)];
-      } catch { /* this study alone */ }
-      out.replaceChildren(h('p', { class: 'meta' }, `Customised analysis across this study${set.length > 1 ? ` and ${set.length - 1} related stud${set.length - 1 === 1 ? 'y' : 'ies'}` : ' (no related studies found)'}. Open “Explore variables” for the pivot, charts and evidence map.`), combinedLab(set));
-    }
-    customEl = out; out.replaceChildren(info, h('div', { class: 'row' }, run));
+    const self = { id: a.doi || a.pmcid || a.id, title: a.title, abstract: text, journal: a.journal, year: a.year, doi: a.doi, pmid: a.pmid, pmcid: a.pmcid, authors: a.authors, keywords: a.keywords, mesh: a.mesh, pubTypes: a.pubTypes, design, preprint: a.source === 'PPR', source: a.source, dbs: [a.source === 'PPR' ? 'Preprint' : (a.source || 'Europe PMC')], citedBy: a.citedBy };
+    const out = h('div', {}, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading the customised analysis…'));
+    import('./customlab.js').then(C => out.replaceChildren(C.customAnalysis({ a, text, self, combinedLab }))).catch(e => out.replaceChildren(h('div', { class: 'warn' }, 'Could not load the customised analysis: ' + e.message)));
+    customEl = out;
     return out;
   }
 

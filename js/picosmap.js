@@ -90,13 +90,25 @@ const POP_CHECK = new Set(['Female', 'Male', 'Adult', 'Middle Aged', 'Aged', 'Yo
 // title / author keywords / abstract. This is deterministic string matching against the controlled vocabulary, not a
 // model and not NLM human indexing — every auto-matched heading is flagged so the map stays honest.
 let CATS = null, TREE = null, TN2UI = null, NAME2UI = null, LEX = null;
-async function cats() {
-  if (TREE) return CATS;
+async function cats(withLex = true) {
+  if (TREE) { if (withLex && !LEX) { try { LEX = (await (await fetch('data/mesh_lex.json')).json()).lex || {}; } catch { LEX = {}; } } return CATS; }
   const j = await (await fetch('data/mesh_tree.json')).json();
   TREE = j.d; TN2UI = {}; CATS = {}; NAME2UI = new Map();
   for (const [ui, [name, tns]] of Object.entries(TREE)) { const list = tns ? tns.split('|') : []; for (const t of list) TN2UI[t] = ui; CATS[ui] = [...new Set(list.map(t => t.split('.').slice(0, 2).join('.')))].join('|'); if (name) NAME2UI.set(name.toLowerCase(), ui); }
-  try { LEX = (await (await fetch('data/mesh_lex.json')).json()).lex || {}; } catch { LEX = {}; }
+  if (withLex) { try { LEX = (await (await fetch('data/mesh_lex.json')).json()).lex || {}; } catch { LEX = {}; } }
   return CATS;
+}
+// One study's MeSH headings (or author keywords that are exact MeSH names) placed into PICOS branches by the same
+// MeSH-tree rules the map uses. Loads only the tree, not the lexicon. Age/sex headings are kept but marked generic.
+export async function sectorsForNames(names) {
+  await cats(false);
+  const out = [], seen = new Set();
+  for (const n of names || []) {
+    const ui = NAME2UI.get(String(n || '').trim().toLowerCase()); if (!ui || seen.has(ui)) continue; seen.add(ui);
+    const nm = nameOf(ui); if (nm === 'Humans' || nm === 'Animals') continue;
+    out.push({ name: nm, ui, sector: sectorOf(ui, nm), generic: POP_CHECK.has(nm) || GENERIC.has(nm) });
+  }
+  return out;
 }
 // Generic headings we never auto-assign from free text (they appear everywhere and would flood the map).
 const AUTO_STOP = new Set([...SKIP, ...GENERIC, 'Humans', 'Research', 'Disease', 'Therapeutics', 'Diagnosis', 'Patients', 'Methods']);

@@ -5663,3 +5663,32 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .figai-synth:not(:empty) { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
 .figai-synth h4:first-child { margin-top: 0; }
 .vview .vpanel .figai { max-height: 46vh; overflow: auto; }
+
+/* Customised analysis from PICOS (js/customlab.js) */
+.cus-top { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.cus-top > p { flex: 1 1 380px; margin: 0; }
+.cus-saved { color: var(--accent); font-weight: 700; align-self: center; }
+.cus-row { display: grid; grid-template-columns: 190px 1fr; gap: 8px 12px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.cus-row .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cus-k { font-size: 13.5px; }
+.cus-letter { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; margin-right: 4px; }
+.cus-chip { display: inline-flex; align-items: center; padding: 0; overflow: hidden; }
+.cus-tog { border: 0; background: none; color: inherit; font: inherit; padding: 4px 10px; cursor: pointer; }
+.cus-tog small { opacity: .65; font-size: 11px; }
+.cus-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cus-x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 8px 0 0; font-size: 15px; }
+.cus-add { min-width: 130px; max-width: 200px; padding: 4px 9px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; }
+.cus-tiers { padding: 10px 0 4px; }
+.cus-tiers .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cus-q code { font-size: 11.5px; word-break: break-word; white-space: normal; }
+.cus-tier { margin: 14px 0; }
+.cus-tier h4 { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 0 0 6px; }
+.cus-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); margin: 5px 0; cursor: pointer; }
+.cus-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.cus-item input { margin-top: 4px; }
+.cus-m { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 5px; font-size: 11px; font-weight: 800; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); margin-left: 3px; }
+.cus-lab { margin-top: 18px; }
+@media (max-width: 640px) { .cus-row { grid-template-columns: 1fr; } }
+.cus .chip.on, .cus .cus-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cus .chip:not(.on) { opacity: .82; }
+.cus input.cus-add { width: 150px; min-height: 0; height: 28px; padding: 3px 10px; margin: 0; border-radius: 999px; font-size: 12.5px; }
