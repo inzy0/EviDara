@@ -719,9 +719,15 @@ function build(root, D, deep, crumbs = []) {
   const feedOnce = () => feedP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/' + encodeURIComponent(D.lens) + '.json', { cache: 'no-cache' })
     .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
     .catch(() => fetch('data/matrix/feed/' + encodeURIComponent(D.lens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null);
+  // Cross-lens blend (same job): studies several lenses found, newest finds everywhere, parameters growing fastest.
+  let blendP = null;
+  const blendOnce = () => blendP ??= fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/blend.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(() => fetch('data/matrix/feed/blend.json').then(x => x.ok ? x.json() : null)).catch(() => null);
   async function pullLive() {
     if (!real) return;
     const feed = await feedOnce();
+    blendOnce().then(b => blendBox.update(b, feed)).catch(() => {});
     let r = null, err = 'Live intake needs the Evidara server.';
     if (online()) { try { r = await api('/matrix/intake?lens=' + encodeURIComponent(D.lens) + '&limit=150'); } catch (e) { err = 'Could not reach the research loop: ' + e.message; } }
     if (!r && !feed) { liveBox.update(null, err); return; }
@@ -765,6 +771,27 @@ function build(root, D, deep, crumbs = []) {
       if (!(r.items || []).length) liveList.replaceChildren(h('p', { class: 'mx-dim' }, 'The first sweep has started — studies appear here within a few minutes.'));
     },
   };
+  // 2b blend: what this lens shares with the others, and what the sweeps keep finding that is not a parameter yet
+  const lensName = id => (LENSES.find(l => l.id === id)?.label || id);
+  const paperHref = it => '#paper/' + encodeURIComponent(it.pmcid || (it.pmid ? 'MED:' + it.pmid : it.id));
+  const blendStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading the blend…'), blendList = h('div', { class: 'mx-livelist' }), blendMore = h('div', {});
+  const blendBox = {
+    update(b, f) {
+      if (!b) { blendStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' The cross-lens blend is not available yet.'); return; }
+      const fi = new Map((f?.items || []).map(x => [x.id, x]));
+      const mine = f?.shared ? f.shared.map(x => fi.get(x.id) && { ...fi.get(x.id), lenses: [{ lens: D.lens }, ...x.also] }).filter(Boolean) : (b.cross || []).filter(x => x.lenses.some(l => l.lens === D.lens));
+      const ago = b.built ? Math.round((Date.now() - Date.parse(b.built)) / 36e5) : null;
+      blendStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${b.lenses} lenses blended · ${fmtN(b.unique)} studies · ${fmtN(b.crossTotal)} found by 2+ lenses`, h('small', {}, ago == null ? '' : ` · rebuilt ${ago < 24 ? ago + ' h' : Math.round(ago / 24) + ' d'} ago`));
+      blendList.replaceChildren(...(mine.length ? mine.slice(0, 12).map(x => h('div', { class: 'mx-li' }, h('a', { href: paperHref(x) }, x.title),
+        h('div', { class: 'mx-dim' }, `${x.design} · ${x.year || ''} · also in `, ...x.lenses.filter(l => l.lens !== D.lens).slice(0, 5).map(l => h('button', { type: 'button', class: 'mx-chip', title: 'Open the ' + lensName(l.lens) + ' lens', onclick: () => openLens(l.lens, l.nodes[0]) }, lensName(l.lens))))))
+        : [h('p', { class: 'mx-dim' }, 'No study in this lens has been found by another lens yet.')]));
+      const sug = (f?.suggest || []), rise = (b.rising || []).filter(r => r.lens === D.lens).slice(0, 5), riseAll = (b.rising || []).slice(0, 5);
+      blendMore.replaceChildren(
+        sug.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Emerging here '), h('span', { class: 'mx-dim' }, '· index terms that keep appearing in this lens\'s newest reviews and trials but are not a parameter yet. Found automatically, not reviewed or graded.'), h('div', {}, ...sug.map(x => h('a', { class: 'mx-chip', href: '#feed?q=' + encodeURIComponent(x.term), title: x.n + ' recent studies' }, x.term, h('small', {}, ' ' + x.n))))) : '',
+        (rise.length || riseAll.length) ? h('div', { class: 'mx-foot' }, h('b', {}, rise.length ? 'Growing in this lens ' : 'Growing across all lenses '), h('span', { class: 'mx-dim' }, '· change in matching reviews and trials over about a week'),
+          h('div', {}, ...(rise.length ? rise : riseAll).map(r => h('button', { type: 'button', class: 'mx-chip', onclick: () => r.lens === D.lens && byId[r.node] ? focusNode(byId[r.node]) : openLens(r.lens, r.node) }, (r.lens === D.lens ? '' : lensName(r.lens) + ' · ') + r.label, h('small', {}, ` +${r.d} (${r.pct}%)`))))) : '');
+    },
+  };
   // 3 determinant × burden field
   const heat = h('canvas', { class: 'mx-pc', height: 300 }), heatRead = h('div', { class: 'mx-foot' }, 'hover a cell · click to open the driver');
   // 4 cascades
@@ -800,6 +827,7 @@ function build(root, D, deep, crumbs = []) {
     panels.append(
       pn('Investigation feed', 'graded links · click to trace', feed),
       pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
+      pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
       pn('Where India leads', 'India-affiliated share of papers', h('div', { class: 'mx-scroll' }, ...leads.map(focusBtn)), h('div', { class: 'mx-foot' }, 'Conditions with ≥300 papers, 2016–26')),
       pn('Biggest India gaps', 'high global attention, low India share', h('div', { class: 'mx-scroll' }, ...gaps.map(focusBtn)), h('div', { class: 'mx-foot' }, 'From the 60 most-researched conditions worldwide')),
       pn('Body systems', 'research volume · India share', h('div', { class: 'mx-scroll' }, ...dv.map(d => h('button', { type: 'button', class: 'mx-dom', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusDom(d.c); } }, h('span', {}, d.nm), h('i', { style: `width:${(100 * d.g / gmax).toFixed(1)}%;background:${shareCol(d.s)}` }), h('em', {}, `${fmtN(d.g)} · India ${(d.s * 100).toFixed(1)}%`))))),
@@ -812,6 +840,7 @@ function build(root, D, deep, crumbs = []) {
   } else panels.append(
     pn('Investigation feed', 'typed links · click to trace', feed),
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
+    pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
     cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
     pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),

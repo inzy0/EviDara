@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'data/matrix'), OUT = join(DIR, 'feed');
-const PER_NODE = 5, CONC = 3, YEARS = 5;
+const PER_NODE = 5, CONC = 3, YEARS = 5, KEEP = 300, HIST = 90;
+// Index terms too generic to be a parameter of their own.
+const STOP = new Set(["humans", "human", "female", "male", "adult", "adults", "aged", "middle aged", "aged, 80 and over", "young adult", "child", "children", "child, preschool", "adolescent", "adolescents", "infant", "animals", "women", "men", "elderly", "older adults", "review", "systematic review", "systematic reviews as topic", "scoping review", "umbrella review", "meta-analysis", "meta analysis", "meta-analysis as topic", "network meta-analysis", "randomized controlled trial", "randomised controlled trial", "randomized clinical trial", "randomized controlled trials as topic", "rct", "treatment outcome", "risk factors", "cross-sectional studies", "prospective studies", "retrospective studies", "cohort studies", "quality of life", "evidence-based medicine", "prevalence", "incidence", "epidemiology", "therapy", "treatment", "risk", "mortality", "outcome", "outcomes", "efficacy", "safety", "covid-19", "sars-cov-2", "china", "united states", "india", "double-blind method", "single-blind method", "administration, oral", "pain measurement", "surveys and questionnaires", "cattle", "mice", "rats", "time factors", "follow-up studies", "placebos", "dose-response relationship, drug", "research design", "reproducibility of results", "sensitivity and specificity", "drug therapy, combination", "combined modality therapy", "clinical trials as topic", "practice guidelines as topic", "health", "public health", "patients", "intervention", "interventions", "trial", "trials", "study", "evidence"]);
 const API = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?';
 const UA = { 'User-Agent': 'Evidara-matrix-feed/1.0 (+https://inzy0.github.io/EviDara/)', Accept: 'application/json' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -65,7 +67,10 @@ async function sweepLens(lens) {
   const to = new Date().toISOString().slice(0, 10), from = new Date(Date.now() - YEARS * 365.25 * 864e5).toISOString().slice(0, 10);
   const prev = existsSync(join(OUT, lens + '.json')) ? JSON.parse(readFileSync(join(OUT, lens + '.json'), 'utf8')) : null;
   const firstSeen = new Map((prev?.items || []).map(it => [it.id, it.seen]));
-  const per = {}, items = new Map();
+  const per = {}, items = new Map(), kw = new Map();
+  // Words already covered by a parameter: suggestions must be new to the lens.
+  const known = nodes.flatMap(n => [n.label, ...(n.terms || [])]).map(t => String(t).toLowerCase()).filter(t => t.length >= 4);
+  const isKnown = t => known.some(k => k === t || (t.length >= 6 && k.includes(t)) || (k.length >= 6 && t.includes(k)));
   let i = 0, failed = 0;
   async function worker() {
     while (i < nodes.length) {
@@ -73,10 +78,14 @@ async function sweepLens(lens) {
       const r = await get({ query: query(n, from, to), format: 'json', resultType: 'core', pageSize: String(PER_NODE), sort: 'CITED desc' });
       if (!r) { failed++; if (prev?.nodes?.[n.id]) per[n.id] = prev.nodes[n.id]; continue; }   // keep yesterday's on failure
       const recs = (r.resultList && r.resultList.result) || [];
-      per[n.id] = { n: r.hitCount || 0, top: [] };
+      const hist = (prev?.nodes?.[n.id]?.hist || []).filter(x => x[0] !== to).concat([[to, r.hitCount || 0]]).slice(-HIST);
+      per[n.id] = { n: r.hitCount || 0, top: [], hist };
       for (const rec of recs) {
         const id = rec.pmcid || (rec.pmid ? 'MED:' + rec.pmid : (rec.source || 'X') + ':' + rec.id);
         per[n.id].top.push(id);
+        const terms = new Set([...((rec.keywordList && rec.keywordList.keyword) || []), ...(((rec.meshHeadingList && rec.meshHeadingList.meshHeading) || []).map(m => m.descriptorName))]
+          .map(t => strip(t).toLowerCase()).filter(t => t.length >= 4 && t.length <= 60 && !STOP.has(t) && !/^\d/.test(t)));
+        for (const t of terms) { const k = kw.get(t) || { n: 0, ids: new Set() }; if (!k.ids.has(id)) { k.ids.add(id); k.n++; } kw.set(t, k); }
         const it = items.get(id);
         if (it) { if (!it.links.includes(n.id)) it.links.unshift(n.id); continue; }
         items.set(id, {
@@ -90,8 +99,16 @@ async function sweepLens(lens) {
     }
   }
   await Promise.all(Array.from({ length: CONC }, worker));
-  const list = [...items.values()].sort((a, b) => (b.seen > a.seen) - (b.seen < a.seen) || b.cited - a.cited);
-  const out = { lens, built: new Date().toISOString(), window: [from, to], rule: 'systematic reviews, meta-analyses and RCTs; title terms (+ topic anchor); most-cited first', nodes: per, total: list.length, newToday: list.filter(x => !firstSeen.has(x.id)).length, failed, items: list };
+  // Accumulate: keep earlier finds still inside the window (newest first, then most cited).
+  // Every study found today stays; up to KEEP earlier ones ride along.
+  const ord = (a, b) => (b.seen > a.seen) - (b.seen < a.seen) || b.cited - a.cited;
+  const older = (prev?.items || []).filter(it => !items.has(it.id) && it.seen >= from && (!it.year || it.year >= from.slice(0, 4))).sort(ord).slice(0, KEEP);
+  const list = [...items.values(), ...older].sort(ord);
+  // Emerging terms: author keywords / MeSH headings that recur across today's reviews and trials but are not yet a
+  // parameter of this lens. Found automatically and NOT reviewed: the page labels them that way.
+  const suggest = [...kw.entries()].filter(([t, k]) => k.n >= 3 && !isKnown(t)).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).slice(0, 14)
+    .map(([t, k]) => ({ term: t, n: k.n, eg: [...k.ids].slice(0, 3) }));
+  const out = { lens, built: new Date().toISOString(), window: [from, to], rule: 'systematic reviews, meta-analyses and RCTs; title terms (+ topic anchor); most-cited first', nodes: per, total: list.length, newToday: list.filter(x => !firstSeen.has(x.id)).length, failed, suggest, items: list };
   writeFileSync(join(OUT, lens + '.json'), JSON.stringify(out));
   return out;
 }
@@ -107,4 +124,43 @@ for (const l of lenses) {
   console.log(`${l.padEnd(12)} nodes ${Object.keys(o.nodes).length} studies ${o.total} new ${o.newToday} failed ${o.failed} matching ${hits} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
   index.push({ lens: l, built: o.built, studies: o.total, newToday: o.newToday, matching: hits });
 }
-if (!want.length) writeFileSync(join(OUT, 'index.json'), JSON.stringify({ built: new Date().toISOString(), lenses: index }, null, 1));
+// Change in matching studies for a parameter over ~7 days (needs history spanning at least 3 days).
+function delta(hist) {
+  if (!hist || hist.length < 2) return null;
+  const [lastD, lastN] = hist[hist.length - 1], cut = new Date(Date.parse(lastD) - 7 * 864e5).toISOString().slice(0, 10);
+  const base = hist.find(x => x[0] >= cut) || hist[0];
+  if ((Date.parse(lastD) - Date.parse(base[0])) / 864e5 < 3) return null;
+  return { from: base[0], d: lastN - base[1], n: lastN };
+}
+// Index + cross-lens blend, rebuilt from every lens file on disk so partial runs keep them current.
+const all = readdirSync(OUT).filter(f => f.endsWith('.json') && f !== 'index.json' && f !== 'blend.json').map(f => { try { return JSON.parse(readFileSync(join(OUT, f), 'utf8')); } catch { return null; } }).filter(o => o && o.lens && o.items);
+const label = {};
+for (const o of all) { try { for (const n of JSON.parse(readFileSync(join(DIR, o.lens + '.json'), 'utf8')).nodes || []) label[o.lens + '/' + n.id] = n.label; } catch {} }
+const old = existsSync(join(OUT, 'index.json')) ? JSON.parse(readFileSync(join(OUT, 'index.json'), 'utf8')) : { lenses: [] };
+const idx = all.map(o => { const p = index.find(x => x.lens === o.lens) || old.lenses.find(x => x.lens === o.lens) || {};
+  return { lens: o.lens, built: o.built, studies: o.total, newToday: o.newToday, matching: p.matching ?? Object.values(o.nodes).reduce((s, x) => s + (x.n || 0), 0), suggest: (o.suggest || []).length }; });
+writeFileSync(join(OUT, 'index.json'), JSON.stringify({ built: new Date().toISOString(), lenses: idx }, null, 1));
+const by = new Map(), today = new Date().toISOString().slice(0, 10), fresh = [], rising = [];
+for (const o of all) {
+  for (const it of o.items) {
+    const b = by.get(it.id) || { id: it.id, title: it.title, journal: it.journal, year: it.year, design: it.design, doi: it.doi, pmid: it.pmid, pmcid: it.pmcid, cited: it.cited, seen: it.seen, lenses: [] };
+    if (!b.lenses.some(l => l.lens === o.lens)) b.lenses.push({ lens: o.lens, nodes: it.links.slice(0, 4) });
+    if (it.seen < b.seen) b.seen = it.seen;
+    by.set(it.id, b);
+  }
+  for (const [id, x] of Object.entries(o.nodes)) { const dd = delta(x.hist); if (dd && dd.d > 0 && dd.n >= 10) rising.push({ lens: o.lens, node: id, label: label[o.lens + '/' + id] || id, ...dd, pct: Math.round(1000 * dd.d / Math.max(1, dd.n - dd.d)) / 10 }); }
+}
+const cross = [...by.values()].filter(b => b.lenses.length >= 2).sort((a, b) => b.lenses.length - a.lenses.length || b.cited - a.cited);
+// Each lens also carries its own shared list (studies other lenses found too), so its page needs no extra fetch.
+for (const o of all) {
+  const shared = o.items.map(it => by.get(it.id)).filter(b => b && b.lenses.length >= 2).sort((a, b) => b.lenses.length - a.lenses.length || b.cited - a.cited).slice(0, 30)
+    .map(b => ({ id: b.id, also: b.lenses.filter(l => l.lens !== o.lens).slice(0, 6) }));
+  if (JSON.stringify(shared) !== JSON.stringify(o.shared || [])) { o.shared = shared; writeFileSync(join(OUT, o.lens + '.json'), JSON.stringify(o)); }
+}
+for (const b of by.values()) if (b.seen === today) fresh.push(b);
+fresh.sort((a, b) => b.cited - a.cited);
+rising.sort((a, b) => b.pct - a.pct || b.d - a.d);
+writeFileSync(join(OUT, 'blend.json'), JSON.stringify({ built: new Date().toISOString(), lenses: all.length, unique: by.size,
+  rule: 'Studies found by more than one lens sweep; newest finds across all lenses; parameters whose matching count grew most over ~7 days. Automatic, not graded.',
+  cross: cross.slice(0, 240), crossTotal: cross.length, fresh: fresh.slice(0, 60), freshTotal: fresh.length, rising: rising.slice(0, 30) }));
+console.log(`blend: ${all.length} lenses, ${by.size} unique studies, ${cross.length} shared by 2+ lenses, ${fresh.length} new today, ${rising.length} rising`);

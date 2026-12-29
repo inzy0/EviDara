@@ -1,10 +1,18 @@
-# Daily MATRIX evidence feed: sweeps every lens parameter on Europe PMC (reviews, meta-analyses, RCTs from the last
-# 5 years) and commits data/matrix/feed/*.json. No secrets; uses the built-in token to commit only that folder.
+# MATRIX evidence feed: sweeps every lens parameter on Europe PMC (reviews, meta-analyses, RCTs from the last
+# 5 years), keeps a growing per-lens library, per-parameter history, emerging terms and the cross-lens blend, and
+# commits data/matrix/feed/*.json. Runs twice a day and whenever a lens or the sweep itself changes. No secrets; uses the built-in token to commit only that folder.
 # Pause it from the Actions tab (Disable workflow) or delete this file.
 name: matrix-feed
 on:
   schedule:
-    - cron: '17 1 * * *'   # 01:17 UTC daily
+    - cron: '17 1 * * *'    # 01:17 UTC
+    - cron: '41 13 * * *'   # 13:41 UTC
+  push:
+    branches: [main]
+    paths:
+      - 'data/matrix/*.json'
+      - 'tools/matrix-feed.mjs'
+      - '.github/workflows/matrix-feed.yml'
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -28,5 +36,5 @@ jobs:
           git config user.email 'actions@users.noreply.github.com'
           git add data/matrix/feed
           if git diff --cached --quiet; then echo 'no change'; exit 0; fi
-          git commit -m "matrix feed: daily Europe PMC sweep $(date -u +%F)"
+          git commit -m "matrix feed: Europe PMC sweep $(date -u +'%F %H:%M')"
           git pull --rebase --autostash -q && git push -q

@@ -1,1 +1,413 @@
-{"built":"2026-12-29T01:55:46.967Z","lenses":[{"lens":"addict","built":"2026-12-28T20:40:28.585Z","studies":92,"newToday":92,"matching":1840},{"lens":"ageing","built":"2026-12-28T20:08:13.963Z","studies":199,"newToday":9,"matching":8363},{"lens":"blood","built":"2026-12-28T20:08:28.701Z","studies":113,"newToday":11,"matching":2136},{"lens":"bones","built":"2026-12-28T20:08:39.634Z","studies":122,"newToday":10,"matching":9938},{"lens":"cancer","built":"2026-12-28T20:08:58.955Z","studies":210,"newToday":5,"matching":19890},{"lens":"cardio","built":"2026-12-28T20:09:34.511Z","studies":265,"newToday":11,"matching":43803},{"lens":"care","built":"2026-12-28T20:10:03.018Z","studies":289,"newToday":19,"matching":14483},{"lens":"child","built":"2026-12-28T20:10:22.792Z","studies":202,"newToday":7,"matching":2919},{"lens":"conditions","built":"2026-12-28T20:12:33.974Z","studies":1351,"newToday":0,"matching":88985},{"lens":"emerg","built":"2026-12-28T20:12:50.475Z","studies":101,"newToday":0,"matching":5627},{"lens":"endo","built":"2026-12-29T01:36:24.556Z","studies":68,"newToday":68,"matching":1477},{"lens":"ent","built":"2026-12-28T20:12:58.951Z","studies":112,"newToday":4,"matching":1206},{"lens":"env","built":"2026-12-28T20:13:23.744Z","studies":74,"newToday":3,"matching":3267},{"lens":"eyes","built":"2026-12-28T20:13:56.715Z","studies":115,"newToday":6,"matching":3080},{"lens":"food","built":"2026-12-29T01:54:16.801Z","studies":65,"newToday":65,"matching":651},{"lens":"gut","built":"2026-12-28T20:14:31.434Z","studies":173,"newToday":15,"matching":4863},{"lens":"health","built":"2026-12-28T20:24:31.413Z","studies":935,"newToday":0,"matching":146181},{"lens":"infect","built":"2026-12-28T20:27:27.596Z","studies":242,"newToday":9,"matching":12441},{"lens":"kidliv","built":"2026-12-28T20:28:22.956Z","studies":180,"newToday":8,"matching":6187},{"lens":"lgbtq","built":"2026-12-29T01:55:37.368Z","studies":19,"newToday":19,"matching":38},{"lens":"lungs","built":"2026-12-28T20:28:44.947Z","studies":204,"newToday":18,"matching":6419},{"lens":"meds","built":"2026-12-28T20:28:51.108Z","studies":81,"newToday":7,"matching":771},{"lens":"neuro","built":"2026-12-28T20:29:08.108Z","studies":179,"newToday":19,"matching":15624},{"lens":"neurodev","built":"2026-12-29T01:36:32.999Z","studies":45,"newToday":45,"matching":1890},{"lens":"nutrition","built":"2026-12-28T20:29:35.744Z","studies":266,"newToday":11,"matching":5720},{"lens":"oa","built":"2026-12-28T20:31:09.689Z","studies":373,"newToday":0,"matching":7819},{"lens":"palliat","built":"2026-12-29T01:36:39.932Z","studies":32,"newToday":32,"matching":457},{"lens":"psychiatry","built":"2026-12-28T20:32:55.275Z","studies":384,"newToday":0,"matching":17671},{"lens":"rehab","built":"2026-12-28T20:40:44.833Z","studies":73,"newToday":73,"matching":3147},{"lens":"sexual","built":"2026-12-29T01:36:28.550Z","studies":61,"newToday":61,"matching":710},{"lens":"skin","built":"2026-12-28T20:34:12.708Z","studies":144,"newToday":7,"matching":3717},{"lens":"sleep","built":"2026-12-28T20:40:39.706Z","studies":82,"newToday":82,"matching":2096},{"lens":"sports","built":"2026-12-28T20:39:29.114Z","studies":812,"newToday":0,"matching":17197},{"lens":"surg","built":"2026-12-29T01:53:39.981Z","studies":46,"newToday":46,"matching":863},{"lens":"tech","built":"2026-12-28T20:39:35.617Z","studies":88,"newToday":18,"matching":1858},{"lens":"teeth","built":"2026-12-28T20:39:44.755Z","studies":116,"newToday":0,"matching":1897},{"lens":"uro","built":"2026-12-28T20:40:35.287Z","studies":90,"newToday":90,"matching":3102},{"lens":"vacc","built":"2026-12-29T01:53:53.568Z","studies":45,"newToday":45,"matching":291},{"lens":"women","built":"2026-12-28T20:40:08.836Z","studies":235,"newToday":0,"matching":8141},{"lens":"occ","built":"2026-12-29T04:04:39.747Z","studies":67,"newToday":67,"matching":202},{"lens":"hum","built":"2026-12-29T04:04:50.850Z","studies":24,"newToday":24,"matching":54},{"lens":"menmh","built":"2026-12-29T04:05:04.365Z","studies":23,"newToday":23,"matching":48},{"lens":"pgx","built":"2026-12-29T04:05:21.333Z","studies":12,"newToday":12,"matching":14},{"lens":"fert","built":"2026-12-29T04:05:40.042Z","studies":61,"newToday":61,"matching":290},{"lens":"pain","built":"2026-12-29T04:29:44.210Z","studies":20,"newToday":20,"matching":446},{"lens":"transp","built":"2026-12-29T04:29:48.145Z","studies":37,"newToday":37,"matching":147},{"lens":"allergy","built":"2026-12-29T04:29:52.893Z","studies":32,"newToday":32,"matching":501},{"lens":"injury","built":"2026-12-29T04:31:37.891Z","studies":5,"newToday":2,"matching":5},{"lens":"genetic","built":"2026-12-29T04:30:14.460Z","studies":23,"newToday":23,"matching":72},{"lens":"finance","built":"2026-12-29T04:30:27.685Z","studies":18,"newToday":18,"matching":23},{"lens":"violence","built":"2026-12-29T04:30:52.177Z","studies":31,"newToday":31,"matching":337}]}
+{
+ "built": "2026-12-29T06:20:27.725Z",
+ "lenses": [
+  {
+   "lens": "addict",
+   "built": "2026-12-29T05:42:56.215Z",
+   "studies": 92,
+   "newToday": 0,
+   "matching": 1840,
+   "suggest": 14
+  },
+  {
+   "lens": "ageing",
+   "built": "2026-12-29T05:43:35.956Z",
+   "studies": 199,
+   "newToday": 0,
+   "matching": 8376,
+   "suggest": 14
+  },
+  {
+   "lens": "allergy",
+   "built": "2026-12-29T05:43:44.050Z",
+   "studies": 32,
+   "newToday": 0,
+   "matching": 501,
+   "suggest": 11
+  },
+  {
+   "lens": "blood",
+   "built": "2026-12-29T05:44:13.946Z",
+   "studies": 113,
+   "newToday": 0,
+   "matching": 2137,
+   "suggest": 14
+  },
+  {
+   "lens": "bones",
+   "built": "2026-12-29T05:44:48.133Z",
+   "studies": 123,
+   "newToday": 1,
+   "matching": 9943,
+   "suggest": 14
+  },
+  {
+   "lens": "cancer",
+   "built": "2026-12-29T05:45:37.878Z",
+   "studies": 210,
+   "newToday": 0,
+   "matching": 19907,
+   "suggest": 14
+  },
+  {
+   "lens": "cardio",
+   "built": "2026-12-29T05:46:21.720Z",
+   "studies": 266,
+   "newToday": 1,
+   "matching": 43835,
+   "suggest": 14
+  },
+  {
+   "lens": "care",
+   "built": "2026-12-29T05:47:01.908Z",
+   "studies": 289,
+   "newToday": 0,
+   "matching": 14498,
+   "suggest": 14
+  },
+  {
+   "lens": "child",
+   "built": "2026-12-29T05:47:22.723Z",
+   "studies": 202,
+   "newToday": 0,
+   "matching": 2921,
+   "suggest": 14
+  },
+  {
+   "lens": "conditions",
+   "built": "2026-12-29T06:08:22.458Z",
+   "studies": 1355,
+   "newToday": 4,
+   "matching": 88989,
+   "suggest": 14
+  },
+  {
+   "lens": "emerg",
+   "built": "2026-12-29T05:49:45.743Z",
+   "studies": 101,
+   "newToday": 0,
+   "matching": 5630,
+   "suggest": 14
+  },
+  {
+   "lens": "endo",
+   "built": "2026-12-29T05:49:52.469Z",
+   "studies": 68,
+   "newToday": 0,
+   "matching": 1477,
+   "suggest": 14
+  },
+  {
+   "lens": "ent",
+   "built": "2026-12-29T05:50:02.271Z",
+   "studies": 112,
+   "newToday": 0,
+   "matching": 1207,
+   "suggest": 14
+  },
+  {
+   "lens": "env",
+   "built": "2026-12-29T05:50:12.284Z",
+   "studies": 74,
+   "newToday": 0,
+   "matching": 3273,
+   "suggest": 14
+  },
+  {
+   "lens": "eyes",
+   "built": "2026-12-29T05:50:29.742Z",
+   "studies": 115,
+   "newToday": 0,
+   "matching": 3080,
+   "suggest": 14
+  },
+  {
+   "lens": "fert",
+   "built": "2026-12-29T05:50:36.843Z",
+   "studies": 61,
+   "newToday": 0,
+   "matching": 290,
+   "suggest": 14
+  },
+  {
+   "lens": "finance",
+   "built": "2026-12-29T05:50:45.009Z",
+   "studies": 18,
+   "newToday": 0,
+   "matching": 23,
+   "suggest": 10
+  },
+  {
+   "lens": "food",
+   "built": "2026-12-29T05:50:57.338Z",
+   "studies": 65,
+   "newToday": 0,
+   "matching": 651,
+   "suggest": 14
+  },
+  {
+   "lens": "genetic",
+   "built": "2026-12-29T05:51:11.918Z",
+   "studies": 23,
+   "newToday": 0,
+   "matching": 72,
+   "suggest": 13
+  },
+  {
+   "lens": "gut",
+   "built": "2026-12-29T05:51:39.277Z",
+   "studies": 173,
+   "newToday": 0,
+   "matching": 4865,
+   "suggest": 14
+  },
+  {
+   "lens": "health",
+   "built": "2026-12-29T06:11:42.675Z",
+   "studies": 941,
+   "newToday": 6,
+   "matching": 146241,
+   "suggest": 14
+  },
+  {
+   "lens": "hum",
+   "built": "2026-12-29T05:53:36.179Z",
+   "studies": 24,
+   "newToday": 0,
+   "matching": 54,
+   "suggest": 8
+  },
+  {
+   "lens": "infect",
+   "built": "2026-12-29T05:53:53.774Z",
+   "studies": 243,
+   "newToday": 1,
+   "matching": 12447,
+   "suggest": 14
+  },
+  {
+   "lens": "injury",
+   "built": "2026-12-29T05:53:56.343Z",
+   "studies": 5,
+   "newToday": 0,
+   "matching": 5,
+   "suggest": 1
+  },
+  {
+   "lens": "kidliv",
+   "built": "2026-12-29T05:54:09.199Z",
+   "studies": 180,
+   "newToday": 0,
+   "matching": 6187,
+   "suggest": 14
+  },
+  {
+   "lens": "lgbtq",
+   "built": "2026-12-29T05:54:13.056Z",
+   "studies": 19,
+   "newToday": 0,
+   "matching": 38,
+   "suggest": 5
+  },
+  {
+   "lens": "lungs",
+   "built": "2026-12-29T05:54:29.950Z",
+   "studies": 204,
+   "newToday": 0,
+   "matching": 6423,
+   "suggest": 14
+  },
+  {
+   "lens": "meds",
+   "built": "2026-12-29T05:54:38.003Z",
+   "studies": 81,
+   "newToday": 0,
+   "matching": 771,
+   "suggest": 14
+  },
+  {
+   "lens": "menmh",
+   "built": "2026-12-29T05:54:43.643Z",
+   "studies": 23,
+   "newToday": 0,
+   "matching": 48,
+   "suggest": 8
+  },
+  {
+   "lens": "neuro",
+   "built": "2026-12-29T05:55:01.235Z",
+   "studies": 179,
+   "newToday": 0,
+   "matching": 15635,
+   "suggest": 14
+  },
+  {
+   "lens": "neurodev",
+   "built": "2026-12-29T05:55:09.299Z",
+   "studies": 45,
+   "newToday": 0,
+   "matching": 1890,
+   "suggest": 11
+  },
+  {
+   "lens": "nutrition",
+   "built": "2026-12-29T05:55:36.968Z",
+   "studies": 267,
+   "newToday": 1,
+   "matching": 5727,
+   "suggest": 14
+  },
+  {
+   "lens": "oa",
+   "built": "2026-12-29T06:14:08.341Z",
+   "studies": 373,
+   "newToday": 0,
+   "matching": 7818,
+   "suggest": 14
+  },
+  {
+   "lens": "occ",
+   "built": "2026-12-29T05:57:02.332Z",
+   "studies": 67,
+   "newToday": 0,
+   "matching": 202,
+   "suggest": 14
+  },
+  {
+   "lens": "pain",
+   "built": "2026-12-29T06:20:27.668Z",
+   "studies": 20,
+   "newToday": 0,
+   "matching": 446,
+   "suggest": 2
+  },
+  {
+   "lens": "palliat",
+   "built": "2026-12-29T05:57:15.891Z",
+   "studies": 32,
+   "newToday": 0,
+   "matching": 457,
+   "suggest": 6
+  },
+  {
+   "lens": "pgx",
+   "built": "2026-12-29T05:57:20.774Z",
+   "studies": 12,
+   "newToday": 0,
+   "matching": 14,
+   "suggest": 3
+  },
+  {
+   "lens": "psychiatry",
+   "built": "2026-12-29T06:15:11.438Z",
+   "studies": 384,
+   "newToday": 0,
+   "matching": 17681,
+   "suggest": 14
+  },
+  {
+   "lens": "rehab",
+   "built": "2026-12-29T05:58:06.979Z",
+   "studies": 73,
+   "newToday": 0,
+   "matching": 3153,
+   "suggest": 14
+  },
+  {
+   "lens": "sexual",
+   "built": "2026-12-29T05:58:14.916Z",
+   "studies": 61,
+   "newToday": 0,
+   "matching": 710,
+   "suggest": 14
+  },
+  {
+   "lens": "skin",
+   "built": "2026-12-29T05:58:27.374Z",
+   "studies": 145,
+   "newToday": 1,
+   "matching": 3722,
+   "suggest": 14
+  },
+  {
+   "lens": "sleep",
+   "built": "2026-12-29T05:58:32.217Z",
+   "studies": 82,
+   "newToday": 0,
+   "matching": 2096,
+   "suggest": 14
+  },
+  {
+   "lens": "sports",
+   "built": "2026-12-29T06:18:05.443Z",
+   "studies": 813,
+   "newToday": 1,
+   "matching": 17212,
+   "suggest": 14
+  },
+  {
+   "lens": "surg",
+   "built": "2026-12-29T06:00:47.383Z",
+   "studies": 46,
+   "newToday": 0,
+   "matching": 863,
+   "suggest": 14
+  },
+  {
+   "lens": "tech",
+   "built": "2026-12-29T06:01:05.068Z",
+   "studies": 89,
+   "newToday": 1,
+   "matching": 1860,
+   "suggest": 14
+  },
+  {
+   "lens": "teeth",
+   "built": "2026-12-29T06:01:30.282Z",
+   "studies": 116,
+   "newToday": 0,
+   "matching": 1900,
+   "suggest": 14
+  },
+  {
+   "lens": "transp",
+   "built": "2026-12-29T06:01:48.830Z",
+   "studies": 37,
+   "newToday": 0,
+   "matching": 147,
+   "suggest": 14
+  },
+  {
+   "lens": "uro",
+   "built": "2026-12-29T06:02:11.406Z",
+   "studies": 91,
+   "newToday": 1,
+   "matching": 3104,
+   "suggest": 14
+  },
+  {
+   "lens": "vacc",
+   "built": "2026-12-29T06:02:22.145Z",
+   "studies": 45,
+   "newToday": 0,
+   "matching": 291,
+   "suggest": 14
+  },
+  {
+   "lens": "violence",
+   "built": "2026-12-29T06:02:31.387Z",
+   "studies": 31,
+   "newToday": 0,
+   "matching": 337,
+   "suggest": 6
+  },
+  {
+   "lens": "women",
+   "built": "2026-12-29T06:03:04.622Z",
+   "studies": 235,
+   "newToday": 0,
+   "matching": 8142,
+   "suggest": 14
+  }
+ ]
+}

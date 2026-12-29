@@ -5242,6 +5242,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .mx-livelist{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .mx-li a{color:#f2efe8;text-decoration:none}.mx-li a:hover{color:var(--mxlil)}
 .mx-chip{background:none;border:1px solid var(--mxl2);color:var(--mxlil);font:9px ui-monospace,monospace;padding:0 5px;margin:2px 3px 0 0;cursor:pointer}
+a.mx-chip{display:inline-block;text-decoration:none}.mx-chip small{color:var(--mxdim)}
 .mx-pc{width:100%;display:block}
 .mx-scen{display:flex;flex-wrap:wrap;gap:3px}
 .mx-scroll{overflow:auto;max-height:260px}
