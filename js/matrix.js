@@ -29,7 +29,11 @@ const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/healt
   { id: 'food', label: 'Food policy & obesity', file: 'data/matrix/food.json' }, { id: 'lgbtq', label: 'LGBTQ+ health', file: 'data/matrix/lgbtq.json' },
   { id: 'occ', label: 'Work & occupational health', file: 'data/matrix/occ.json' }, { id: 'hum', label: 'Humanitarian & refugee health', file: 'data/matrix/hum.json' },
   { id: 'menmh', label: 'Men’s mental health', file: 'data/matrix/menmh.json' }, { id: 'pgx', label: 'Pharmacogenomics', file: 'data/matrix/pgx.json' },
-  { id: 'fert', label: 'Fertility & contraception', file: 'data/matrix/fert.json' }];
+  { id: 'fert', label: 'Fertility & contraception', file: 'data/matrix/fert.json' },
+  { id: 'pain', label: 'Pain medicine', file: 'data/matrix/pain.json' }, { id: 'transp', label: 'Organ transplant & donation', file: 'data/matrix/transp.json' },
+  { id: 'allergy', label: 'Allergy & anaphylaxis', file: 'data/matrix/allergy.json' }, { id: 'injury', label: 'Injury prevention', file: 'data/matrix/injury.json' },
+  { id: 'genetic', label: 'Genetic testing & screening', file: 'data/matrix/genetic.json' }, { id: 'finance', label: 'Health financing & insurance', file: 'data/matrix/finance.json' },
+  { id: 'violence', label: 'Violence & abuse prevention', file: 'data/matrix/violence.json' }];
 // Anchor words a node's searches must also contain (e.g. every Osteoarthritis-lens search adds osteoarthritis).
 const anchorQ = n => { const a = [].concat(n.anchor || []); return a.length ? ' AND (' + a.map(x => `${n.anchorField || 'TITLE_ABS'}:"${String(x).replace(/"/g, '')}"`).join(' OR ') + ')' : ''; };
 // Bar colour in the conditions lens: share of research with an India affiliation (teal = low, saffron = high).
