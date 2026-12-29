@@ -5,6 +5,7 @@ import {
   Table2, Image, Mic, Video, Link2, FileText, QrCode,
 } from 'lucide-react';
 import { RingStory } from './Ring.jsx';
+import { motionOff, setMotion, onMotion } from './motion.js';
 import { Orbit as Planet } from './Orbit.jsx';
 
 /* Evidara landing. Design direction and passes follow unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
@@ -522,6 +523,18 @@ function Footer() {
   );
 }
 
+/* ---------------------------------------------------------------- pause motion (WCAG 2.2.2: moving content can be paused) */
+function MotionToggle() {
+  const [off, setOff] = useState(motionOff());
+  useEffect(() => onMotion(() => setOff(motionOff())), []);
+  return (
+    <button type="button" aria-pressed={off} onClick={() => setMotion(off)}
+      className="fixed bottom-4 right-4 z-[60] min-h-11 rounded-full bg-page-1/80 px-4 text-xs text-tx-2 shadow-[0_0_0_1px_rgba(239,233,222,.1)] backdrop-blur transition-colors hover:text-tx focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+      {off ? '▶ Play motion' : '❚❚ Pause motion'}
+    </button>
+  );
+}
+
 /* ---------------------------------------------------------------- page + legal */
 export default function App() {
   usePageMotion();
@@ -542,6 +555,7 @@ export default function App() {
       </main>
       <Planet />
       <Footer />
+      <MotionToggle />
     </div>
   );
 }

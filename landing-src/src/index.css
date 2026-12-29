@@ -322,7 +322,8 @@ main::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-e
 .rs-s0 h1 { font-size: clamp(4.4rem, 18vw, 15rem); font-weight: 700; letter-spacing: -.05em; }
 .rs-kicker { font: 600 12px/1 ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--glow-hi); display: inline-flex; gap: 8px; align-items: center; }
 .rs-kicker i { width: 7px; height: 7px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 10px var(--glow); }
-.rs-lead { align-self: flex-end; max-width: 31ch; }
+.rs-lead { align-self: flex-end; max-width: 31ch; position: relative; isolation: isolate; }
+.rs-lead::before { content: ''; position: absolute; inset: -18% -14%; z-index: -1; pointer-events: none; background: radial-gradient(closest-side, rgb(10 7 5 / .82), rgb(10 7 5 / .55) 55%, transparent); }
 .rs-lead p { font-size: clamp(1.15rem, 1.9vw, 1.5rem); line-height: 1.32; font-weight: 500; color: #cfe6da; }
 .rs-duo { display: flex; justify-content: space-between; align-items: center; gap: 30px; }
 .rs-duo h2 { max-width: 10ch; } .rs-duo p { max-width: 25ch; font-size: 1.25rem; line-height: 1.42; color: #cfe6da; }

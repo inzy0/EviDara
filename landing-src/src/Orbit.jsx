@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { makeHalo, makeSparks, makeStrands } from './strands.js';
+import { makeFX } from './fx.js';
+import { motionOff, calm, onMotion } from './motion.js';
 
 /* The closing planet. After the atlas, a small copy of its globe (the same 5,190 MeSH headings, each spike as long as
    its Europe PMC paper count, from data/atlas.json) rolls down behind the page. In the last section it settles in the
@@ -16,10 +18,13 @@ async function mountOrbit(canvas, { startEl, finEl }) {
     import(/* @vite-ignore */ here('./vendor/three/three.module.min.js')),
     fetch(here('./data/atlas.json')).then(r => r.json()),
   ]);
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let still = motionOff(), sp = calm() ? .4 : 1, clk = 0, lastF = 0;          // reduced motion: calm, not frozen
+  const offMotion = onMotion(() => { still = motionOff(); sp = calm() ? .4 : 1; });
   const small = window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
-  const R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
+  const R = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true, powerPreference: 'high-performance' });
+  R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.5));
+  const fx = (R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float')) ? makeFX(THREE, R, { small, reflect: false }) : null;
+  const lightW = new THREE.Vector3();
   const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 60); cam.position.z = 10;
   const world = new THREE.Group(); sc.add(world);
 
@@ -58,6 +63,7 @@ async function mountOrbit(canvas, { startEl, finEl }) {
   let raf = 0, on = false, t0 = 0;
   const frame = t => {
     if (!t0) t0 = t;
+    const rdt = lastF ? Math.min(.1, (t - lastF) / 1000) : 0; lastF = t; if (!still) clk += rdt * sp;
     const vh = window.innerHeight, y = window.scrollY;
     const start = startEl.getBoundingClientRect().bottom + y, finTop = finEl.getBoundingClientRect().top + y;
     const p = clamp((y + vh - start) / Math.max(1, finTop - start));              // the roll down the page
@@ -67,22 +73,23 @@ async function mountOrbit(canvas, { startEl, finEl }) {
     const sway = Math.sin(p * Math.PI * 2.2 + .3), rx = sway * half * (narrow ? .25 : .62);
     world.position.set(mix(rx, 0, e), mix(narrow ? .9 : 0, narrow ? .95 : .62, e), 0);
     world.scale.setScalar(mix(narrow ? .38 : .5, narrow ? .46 : .7, e));
-    globe.rotation.set(.35, p * 14 + (still ? 0 : (t - t0) * .0003), Math.cos(p * Math.PI * 2.2) * .35 * (1 - e));   // constant .3 rad/s spin
+    globe.rotation.set(.35, p * 14 + clk * .3, Math.cos(p * Math.PI * 2.2) * .35 * (1 - e));   // constant .3 rad/s spin
     // The rings sweep in from wide and flat to tilted round the globe, tracing themselves as they arrive.
     rings.visible = e > .001;
     rings.scale.setScalar(mix(2.6, 1, e));
-    rings.rotation.set(mix(.2, 1.22, e), mix(-.8, .18, e), -.32 + (still ? 0 : (t - t0) * -.0002));   // rings turn the other way, .2 rad/s
-    const tt = still ? 0 : (t - t0) / 1000;
+    rings.rotation.set(mix(.2, 1.22, e), mix(-.8, .18, e), -.32 - clk * .2);   // rings turn the other way, .2 rad/s
+    const tt = clk;
     strands.uni.uTime.value = sparks.uni.uTime.value = tt;
     strands.uni.uReveal.value = still ? 2 : e * 1.25;
+    world.updateMatrixWorld(); lightW.set(world.position.x - .2, world.position.y + .3, -2.5);
     strands.uni.uGain.value = sparks.uni.uGain.value = e;
     canvas.style.opacity = String(clamp(mix(.62, 1, e) * clamp((y + vh - start) / (vh * .3))));
-    R.render(sc, cam);
+    if (fx) fx.render(sc, cam, { light: lightW, sun: .18 * e, rays: .35 + .35 * e, time: clk }); else R.render(sc, cam);
     if (on) raf = requestAnimationFrame(frame);
   };
   return {
     run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) raf = requestAnimationFrame(frame); },
-    destroy() { on = false; cancelAnimationFrame(raf); window.removeEventListener('resize', size); [coreG, coreM, sG, sM, tG, tM].forEach(o => o.dispose()); atmo.dispose(); strands.dispose(); sparks.dispose(); R.dispose(); },
+    destroy() { on = false; cancelAnimationFrame(raf); offMotion(); fx?.dispose(); window.removeEventListener('resize', size); [coreG, coreM, sG, sM, tG, tM].forEach(o => o.dispose()); atmo.dispose(); strands.dispose(); sparks.dispose(); R.dispose(); },
   };
 }
 

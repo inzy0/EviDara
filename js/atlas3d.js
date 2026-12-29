@@ -43,6 +43,8 @@ const CSS = `
 .atl-range::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-7px;border-radius:50%;background:#efe9de;box-shadow:0 0 0 4px rgba(22,21,19,.9)}
 .atl-range::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#efe9de}
 .atl-range:focus-visible{outline:2px solid #E8573B;outline-offset:4px;border-radius:8px}
+.atl-pause{all:unset;cursor:pointer;align-self:flex-start;font:12px/16px "Geist Mono","JetBrains Mono",monospace;color:#8a847a;padding:4px 8px;margin:-4px -8px;border-radius:6px;transition:color .15s cubic-bezier(.22,1,.36,1)}
+.atl-pause:hover{color:#efe9de}.atl-pause:focus-visible{outline:2px solid #E8573B;outline-offset:2px}
 .atl-key{font-size:12px;line-height:16px;color:#8a847a;min-height:16px}
 .atl-key .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#E8573B;margin-right:6px;vertical-align:0}
 .atl-find{right:24px;top:24px;width:min(260px,calc(100% - 48px))}
@@ -281,7 +283,10 @@ export async function mountAtlas(root, opts = {}) {
   const bW = el('button', { type: 'button', class: 'on', onclick: () => lensTo(0) }, 'World');
   const bI = el('button', { type: 'button', onclick: () => lensTo(1) }, 'India');
   const key = el('div', { class: 'atl-key' });
-  const lens = el('div', { class: 'atl-ui atl-lens' }, el('div', { class: 'atl-lab' }, bW, bI), range, key);
+  // Pause/play the idle spin. Remembered on this device and shared with the home page's scenes ('evd-motion').
+  // The OS "reduce motion" setting (often on in Windows laptops) slows the spin to 40% rather than stopping it.
+  const pauseB = el('button', { type: 'button', class: 'atl-pause', 'aria-pressed': 'false' });
+  const lens = el('div', { class: 'atl-ui atl-lens' }, pauseB, el('div', { class: 'atl-lab' }, bW, bI), range, key);
   const input = el('input', { type: 'search', placeholder: 'Find a condition', 'aria-label': 'Find a condition on the atlas', autocomplete: 'off', spellcheck: 'false' });
   const hits = el('div', { class: 'atl-hits', role: 'listbox' });
   const find = el('div', { class: 'atl-ui atl-find' }, input, hits);
@@ -321,6 +326,15 @@ export async function mountAtlas(root, opts = {}) {
   // Idle auto-rotation: opts.spin rad/s about world Y, tipped by opts.tilt about X, so the globe turns at a constant
   // speed round a slanted axis (3D, not a flat turntable). The app page keeps the slow default; the landing page asks for more.
   const autoY = opts.spin ?? 0.05, autoX = autoY * (opts.tilt ?? 0);
+  const readPaused = () => { try { return localStorage.getItem('evd-motion') === 'off'; } catch { return false; } };
+  let paused = readPaused();
+  const showPause = () => { pauseB.textContent = paused ? '▶ Play spin' : '❚❚ Pause spin'; pauseB.setAttribute('aria-pressed', String(paused)); };
+  pauseB.addEventListener('click', () => {
+    paused = !paused; try { if (paused) localStorage.setItem('evd-motion', 'off'); else localStorage.removeItem('evd-motion'); } catch { /* private mode */ }
+    window.dispatchEvent(new CustomEvent('evd-motion', { detail: { on: !paused, from: 'atlas' } })); showPause(); idleAt = 0; kick();
+  });
+  const onMotionEv = e => { if (e.detail?.from === 'atlas') return; paused = readPaused(); showPause(); idleAt = 0; kick(); };
+  window.addEventListener('evd-motion', onMotionEv); showPause();
   let faceQ = null;                                              // quaternion we are easing towards
   const lensTo = v => { mixTarget = v; range.value = String(Math.round(v * 100)); if (reduce) uni.uMix.value = v; setKey(); kick(); opts.onLens?.(v); };
   range.addEventListener('input', () => { mixTarget = +range.value / 100; uni.uMix.value = mixTarget; setKey(); kick(); });
@@ -480,7 +494,8 @@ export async function mountAtlas(root, opts = {}) {
     if (shift) camera.setViewOffset(w, h, shift, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix(); uni.uPx.value = renderer.getPixelRatio() * Math.min(1.25, Math.max(0.75, Math.min(w, h) / 640)); kick(); };
   const ro = new ResizeObserver(resize); ro.observe(root); resize();
-  const io = new IntersectionObserver(([en]) => { visible = en.isIntersecting; if (visible) kick(); }, { rootMargin: '80px' }); io.observe(root);
+  // Use the newest entry: a stale 'off-screen' entry queued with a fresh 'on-screen' one used to leave the atlas frozen.
+  const io = new IntersectionObserver(es => { visible = es[es.length - 1].isIntersecting; if (visible) kick(); }, { rootMargin: '80px' }); io.observe(root);
   const onVis = () => { if (!document.hidden) kick(); };
   document.addEventListener('visibilitychange', onVis);
 
@@ -493,7 +508,9 @@ export async function mountAtlas(root, opts = {}) {
     if (Math.abs(uni.uMix.value - mixTarget) > 0.001) { uni.uMix.value += (mixTarget - uni.uMix.value) * Math.min(1, dt * 3.2); setKey(); busy = true; } else uni.uMix.value = mixTarget;
     if (faceQ) { globe.quaternion.slerp(faceQ, Math.min(1, dt * 3)); if (globe.quaternion.angleTo(faceQ) < 0.002) faceQ = null; busy = true; }
     else if (!drag && (Math.abs(vel.x) + Math.abs(vel.y)) > 0.0004) { turn(vel.x, vel.y); vel.multiplyScalar(0.92); busy = true; }
-    else if (!drag && !reduce && !pinned && now - idleAt > (opts.resumeMs ?? 4000)) { turn(autoY * dt, autoX * dt); busy = true; }
+    // Keep the loop alive through the resume wait: it used to stop there after any hover, band pick or story step,
+    // and nothing restarted it (desktop only: phones have no band list or story chapters), so the globe froze on laptops.
+    else if (!drag && !paused && !pinned) { if (now - idleAt > (opts.resumeMs ?? 4000)) { const k = reduce ? 0.4 : 1; turn(autoY * dt * k, autoX * dt * k); } busy = true; }
     if (linkObj && (linkMix !== uni.uMix.value || uni.uGrow.value < 1)) { linkMix = uni.uMix.value; drawLinks(); }
     if (linkObj && !reduce) busy = true;                                  // the running light along the links
     if (uni.uTime.value - lastPulse < 5) busy = true;                     // changed points are still flaring
@@ -514,7 +531,7 @@ export async function mountAtlas(root, opts = {}) {
     get count() { return N; }, stats, info, linksOf, live, lensTo, selectBand, pick, clear: () => { showTip(-1); input.value = ''; hits.innerHTML = ''; },
     find: name => { const k = kOf(name); if (k >= 0) pick(k); return k; },
     findId: id => { const k = at.get(id); if (k != null) pick(k); return k ?? -1; },
-    destroy() { dead = true; clearTimeout(pollT); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
+    destroy() { dead = true; window.removeEventListener('evd-motion', onMotionEv); clearTimeout(pollT); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onVis); renderer.dispose(); root.innerHTML = ''; root.classList.remove('atl', 'compact'); }
   };
 
   function fallback() {
