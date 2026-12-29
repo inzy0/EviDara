@@ -2930,6 +2930,79 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     return { answer: sp.answer, followups: sp.followups, mode, model: AI_PUBLIC, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
+  // ---- Figure / table explainer (AI mode in the figure viewer, js/figai.js). Reads the figure image itself when a
+  // vision engine is available (Claude when a key is set, else Mistral Small 3.1 on Workers AI, free); otherwise explains from the caption, the table's own cells and the paragraphs that cite it,
+  // and says so (basis: 'text'). Images are fetched only from the PMC open-access bucket. Answers are cached.
+  if (p === '/ai/figure' && M === 'POST') {
+    need(u); allowed(u, 'post');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
+    const b = await body(200000);
+    const task = b.task === 'synthesis' ? 'synthesis' : 'item';
+    const label = clip(b.label, 80).trim() || 'Figure', kind = b.kind === 'table' ? 'table' : 'figure';
+    const paper = { title: clip(b.title, 300), journal: clip(b.journal, 120), year: clip(b.year, 8), doi: clip(b.doi, 120) };
+    const ctxText = clip(String(b.context || '').replace(/[ \t]+/g, ' '), 60000);
+    const caption = clip(b.caption, 4000), tableText = clip(b.table, 20000);
+    const imgs = (Array.isArray(b.images) ? b.images : [b.image]).map(x => String(x || '')).filter(x => /^https:\/\/pmc-oa-opendata\.s3\.amazonaws\.com\/PMC\d+\.\d+\/[\w.\-]+\.(jpe?g|png|gif|webp)$/i.test(x)).slice(0, 9);   // PMC open-access bucket only
+    const HEAD = task === 'synthesis'
+      ? ['The story the figures tell together', 'How they connect', 'The central idea', 'The authors\' mindset', 'What makes this paper distinctive', 'What stays uncertain']
+      : ['In one sentence', 'What it shows', 'What it means', 'The idea behind it', 'The mindset (why it is shown this way)', 'What makes it distinctive', 'How to read it carefully'];
+    const sysFor = hasImg => 'You are Evidara AI, helping a healthcare or sports-science professional understand a research paper\'s ' + (task === 'synthesis' ? 'figures and tables as a whole' : kind) + '. ' +
+      'Use ONLY what you are given: ' + (hasImg ? 'the image itself, ' : '') + 'the caption, ' + (kind === 'table' ? 'the table cells, ' : '') + 'the paragraphs of the paper that cite it and the abstract' + (task === 'synthesis' ? ', and the earlier readings of each figure and the reader\'s own notes' : '') + '. ' +
+      'Quote numbers exactly as written. If something cannot be read or is not reported, say so plainly. Never invent values, groups, outcomes or references. ' +
+      'Separate what the paper shows from your interpretation, and keep interpretation modest. This is for professionals, not advice for an individual patient or athlete. ' +
+      `Write in the third person about the study. Use exactly these headings, each on its own line starting with "## ": ${HEAD.join('; ')}. Up to ${task === 'synthesis' ? 550 : 380} words.`;
+    const parts = [`Paper: ${paper.title} (${[paper.journal, paper.year].filter(Boolean).join(', ')}${paper.doi ? ', doi:' + paper.doi : ''})`,
+      task === 'item' ? `${kind === 'table' ? 'Table' : 'Figure'}: ${label}\nCaption: ${caption || '(none)'}` : '',
+      tableText ? 'Table cells (rows separated by new lines, cells by |):\n' + tableText : '', ctxText ? 'From the paper:\n' + ctxText : ''].filter(Boolean).join('\n\n');
+    const ask = task === 'synthesis' ? 'Build an overall understanding of this paper from its figures and tables.' : `Explain ${label}.`;
+    const key = await sha256(['fig2', task, imgs.length ? 'img' : 'txt', label, caption.slice(0, 300), paper.doi || paper.title, ctxText.length, tableText.length, task === 'synthesis' ? ctxText : ''].join('|'));
+    const hit = await env.DB.prepare('SELECT answer, model, at FROM ai_cache WHERE key = ?1').bind(key).first();
+    if (hit) { let basis = 'text'; try { basis = JSON.parse(hit.model).basis || 'text'; } catch {} return { text: hit.answer, basis, model: AI_PUBLIC, cached: true, at: hit.at }; }
+    const day = now().slice(0, 10);
+    if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+    if (!u.admin && await bump(env.DB, day, 'fig:u:' + u.id, Number(env.FIG_PER_USER || 40)) === null) fail(429, `You have used today's ${env.FIG_PER_USER || 40} figure explanations. They refresh at 05:30 IST.`);
+    let bytes = null, mime = '';
+    for (const img of imgs) {
+      if (bytes) break;
+      try {
+        const r = await fetch(img, { cf: { cacheTtl: 86400 } });
+        const len = +(r.headers.get('content-length') || 0);
+        if (r.ok && (!len || len < 4.5e6)) { const buf = new Uint8Array(await r.arrayBuffer()); if (buf.length < 4.5e6) { bytes = buf; mime = (r.headers.get('content-type') || '').split(';')[0] || (/\.png$/i.test(img) ? 'image/png' : 'image/jpeg'); } }
+      } catch { bytes = null; }
+    }
+    const b64 = bytes ? (() => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); })() : '';
+    let text = '', basis = 'text', engine = '';
+    // 1) Claude reads the image (vision) when a key is set and it has not failed recently.
+    if (env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+      try {
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+        const content = [...(b64 && /^image\/(png|jpeg|gif|webp)$/.test(mime) ? [{ type: 'image', source: { type: 'base64', media_type: mime, data: b64 } }] : []), { type: 'text', text: parts + '\n\n' + ask }];
+        const r = await client.messages.create({ model: env.CLAUDE_MODEL || 'claude-sonnet-5-5', max_tokens: 2000, system: sysFor(content.length > 1), messages: [{ role: 'user', content }] });
+        if (r.stop_reason !== 'refusal') { text = r.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); basis = content.length > 1 ? 'image' : 'text'; engine = 'claude'; }
+      } catch (e) {
+        if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
+        globalThis.__claudeLastError = String(e?.message || e);
+      }
+    }
+    // 2) Mistral Small 3.1 (Apache-2.0, open-weight) reads the image on Workers AI: the same free model /ai/figref uses.
+    if (!text && b64 && env.AI) {
+      try {
+        const out = await env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'system', content: sysFor(true) }, { role: 'user', content: [{ type: 'text', text: parts + '\n\n' + ask }, { type: 'image_url', image_url: { url: `data:${mime || 'image/jpeg'};base64,${b64}` } }] }], max_tokens: 1400, temperature: 0.2 });
+        text = cfText(out).trim(); if (text) { basis = 'image'; engine = 'mistral-vision'; }
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    // 3) The free text engine: caption, table cells and citing paragraphs only.
+    if (!text) {
+      try {
+        const out = await runLlama(env, { messages: [{ role: 'system', content: sysFor(false) + '\n\nThe image itself is NOT available to you: work only from the text, and say once, briefly, that the picture was not read.' }, { role: 'user', content: parts + '\n\n' + ask }], max_tokens: 1400, temperature: 0.2 });
+        text = String(out?.response || '').trim(); basis = kind === 'table' && tableText ? 'table' : 'text'; engine = 'workers-ai';
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    if (!text) fail(503, 'Evidara AI is unavailable right now. Please try again in a few minutes.');
+    await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+      .bind(key, u.id, ask + ' ' + label, text, JSON.stringify({ engine, basis }), 0, 0, now()).run();
+    return { text, basis, model: AI_PUBLIC, engine, cached: false };
+  }
   // ---- Idea -> research builder. Turns an open question into research-design variations, justifications,
   // gap analysis and a PICOS plan. EVERYTHING here is a clearly-labelled PROPOSAL/idea, never a finding and
   // never training data; it is grounded only in the REAL studies the caller supplies (cited by [n]), and the

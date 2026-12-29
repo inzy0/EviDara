@@ -5641,3 +5641,25 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 @media (prefers-reduced-motion:reduce){.mxf-note{transition:none}}
 .offline-pill{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;padding:6px 14px;border-radius:999px;background:var(--text,#eee);color:var(--bg,#111);font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .offline-pill[hidden]{display:none}
+
+/* ✦ AI mode for figures, charts and tables (js/figai.js) */
+.vbtn.vai { border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border)); color: var(--accent); }
+.vbtn.vai.on, .vbtn.vai:hover { background: var(--accent); color: #fff; }
+.figai { margin: 10px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-left: 3px solid var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); text-align: left; }
+.figai-head { display: flex; align-items: baseline; gap: 4px; margin-bottom: 4px; }
+.figai-head b { color: var(--accent); }
+.figai-basis { font-size: 12.5px; color: var(--muted); margin: 2px 0 8px; }
+.figai-basis b { color: var(--accent); font-weight: 800; }
+.figai-body h4 { margin: 12px 0 3px; font-size: 13.5px; letter-spacing: .01em; }
+.figai-body h4:first-child { margin-top: 4px; }
+.figai-body p, .figai-body li { font-size: 14px; line-height: 1.55; margin: 2px 0; }
+.figai-body ul { margin: 2px 0 2px 18px; padding: 0; }
+.figai-acts { margin-top: 10px; gap: 8px; flex-wrap: wrap; }
+.figai-paper { margin: 12px 0; }
+.figai-paper > summary { cursor: pointer; list-style: none; }
+.figai-paper > summary h3 { display: inline; margin: 0 8px 0 0; }
+.figai-paper > summary p { margin: 4px 0 0; }
+.figai-paper .row { gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.figai-synth:not(:empty) { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.figai-synth h4:first-child { margin-top: 0; }
+.vview .vpanel .figai { max-height: 46vh; overflow: auto; }

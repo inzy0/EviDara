@@ -7,6 +7,7 @@ import { h, store, toast } from './util.js';
 import { tableEl } from './readerfmt.js';
 import { figImg } from './figures.js';
 import { sentences } from './study.js';
+import * as FA from './figai.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}, ...kids) => {
@@ -204,7 +205,7 @@ function figStage(img, key, { edit = false, onChange } = {}) {
 }
 
 // ---------- full-screen viewer: zoom, mark, draw, explain ----------
-export function openViewer({ title, node, kind = 'chart', key = null, tbl = null, stage = null, onChange, startEdit = false }) {
+export function openViewer({ title, node, kind = 'chart', key = null, tbl = null, stage = null, onChange, startEdit = false, ai = null }) {
   let z = 1;
   const zoomTxt = h('span', { class: 'meta vzoom' }, '100%');
   const st = h('div', { class: 'vstage' }, node);
@@ -214,7 +215,10 @@ export function openViewer({ title, node, kind = 'chart', key = null, tbl = null
   const tools = h('div', { class: 'vtools vbar' }, btn('−', () => setZ(z - 0.2), { 'aria-label': 'Zoom out' }), zoomTxt, btn('+', () => setZ(z + 0.2), { 'aria-label': 'Zoom in' }), btn('Fit', () => setZ(1)));
   const panel = h('div', { class: 'vpanel' });
   const fire = () => { onChange?.(); drawPanel(); };
-  let editor = null;
+  let editor = null, aiEl = null;
+  const addNote = one => { const m = getNote(key); m.text = (m.text ? m.text + '\n' : '') + 'AI reading (estimate): ' + one; setNote(key, m); fire(); };
+  const showAI = auto => { aiEl = FA.aiCard(ai.paper, key, ai.item, { auto, onAdd: addNote }); drawPanel(); aiEl.scrollIntoView?.({ block: 'nearest' }); };
+  if (ai && key) { tools.append(h('span', { class: 'vsep' }), btn('✦ AI explain', () => showAI(true), { class: 'vbtn vai', title: 'What it shows, what it means, the idea, the mindset and what makes it distinctive' })); if (FA.cached(key)) aiEl = FA.aiCard(ai.paper, key, ai.item, { onAdd: addNote }); }
   // Explanation box (tables and figures only; charts are Evidara's drawing, not an item to annotate)
   const explain = () => {
     if (!key) return null;
@@ -228,7 +232,7 @@ export function openViewer({ title, node, kind = 'chart', key = null, tbl = null
     const n = getNote(key);
     const list = tbl && Object.keys(n.cells).length ? h('ol', { class: 'vcells' }, ...sortedCells(n).map(([k, note]) => h('li', {}, h('span', { class: 'meta' }, `“${clip(cellOf(tbl, k)?.textContent, 60)}” `), note, ' ',
       h('button', { class: 'linkbtn', type: 'button', onclick: () => { const m = getNote(key); delete m.cells[k]; setNote(key, m); applyMarks(tbl, m); fire(); } }, 'remove')))) : null;
-    panel.replaceChildren(...[editor, list, explain()].filter(Boolean));
+    panel.replaceChildren(...[editor, list, aiEl, explain()].filter(Boolean));
   };
   if (kind === 'table' && tbl && key) {
     let marking = startEdit;
@@ -262,27 +266,47 @@ export function openViewer({ title, node, kind = 'chart', key = null, tbl = null
     h('div', { class: 'modal-card glass' }, h('div', { class: 'rhead' }, h('h3', {}, title), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: close }, '✕')), tools, wrap, panel));
   addEventListener('keydown', onKey); document.body.append(m);
   drawPanel(); setTimeout(() => stage?.redraw(), 50);
+  if (ai && key && startEdit === 'ai') showAI(true);
   return m;
 }
 
 // ---------- blocks ----------
-const itemKey = (key, x) => `${key}|${x.id || x.label || String(x.caption || '').slice(0, 40)}`;
+export const itemKey = (key, x) => `${key}|${x.id || x.label || String(x.caption || '').slice(0, 40)}`;
 const capEl = (label, caption) => {
   const cap = h('figcaption', { class: 'vcap' }, h('b', {}, label), ' ', caption || '');
   if (String(caption || '').length > 320) { cap.classList.add('clamp'); return [cap, h('button', { class: 'linkbtn', type: 'button', onclick: e => { cap.classList.toggle('clamp'); e.currentTarget.textContent = cap.classList.contains('clamp') ? 'Show the full caption' : 'Show less'; } }, 'Show the full caption')]; }
   return [cap];
 };
+const aiItem = (x, kind) => ({ label: x.label || (kind === 'table' ? 'Table' : 'Figure'), caption: x.caption || '', href: x.href || '', kind, table: kind === 'table' ? { head: x.head, rows: x.rows } : null });
+const isImgTable = t => !(t.rows || []).length && !(t.head || []).length && !!t.href;
+// Every table and figure of a paper, for the AI panel (tables published as images are read as images).
+export function aiItems(full, key) {
+  const tables = (full?.tables || []).filter(t => (t.rows || []).length || (t.head || []).length || t.href);
+  const figs = (full?.figures || []).filter(f => f.href);
+  return [...tables.map(t => ({ k: itemKey(key, isImgTable(t) ? { ...t, label: t.label || 'Table' } : t), item: aiItem(t, isImgTable(t) ? 'figure' : 'table') })), ...figs.map(f => ({ k: itemKey(key, f), item: aiItem(f, 'figure') }))];
+}
+export const aiPanel = (full, key) => { const items = aiItems(full, key); return items.length ? FA.paperPanel(key, items, k => getNote(k).text) : null; };
+// The inline AI card under a block, toggled by its button.
+function aiToggle(key, k, item, slot, refresh) {
+  return btn('✦ AI explain', e => {
+    if (slot.firstChild) { slot.replaceChildren(); e.currentTarget.classList.remove('on'); return; }
+    e.currentTarget.classList.add('on');
+    slot.append(FA.aiCard(key, k, item, { auto: true, onAdd: one => { const m = getNote(k); m.text = (m.text ? m.text + '\n' : '') + 'AI reading (estimate): ' + one; setNote(k, m); refresh(); } }));
+  }, { class: 'vbtn vai', title: 'AI mode: what it shows, what it means, the idea, the mindset and what makes it distinctive' });
+}
+
 // A figure (or a table published as an image) with the reader's drawing shown on top.
 export function figureBlock(f, { pmcid, key }) {
   const k = itemKey(key, f);
   const notes = h('div', { class: 'vnotes' });
   const inline = figStage(figImg(pmcid, f, 'vimg'), k);
   const refresh = () => { inline.reload(); notes.replaceChildren(...notesView(getNote(k), null)); };
-  const open = startEdit => { const st = figStage(figImg(pmcid, f, 'vimg'), k, { edit: true }); openViewer({ title: f.label || 'Figure', node: st.el, kind: 'figure', key: k, stage: st, onChange: refresh, startEdit }); };
+  const ai = { paper: key, item: aiItem(f, 'figure') }, aiSlot = h('div', { class: 'vaislot' });
+  const open = startEdit => { const st = figStage(figImg(pmcid, f, 'vimg'), k, { edit: true }); openViewer({ title: f.label || 'Figure', node: st.el, kind: 'figure', key: k, stage: st, onChange: refresh, startEdit, ai }); };
   inline.el.classList.add('zoomable'); inline.el.title = 'Click to enlarge'; inline.el.addEventListener('click', () => open(false));
   const n = (String(f.label || '').match(/(S?\d+)/) || [])[1];
   const fig = h('figure', { class: 'rfigure vfigure', id: n ? (/table/i.test(f.label || '') ? 'tbl-' : 'fig-') + n : undefined }, inline.el, ...capEl(f.label || 'Figure', f.caption),
-    h('div', { class: 'vtools' }, btn('⤢ Enlarge', () => open(false)), btn('✎ Draw & explain', () => open(true))), notes);
+    h('div', { class: 'vtools' }, btn('⤢ Enlarge', () => open(false)), btn('✎ Draw & explain', () => open(true)), aiToggle(key, k, ai.item, aiSlot, refresh)), aiSlot, notes);
   refresh();
   return fig;
 }
@@ -300,15 +324,16 @@ export function tableBlock(t, { pmcid, key }) {
   const refresh = () => { const n = getNote(k); if (tbl) applyMarks(tbl, n); notes.replaceChildren(...notesView(n, tbl)); };
   const open = startEdit => {
     const c = tableEl(t, null); c.querySelector('.texpand')?.remove(); c.removeAttribute('id');
-    openViewer({ title: t.label || 'Table', node: c, kind: 'table', key: k, tbl: c.querySelector('table'), onChange: refresh, startEdit });
+    openViewer({ title: t.label || 'Table', node: c, kind: 'table', key: k, tbl: c.querySelector('table'), onChange: refresh, startEdit, ai: { paper: key, item: aiItem(t, 'table') } });
   };
   let chartBtn = null;
   if (td && td.numeric.length && td.rows.length >= 2) chartBtn = btn('▥ Chart the numbers', () => {
     if (chartBox.hidden && !chartBox.firstChild) chartBox.append(chartPanel(t, td));
     chartBox.hidden = !chartBox.hidden; chartBtn.classList.toggle('on', !chartBox.hidden);
   });
-  if (tbl) fig.querySelector('figcaption').after(h('div', { class: 'vtools' }, btn('⤢ Enlarge', () => open(false)), chartBtn, btn('✎ Mark & explain', () => open(true))));
-  fig.append(chartBox, notes);
+  const aiSlot = h('div', { class: 'vaislot' });
+  if (tbl) fig.querySelector('figcaption').after(h('div', { class: 'vtools' }, btn('⤢ Enlarge', () => open(false)), chartBtn, btn('✎ Mark & explain', () => open(true)), aiToggle(key, k, aiItem(t, 'table'), aiSlot, refresh)));
+  fig.append(chartBox, aiSlot, notes);
   refresh();
   return fig;
 }
@@ -321,6 +346,7 @@ export function visualSection(full, { pmcid, key, max = 99, open = true, title =
     h('span', { class: 'meta' }, [tables.length ? `${tables.length} table${tables.length === 1 ? '' : 's'}` : '', figs.length ? `${figs.length} figure${figs.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))));
   box.append(h('p', { class: 'meta' }, 'From the paper itself, as published. Enlarge and zoom any table or figure, chart a table\'s numbers, mark cells or draw over a figure, and write your own explanation. Your marks are saved only on this device and are never shown as part of the paper.'));
   const list = h('div', { class: 'vlist' }, ...make.slice(0, max).map(f => f()));
+  const ap = aiPanel(full, key); if (ap) box.append(ap);
   box.append(list);
   if (make.length > max) { const more = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { list.append(...make.slice(max).map(f => f())); more.remove(); } }, `Show all ${make.length}`); box.append(more); }
   return box;

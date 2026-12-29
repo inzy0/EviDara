@@ -9,7 +9,10 @@ import { videoPlayer, paperSlides } from './vplayer.js';
 import { idb } from './idb.js';
 import { completed, finishReadingCard } from './learning.js';
 import { richPara } from './readerfmt.js';
-import { tableBlock, figureBlock } from './visuals.js';
+import { tableBlock, figureBlock, aiPanel } from './visuals.js';
+import { setPaper } from './figai.js';
+// What the AI figure mode may read for this paper: the abstract and the paragraphs that cite each item.
+const regPaper = ctx => { const { a, full } = ctx; setPaper(keyOf(a), { title: a.title, journal: a.journal, year: a.year, doi: a.doi, pmcid: a.pmcid, abstract: (ctx.abs || []).map(x => x.text).join(' '), sections: full?.sections || [] }); };
 import { buildPrompt, coverDataUrl, aiReady, generateAI, aiImages, removeAI, coverChoice, adminCover, ensureAdminCovers, readFigureRef } from './imagegen.js';
 import { openSpotlight } from './spotlight.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
@@ -441,6 +444,8 @@ function read(box, ctx) {
   if (ctx.abs.length) { toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-abs')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Abstract'));
     doc.append(h('section', { id: 'sec-abs' }, h('h2', {}, 'Abstract'), ...ctx.abs.map(s => [s.title !== 'Abstract' ? h('h4', {}, s.title) : null, richPara(s.text, doc)]))); }
   const placed = new Set();
+  regPaper(ctx);
+  { const ap = aiPanel(full, keyOf(a)); if (ap) { ap.open = false; ap.id = 'sec-aifig'; doc.append(ap); toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#sec-aifig')?.scrollIntoView({ behavior: 'smooth' }); } }, '✦ AI: figures & tables')); } }
   full.sections.forEach((s, i) => {
     toc.append(h('a', { href: '#', onclick: e => { e.preventDefault(); doc.querySelector('#' + sid(i))?.scrollIntoView({ behavior: 'smooth' }); } }, s.title));
     const tbls = (s.tables || []).filter(t => { const k = t.id || t.label + t.caption; if (placed.has(k)) return false; placed.add(k); return true; });
@@ -532,7 +537,9 @@ function analysis(box, ctx) {
 function figures(box, ctx) {
   if (waitFull(box, ctx)) return;
   const figs = ctx.full.figures.filter(f => f.href);
-  box.append(h('p', { class: 'meta' }, `${figs.length} figure${figs.length === 1 ? '' : 's'}. The explanation under each is the authors' own caption.`));
+  regPaper(ctx);
+  { const ap = aiPanel(ctx.full, keyOf(ctx.a)); if (ap) box.append(ap); }
+  box.append(h('p', { class: 'meta' }, `${figs.length} figure${figs.length === 1 ? '' : 's'}. The explanation under each is the authors' own caption; ✦ AI explain adds an automatic estimate, labelled as such.`));
   if (!figs.length) { box.append(h('div', { class: 'empty' }, 'No figures in this paper\'s full text.')); return; }
   box.append(h('div', { class: 'figgrid' }, ...figs.map(f => { const el = figureBlock(f, { pmcid: ctx.a.pmcid, key: keyOf(ctx.a) }); el.classList.add('card'); el.removeAttribute('id'); return el; })));
 }

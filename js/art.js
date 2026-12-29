@@ -16,6 +16,7 @@ import { toggleLike, likes, saveToLibrary, share, refreshLikeCounts } from './fe
 import { openSpotlight } from './spotlight.js';
 import { pdfUrl } from './figures.js';
 import * as V from './visuals.js';
+import { setPaper } from './figai.js';
 import { discussCard as aiDiscussCard } from './aidiscuss.js';
 import { reflectionCard } from './reflect.js';
 import { commentSection } from './paper.js';
@@ -196,7 +197,7 @@ export async function articlePage([id]) {
   if (it.pmcid) A.getFullText(it.pmcid).then(f => { FT = f; DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (level !== 'easy' || hasVis()) draw(); })
     .catch(() => { fullState = 'fail'; if (level !== 'easy') draw(); });
   // Tables, charts and figures from the paper (or a plain note saying where they are).
-  const visuals = (max, open = true, title) => hasVis() ? V.visualSection(FT, { pmcid: it.pmcid, key: it.id, max, open, title })
+  const visuals = (max, open = true, title) => hasVis() ? (setPaper(it.id, { title: it.title, journal: it.journal, year: it.year, doi: it.doi, pmcid: it.pmcid, abstract: it.abstract, sections: FT.sections || [] }), V.visualSection(FT, { pmcid: it.pmcid, key: it.id, max, open, title }))
     : h('details', { class: 'artsec xsec', open }, h('summary', {}, h('h3', {}, title || 'Tables, charts and figures')),
       h('p', { class: 'meta' }, fullState === 'loading' ? [h('span', { class: 'spinner' }), ' Loading the tables and figures from the full paper…']
         : fullState === 'ok' ? 'This paper has no tables or figures in its open full text.'
