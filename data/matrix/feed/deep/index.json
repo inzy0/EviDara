@@ -1,505 +1,505 @@
 {
- "built": "2026-12-29T09:44:44.667Z",
+ "built": "2026-12-29T12:20:05.652Z",
  "lenses": [
   {
-   "lens": "addict",
-   "built": "2026-12-29T09:19:07.305Z",
-   "params": 24,
-   "of": 24,
-   "topics": 1201,
-   "expanded": 310,
-   "depth": 5,
-   "links": 3696
-  },
-  {
-   "lens": "ageing",
-   "built": "2026-12-29T09:19:31.449Z",
-   "params": 45,
-   "of": 45,
-   "topics": 1476,
-   "expanded": 319,
-   "depth": 5,
-   "links": 4877
-  },
-  {
-   "lens": "allergy",
-   "built": "2026-12-29T09:19:51.291Z",
-   "params": 15,
-   "of": 15,
-   "topics": 914,
-   "expanded": 310,
-   "depth": 5,
-   "links": 2712
-  },
-  {
-   "lens": "blood",
-   "built": "2026-12-29T09:20:23.536Z",
-   "params": 29,
-   "of": 29,
-   "topics": 1331,
-   "expanded": 310,
-   "depth": 5,
-   "links": 4031
-  },
-  {
-   "lens": "bones",
-   "built": "2026-12-29T09:22:01.247Z",
-   "params": 31,
-   "of": 31,
-   "topics": 1351,
-   "expanded": 310,
-   "depth": 5,
-   "links": 4374
-  },
-  {
-   "lens": "cancer",
-   "built": "2026-12-29T09:23:00.809Z",
-   "params": 48,
-   "of": 48,
-   "topics": 1545,
-   "expanded": 322,
-   "depth": 5,
-   "links": 5137
-  },
-  {
-   "lens": "cardio",
-   "built": "2026-12-29T09:24:31.323Z",
-   "params": 67,
-   "of": 67,
-   "topics": 1748,
-   "expanded": 341,
-   "depth": 5,
-   "links": 6132
-  },
-  {
-   "lens": "care",
-   "built": "2026-12-29T09:28:01.874Z",
-   "params": 68,
-   "of": 68,
-   "topics": 1709,
-   "expanded": 341,
-   "depth": 5,
-   "links": 5763
-  },
-  {
-   "lens": "child",
-   "built": "2026-12-29T09:28:58.178Z",
-   "params": 47,
-   "of": 47,
-   "topics": 1477,
-   "expanded": 321,
-   "depth": 5,
-   "links": 4717
-  },
-  {
-   "lens": "emerg",
-   "built": "2026-12-29T09:29:59.574Z",
-   "params": 28,
-   "of": 28,
-   "topics": 1223,
-   "expanded": 310,
-   "depth": 5,
-   "links": 3451
-  },
-  {
-   "lens": "endo",
-   "built": "2026-12-29T09:31:40.404Z",
-   "params": 21,
-   "of": 21,
-   "topics": 1118,
-   "expanded": 309,
-   "depth": 5,
-   "links": 3489
-  },
-  {
-   "lens": "ent",
-   "built": "2026-12-29T09:32:37.120Z",
-   "params": 32,
-   "of": 32,
-   "topics": 1212,
-   "expanded": 310,
-   "depth": 5,
-   "links": 3547
-  },
-  {
-   "lens": "env",
-   "built": "2026-12-29T09:33:29.727Z",
-   "params": 24,
-   "of": 24,
-   "topics": 1076,
-   "expanded": 310,
-   "depth": 5,
-   "links": 3102
-  },
-  {
-   "lens": "eyes",
-   "built": "2026-12-29T09:34:52.228Z",
-   "params": 31,
-   "of": 31,
-   "topics": 1309,
-   "expanded": 310,
-   "depth": 5,
-   "links": 3736
-  },
-  {
-   "lens": "fert",
-   "built": "2026-12-29T09:35:25.348Z",
-   "params": 21,
-   "of": 21,
-   "topics": 1019,
-   "expanded": 310,
-   "depth": 5,
-   "links": 2969
-  },
-  {
-   "lens": "finance",
-   "built": "2026-12-29T09:35:44.869Z",
-   "params": 12,
-   "of": 12,
-   "topics": 374,
-   "expanded": 307,
-   "depth": 4,
-   "links": 1398
-  },
-  {
    "lens": "food",
-   "built": "2026-12-29T09:36:03.275Z",
+   "built": "2026-12-29T12:20:01.657Z",
    "params": 16,
    "of": 16,
    "topics": 1039,
    "expanded": 310,
    "depth": 5,
-   "links": 3071
+   "links": 3193
   },
   {
    "lens": "genetic",
-   "built": "2026-12-29T09:36:16.968Z",
+   "built": "2026-12-29T12:20:01.684Z",
    "params": 16,
    "of": 16,
    "topics": 761,
    "expanded": 310,
    "depth": 5,
-   "links": 2400
+   "links": 2466
   },
   {
    "lens": "gut",
-   "built": "2026-12-29T09:36:29.349Z",
+   "built": "2026-12-29T12:20:01.711Z",
    "params": 41,
    "of": 41,
-   "topics": 1451,
-   "expanded": 315,
+   "topics": 2511,
+   "expanded": 715,
    "depth": 5,
-   "links": 4595
+   "links": 7795
   },
   {
    "lens": "health",
-   "built": "2026-12-29T09:37:10.296Z",
-   "params": 144,
+   "built": "2026-12-29T12:20:01.765Z",
+   "params": 245,
    "of": 245,
-   "topics": 2200,
-   "expanded": 382,
+   "topics": 4900,
+   "expanded": 1482,
    "depth": 5,
-   "links": 8482
+   "links": 18021
   },
   {
    "lens": "hum",
-   "built": "2026-12-29T09:37:23.610Z",
+   "built": "2026-12-29T12:20:01.805Z",
    "params": 15,
    "of": 15,
    "topics": 634,
    "expanded": 310,
    "depth": 5,
-   "links": 1798
+   "links": 1912
   },
   {
    "lens": "infect",
-   "built": "2026-12-29T09:37:41.279Z",
+   "built": "2026-12-29T12:20:01.851Z",
    "params": 55,
    "of": 55,
-   "topics": 1611,
-   "expanded": 329,
+   "topics": 2864,
+   "expanded": 729,
    "depth": 5,
-   "links": 4916
+   "links": 8562
   },
   {
    "lens": "injury",
-   "built": "2026-12-29T09:37:41.286Z",
+   "built": "2026-12-29T12:20:01.873Z",
    "params": 12,
    "of": 12,
    "topics": 133,
    "expanded": 133,
    "depth": 3,
-   "links": 513
+   "links": 532
   },
   {
    "lens": "kidliv",
-   "built": "2026-12-29T09:37:54.588Z",
+   "built": "2026-12-29T12:20:01.895Z",
    "params": 45,
    "of": 45,
-   "topics": 1511,
-   "expanded": 319,
+   "topics": 2654,
+   "expanded": 719,
    "depth": 5,
-   "links": 4799
+   "links": 8100
   },
   {
    "lens": "lgbtq",
-   "built": "2026-12-29T09:38:02.276Z",
+   "built": "2026-12-29T12:20:01.912Z",
    "params": 14,
    "of": 14,
    "topics": 463,
    "expanded": 310,
    "depth": 5,
-   "links": 1642
+   "links": 1692
   },
   {
    "lens": "lungs",
-   "built": "2026-12-29T09:38:13.844Z",
+   "built": "2026-12-29T12:20:01.931Z",
    "params": 48,
    "of": 48,
-   "topics": 1510,
-   "expanded": 322,
+   "topics": 2636,
+   "expanded": 722,
    "depth": 5,
-   "links": 4742
+   "links": 8150
   },
   {
    "lens": "meds",
-   "built": "2026-12-29T09:38:21.712Z",
+   "built": "2026-12-29T12:20:01.964Z",
    "params": 21,
    "of": 21,
    "topics": 1063,
    "expanded": 310,
    "depth": 5,
-   "links": 3250
+   "links": 3365
   },
   {
    "lens": "menmh",
-   "built": "2026-12-29T09:38:28.994Z",
+   "built": "2026-12-29T12:20:01.976Z",
    "params": 15,
    "of": 15,
    "topics": 478,
    "expanded": 305,
    "depth": 5,
-   "links": 1721
+   "links": 1776
   },
   {
    "lens": "neuro",
-   "built": "2026-12-29T09:38:39.891Z",
+   "built": "2026-12-29T12:20:02.001Z",
    "params": 42,
    "of": 42,
-   "topics": 1453,
-   "expanded": 316,
+   "topics": 2527,
+   "expanded": 716,
    "depth": 5,
-   "links": 4396
+   "links": 7681
   },
   {
    "lens": "neurodev",
-   "built": "2026-12-29T09:38:47.600Z",
+   "built": "2026-12-29T12:20:02.029Z",
    "params": 21,
    "of": 21,
    "topics": 846,
    "expanded": 310,
    "depth": 5,
-   "links": 2530
+   "links": 2639
   },
   {
    "lens": "nutrition",
-   "built": "2026-12-29T09:39:06.630Z",
+   "built": "2026-12-29T12:20:02.050Z",
    "params": 75,
    "of": 75,
-   "topics": 1784,
-   "expanded": 349,
+   "topics": 2877,
+   "expanded": 749,
    "depth": 5,
-   "links": 6130
+   "links": 9573
   },
   {
    "lens": "oa",
-   "built": "2026-12-29T09:39:40.379Z",
-   "params": 144,
+   "built": "2026-12-29T12:20:02.117Z",
+   "params": 208,
    "of": 208,
-   "topics": 2200,
-   "expanded": 382,
+   "topics": 4160,
+   "expanded": 1482,
    "depth": 5,
-   "links": 8024
+   "links": 15149
   },
   {
    "lens": "occ",
-   "built": "2026-12-29T09:39:51.922Z",
+   "built": "2026-12-29T12:20:02.157Z",
    "params": 20,
    "of": 20,
    "topics": 877,
    "expanded": 310,
    "depth": 5,
-   "links": 2623
+   "links": 2714
   },
   {
    "lens": "pain",
-   "built": "2026-12-29T09:40:01.392Z",
+   "built": "2026-12-29T12:20:02.174Z",
    "params": 15,
    "of": 15,
    "topics": 725,
    "expanded": 303,
    "depth": 5,
-   "links": 2263
+   "links": 2384
   },
   {
    "lens": "palliat",
-   "built": "2026-12-29T09:40:10.254Z",
+   "built": "2026-12-29T12:20:02.185Z",
    "params": 23,
    "of": 23,
    "topics": 830,
    "expanded": 310,
    "depth": 5,
-   "links": 2682
+   "links": 2772
   },
   {
    "lens": "pgx",
-   "built": "2026-12-29T09:40:17.896Z",
+   "built": "2026-12-29T12:20:02.197Z",
    "params": 18,
    "of": 18,
    "topics": 660,
    "expanded": 310,
    "depth": 5,
-   "links": 2006
+   "links": 2075
   },
   {
    "lens": "psychiatry",
-   "built": "2026-12-29T09:40:56.049Z",
+   "built": "2026-12-29T12:20:02.220Z",
    "params": 96,
    "of": 96,
-   "topics": 2035,
-   "expanded": 370,
+   "topics": 3000,
+   "expanded": 770,
    "depth": 5,
-   "links": 7167
+   "links": 10188
   },
   {
    "lens": "rehab",
-   "built": "2026-12-29T09:41:06.138Z",
+   "built": "2026-12-29T12:20:02.249Z",
    "params": 20,
    "of": 20,
    "topics": 1088,
    "expanded": 310,
    "depth": 5,
-   "links": 3467
+   "links": 3589
   },
   {
    "lens": "sexual",
-   "built": "2026-12-29T09:41:17.279Z",
+   "built": "2026-12-29T12:20:02.262Z",
    "params": 18,
    "of": 18,
    "topics": 987,
    "expanded": 310,
    "depth": 5,
-   "links": 3048
+   "links": 3111
   },
   {
    "lens": "skin",
-   "built": "2026-12-29T09:41:28.796Z",
+   "built": "2026-12-29T12:20:02.279Z",
    "params": 35,
    "of": 35,
    "topics": 1388,
    "expanded": 310,
    "depth": 5,
-   "links": 3956
+   "links": 4036
   },
   {
    "lens": "sleep",
-   "built": "2026-12-29T09:41:38.789Z",
+   "built": "2026-12-29T12:20:02.296Z",
    "params": 17,
    "of": 17,
    "topics": 1121,
    "expanded": 310,
    "depth": 5,
-   "links": 3616
+   "links": 3672
   },
   {
    "lens": "sports",
-   "built": "2026-12-29T09:42:20.131Z",
-   "params": 144,
+   "built": "2026-12-29T12:20:02.349Z",
+   "params": 312,
    "of": 312,
-   "topics": 2200,
-   "expanded": 382,
+   "topics": 5807,
+   "expanded": 1482,
    "depth": 5,
-   "links": 8012
+   "links": 20627
   },
   {
    "lens": "surg",
-   "built": "2026-12-29T09:42:33.186Z",
+   "built": "2026-12-29T12:20:02.412Z",
    "params": 18,
    "of": 18,
    "topics": 999,
    "expanded": 310,
    "depth": 5,
-   "links": 2971
+   "links": 3075
   },
   {
    "lens": "tech",
-   "built": "2026-12-29T09:42:45.601Z",
+   "built": "2026-12-29T12:20:02.422Z",
    "params": 23,
    "of": 23,
    "topics": 1179,
    "expanded": 310,
    "depth": 5,
-   "links": 3397
+   "links": 3524
   },
   {
    "lens": "teeth",
-   "built": "2026-12-29T09:42:56.930Z",
+   "built": "2026-12-29T12:20:02.439Z",
    "params": 31,
    "of": 31,
    "topics": 1245,
    "expanded": 310,
    "depth": 5,
-   "links": 3579
+   "links": 3637
   },
   {
    "lens": "transp",
-   "built": "2026-12-29T09:43:13.189Z",
+   "built": "2026-12-29T12:20:02.452Z",
    "params": 13,
    "of": 13,
    "topics": 737,
    "expanded": 310,
    "depth": 5,
-   "links": 1953
+   "links": 2063
   },
   {
    "lens": "uro",
-   "built": "2026-12-29T09:43:31.849Z",
+   "built": "2026-12-29T12:20:02.461Z",
    "params": 24,
    "of": 24,
    "topics": 1174,
    "expanded": 310,
    "depth": 5,
-   "links": 3329
+   "links": 3448
   },
   {
    "lens": "vacc",
-   "built": "2026-12-29T09:43:53.867Z",
+   "built": "2026-12-29T12:20:02.476Z",
    "params": 15,
    "of": 15,
    "topics": 893,
    "expanded": 310,
    "depth": 5,
-   "links": 2749
+   "links": 2887
   },
   {
    "lens": "violence",
-   "built": "2026-12-29T09:44:09.939Z",
+   "built": "2026-12-29T12:20:02.490Z",
    "params": 15,
    "of": 15,
    "topics": 467,
    "expanded": 310,
    "depth": 5,
-   "links": 1516
+   "links": 1578
   },
   {
    "lens": "women",
-   "built": "2026-12-29T09:44:43.981Z",
+   "built": "2026-12-29T12:20:02.507Z",
    "params": 58,
    "of": 58,
-   "topics": 1589,
-   "expanded": 332,
+   "topics": 2632,
+   "expanded": 732,
    "depth": 5,
-   "links": 5263
+   "links": 8363
+  },
+  {
+   "lens": "addict",
+   "built": "2026-12-29T12:20:02.552Z",
+   "params": 24,
+   "of": 24,
+   "topics": 1201,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3775
+  },
+  {
+   "lens": "ageing",
+   "built": "2026-12-29T12:20:02.574Z",
+   "params": 45,
+   "of": 45,
+   "topics": 2532,
+   "expanded": 719,
+   "depth": 5,
+   "links": 8208
+  },
+  {
+   "lens": "allergy",
+   "built": "2026-12-29T12:20:02.593Z",
+   "params": 15,
+   "of": 15,
+   "topics": 914,
+   "expanded": 310,
+   "depth": 5,
+   "links": 2802
+  },
+  {
+   "lens": "blood",
+   "built": "2026-12-29T12:20:02.606Z",
+   "params": 29,
+   "of": 29,
+   "topics": 1331,
+   "expanded": 310,
+   "depth": 5,
+   "links": 4120
+  },
+  {
+   "lens": "bones",
+   "built": "2026-12-29T12:20:02.621Z",
+   "params": 31,
+   "of": 31,
+   "topics": 1351,
+   "expanded": 310,
+   "depth": 5,
+   "links": 4453
+  },
+  {
+   "lens": "cancer",
+   "built": "2026-12-29T12:20:02.640Z",
+   "params": 48,
+   "of": 48,
+   "topics": 2722,
+   "expanded": 722,
+   "depth": 5,
+   "links": 8733
+  },
+  {
+   "lens": "cardio",
+   "built": "2026-12-29T12:20:02.680Z",
+   "params": 67,
+   "of": 67,
+   "topics": 3000,
+   "expanded": 741,
+   "depth": 5,
+   "links": 9963
+  },
+  {
+   "lens": "care",
+   "built": "2026-12-29T12:20:02.709Z",
+   "params": 68,
+   "of": 68,
+   "topics": 2873,
+   "expanded": 741,
+   "depth": 5,
+   "links": 9358
+  },
+  {
+   "lens": "child",
+   "built": "2026-12-29T12:20:02.741Z",
+   "params": 47,
+   "of": 47,
+   "topics": 2470,
+   "expanded": 721,
+   "depth": 5,
+   "links": 7696
+  },
+  {
+   "lens": "emerg",
+   "built": "2026-12-29T12:20:02.763Z",
+   "params": 28,
+   "of": 28,
+   "topics": 1223,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3613
+  },
+  {
+   "lens": "endo",
+   "built": "2026-12-29T12:20:02.776Z",
+   "params": 21,
+   "of": 21,
+   "topics": 1118,
+   "expanded": 309,
+   "depth": 5,
+   "links": 3539
+  },
+  {
+   "lens": "ent",
+   "built": "2026-12-29T12:20:02.790Z",
+   "params": 32,
+   "of": 32,
+   "topics": 1212,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3632
+  },
+  {
+   "lens": "env",
+   "built": "2026-12-29T12:20:02.808Z",
+   "params": 24,
+   "of": 24,
+   "topics": 1076,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3260
+  },
+  {
+   "lens": "eyes",
+   "built": "2026-12-29T12:20:02.824Z",
+   "params": 31,
+   "of": 31,
+   "topics": 1309,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3776
+  },
+  {
+   "lens": "fert",
+   "built": "2026-12-29T12:20:02.842Z",
+   "params": 21,
+   "of": 21,
+   "topics": 1019,
+   "expanded": 310,
+   "depth": 5,
+   "links": 3049
+  },
+  {
+   "lens": "finance",
+   "built": "2026-12-29T12:20:02.850Z",
+   "params": 12,
+   "of": 12,
+   "topics": 374,
+   "expanded": 307,
+   "depth": 4,
+   "links": 1474
   }
  ]
 }
