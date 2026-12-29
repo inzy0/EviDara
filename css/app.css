@@ -5744,3 +5744,22 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .revtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .revcheck { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 @media (max-width: 640px) { .revtwo, .revrate { grid-template-columns: 1fr; } .valnav { top: 56px; } }
+.pcard.is-concern{box-shadow:inset 3px 0 0 #d99a2b}
+.retract-note.concern{border-color:#d99a2b;color:#d99a2b}
+.retract-note.corrected{border-color:var(--line);color:var(--muted)}
+.retract-note a{color:inherit;text-decoration:underline}
+
+/* ===== v157 Fit to window — page containers use the full window width; prose keeps a readable measure ===== */
+main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw, 40px); }
+.cols, .cols.paper, .cols.briefs-full, body.focusread .cols.paper { max-width: none; }
+.center, .center.wide { max-width: none; }
+.section, .section.wide, .section.wide.hub.ch-open, .section.validator { max-width: none; width: 100%; }
+.mapwrap, .chatwrap, .xlab, .artpage.artwide, .greylit-form, .pdash, .ch-wrap, .brief-wrap, .rc-wide .rc-top { max-width: none; }
+.section .sub, .section.validator > .sub { max-width: 90ch; }
+@media (min-width: 1280px) { :root { --rail-w: clamp(320px, 22vw, 440px); } .cols.paper { grid-template-columns: minmax(0, 1fr) clamp(340px, 24vw, 460px); } }
+/* Validator: on wide windows each chapter lays its cards out side by side; headings and lone cards span the row */
+@media (min-width: 1500px) {
+  .section.validator .valchap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 620px), 1fr)); gap: 22px; align-items: start; }
+  .section.validator .valchap > .valchap-h, .section.validator .valchap > p.meta { grid-column: 1 / -1; margin-bottom: 0; }
+  .section.validator .valchap > .card + .card, .section.validator .valchap > * + .card { margin-top: 0; }
+}

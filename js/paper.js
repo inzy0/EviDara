@@ -105,7 +105,7 @@ export async function paper([key, tabArg]) {
   setTimeout(() => refreshLikeCounts(view), 0);
   const wall = adminCover(k) || coverDataUrl(a, { w: 1600, h: 520, withText: false });
   ensureAdminCovers().then(() => { const c = adminCover(k); const img = view.querySelector('.pwall img'); if (c && img) img.src = c; }).catch(() => {});
-  const header = h('header', { class: 'phead' },
+  const header = h('header', { class: 'phead paper-head', 'data-doi': a.doi || undefined },
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, studyDesign(a)), h('span', { class: 'chip' }, a.journal), h('span', { class: 'chip' }, a.date), h('span', { class: 'chip' }, reuse(a).label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null),
     h('h1', { class: 'ptitle-xl' }, a.title),

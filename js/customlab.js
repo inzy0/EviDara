@@ -12,6 +12,7 @@
 import { h, toast, download } from './util.js';
 import * as X from './statextract.js';
 import { studyDesign } from './verify.js';
+import * as QF from './qfollow.js';
 
 const PIC = [
   ['P', 'Population & condition'], ['I', 'Intervention or exposure'], ['C', 'Comparison'], ['O', 'Outcomes'], ['M', 'Methods'],
@@ -240,7 +241,8 @@ export function customAnalysis({ a, text, self, combinedLab }) {
         h('div', { class: 'row cus-exp' }, h('span', { class: 'meta' }, 'Export: '),
           h('button', { class: 'btn small ghost', type: 'button', disabled: !st.sel.length, title: 'For Zotero, EndNote, Mendeley', onclick: () => { download(base + '-selected.ris', toRIS(recs().filter(x => x.sel)), 'application/x-research-info-systems'); toast('RIS file saved'); } }, 'RIS (selected)'),
           h('button', { class: 'btn small ghost', type: 'button', onclick: () => { download(base + '-screened.csv', toCSV(recs()), 'text/csv'); toast('CSV saved'); } }, 'CSV (all screened)'),
-          h('button', { class: 'btn small ghost', type: 'button', title: 'Exact queries, counts, PICOS and selection, so the search can be repeated', onclick: () => { download(base + '-search-log.md', searchLog(a, st, recs()), 'text/markdown'); toast('Search log saved'); } }, 'Search log'))));
+          h('button', { class: 'btn small ghost', type: 'button', title: 'Exact queries, counts, PICOS and selection, so the search can be repeated', onclick: () => { download(base + '-search-log.md', searchLog(a, st, recs()), 'text/markdown'); toast('Search log saved'); } }, 'Search log')),
+        h('div', { class: 'row cus-exp' }, followBtn(), h('span', { class: 'meta' }, 'Get a notice when new reviews or trials on this PICOS appear (checked daily, kept in this browser).'))));
     const own = tierById(st.tier)?.lvl || 0;
     const count = st.sel.length;
     resBox.replaceChildren(
@@ -254,6 +256,14 @@ export function customAnalysis({ a, text, self, combinedLab }) {
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', disabled: !count, onclick: () => build() }, `Run the combined analysis: this study + ${count} selected`),
         h('span', { class: 'meta' }, 'Letters show which of your PICOS terms each study\'s title, abstract or MeSH contains.')));
   };
+  const fid = 'q:' + id;
+  const followBtn = () => {
+    const on = QF.has(fid);
+    return h('button', { class: 'btn small' + (on ? '' : ' ghost'), type: 'button', 'aria-pressed': String(on), onclick: () => {
+      try { const now = QF.toggle({ id: fid, title: a.title, href: `#paper/${encodeURIComponent(recKey(a))}/analysis`, base: st.found.base, tiers: st.found.groups.map(g => ({ id: g.id, name: tierById(g.id).name, q: tierById(g.id).q })) });
+        toast(now ? 'Following this question. New evidence will show when you open Evidara.' : 'Stopped following this question.'); drawResults(); } catch (e) { toast(e.message); } } }, on ? '★ Following this question' : '☆ Follow this question');
+  };
+  if (QF.has(fid)) QF.markSeen(fid);
   const changed = (redrawAll = true) => { if (redrawAll) { drawPicos(); drawTiers(); } persist(); };
 
   async function find() {

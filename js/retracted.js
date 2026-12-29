@@ -1,17 +1,35 @@
-// Retraction warnings for any card that carries data-doi.
-// Checks the DOIs on screen against Europe PMC ("retracted publication") and OpenAlex's
-// is_retracted flag (Retraction Watch data). Batched, cached for 7 days, idle-time only.
-// A flag says the record is marked retracted; it is shown with its source, never inferred.
+// Integrity notices for any card that carries data-doi: retractions, expressions of concern, withdrawals and corrections.
+// Crossref's "updated-by" records (publisher notices + the Retraction Watch database) are checked first; Europe PMC
+// ("retracted publication") and OpenAlex's is_retracted flag back up retractions. Batched, cached for 7 days,
+// idle-time only. A flag says the record carries that notice; it is shown with its source, never inferred.
 import { h } from './util.js';
 import { oaUrl } from './api.js';
 
-const KEY = 'evidara.retracted.v1', TTL = 7 * 864e5, MAX = 4000;
+const KEY = 'evidara.retracted.v2', TTL = 7 * 864e5, MAX = 4000;
 let cache = null;
 const load = () => { if (cache) return cache; try { cache = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { cache = {}; } return cache; };
 const save = () => { try { const e = Object.entries(cache); if (e.length > MAX) cache = Object.fromEntries(e.sort((a, b) => b[1].t - a[1].t).slice(0, MAX)); localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* storage full or off */ } };
 const norm = d => String(d || '').trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, '').replace(/^doi:/, '');
 const fresh = d => { const c = load()[d]; return c && Date.now() - c.t < TTL ? c : null; };
 
+// Crossref notices: { doi: { r, e, w, c, notice } } for DOIs with a retraction / concern / withdrawal / correction.
+async function crossref(dois) {
+  const out = new Map();
+  for (let i = 0; i < dois.length; i += 40) {
+    const part = dois.slice(i, i + 40).filter(d => !/[,\s]/.test(d));
+    if (!part.length) continue;
+    const r = await fetch(`https://api.crossref.org/works?filter=${part.map(d => 'doi:' + encodeURIComponent(d)).join(',')}&select=DOI,updated-by&rows=40`);
+    if (!r.ok) throw new Error('crossref ' + r.status);
+    for (const it of (await r.json()).message?.items || []) {
+      const u = (it['updated-by'] || []).filter(x => x.type !== 'new_version'); if (!u.length) continue;
+      const has = re => u.find(x => re.test(x.type));
+      const R = has(/retraction/), C = has(/expression_of_concern/), W = has(/withdrawal|removal/), F = has(/correction|erratum|corrigendum/);
+      const pick = R || W || C || F;
+      out.set(norm(it.DOI), { r: R ? 1 : 0, e: C ? 1 : 0, w: W ? 1 : 0, c: F ? 1 : 0, notice: pick?.DOI || '', date: (pick?.updated?.['date-parts']?.[0] || []).join('-') });
+    }
+  }
+  return out;
+}
 async function epmc(dois) {
   const hit = new Set();
   for (let i = 0; i < dois.length; i += 20) {
@@ -35,14 +53,20 @@ async function openalex(dois) {
   return hit;
 }
 
+const flagged = c => c && (c.r || c.w || c.e || c.c);
 function paint(card, c) {
-  if (!c?.r || card.classList.contains('is-retracted')) return;
-  card.classList.add('is-retracted');
+  if (!flagged(c) || card.dataset.rpaint) return;
+  card.dataset.rpaint = '1';
+  const kind = c.r ? ['RETRACTED', 'bad', 'This paper has been retracted.', ' Do not rely on its findings.'] : c.w ? ['WITHDRAWN', 'bad', 'This paper has been withdrawn.', ' Do not rely on its findings.']
+    : c.e ? ['EXPRESSION OF CONCERN', 'warn', 'The publisher has issued an expression of concern.', ' Its findings are under question; read the notice.'] : ['CORRECTED', '', 'A correction has been published for this paper.', ' Read it alongside the correction.'];
+  if (c.r || c.w) card.classList.add('is-retracted'); else if (c.e) card.classList.add('is-concern');
   const chips = card.querySelector('.chips');
-  const chip = h('span', { class: 'chip bad', title: `Marked retracted in ${c.s}` }, 'RETRACTED');
+  const chip = h('span', { class: 'chip ' + kind[1], title: `${kind[2]} Source: ${c.s}` }, kind[0]);
   chips ? chips.prepend(chip) : card.prepend(chip);
-  const note = h('p', { class: 'retract-note', role: 'note' }, h('b', {}, 'This paper has been retracted.'), ` Do not rely on its findings. Source: ${c.s}.`);
-  const title = card.querySelector('.ptitle');
+  if (!c.r && !c.w && !c.e && !card.classList.contains('paper-head')) return;   // corrections: chip only on cards
+  const note = h('p', { class: 'retract-note' + (c.e && !c.r && !c.w ? ' concern' : c.c && !c.e && !c.r && !c.w ? ' corrected' : ''), role: 'note' }, h('b', {}, kind[2]), kind[3] + ` Source: ${c.s}${c.date ? ', ' + c.date : ''}.`,
+    c.notice ? [' ', h('a', { href: 'https://doi.org/' + c.notice, target: '_blank', rel: 'noopener noreferrer' }, 'Read the notice ↗')] : null);
+  const title = card.querySelector('.ptitle, h1, h2');
   title ? title.after(note) : card.append(note);
 }
 
@@ -53,16 +77,21 @@ async function flush() {
   const todo = [...pending]; pending = new Set();
   const c = load(), now = Date.now();
   try {
-    const a = await epmc(todo).catch(() => null);
-    const rest = todo.filter(d => !a?.has(d));
+    const x = await crossref(todo).catch(() => null);
+    const left = todo.filter(d => !x?.get(d)?.r && !x?.get(d)?.w);
+    const a = left.length ? await epmc(left).catch(() => null) : new Set();
+    const rest = left.filter(d => !a?.has(d));
     const b = rest.length ? await openalex(rest).catch(() => null) : new Set();
     for (const d of todo) {
-      if (a?.has(d)) c[d] = { r: 1, s: 'Europe PMC', t: now };
-      else if (b?.has(d)) c[d] = { r: 1, s: 'OpenAlex (Retraction Watch data)', t: now };
-      else if (a && b) c[d] = { r: 0, t: now };   // only cache "not retracted" when both answered
+      const n = x?.get(d);
+      if (n && (n.r || n.w)) c[d] = { ...n, s: 'Crossref (publisher / Retraction Watch)', t: now };
+      else if (a?.has(d)) c[d] = { r: 1, e: n?.e || 0, c: n?.c || 0, s: 'Europe PMC', t: now };
+      else if (b?.has(d)) c[d] = { r: 1, e: n?.e || 0, c: n?.c || 0, s: 'OpenAlex (Retraction Watch data)', t: now };
+      else if (n && (n.e || n.c)) c[d] = { ...n, s: 'Crossref (publisher / Retraction Watch)', t: now };
+      else if (x && a && b) c[d] = { r: 0, t: now };   // only cache "clean" when every source answered
     }
     save();
-    for (const el of document.querySelectorAll('[data-doi]')) { const d = norm(el.dataset.doi); if (c[d]?.r) paint(el, c[d]); }
+    for (const el of document.querySelectorAll('[data-doi]')) { const d = norm(el.dataset.doi); if (flagged(c[d])) paint(el, c[d]); }
   } finally { busy = false; if (pending.size) schedule(); }
 }
 function schedule() {
@@ -92,4 +121,6 @@ export function watch() {
   mo = new MutationObserver(() => { if (!t) t = setTimeout(() => { t = 0; scan(); }, 500); });
   mo.observe(document.body, { childList: true, subtree: true });
 }
-export const _test = { norm, epmc, openalex };
+export const _test = { norm, epmc, openalex, crossref };
+// For one DOI (paper pages): the cached or freshly checked record.
+export async function statusOf(doi) { const d = norm(doi); const c = fresh(d); if (c) return c; pending.add(d); await flush(); return load()[d] || null; }

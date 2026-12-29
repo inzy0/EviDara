@@ -223,7 +223,7 @@ async function adminOnline() {
   const { sheet, openPost } = await import('./profiledash.js');
   const P = new Set(u.perms || []); const has = (...ps) => ps.some(x => P.has(x));
   const TABS = [['analytics', 'Analytics', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']], ['covers', 'Cover images', ['moderate']],
-    ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
+    ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['sreviews', 'Study reviews', ['moderate']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
   let tab = store.get('adminTab2', TABS[0]?.[0]); if (!TABS.some(t => t[0] === tab)) tab = TABS[0]?.[0];
   const body = h('div', {}); const tabs = h('div', { class: 'seg wide' }); const stats = h('div', { class: 'grid statgrid' });
   let q = { verifications: [], posts: [] }, st = {};
@@ -467,6 +467,20 @@ async function adminOnline() {
             h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'button', onclick: () => grant(a.email, cbs.filter(([c]) => c.checked).map(([c]) => c.value), a.title) }, 'Save permissions'),
               h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => { if (!confirm(`Remove admin access for ${a.email}?`)) return; try { await api('/admin/admins/' + encodeURIComponent(a.email), { method: 'DELETE' }); toast('Admin access removed'); draw(); } catch (e) { toast(e.message); } } }, 'Remove access')));
         }) : [h('div', { class: 'empty' }, 'No other admins yet.')])));
+    } else if (tab === 'sreviews') {
+      // Member reviews of studies that someone reported (Validator → Reviews). Hide removes a review from public view.
+      body.replaceChildren(h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Loading reported reviews…'));
+      let rows = [];
+      try { rows = (await api('/study-reviews/reported')).reviews || []; }
+      catch (e) { body.replaceChildren(h('div', { class: 'empty' }, /not found/i.test(e.message) ? 'Study reviews switch on when the Evidara server is deployed with the /study-reviews route.' : 'Could not load: ' + e.message)); return; }
+      const setHidden = async (r, hidden) => { try { await api(`/study-reviews/id/${encodeURIComponent(r.id)}/hide`, { method: 'POST', body: { hidden } }); toast(hidden ? 'Review hidden' : 'Review visible again'); draw(); } catch (e) { toast(e.message); } };
+      body.replaceChildren(h('p', { class: 'meta' }, 'Member reviews of studies that at least one member reported. Hiding removes a review from the study page; it can be shown again.'),
+        ...(rows.length ? rows.map(r => h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('b', {}, `${r.name || 'Member'} ${r.memberId ? '· ' + r.memberId : ''}`),
+          h('span', { class: 'chip ' + (r.hidden ? '' : 'warn') }, `${r.reports} report${r.reports === 1 ? '' : 's'}${r.hidden ? ' · hidden' : ''}`)),
+          h('p', { class: 'meta' }, 'Study: ', h('a', { href: '#validate/' + encodeURIComponent(r.studyKey), target: '_blank', rel: 'noopener' }, r.studyKey), ` · verdict: ${r.verdict} · ${String(r.at).slice(0, 10)}`),
+          h('p', {}, r.summary),
+          h('div', { class: 'row' }, r.hidden ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => setHidden(r, false) }, 'Show again') : h('button', { class: 'btn small danger', type: 'button', onclick: () => setHidden(r, true) }, 'Hide review'))))
+          : [h('div', { class: 'empty' }, 'No reported study reviews.')]));
     } else if (tab === 'covers') {
       body.replaceChildren(); await coversPanel(body);
     } else if (tab === 'log') {
