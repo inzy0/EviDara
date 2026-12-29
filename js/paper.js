@@ -306,6 +306,8 @@ function overview(box, ctx) {
   }
   if (a.source === 'PPR') { const slot = h('div', {}); box.prepend(slot); import('./preprint.js').then(P => slot.replaceWith(P.preprintCard(a))).catch(() => {}); }
   if (a.pmid) box.append(influenceCard(a.pmid));
+  { const ids = (() => { const t = [a.title, a.abstract, a.abstractHtml, ...ctx.abs.map(x => x.text), ...((ctx.full?.sections) || []).slice(0, 40).map(x => x.text || '')].join(' '); return [...new Set((t.match(/\bNCT\s?0*\d{8}\b/gi) || []).map(x => 'NCT' + x.replace(/\D/g, '').slice(-8)))]; })();
+    if (ids.length && navigator.onLine !== false) { const slot = h('div', {}); box.append(slot); import('./trialrecord.js').then(T => slot.replaceWith(T.trialRecordCard(ids))).catch(() => slot.remove()); } }
   const rel = h('div', { class: 'card' }, h('h3', {}, 'Related papers'), h('div', { class: 'meta' }, a.doi ? 'Loading…' : 'Needs a DOI.'));
   box.append(rel);
   if (a.doi) relatedPapers(a.doi).then(list => {

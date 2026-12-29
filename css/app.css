@@ -5807,3 +5807,34 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .tb-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .tb-list summary { cursor: pointer; font-weight: 700; margin-top: 6px; }
 .tb-list ol { padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; }
+
+/* v161 Trial registry record (paper Overview) */
+.trialrec .tr-title { font-weight: 650; margin: 2px 0 8px; }
+.trialrec .chips { margin-bottom: 10px; }
+.trialrec .tr-checks { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.trialrec .tr-checks li { padding: 9px 12px 9px 34px; border-radius: 12px; border: 1px solid var(--line); position: relative; font-size: 14px; line-height: 1.45; }
+.trialrec .tr-checks li::before { content: "•"; position: absolute; left: 14px; top: 8px; font-weight: 800; color: var(--muted); }
+.trialrec .tr-checks li.ok { border-color: color-mix(in srgb, var(--ok, #2ea043) 45%, var(--line)); }
+.trialrec .tr-checks li.ok::before { content: "✓"; color: var(--ok, #2ea043); }
+.trialrec .tr-checks li.warn { border-color: color-mix(in srgb, var(--warn, #c98a00) 55%, var(--line)); background: color-mix(in srgb, var(--warn, #c98a00) 7%, transparent); }
+.trialrec .tr-checks li.warn::before { content: "!"; color: var(--warn, #c98a00); }
+.trialrec details.tr-reg { margin: 0 0 12px; }
+.trialrec details.tr-reg summary { cursor: pointer; font-weight: 650; }
+.trialrec details.tr-reg ul { margin: 8px 0 4px; padding-left: 20px; }
+.trialrec h4 { margin: 14px 0 6px; font-size: 15px; }
+.trialrec .tr-out { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+.trialrec .tr-otitle { font-weight: 600; margin-bottom: 2px; }
+.trialrec .tr-scroll { overflow-x: auto; margin-top: 8px; }
+.trialrec .tr-table { border-collapse: collapse; min-width: 100%; font-size: 13.5px; }
+.trialrec .tr-table th, .trialrec .tr-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.trialrec .tr-table th small { color: var(--muted); font-weight: 500; }
+.trialrec .tr-table td { font-variant-numeric: tabular-nums; }
+.trialrec .tr-an { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.trialrec .tr-arm { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(80px, 2fr) minmax(150px, 1.2fr); gap: 12px; align-items: center; padding: 6px 0; }
+.trialrec .tr-armname { font-weight: 600; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.trialrec .tr-armname small { color: var(--muted); font-weight: 500; }
+.trialrec .tr-track { height: 12px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 16%, transparent); overflow: hidden; }
+.trialrec .tr-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent, #3a7bd5); }
+.trialrec .tr-armval { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.trialrec .tr-foot { margin-top: 12px; }
+@media (max-width: 640px) { .trialrec .tr-arm { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
