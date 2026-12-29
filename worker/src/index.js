@@ -3569,7 +3569,7 @@ function briefFinding(abstract) {
 // and labelled as such in the client; nothing here grades evidence.
 const mxCache = {};
 // Lenses the 2-hourly cron rotates through (each gets a turn every 8 h).
-const MX_LENSES = ['health', 'conditions', 'sports', 'oa', 'psychiatry', 'nutrition', 'care', 'cardio', 'women', 'infect', 'child', 'cancer', 'ageing', 'lungs', 'kidliv', 'neuro', 'gut', 'skin', 'eyes', 'bones', 'emerg', 'blood', 'teeth', 'ent', 'meds', 'env', 'tech', 'addict', 'uro', 'sleep', 'rehab', 'endo', 'sexual', 'neurodev', 'palliat'];
+const MX_LENSES = ['health', 'conditions', 'sports', 'oa', 'psychiatry', 'nutrition', 'care', 'cardio', 'women', 'infect', 'child', 'cancer', 'ageing', 'lungs', 'kidliv', 'neuro', 'gut', 'skin', 'eyes', 'bones', 'emerg', 'blood', 'teeth', 'ent', 'meds', 'env', 'tech', 'addict', 'uro', 'sleep', 'rehab', 'endo', 'sexual', 'neurodev', 'palliat', 'surg', 'vacc', 'food', 'lgbtq'];
 async function mxLens(env, lens) {
   const c = mxCache[lens]; if (c && Date.now() - c.at < 36e5) return c.d;
   const base = (env.SITE_URL || 'https://inzy0.github.io/EviDara/').replace(/\/?$/, '/');
