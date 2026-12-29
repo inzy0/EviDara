@@ -7,11 +7,43 @@
 // did not show up until the cache expired (users had to hard-reload, and even that did not always work behind
 // the SW). We now revalidate every own-asset request (cache: 'no-cache' → conditional GET, 304 when unchanged),
 // so a deploy is reflected on the very next load with no hard refresh.
-const CACHE = 'evidara-v150';
+const CACHE = 'evidara-v151';
+// Offline reading: public, read-only data that pages read from other hosts (Matrix lens data, Europe PMC
+// records and full text, OpenAlex lists). Network first, as before; when the network fails or stalls, the copy
+// saved the last time this device opened it is used. Capped, and kept across deploys. Account calls are never stored.
+const READ = 'evidara-reading-v1', READ_MAX = 400, READ_STALL = 6000;
+const READ_HOSTS = [
+  u => u.hostname === 'raw.githubusercontent.com' && u.pathname.startsWith('/inzy0/EviDara/'),
+  u => u.hostname === 'www.ebi.ac.uk' && u.pathname.startsWith('/europepmc/webservices/rest/'),
+  u => u.hostname === 'api.openalex.org',
+  u => u.hostname.endsWith('.workers.dev') && /^\/(oa|epmc)\//.test(u.pathname),
+];
+let readPuts = 0;
+async function trimReading() {
+  const c = await caches.open(READ), keys = await c.keys();
+  if (keys.length > READ_MAX) await Promise.all(keys.slice(0, keys.length - READ_MAX).map(k => c.delete(k)));
+}
+function reading(req) {
+  return (async () => {
+    const key = req.url;
+    const net = fetch(req).then(res => {
+      if (res.ok && (res.type === 'cors' || res.type === 'basic') && +(res.headers.get('content-length') || 0) < 4e6) {
+        const copy = res.clone(); caches.open(READ).then(c => c.put(key, copy)).then(() => { if (++readPuts % 25 === 0) return trimReading(); }).catch(() => {});
+      }
+      return res;
+    });
+    net.catch(() => {});
+    const first = await Promise.race([net.then(r => ({ r }), () => ({ fail: true })), new Promise(r => setTimeout(() => r({ slow: true }), READ_STALL))]);
+    if (first.r) return first.r;
+    const hit = await caches.match(key, { cacheName: READ });
+    if (hit) return hit;
+    return net;   // nothing saved: wait for (or fail with) the network as before
+  })();
+}
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   const keys = await caches.keys();
-  await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)));
+  await Promise.all(keys.filter(k => k !== CACHE && k !== READ).map(k => caches.delete(k)));   // the reading cache outlives deploys
   await self.clients.claim();
 })()));
 self.addEventListener('fetch', e => {
@@ -19,7 +51,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   let url;
   try { url = new URL(req.url); } catch { return; }
-  if (url.origin !== self.location.origin) return;   // only our own files; leave API/CDN calls alone
+  if (url.origin !== self.location.origin) { if (READ_HOSTS.some(t => t(url))) e.respondWith(reading(req)); return; }   // other hosts: only public reading data, never account calls
   // Revalidate against the server instead of trusting the HTTP disk cache, so new deploys are never masked.
   let revalReq = req;
   try { revalReq = new Request(req, { cache: 'no-cache' }); } catch { /* some requests reject a cache override — fall back to the original */ }

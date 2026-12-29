@@ -5625,3 +5625,19 @@ body[data-route="matrix"] main#view > .evx { margin-left: max(0px, calc((100% - 
 .mx-dbody>a.mx-chip{align-self:flex-start}
 .mx-chain{line-height:1.7}.mx-chain small{font-size:.8em}
 .mx-spark{display:block;width:100%;max-width:320px;height:auto;color:var(--accent,#c8a46e);margin:4px 0 2px}.mx-intake .mx-li small{display:block;font-size:.8em}.mx-intake .mx-chips{flex-wrap:wrap;gap:6px}
+/* Retraction warning on cards (js/retracted.js) */
+.pcard.is-retracted{box-shadow:inset 3px 0 0 var(--bad)}
+.pcard.is-retracted .media-link,.pcard.is-retracted .cover-img{filter:grayscale(.85) brightness(.75)}
+.retract-note{margin:6px 0;padding:6px 10px;border-radius:8px;border:1px solid var(--bad);color:var(--bad);font-size:.88em;line-height:1.4}
+/* Matrix: This week, Across lenses, Follow (js/matrix.js, js/mxfollow.js) */
+.mx-kind{display:inline-block;font-size:.72em;letter-spacing:.06em;text-transform:uppercase;padding:1px 6px;border-radius:6px;border:1px solid var(--line,#333);opacity:.85}
+.mx-li.mx-bad .mx-kind{border-color:var(--bad);color:var(--bad)}
+.mx-chip.on{border-color:var(--accent,#c8a46e);color:var(--accent,#c8a46e)}
+.mx-follow[aria-pressed="true"]{border-color:var(--accent,#c8a46e);color:var(--accent,#c8a46e)}
+.mxf-note{position:fixed;left:16px;bottom:calc(16px + var(--player-h,0px));z-index:90;isolation:isolate;max-width:min(380px,calc(100vw - 32px));padding:12px 34px 12px 14px;border-radius:14px;background:var(--bg,#14121a);color:var(--text,#eee);border:1px solid var(--accent,#c8a46e);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:.92em;transition:opacity .8s}
+.mxf-note.fade{opacity:0}
+.mxf-note ul{margin:6px 0 0;padding-left:18px}.mxf-note li{margin:3px 0}.mxf-note small{opacity:.75}
+.mxf-x{position:absolute;top:6px;right:8px;width:28px;height:28px;border:0;background:none;color:inherit;font-size:20px;cursor:pointer;border-radius:8px}
+@media (prefers-reduced-motion:reduce){.mxf-note{transition:none}}
+.offline-pill{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;padding:6px 14px;border-radius:999px;background:var(--text,#eee);color:var(--bg,#111);font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.offline-pill[hidden]{display:none}

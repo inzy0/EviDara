@@ -83,7 +83,7 @@ export function makeSparks(THREE, { N = 700, maj = 1.15, tube = .36, seed = 11, 
 
 // A soft warm halo behind an object (a sprite, so it always faces the camera).
 export function makeHalo(THREE, { size = 5.5, color = '224,168,106', alpha = .38 } = {}) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const c = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(256, 256); c.width = c.height = 256;   // OffscreenCanvas when running in a worker
   const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
   gr.addColorStop(0, `rgba(${color},${alpha})`); gr.addColorStop(.45, `rgba(${color},${alpha * .35})`); gr.addColorStop(1, `rgba(${color},0)`);
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);

@@ -7,6 +7,7 @@ import { h, store, toast, copyText } from './util.js';
 import { api, online } from './backend.js';
 import { searchArticles, keyOf } from './api.js';
 import { renderFocus, arrange } from './matrixfocus.js';
+import * as MXF from './mxfollow.js';
 
 const LENSES = [{ id: 'health', label: 'Health system', file: 'data/matrix/health.json' }, { id: 'conditions', label: 'Conditions · India → Global', file: 'data/matrix/conditions.json' },
   { id: 'sports', label: 'Sports physio · S&C · biomechanics', file: 'data/matrix/sports.json' }, { id: 'oa', label: 'Osteoarthritis', file: 'data/matrix/oa.json' },
@@ -684,6 +685,9 @@ function build(root, D, deep, crumbs = []) {
     if (real && !D.metric && n.d !== 'LIT') depthOnce().then(M => showDepth(n, depthBox, M));
     const intakeBox = h('div', { class: 'mx-intake' }, h('p', { class: 'mx-dim' }, 'Loading trials and trends…'));
     if (real && !D.metric && n.d !== 'LIT') showIntake(n, intakeBox);
+    const canFollow = real && !D.metric && n.d !== 'LIT' && !D.orbit;
+    const folB = canFollow ? h('button', { type: 'button', class: 'mx-b mx-follow', 'aria-pressed': String(MXF.has(D.lens, n.id)), title: 'Be told when new trials, papers, guidelines or retractions arrive for this parameter (kept in this browser only)' }, MXF.has(D.lens, n.id) ? '★ Following' : '☆ Follow') : '';
+    if (canFollow) { MXF.markSeen(D.lens, n.id); folB.onclick = () => { const on = MXF.toggle(D.lens, n.id, n.label, D.title); folB.textContent = on ? '★ Following' : '☆ Follow'; folB.setAttribute('aria-pressed', String(on)); toast(on ? 'Following ' + n.label + '. New items show when you open Evidara.' : 'Stopped following ' + n.label); srcOnce('digest').then(paintFollowing); }; }
     const evScope = h('div', { class: 'mx-scen' }, ...[['world', 'Worldwide'], ['in', 'India-affiliated']].map(([v, l]) => h('button', { type: 'button', class: 'mx-b', 'aria-pressed': String(v === 'world'), dataset: { v }, onclick: () => { evScope.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); runEv(v); } }, l)));
     side.replaceChildren(
       h('button', { type: 'button', class: 'mx-b mx-x', 'aria-label': 'Close', onclick: () => { unlock(); camTo({ zoom: 1, px: 0, py: 0 }); } }, '✕'),
@@ -700,6 +704,7 @@ function build(root, D, deep, crumbs = []) {
       D.orbit && n.d !== 'LIT' && n.terms?.length && !n.cond ? h('p', {}, h('a', { class: 'mx-b', target: '_blank', rel: 'noopener', href: 'https://europepmc.org/search?query=' + encodeURIComponent('(' + D.cond.terms.slice(0, 3).map(t => `TITLE_ABS:"${t}"`).join(' OR ') + ') AND (' + n.terms.slice(0, 3).map(t => `TITLE_ABS:"${t}"`).join(' OR ') + ')') }, `Papers on ${D.title} + ${n.label} ↗`)) : '',
       n.xref ? h('p', {}, h('button', { type: 'button', class: 'mx-b', onclick: () => openLens('health', n.xref) }, 'See it in the Health-system lens →')) : '',
       n.tree ? h('section', {}, h('h4', {}, 'Go deeper', h('em', {}, 'MeSH 2026 hierarchy')), deepBox) : '',
+      folB ? h('p', {}, folB) : '',
       real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Depth map', h('em', {}, 'subtopics, surface → deep · grows every run')), depthBox) : '',
       real && !D.metric && n.d !== 'LIT' ? h('section', {}, h('h4', {}, 'Beyond the papers', h('em', {}, 'trials · funding · guidelines · safety · preprints · trend · automatic')), intakeBox) : '',
       n.d === 'LIT' && n.href ? h('p', {}, h('a', { class: 'mx-b mx-open', href: n.href }, 'Read this study in Evidara →')) : '',
@@ -986,6 +991,47 @@ function build(root, D, deep, crumbs = []) {
       h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
   }));
   // 2d trials and trends across the lens
+  // This week (tools/matrix-digest.mjs): what is new for this lens in the last 7 days, and the
+  // parameters you follow. Across lenses: genes and approved drugs this lens shares with others.
+  const lensLabel = id => LENSES.find(l => l.id === id)?.label || id;
+  const WK_KIND = { retractions: 'Retraction', guidelines: 'Guideline', results: 'Trial results', preprints: 'Preprint', trials: 'Trial', funding: 'NIH project', eugrants: 'Grant' };
+  const wkHref = it => it.k === 'trials' || it.k === 'results' ? 'https://clinicaltrials.gov/study/' + encodeURIComponent(it.id)
+    : it.k === 'funding' ? 'https://reporter.nih.gov/project-details/' + encodeURIComponent(it.id)
+    : it.k === 'eugrants' ? '' : it.doi ? 'https://doi.org/' + it.doi : 'https://europepmc.org/article/' + encodeURIComponent(it.src || 'PPR') + '/' + encodeURIComponent(it.id);
+  const wkRow = it => { const u = wkHref(it); return h('div', { class: 'mx-li' + (it.k === 'retractions' ? ' mx-bad' : '') },
+    h('small', { class: 'mx-kind' }, WK_KIND[it.k] || it.k), ' ', u ? h('a', { href: u, target: '_blank', rel: 'noopener' }, it.t || it.id) : h('span', {}, it.t || it.id), ' ',
+    h('small', { class: 'mx-dim' }, [it.by, it.d].filter(Boolean).join(' · ')),
+    h('div', {}, ...(it.nodes || []).slice(0, 3).map(id => focusChip(id)))); };
+  const wkStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading this week…'), wkFol = h('div', {}), wkBody = h('div', { class: 'mx-scroll' });
+  const xStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading shared genes and drugs…'), xBody = h('div', {});
+  function paintFollowing(W) {
+    const mine = Object.values(MXF.all()).filter(f => f.lens === D.lens);
+    if (!mine.length) { wkFol.replaceChildren(h('p', { class: 'mx-dim' }, 'Open a parameter and press ☆ Follow to be told when something new arrives for it. Kept in this browser only.')); return; }
+    wkFol.replaceChildren(h('div', { class: 'mx-foot' }, h('b', {}, 'You follow '), h('span', { class: 'mx-dim' }, '· new since you last opened each one')),
+      h('div', { class: 'mx-chips' }, ...mine.map(f => { const n = (W?.items || []).filter(it => (it.nodes || []).includes(f.node) && it.d > f.since).length;
+        return h('button', { type: 'button', class: 'mx-chip' + (n ? ' on' : ''), onclick: () => { if (byId[f.node]) { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[f.node]); } } }, f.label + (n ? ` · ${n} new` : '')); })));
+  }
+  if (real && !D.metric) {
+    whenNear(wkStat, () => srcOnce('digest').then(W => {
+      paintFollowing(W);
+      if (!W) { wkStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' The weekly digest has not been built for this lens yet.'); return; }
+      const parts = Object.entries(W.counts || {}).map(([k, n]) => `${n} ${(WK_KIND[k] || k).toLowerCase()}${n === 1 ? '' : 's'}`);
+      wkStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${fmtN(W.total || 0)} new, ${W.window.from} to ${W.window.to}` + (parts.length ? ': ' + parts.join(' · ') : ''));
+      wkBody.replaceChildren(...(W.items || []).slice(0, 30).map(wkRow),
+        h('p', { class: 'mx-dim' }, 'Papers, guidelines, retractions and trial results are dated by their own publication or posting date; trials and grants by the day Evidara first saw them. Found automatically, not graded.'));
+    }));
+    whenNear(xStat, () => srcOnce('cross').then(X => {
+      if (!X || !(X.genes?.length || X.drugs?.length)) { xStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' No genes or drugs shared with other lenses yet.'); return; }
+      xStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${X.genes.length} genes and ${X.drugs.length} drugs with a known mechanism also appear in other lenses`);
+      const also = o => h('div', { class: 'mx-chips' }, h('small', { class: 'mx-dim' }, 'also in '), ...o.other.slice(0, 6).map(x => h('button', { type: 'button', class: 'mx-chip', title: `${x.n} parameter${x.n === 1 ? '' : 's'} there`, onclick: () => openLens(x.l) }, lensLabel(x.l))), o.other.length > 6 ? h('small', { class: 'mx-dim' }, ` +${o.other.length - 6} more`) : '');
+      xBody.replaceChildren(
+        X.drugs.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Drugs '), h('span', { class: 'mx-dim' }, '· ChEMBL, matched to parameter names')) : '',
+        ...X.drugs.slice(0, 10).map(o => h('div', { class: 'mx-li' }, h('a', { href: 'https://www.ebi.ac.uk/chembl/compound_report_card/' + encodeURIComponent(o.chembl), target: '_blank', rel: 'noopener' }, o.name), ' ', h('small', { class: 'mx-dim' }, (o.moa || []).join('; ')), h('div', {}, ...o.here.slice(0, 3).map(id => focusChip(id))), also(o))),
+        X.genes.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Genes '), h('span', { class: 'mx-dim' }, '· Open Targets top associations')) : '',
+        ...X.genes.slice(0, 12).map(o => h('div', { class: 'mx-li' }, h('a', { href: 'https://platform.opentargets.org/target/' + encodeURIComponent(o.id || o.sym), target: '_blank', rel: 'noopener' }, o.sym), ' ', h('small', { class: 'mx-dim' }, o.name), h('div', {}, ...o.here.slice(0, 3).map(id => focusChip(id))), also(o))),
+        h('p', { class: 'mx-dim' }, OT_NOTE + ' Shared genes and drugs are research leads that connect lenses, not shared causes.'));
+    }));
+  }
   const inStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading trials and trends…'), inBody = h('div', {});
   if (real && !D.metric) whenNear(inStat, () => Promise.all(['trials', 'trend', 'plain', 'preprints', 'guidelines', 'retractions', 'funding', 'safety', 'results', 'interest', 'targets', 'eugrants', 'drugs'].map(srcSumOnce)).then(([T, Y, P, R, G, X, F, S, RS, WI, OT, EU, DR]) => {
     if (!T && !Y) { inStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' Trials and trends have not been fetched for this lens yet.'); return; }
@@ -1068,6 +1114,8 @@ function build(root, D, deep, crumbs = []) {
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
     pn('Trials & trends', 'trials · funding · guidelines · drug safety · preprints · auto-updating', inStat, inBody),
+    pn('This week', 'new in the last 7 days · parameters you follow', wkStat, wkFol, wkBody),
+    pn('Across lenses', 'genes and drugs shared with other lenses', xStat, xBody),
     pn(D.heatTitle || 'Determinant × burden field', D.heatEm || 'link density', heat, heatRead),
     cNames.length ? pn('Care cascades', 'where people are lost', cBtns, casc, cascNote) : '',
     pn(D.txTitle || 'Policy dispatch', D.txEm || 'use · consider · selective · avoid', h('div', { class: 'mx-scroll' }, tx)),

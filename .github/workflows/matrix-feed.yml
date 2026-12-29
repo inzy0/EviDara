@@ -14,6 +14,7 @@ on:
       - 'tools/matrix-feed.mjs'
       - 'tools/matrix-deep.mjs'
       - 'tools/matrix-intake.mjs'
+      - 'tools/matrix-digest.mjs'
       - '.github/workflows/matrix-feed.yml'
   workflow_dispatch: {}
 permissions:
@@ -44,6 +45,10 @@ jobs:
           OPENALEX_KEY: ${{ secrets.OPENALEX_KEY }}   # optional; without it OpenAlex allows about 100 calls a day
         run: |
           node tools/matrix-intake.mjs trials results & node tools/matrix-intake.mjs plain & node tools/matrix-intake.mjs trend & node tools/matrix-intake.mjs preprints & node tools/matrix-intake.mjs guidelines retractions & node tools/matrix-intake.mjs funding & node tools/matrix-intake.mjs safety drugs & node tools/matrix-intake.mjs interest targets & node tools/matrix-intake.mjs eugrants & wait
+      - name: Weekly digest and cross-lens links (no network)
+        if: always()
+        continue-on-error: true
+        run: node tools/matrix-digest.mjs
       - name: Commit feed
         if: always()
         run: |

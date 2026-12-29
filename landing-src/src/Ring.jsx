@@ -1,6 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { makeHalo, makeSparks, makeStrands } from './strands.js';
-import { makeFX, makeEnv, makeBeads } from './fx.js';
 import { motionOff, calm, onMotion } from './motion.js';
 
 /* The evidence ring: a scroll story in seven scenes. A ring woven from glowing strands (src/strands.js) (three.js, the same vendored copy the atlas uses)
@@ -27,120 +25,58 @@ const SCENES = [
   ['Question', '#140d09'], ['Read', '#1a120d'], ['Open up', '#0a0705'], ['Appraise', '#0d0907'],
   ['Learn', '#1a120d'], ['Summarise', '#0a0705'], ['Build', '#140d09'],
 ];
-// Ring pose per scene: x (-1..1 of the half width), y, size, tilt, turn.
-const K = [[.12, 0, 1.2, .25, -.55], [0, 0, 1.15, .05, .6], [0, 0, 1.3, .1, 1.15], [.5, -.05, 1.55, .15, -.5], [0, 2.6, .3, 1.2, 0], [.55, 0, 2.2, .2, -.4], [1.6, 1, .4, .4, 1]];
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------------------------------------------------------------- the three.js ring: glowing strands */
+// The ring itself lives in js/ring-scene.js (shared, no DOM access). Where the browser allows it, it runs in a worker
+// on an OffscreenCanvas (js/ring-worker.js): creating the WebGL context, compiling shaders and drawing then never
+// block this page. Otherwise it runs here. Either way this function only forwards input.
 async function mountRing(canvas, stage, getPose) {
-  const THREE = await import(/* @vite-ignore */ here('./vendor/three/three.module.min.js'));
-  // still: the visitor paused motion (button). Reduced motion in the OS no longer freezes the ring: it turns calmly (sp .4).
-  let still = motionOff(), sp = calm() ? .4 : 1;
   const small = window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
-  const R = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true, powerPreference: 'high-performance' });
-  R.debug.checkShaderErrors = false;   // the check waits for each shader to finish compiling: a freeze
-  R.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.25 : 1.5));
-  // Cinematic pass (src/fx.js): bloom, volumetric light, grade, mirror floor. Needs float render targets.
-  const fxOK = R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float');
-  const fx = fxOK ? makeFX(THREE, R, { small }) : null;
-  if (fx) { fx.bloom = .55; fx.exposure = .95; }   // keep the hero copy readable over the glow
-  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 50); cam.position.z = 10;
-  const ring = new THREE.Group(); sc.add(ring);
-
-  // Woven strands with running green light, sparks drifting over them and a warm halo behind (src/strands.js).
-  const halo = makeHalo(THREE, { size: 6 }), strands = makeStrands(THREE, small ? { S: 150, P: 260 } : { S: 300, P: 380 });
-  const sparks = makeSparks(THREE, { N: small ? 260 : 700, px: R.getPixelRatio() });
-  ring.add(halo.mesh, strands.mesh, sparks.mesh);
-  // Instanced polished-metal and emissive beads drifting round the ring, lit by a procedural studio and a warm core light.
-  const env = makeEnv(THREE, R), beads = makeBeads(THREE, small ? { N: 90, glow: 40, env } : { N: 260, glow: 90, env });
-  const core = new THREE.PointLight(0xffc89a, 4, 0, 2); ring.add(beads.mesh, core);
-  if (fx) sc.add(fx.floor);
-  const FLOOR = [1, .9, .75, .55, 0, .35, 0], lightW = new THREE.Vector3();
-  let floorAmt = 0, clk = 0, lastF = 0;
-  const offMotion = onMotion(() => { still = motionOff(); sp = calm() ? .4 : 1; if (still) uni.uReveal.value = 2; });
-  const uni = strands.uni; uni.uReveal.value = still ? 2 : 0;
+  const opts = { w: stage.clientWidth || 1, h: stage.clientHeight || 1, dpr: Math.min(window.devicePixelRatio, small ? 1.25 : 1.5), small, still: motionOff(), sp: calm() ? .4 : 1 };
+  let send, stop;
+  const canWork = typeof OffscreenCanvas !== 'undefined' && canvas.transferControlToOffscreen && typeof Worker !== 'undefined';
+  if (canWork) {
+    const w = new Worker(here('./js/ring-worker.js'), { type: 'module', name: 'ring' });
+    const off = canvas.transferControlToOffscreen();
+    await new Promise((ok, no) => {
+      w.onmessage = ({ data }) => data.t === 'ok' ? ok() : no(new Error(data.e || 'webgl'));
+      w.onerror = e => no(new Error(e.message || 'worker'));
+      w.postMessage({ t: 'init', canvas: off, opts }, [off]);
+    }).catch(e => { w.terminate(); throw e; });
+    send = (t, m = {}) => w.postMessage({ t, ...m });
+    stop = () => { send('destroy'); setTimeout(() => w.terminate(), 500); };
+  } else {
+    const THREE = await import(/* @vite-ignore */ here('./vendor/three/three.module.min.js'));
+    const { createRing } = await import(/* @vite-ignore */ here('./js/ring-scene.js'));
+    const S = createRing(THREE, canvas, opts);
+    send = (t, m = {}) => t === 'size' ? S.resize(m.w, m.h) : t === 'state' ? S.state(m.s) : t === 'point' ? S.point(m.x, m.y) : t === 'touchEnd' ? S.touchEnd()
+      : t === 'click' ? S.click(m.x, m.y) : t === 'motion' ? S.motion(m.still, m.sp) : t === 'run' ? S.run(m.v) : null;
+    stop = () => S.destroy();
+  }
 
   // Interaction. Mouse or finger movement tilts the ring and flicks it into a spin that eases back to the scroll pose;
   // the strands under the pointer lift and glow; a click or tap on empty space sends a ripple out from that point;
   // scrolling turns it. Nothing here blocks scrolling (listeners are passive) and reduced motion keeps it still.
-  let mx = 0, my = 0, sx = 0, sy = 0, vx = 0, vy = 0, ax = 0, ay = 0, az = 0, lx = null, ly = null, moveAt = -1e9, hitAmt = 0;
-  let cur = null, raf = 0, on = false, hidAt = null, t0 = 0, lastScroll = window.scrollY, px = -1, py = -1, last = 0;
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), inv = new THREE.Matrix4(), hitV = new THREE.Vector3();
-  const hitAt = (x, y, into) => {                       // where a screen point meets the ring's own plane, in ring space
-    const r = stage.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
-    ndc.set((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
-    ring.updateMatrixWorld(); const o = ray.ray.applyMatrix4(inv.copy(ring.matrixWorld).invert());
-    if (Math.abs(o.direction.z) < 1e-3) return false;
-    const k = -o.origin.z / o.direction.z; if (k < 0) return false;
-    into.copy(o.direction).multiplyScalar(k).add(o.origin); return true;
-  };
-  const point = (x, y) => {
-    mx = x / window.innerWidth - .5; my = y / window.innerHeight - .5;
-    // Spin builds up over ~14 frames (velocity decays .93 a frame), so a full-width flick turns it about .4 rad.
-    if (lx !== null) { vy += (x - lx) / window.innerWidth * .05; vx += (y - ly) / window.innerHeight * .035; }
-    vx = Math.max(-.02, Math.min(.02, vx)); vy = Math.max(-.03, Math.min(.03, vy));
-    lx = x; ly = y; px = x; py = y; moveAt = performance.now();
-  };
-  const onMove = e => { if (!still && e.pointerType !== 'touch') point(e.clientX, e.clientY); };
-  const onTouch = e => { const t = e.touches[0]; if (t && !still) point(t.clientX, t.clientY); };
-  const onTouchEnd = () => { lx = ly = null; };
-  const onClick = e => {
-    if (still || e.target.closest?.('a, button, input, textarea, select, label, summary, .rs-mac, .rs-glass')) return;
-    if (hitAt(e.clientX, e.clientY, hitV) && Math.abs(Math.hypot(hitV.x, hitV.y) - 1.15) < .9) {
-      uni.uPulse.value.copy(hitV); uni.uPulseT.value = 0; vy += .012 * Math.sign(hitV.x || 1);
-    }
-  };
+  let still = opts.still, q = 0;
+  const rectOf = () => { const r = stage.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+  const push = () => { q = 0; send('state', { s: { pose: getPose(), scrollY: window.scrollY, vw: window.innerWidth, vh: window.innerHeight, rect: rectOf() } }); };
+  const later = () => { if (!q) q = requestAnimationFrame(push); };
+  const onMove = e => { if (!still && e.pointerType !== 'touch') send('point', { x: e.clientX, y: e.clientY }); };
+  const onTouch = e => { const t = e.touches[0]; if (t && !still) send('point', { x: t.clientX, y: t.clientY }); };
+  const onTouchEnd = () => send('touchEnd');
+  const onClick = e => { if (still || e.target.closest?.('a, button, input, textarea, select, label, summary, .rs-mac, .rs-glass')) return; push(); send('click', { x: e.clientX, y: e.clientY }); };
   window.addEventListener('pointermove', onMove, { passive: true });
   window.addEventListener('touchstart', onTouch, { passive: true }); window.addEventListener('touchmove', onTouch, { passive: true });
   window.addEventListener('touchend', onTouchEnd, { passive: true }); window.addEventListener('click', onClick);
-  const size = () => { const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
-  const ro = new ResizeObserver(size); ro.observe(stage); size();
-  const GAIN = [1, 1, 1.25, 1.1, 1, 1.15, 1];   // scene 3 ("Look inside it") burns brightest
-  const frame = t => {
-    if (!t0) t0 = t;
-    const rdt = lastF ? Math.min(.1, (t - lastF) / 1000) : 0; lastF = t;
-    if (!still) clk += rdt * sp;                                       // the scene's own clock: calm runs it at 40%
-    const { at, f } = getPose();
-    const a = K[at], b = K[Math.min(at + 1, K.length - 1)], e = f * f * (3 - 2 * f), v = a.map((n, i) => n + (b[i] - n) * e), half = 2.68;
-    if (cam.aspect < .9) { v[0] *= .15; v[2] *= .55 * (at < 4 ? 1 : .8); v[1] += .75; }
-    const goal = [v[0] * half * cam.aspect, v[1], v[2], v[3], v[4]];
-    cur = cur && !still ? cur.map((n, i) => n + (goal[i] - n) * .08) : goal;
-    ring.position.set(cur[0], cur[1], 0); ring.scale.setScalar(cur[2]);
-    if (!still) {
-      const dt = Math.min(3, last ? (t - last) / 16.7 : 1);    // frames at 60 Hz, so speed does not depend on refresh rate
-      const sc = window.scrollY - lastScroll; lastScroll = window.scrollY;
-      sx += (mx - sx) * .06 * dt; sy += (my - sy) * .06 * dt;
-      ax += vx * dt; ay += vy * dt; az += sc * .0009 * (sp < 1 ? 0 : 1);   // calm: no scroll-driven spin
-      const damp = Math.pow(.93, dt), back = Math.pow(.975, dt);
-      vx *= damp; vy *= damp; ax *= back; ay *= Math.pow(.988, dt); az *= back;
-      const live = t - moveAt < 1400 && px >= 0 && hitAt(px, py, hitV);   // glow follows the pointer, fades when it rests
-      if (live) uni.uHit.value.lerp(hitV, uni.uHitAmt.value < .05 ? 1 : .25);
-      hitAmt += ((live ? 1 : 0) - hitAmt) * (live ? .12 : .04) * dt; uni.uHitAmt.value = hitAmt;
-      if (uni.uPulseT.value < 9) uni.uPulseT.value += dt / 60;
-    }
-    last = t;
-    ring.rotation.set(cur[3] + (still ? 0 : sy * .45 + ax), cur[4] + (still ? 0 : sx * .7 + ay), -.15 + clk * .05 + (still ? 0 : az));
-    if (!still) { ring.position.y += Math.sin(clk) * .05; uni.uTime.value = sparks.uni.uTime.value = clk; uni.uReveal.value = Math.min(2, (t - t0) / 2600); beads.update(clk); }
-    sparks.uni.uGain.value = Math.min(1, uni.uReveal.value) * uni.uGain.value; halo.mat.opacity = still ? .8 : .6 + .4 * Math.sin(clk * 1.2);
-    const sceneNow = Math.round(at + f);
-    uni.uGain.value += (GAIN[sceneNow] - uni.uGain.value) * .06;
-    // Scenes 5 and 7 fade the canvas out (CSS, .5s): keep the pose moving but stop drawing once it is invisible.
-    if (sceneNow === 4 || sceneNow === 6) hidAt ??= t; else hidAt = null;
-    floorAmt += (FLOOR[sceneNow] - floorAmt) * .05;
-    if (hidAt === null || t - hidAt < 600) {
-      if (fx) {
-        lightW.set(ring.position.x - .3 * cur[2], ring.position.y + .35 * cur[2], -3);   // a warm light just behind the ring
-        fx.render(sc, cam, { light: lightW, sun: .16, rays: .32, floorAmt, floorY: ring.position.y - cur[2] * 1.8, floorX: ring.position.x, time: clk });
-      } else R.render(sc, cam);
-    }
-    if (on) raf = requestAnimationFrame(frame);
-  };
-  // Shaders compile in the background first (compileAsync): no long freeze on the first frame.
-  const ready = fx?.warm ? fx.warm(sc, cam) : R.compileAsync ? R.compileAsync(sc, cam).catch(() => {}) : Promise.resolve();
+  window.addEventListener('scroll', later, { passive: true });
+  const ro = new ResizeObserver(() => { send('size', { w: stage.clientWidth || 1, h: stage.clientHeight || 1 }); later(); }); ro.observe(stage);
+  const offMotion = onMotion(() => { still = motionOff(); send('motion', { still, sp: calm() ? .4 : 1 }); });
+  push();
   return {
-    run(v) { if (v === on) return; on = v; cancelAnimationFrame(raf); if (on) ready.then(() => { if (on) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } }); },
-    destroy() { on = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pointermove', onMove); window.removeEventListener('touchstart', onTouch); window.removeEventListener('touchmove', onTouch); window.removeEventListener('touchend', onTouchEnd); window.removeEventListener('click', onClick); offMotion(); strands.dispose(); sparks.dispose(); halo.dispose(); beads.dispose(); env.dispose(); fx?.dispose(); R.dispose(); },
+    run(v) { send('run', { v }); if (v) push(); },
+    destroy() { cancelAnimationFrame(q); ro.disconnect(); window.removeEventListener('pointermove', onMove); window.removeEventListener('touchstart', onTouch); window.removeEventListener('touchmove', onTouch); window.removeEventListener('touchend', onTouchEnd); window.removeEventListener('click', onClick); window.removeEventListener('scroll', later); offMotion(); stop(); },
   };
 }
 

@@ -107,6 +107,10 @@ window.addEventListener('hashchange', route);
 window.addEventListener('unhandledrejection', e => { console.warn('Unhandled:', e.reason); });
 mountAccount(document.getElementById('acct'));
 import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
+// Offline: say so plainly; pages then use the copies this device saved (sw.js reading cache).
+{ const pill = h('div', { class: 'offline-pill', role: 'status', hidden: true }, 'Offline · showing copies saved on this device'); document.body.append(pill); const upd = () => { pill.hidden = navigator.onLine; }; addEventListener('online', upd); addEventListener('offline', upd); upd(); }
+// Retraction warnings on any card with a DOI, checked in idle time.
+(window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { import('./retracted.js').then(R => R.watch()).catch(() => {}); import('./mxfollow.js').then(F => F.notify()).catch(() => {}); }, { timeout: 4000 });
 CH().then(C => C.startUnreadBadge()).catch(() => {});   // after first paint: not needed to draw the page
 loadMe().then(u => { if (u) syncLibrary(); });
 let lastUid = null;

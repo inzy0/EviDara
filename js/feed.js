@@ -154,7 +154,7 @@ export function paperCard(a) {
   const href = `#paper/${encodeURIComponent(key)}`;
   const likeBtn = actionBtn('heart', 'Like', () => toggleLike(key, likeBtn), likes.has(key));
   likeBtn.dataset.like = key;
-  return h('article', { class: 'pcard' },
+  return h('article', { class: 'pcard', 'data-doi': a.doi || null },
     h('a', { class: 'ptitle', href }, a.title),
     authorChips(a),
     h('div', { class: 'pmeta' }, `${a.journal || 'Journal'} · ${a.date} · ${studyDesign(a)}`),
@@ -817,7 +817,7 @@ function oaCard(w) {
   const authors = (w.authorships || []).slice(0, 4).map(a => a.author?.display_name).filter(Boolean);
   const cover = { id: w.id, title: w.display_name, journal: w.primary_location?.source?.display_name, year: w.publication_year, keywords: [] };
   const here = articleHref({ id: doi ? 'doi:' + doi.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi, title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', abstract: '', url: read || (doi ? `https://doi.org/${doi}` : ''), dbs: ['OpenAlex'], inside, preprint: w.type === 'preprint' });
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': doi || null },
     oaCoverEl(cover, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open access · ${w.open_access?.oa_status || 'free'}`), loc.license ? h('span', { class: 'chip' }, String(loc.license).toUpperCase()) : null, w.type ? h('span', { class: 'chip' }, w.type) : null),
     h('a', { class: 'ptitle', href: here }, w.display_name),
@@ -831,7 +831,7 @@ function oaCard(w) {
 function doajCard(a) {
   const inside = a.pmcid || (a.pmid ? 'MED:' + a.pmid : null);
   const here = articleHref({ id: a.doi ? 'doi:' + String(a.doi).toLowerCase() : 'doaj:' + a.id, doi: a.doi, title: a.title, authors: a.authors, year: String(a.year || ''), journal: a.journal, abstract: String(a.abstract || '').replace(/<[^>]+>/g, ' '), url: a.url, dbs: ['DOAJ'], inside });
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': a.doi || null },
     oaCoverEl(a, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, 'Open access · DOAJ'), a.doi ? h('span', { class: 'chip' }, 'DOI') : null),
     h('a', { class: 'ptitle', href: here }, a.title),
@@ -864,7 +864,7 @@ function trialCard(t) {
 }
 function preprintCard(a) {
   const here = articleHref({ id: a.doi ? 'doi:' + String(a.doi).toLowerCase() : 'pre:' + a.id, doi: a.doi, title: a.title, authors: a.authors, year: String(a.year || ''), journal: a.journal, abstract: a.abstract, url: a.url, dbs: [String(a.journal || 'Preprint').split(' \u00b7 ')[0]], preprint: true });
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': a.doi || null },
     oaCoverEl({ id: a.id, title: a.title, journal: a.journal, year: a.year, keywords: a.tags }, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open preprint · ${String(a.journal || 'preprint').split(' · ')[0].replace(' (OSF archive)', '')}`), h('span', { class: 'chip warn' }, 'Not yet peer reviewed'), a.license ? h('span', { class: 'chip' }, a.license) : null, a.published_doi ? h('span', { class: 'chip ok' }, 'Later published') : null),
     h('a', { class: 'ptitle', href: here }, a.title),
@@ -878,7 +878,7 @@ function preprintCard(a) {
 }
 function zenodoCard(a, label = 'Zenodo') {
   const here = articleHref({ id: a.doi ? 'doi:' + String(a.doi).toLowerCase() : label.toLowerCase() + ':' + a.id, doi: a.doi, title: a.title, authors: a.authors, year: String(a.year || ''), journal: a.journal, abstract: a.abstract, url: a.url, dbs: [label] });
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': a.doi || null },
     oaCoverEl({ id: a.id, title: a.title, journal: a.journal, year: a.year, keywords: a.keywords }, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, `Open access · ${label}`), a.license ? h('span', { class: 'chip' }, String(a.license).toUpperCase()) : null),
     h('a', { class: 'ptitle', href: here }, a.title),
@@ -907,7 +907,7 @@ function pubmedCard(a) {
       findBtn.remove();
     } catch { findBtn.disabled = false; findBtn.lastChild.textContent = 'Find free copy'; toast('Could not check right now'); }
   } }, icon('search', 18), h('span', {}, 'Find free copy')) : null;
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': a.doi || null },
     oaCoverEl({ id: 'pm' + a.pmid, title: a.title, journal: a.journal, year: a.year, keywords: a.mesh }, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, a.pmcid ? 'PubMed · free full text' : 'PubMed · abstract'), ...types.map(t => h('span', { class: 'chip' }, t)), h('span', { class: 'chip sm' }, 'PMID ' + a.pmid)),
     h('a', { class: 'ptitle', href: here }, a.title),
@@ -928,7 +928,7 @@ function physioCard(w) {
   const journal = w.primary_location?.source?.display_name || 'Journal';
   const abs = (() => { const x = w.abstract_inverted_index; if (!x) return ''; const o = []; for (const [k, ps] of Object.entries(x)) for (const p of ps) o[p] = k; return o.filter(Boolean).join(' '); })();
   const here = articleHref({ id: doi ? 'doi:' + doi.toLowerCase() : 'oa:' + String(w.id).split('/').pop(), doi, title: w.display_name, authors, year: String(w.publication_year || ''), journal, abstract: abs, url: oa ? (loc.pdf_url || loc.landing_page_url) : (doi ? `https://doi.org/${doi}` : ''), dbs: ['OpenAlex'], inside: pmcid });
-  const card = h('article', { class: 'pcard oacard' },
+  const card = h('article', { class: 'pcard oacard', 'data-doi': doi || null },
     oaCoverEl({ id: w.id, title: w.display_name, journal, year: w.publication_year, keywords: [] }, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, oa ? `Open access · ${w.open_access?.oa_status || 'free'}` : 'Subscription journal'), h('span', { class: 'chip' }, journal), w.type === 'review' ? h('span', { class: 'chip sm' }, 'Review') : null),
     h('a', { class: 'ptitle', href: here }, w.display_name),
@@ -964,7 +964,7 @@ function mediaCard(m) {
 function allCard(x) {
   const here = articleHref(x);
   const link = h('a', { class: 'ptitle', href: here }, x.title);
-  return h('article', { class: 'pcard oacard' },
+  return h('article', { class: 'pcard oacard', 'data-doi': x.doi || null },
     oaCoverEl({ id: x.id, title: x.title, journal: x.journal, year: x.year, keywords: [] }, here, false),
     h('div', { class: 'chips' }, h('span', { class: 'oachip' }, x.preprint ? 'Open preprint' : x.open === false ? 'Subscription journal · abstract' : 'Open access'), h('span', { class: 'chip' }, x.design), x.unchecked ? h('span', { class: 'chip', title: 'This record has no abstract, so it could not be checked against your search; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.slice(0, 4).map(d => h('span', { class: 'chip sm' }, d))),
     link,
