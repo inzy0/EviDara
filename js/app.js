@@ -11,7 +11,7 @@ import { syncLibrary } from './library.js';
 
 const view = document.getElementById('view');
 const NAV = [
-  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['pile', 'Evidence pile', 'chart'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'cap'], ['validate', 'Validator', 'shield'], ['refcheck', 'Reference checker', 'refs'], ['jclub', 'Journal club', 'book'], ['atlas', 'Evidence atlas', 'atlas'], ['map', 'Map', 'globe'],
+  ['feed', 'Explore', 'explore'], ['hub', 'Research hub', 'search'], ['pile', 'Evidence pile', 'chart'], ['records', 'Records lab', 'flask'], ['builder', 'Idea builder', 'studio'], ['reels', 'Reels', 'reels'], ['podcasts', 'Podcasts', 'podcast'], ['messages', 'Messages', 'chat'], ['learn', 'Learn', 'cap'], ['validate', 'Validator', 'shield'], ['refcheck', 'Reference checker', 'refs'], ['jclub', 'Journal club', 'book'], ['atlas', 'Evidence atlas', 'atlas'], ['map', 'Map', 'globe'],
   ['publish-with-us', 'Publish with us', 'pdf'], ['lab', 'Experiment Lab', 'flask'], ['share', 'Share Evidara', 'share'], ['people', 'People', 'people'], ['trees', 'Mind trees', 'tree'], ['guide', 'Study guide', 'book'], ['library', 'My Library', 'library'], ['history', 'History', 'clock'], ['profile', 'Profile', 'profile'], ['report', 'Report & help', 'flag'], ['about', 'About', 'info'], ['credits', 'Credits', 'medal'], ['attribution', 'Sources & credits', 'quote'],
 ];
 document.getElementById('snav').append(...NAV.map(([r, label, ic]) =>
@@ -33,6 +33,7 @@ const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper
   lab: async r => (await import('./experiment.js')).labPage(r),
   vroom: async r => (await import('./vroom.js')).vroomPage(r),
   pile: async r => (await import('./pile.js')).pilePage(r),
+  records: async r => (await import('./records.js')).recordsPage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
   atlas: async () => (await import('./atlaspage.js')).atlasPage(),
   // The PICOS evidence map now lives beside the 3D atlas and MATRIX (the Evidence atlas switch); #map/picos/... sends here.
@@ -56,7 +57,7 @@ const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper
     (await V()).profilePage();
     if (online() && me) { const cards = await (await PD()).editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
-const parent = { vroom: 'lab', pile: 'hub', matrix: 'atlas', picos: 'atlas', paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
+const parent = { vroom: 'lab', pile: 'hub', records: 'hub', matrix: 'atlas', picos: 'atlas', paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
 let first = true;
 
 // Evidence atlas: the 3D atlas, MATRIX and the PICOS evidence map are one menu item with a switch on top.

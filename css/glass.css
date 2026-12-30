@@ -642,3 +642,29 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 .aiq-checks .meta { color: var(--muted); }
 .aiq-out { margin-top: 10px; }
 .aiq-badge { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; margin-top: 6px; }
+
+/* Records lab */
+.records .rl-hero h2 { margin: 0 0 6px; }
+.records .rl-sets { flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.records .rl-main > * + * { margin-top: 14px; }
+.records textarea { width: 100%; box-sizing: border-box; }
+.records .rl-import summary { cursor: pointer; padding: 2px 0 8px; }
+.records .rl-ask .row, .records .rl-import .row { flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.records .chip.warn { border-color: #c98a00; color: #a87300; }
+.records .chip.bad { border-color: #d33; color: #c22; }
+.rl-tablewrap { overflow-x: auto; margin: 10px 0; }
+.rl-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.rl-table th, .rl-table td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.rl-table thead th { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.rl-stack { display: grid; gap: 8px; }
+.rl-srow { display: grid; grid-template-columns: minmax(110px, 38%) 1fr; gap: 8px; align-items: center; font-size: 13px; }
+.rl-sbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.rl-seg { display: inline-block; min-width: 3px; height: 12px; }
+.rl-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; } .rl-legend .rl-seg { width: 12px; border-radius: 3px; vertical-align: middle; }
+.rl-seg.improved { background: #2e8b57; } .rl-seg.unchanged { background: #d9a400; } .rl-seg.worsened { background: #d33; } .rl-seg.unknown { background: #9aa3ad; }
+.rl-recs { display: grid; gap: 10px; }
+.rl-rec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; transition: box-shadow .3s; }
+.rl-rec .row { flex-wrap: wrap; gap: 6px; align-items: center; } .rl-rec p { margin: 6px 0 0; white-space: pre-wrap; }
+.rl-rec.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+.rl-sim { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .rl-sim i { display: block; height: 100%; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .rl-rec { transition: none; } }
