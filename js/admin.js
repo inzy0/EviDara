@@ -263,13 +263,13 @@ async function adminOnline() {
     feats.forEach(f => f[0].addEventListener('change', () => { if (f[0].checked) some.checked = true; }));
   }
   function deleteDialog(t, done) {
-    const reason = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Why the account is being deleted (they see this when they try to sign in)' });
-    const block = h('input', { type: 'checkbox' }); const confirmIn = h('input', { type: 'text', placeholder: 'Type DELETE to confirm' });
-    const close = sheet('Delete account', h('p', {}, h('b', {}, t.label)), h('p', { class: 'note bad' }, 'This removes the profile, posts, comments, messages, library, credits and verification for good. It cannot be undone.'),
+    const reason = h('textarea', { rows: 3, maxlength: 1000, 'aria-label': 'Reason', placeholder: 'Why the account is being deleted (they see this when they try to sign in)' });
+    const block = h('input', { type: 'checkbox' }); const confirmIn = h('input', { type: 'text', 'aria-label': 'Type DELETE to confirm', placeholder: 'Type DELETE to confirm' });
+    const close = sheet('Delete account', h('p', {}, h('b', {}, t.label)), h('p', { class: 'note bad' }, 'This removes the profile, posts, comments, messages, reviews, notes, library, credits, verification and their uploaded files for good. It cannot be undone. Grey literature they already published keeps its Evidara ID and stays public, with their name removed.'),
       h('label', { class: 'f' }, 'Reason', reason), h('label', { class: 'row agree' }, block, 'Block this email from creating a new account'), confirmIn,
       h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async () => {
         if (confirmIn.value.trim() !== 'DELETE') { toast('Type DELETE to confirm'); return; }
-        try { await api('/admin/delete-account', { method: 'POST', body: { user: t.id, reason: reason.value.trim(), block: block.checked } }); toast('Account deleted. The reason is shown to them at sign-in.'); close(); done(); } catch (e) { toast(e.message); }
+        try { const r = await api('/admin/delete-account', { method: 'POST', body: { user: t.id, reason: reason.value.trim(), block: block.checked } }); toast(`Account deleted${r.deattributed ? ` · ${r.deattributed} published paper${r.deattributed === 1 ? '' : 's'} kept without their name` : ''}${r.filesRemoved ? ` · ${r.filesRemoved} files removed` : ''}. The reason is shown to them at sign-in.`); close(); done(); } catch (e) { toast(e.message); }
       } }, 'Delete account')));
   }
   function messageDialog(targets, done) {
@@ -440,7 +440,9 @@ async function adminOnline() {
           ...(tickets.length ? tickets.map(t => {
             const reply = h('textarea', { rows: 2, maxlength: 2000, placeholder: 'Reply (the member gets it as a message from Evidara)' });
             return h('div', { class: 'vrow ticket' }, h('div', { class: 'row' }, h('span', { class: 'chip' }, KN[t.kind] || t.kind), t.rating ? h('span', { class: 'chip' }, '★'.repeat(t.rating)) : null, h('b', {}, t.subject || ''), h('span', { class: 'meta' }, `${t.name || t.email} ${t.member_id ? '(' + t.member_id + ')' : ''} · ${new Date(t.created_at).toLocaleString()}${t.page ? ' · from ' + t.page : ''}`)),
-              h('p', {}, t.text), t.target ? h('div', { class: 'meta' }, 'About: ' + t.target) : null, t.reply ? h('div', { class: 'reply' }, h('b', {}, `Reply by ${t.replied_by}: `), t.reply) : null,
+              h('p', {}, t.text), t.target ? h('div', { class: 'meta' }, 'About: ' + t.target) : null,
+              t.kind === 'account' && t.user_id ? h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' }, h('span', { class: 'meta' }, `From ${t.name || 'member'}${t.member_id ? ' · ' + t.member_id : ''}${t.email ? ' · ' + t.email : ''}`),
+                P.has('moderate') && /delet/i.test((t.subject || '') + ' ' + (t.text || '')) ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => deleteDialog({ id: t.user_id, label: t.name || t.email || t.member_id || 'Member' }, draw) }, 'Delete this account…') : null) : null, t.reply ? h('div', { class: 'reply' }, h('b', {}, `Reply by ${t.replied_by}: `), t.reply) : null,
               status === 'open' ? h('div', { class: 'row' }, reply, h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await api('/admin/tickets/' + t.id, { method: 'POST', body: { reply: reply.value.trim(), status: 'closed' } }); toast(reply.value.trim() ? 'Reply sent' : 'Closed'); load(); } catch (e) { toast(e.message); } } }, 'Reply & close')) : null);
           }) : [h('div', { class: 'empty' }, status === 'open' ? 'No open reports or reviews.' : 'Nothing answered yet.')])),
         h('div', { class: 'card' }, h('h3', {}, `Reported conversations (${reports.length})`), h('p', { class: 'note' }, 'You only see a private conversation when a member reports it.'),
