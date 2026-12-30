@@ -2663,6 +2663,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const c = await env.DB.prepare('SELECT * FROM connections WHERE id = ?1').bind(seg[1]).first(); if (!c) fail(404, 'Not found');
     const action = seg[2];
     if (action === 'withdraw') { if (c.from_user !== u.id) fail(403, 'Not yours'); await env.DB.prepare('DELETE FROM connections WHERE id = ?1').bind(c.id).run(); return { ok: true }; }
+    // Unblock: only the person who blocked (stored as to_user) can lift it; the pair goes back to no connection.
+    if (action === 'unblock') { if (c.status !== 'blocked' || c.to_user !== u.id) fail(403, 'Only the person who blocked can unblock'); await env.DB.prepare('DELETE FROM connections WHERE id = ?1').bind(c.id).run(); return { ok: true }; }
     if (c.to_user !== u.id && !(action === 'block' && c.from_user === u.id)) fail(403, 'Only the person asked can answer');
     if (action === 'accept') { if (!u.verified && !u.admin) fail(403, 'Only verified members can accept chats'); await env.DB.prepare(`UPDATE connections SET status = 'accepted', decided_at = ?2 WHERE id = ?1`).bind(c.id, now()).run(); }
     else if (action === 'decline') await env.DB.prepare(`UPDATE connections SET status = 'declined', decided_at = ?2 WHERE id = ?1`).bind(c.id, now()).run();
