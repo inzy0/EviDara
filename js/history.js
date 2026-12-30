@@ -128,7 +128,8 @@ export async function historyPage([tab, openId]) {
     const list = all.filter(c => !term || `${c.subject || ''} ${c.title || ''} ${c.first || ''}`.toLowerCase().includes(term));
     body.replaceChildren(
       h('div', { class: 'row', style: 'gap:8px;margin:10px 0;flex-wrap:wrap' }, q,
-        all.length ? h('button', { class: 'btn ghost small', type: 'button', title: 'Download every saved conversation as one Markdown file', onclick: () => { const md = all.map(c => toMarkdown(c, loadMessages(c.id))).join('\n\n---\n\n'); download('evidara-conversations.md', md, 'text/markdown'); } }, 'Export all') : null),
+        all.length ? h('button', { class: 'btn ghost small', type: 'button', title: 'Download every conversation on this device as one Markdown file', onclick: () => { const md = all.map(c => toMarkdown(c, loadMessages(c.id))).join('\n\n---\n\n'); download('evidara-conversations.md', md, 'text/markdown'); } }, 'Export all') : null,
+        all.some(c => !c.saved) ? h('button', { class: 'btn ghost small', type: 'button', title: 'Delete every conversation you have not saved (pinned ones stay)', onclick: () => { const un = all.filter(c => !c.saved); if (confirm(`Delete ${un.length} unsaved conversation${un.length === 1 ? '' : 's'} on this device? Saved (pinned) ones stay. This cannot be undone.`)) { un.forEach(c => deleteConversation(c.id)); draw(); } } }, 'Delete unsaved') : null),
       list.length ? h('div', { class: 'histconvos' }, ...list.map(c => h('div', { class: 'card histconvo' + (c.saved ? ' saved' : '') },
       h('div', { class: 'rhead' }, h('div', {},
         h('div', { class: 'meta' }, `${c.mode === 'study' ? 'Talk to a study' : c.mode === 'review' ? `Discussion of ${c.sources?.length || 0} studies` : 'Question'} · ${c.n} messages · ${when(c.updated)}${c.saved ? ' · saved' : ''}`),
@@ -136,8 +137,8 @@ export async function historyPage([tab, openId]) {
         h('div', { class: 'row' },
           h('a', { class: 'btn small', href: c.mode === 'study' && c.href ? c.href : `#history/conversations/${encodeURIComponent(c.id)}` }, 'Open'),
           h('button', { class: 'btn ghost small', type: 'button', title: 'Pin it and download it as a Markdown file', onclick: () => { exportConversation(c.id); draw(); } }, 'Save'),
-          c.saved ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { setSaved(c.id, false); draw(); } }, 'Unpin') : null,
-          h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { if (confirm('Delete this conversation? This cannot be undone.')) { deleteConversation(c.id); draw(); } } }, 'Delete'))),
+          c.saved ? h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Unpin conversation ${c.subject || c.title}`, onclick: () => { setSaved(c.id, false); draw(); } }, 'Unpin') : null,
+          h('button', { class: 'linkbtn danger', type: 'button', 'aria-label': `Delete conversation ${c.subject || c.title}`, onclick: () => { if (confirm('Delete this conversation? This cannot be undone.')) { deleteConversation(c.id); draw(); } } }, 'Delete'))),
       c.first ? h('p', { class: 'meta' }, `You asked: ${c.first}`) : null)))
       : h('div', { class: 'empty' }, all.length ? 'No conversations match that filter.' : 'No conversations yet. Talk to a study on any article page, or discuss several studies in the Research hub.'));
   };

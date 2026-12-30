@@ -32,6 +32,13 @@ function lensKey(l) {
   return 'other';
 }
 const lensLabel = l => String(l || 'Question').replace(/\s+/g, ' ').trim();
+// Study links come from Europe PMC, the AI tagger or the member: only http(s) ever becomes a link.
+const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+const studyLink = s => safeUrl(s.url) ? h('a', { href: safeUrl(s.url), target: '_blank', rel: 'noopener' }, s.title || 'Untitled study') : (s.title || 'Untitled study');
+// The page opens blank (owner's choice); the last session is kept on this device so it can be restored on request.
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const LAST_KEY = 'evd:builder:last';
+const readLast = () => { try { const v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); return v && typeof v === 'object' && v.seed ? v : null; } catch { return null; } };
 
 // Called by the Idea card ("Build into research") to seed the builder with a brief, then navigate.
 export function seedBuilder(b) {
@@ -64,22 +71,32 @@ export async function builder(rest) {
     if (!state.studies.length) { studyBox.replaceChildren(h('p', { class: 'meta' }, 'No studies attached. Add the real studies this idea rests on \u2014 tag each as supporting the premise or showing a gap.')); return; }
     studyBox.replaceChildren(...state.studies.map(s => h('div', { class: 'rb-study' },
       h('div', { class: 'rb-study-main' },
-        h('b', {}, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title || 'Untitled study') : (s.title || 'Untitled study')),
+        h('b', {}, studyLink(s)),
         s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null,
         h('div', { class: 'meta' }, [s.authors, s.year].filter(Boolean).join(' \u00b7 ')),
         s.why ? h('div', { class: 'rb-why' }, icon('studio', 11), ' ', h('b', {}, s.role === 'support' ? 'Supports' : s.role === 'gap' ? 'Gap' : 'Suggested'), ': ', s.why) : null),
-      h('div', { class: 'rb-roles' }, ...ROLES.map(([v, l]) => h('button', { type: 'button', class: 'rb-role' + (s.role === v ? ' on role-' + v : ''), onclick: () => { s.role = v; drawStudies(); } }, l)),
-        h('button', { class: 'rb-study-x', type: 'button', title: 'Remove', onclick: () => { state.studies = state.studies.filter(x => x !== s); drawStudies(); } }, '\u2715')))));
+      h('div', { class: 'rb-roles' }, ...ROLES.map(([v, l]) => h('button', { type: 'button', class: 'rb-role' + (s.role === v ? ' on role-' + v : ''), 'aria-pressed': String(s.role === v), 'aria-label': `${l}: ${s.title || 'study'}`, onclick: () => { s.role = v; drawStudies(); } }, l)),
+        h('button', { class: 'rb-study-x', type: 'button', title: 'Remove', 'aria-label': `Remove ${s.title || 'study'}`, onclick: () => { state.studies = state.studies.filter(x => x !== s); drawStudies(); } }, '\u2715')))));
+    persist();
   }
   drawStudies();
   const addStudy = () => {
     const tI = h('input', { type: 'text', placeholder: 'Study title' });
     const fI = h('textarea', { rows: 2, placeholder: 'Quoted finding (from its abstract) \u2014 optional' });
-    const aI = h('input', { type: 'text', placeholder: 'Authors' }); const yI = h('input', { type: 'text', placeholder: 'Year' });
+    const aI = h('input', { type: 'text', placeholder: 'Authors' }); const yI = h('input', { type: 'text', placeholder: 'Year', inputmode: 'numeric', maxlength: 4 });
+    const dI = h('input', { type: 'text', placeholder: '10.xxxx/… or https://…' });
     const close = sheet('Add a study', h('p', { class: 'meta' }, 'Add a real study. Quote the finding from its own abstract \u2014 don\u2019t paraphrase.'),
       h('label', { class: 'rb-f' }, h('span', {}, 'Title'), tI), h('label', { class: 'rb-f' }, h('span', {}, 'Finding'), fI),
       h('div', { class: 'row', style: 'gap:8px' }, h('label', { class: 'rb-f', style: 'flex:2' }, h('span', {}, 'Authors'), aI), h('label', { class: 'rb-f', style: 'flex:1' }, h('span', {}, 'Year'), yI)),
-      h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' }, h('button', { class: 'btn small', type: 'button', onclick: () => { if (!tI.value.trim() && !fI.value.trim()) { toast('Add a title or finding'); return; } state.studies.push({ title: tI.value.trim(), finding: fI.value.trim(), authors: aI.value.trim(), year: yI.value.trim(), role: 'neutral', _id: 'p' + Date.now() }); drawStudies(); close(); } }, 'Add')));
+      h('label', { class: 'rb-f' }, h('span', {}, 'DOI or link (optional)'), dI),
+      h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' }, h('button', { class: 'btn small', type: 'button', onclick: () => {
+        if (!tI.value.trim() && !fI.value.trim()) { toast('Add a title or finding'); return; }
+        const y = yI.value.trim(); if (y && !/^(19|20)\d\d$/.test(y)) { toast('Year should look like 2021'); return; }
+        const raw = dI.value.trim(); const doi = (raw.match(/\b10\.\d{4,9}\/\S+/) || [''])[0].replace(/[.,;]+$/, '');
+        const url = doi ? 'https://doi.org/' + doi : safeUrl(raw);
+        if (raw && !url) { toast('Use a DOI (10.…) or a link starting with https://'); return; }
+        state.studies.push({ title: tI.value.trim(), finding: fI.value.trim(), authors: aI.value.trim(), year: y, doi: doi || undefined, url: url || undefined, role: 'neutral', _id: 'p' + Date.now() }); drawStudies(); close(); } }, 'Add')));
+    setTimeout(() => tI.focus(), 30);
   };
 
   // ---------- auto-pull real studies from Europe PMC and tag them support/gap ----------
@@ -134,7 +151,7 @@ export async function builder(rest) {
 
   const countrySel = h('select', { class: 'rb-countrysel', 'aria-label': 'Country of implementation' }, h('option', { value: '' }, '\uD83C\uDF0D Any country'));
   const countryFacts = h('div', { class: 'rb-countryfacts' });
-  loadCountryList().then(list => { for (const c of list) countrySel.append(h('option', { value: c.code, 'data-region': c.region || '' }, c.name)); }).catch(() => {});
+  loadCountryList().then(list => { for (const c of list) countrySel.append(h('option', { value: c.code, 'data-region': c.region || '' }, c.name)); if (state.country?.code) countrySel.value = state.country.code; }).catch(() => {});
   countrySel.onchange = async () => {
     const code = countrySel.value;
     if (!code) { state.country = null; countryFacts.replaceChildren(); return; }
@@ -195,6 +212,7 @@ export async function builder(rest) {
       h('div', { class: 'row', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, newSet, h('span', { class: 'rb-lab' }, icon('info', 12), ' ', LABEL))),
       ...state.variations.map(v => variationCard(v)));
     drawPlanIdle();
+    persist();
   }
   function variationCard(v) {
     // `once`: the question can be refreshed a single time (owner request); the "comes from" line is unlimited.
@@ -210,8 +228,8 @@ export async function builder(rest) {
         } catch (e) { toast(e.message || 'Could not regenerate'); }
         regen.disabled = false; regen.textContent = '\u21BB';
       } }, '\u21BB');
-      txt.contentEditable = 'true'; txt.spellcheck = false;
-      txt.addEventListener('blur', () => { v[key] = txt.textContent.trim(); });
+      txt.contentEditable = 'true'; txt.spellcheck = false; txt.setAttribute('role', 'textbox'); txt.setAttribute('aria-label', key === 'question' ? 'Suggested question (editable)' : 'Where it comes from (editable)');
+      txt.addEventListener('blur', () => { v[key] = txt.textContent.trim(); persist(); });
       return { txt, regen };
     };
     const qf = field('question', 'rb-q', true); const wf = field('why', 'rb-wline', false);
@@ -221,6 +239,19 @@ export async function builder(rest) {
           h('button', { class: 'rb-mini', type: 'button', title: 'Turn this question into a study plan', onclick: () => buildPlan(v) }, 'Make a plan \u2192'))),
       qf.txt,
       h('div', { class: 'rb-why-row' }, h('span', { class: 'rb-why-l' }, 'comes from'), wf.txt, wf.regen));
+  }
+
+  // Keep the working session on this device (nothing is sent anywhere). Empty sessions are not stored, so an
+  // untouched visit never overwrites a real one.
+  function persist() {
+    let seed = state.seed || ''; try { seed = seedI.value || seed; } catch { /* first draw runs before the box exists */ } seed = seed.trim();
+    if (!seed && !state.studies.length) return;
+    if (!state.variations.length && !state.studies.length && !state.picos) return;
+    const L = { seed, title: state.title, div: state.div, at: Date.now(),
+      studies: state.studies.map(({ _id, ...s }) => s), variations: state.variations.map(({ _id, ...v }) => v),
+      chosenIdx: state.chosen ? state.variations.indexOf(state.chosen) : -1, picos: state.picos, specialties: state.specialties,
+      country: state.country ? { code: state.country.code, name: state.country.name, facts: state.country.facts || '' } : null };
+    try { localStorage.setItem(LAST_KEY, JSON.stringify(L)); } catch { /* storage full: the session simply isn't kept */ }
   }
 
   // ---------- PICOS plan ----------
@@ -252,7 +283,8 @@ export async function builder(rest) {
     const v = state.chosen, pc = state.picos; if (!v || !pc) { planBox.replaceChildren(); return; }
     const support = state.studies.filter(s => s.role === 'support');
     const gaps = state.studies.filter(s => s.role === 'gap');
-    const fields = PICOS.map(([k, l]) => { const ta = h('textarea', { class: 'rb-pf', rows: 2 }, pc[k] || ''); ta.addEventListener('blur', () => { pc[k] = ta.value.trim(); }); return h('label', { class: 'rb-f' }, h('span', {}, l), ta); });
+    const fields = PICOS.map(([k, l]) => { const ta = h('textarea', { class: 'rb-pf', rows: 2 }, pc[k] || ''); ta.addEventListener('blur', () => { pc[k] = ta.value.trim(); persist(); }); return h('label', { class: 'rb-f' }, h('span', {}, l), ta); });
+    persist();
     planBox.replaceChildren(h('div', { class: 'rb-plan-card' },
       h('div', { class: 'rb-plan-head' }, h('div', {}, h('span', { class: 'rb-lens rb-lens-' + lensKey(v.lens) }, lensLabel(v.lens)), h('h3', {}, v.question || 'Study plan')),
         h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
@@ -262,9 +294,9 @@ export async function builder(rest) {
       h('div', { class: 'rb-plan-grid' }, ...fields),
       h('div', { class: 'rb-plan-ev' },
         h('div', { class: 'rb-plan-col' }, h('div', { class: 'rb-plan-l rb-l-support' }, 'Supporting studies (' + support.length + ')'),
-          support.length ? h('ul', {}, ...support.map(s => h('li', {}, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title) : s.title, s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null))) : h('p', { class: 'meta' }, 'Tag studies above as \u201cSupports\u201d to list them here.')),
+          support.length ? h('ul', {}, ...support.map(s => h('li', {}, studyLink(s), s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null))) : h('p', { class: 'meta' }, 'Tag studies above as \u201cSupports\u201d to list them here.')),
         h('div', { class: 'rb-plan-col' }, h('div', { class: 'rb-plan-l rb-l-gap' }, 'Gaps & limitations (' + gaps.length + ')'),
-          gaps.length ? h('ul', {}, ...gaps.map(s => h('li', {}, s.url ? h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title) : s.title, s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null))) : h('p', { class: 'meta' }, 'Tag studies above as \u201cShows a gap\u201d to list them here.'))),
+          gaps.length ? h('ul', {}, ...gaps.map(s => h('li', {}, studyLink(s), s.finding ? h('p', { class: 'rb-study-f' }, '\u201c' + s.finding + '\u201d') : null))) : h('p', { class: 'meta' }, 'Tag studies above as \u201cShows a gap\u201d to list them here.'))),
       h('p', { class: 'rb-lab' }, icon('info', 12), ' ', 'Evidara research proposal \u2014 an AI-drafted scaffold, not peer-reviewed. Verify every design choice and claim before use.')));
   }
 
@@ -299,13 +331,28 @@ export async function builder(rest) {
 
   // ---------- page ----------
   const seededNote = seedData ? h('p', { class: 'rb-seeded' }, icon('info', 13), ' Seeded from the brief \u201c', h('b', {}, state.title || 'Idea'), '\u201d \u2014 edit the question, then generate.') : null;
+  const last = seedData ? null : readLast();
+  const restoreNote = last ? h('p', { class: 'rb-seeded rb-restore' }, icon('info', 13), ' Your last session on this device: \u201c', h('b', {}, String(last.seed).slice(0, 90) + (String(last.seed).length > 90 ? '\u2026' : '')), '\u201d',
+    ` (${plural((last.variations || []).length, 'question')}${last.picos ? ', a plan' : ''}, ${plural((last.studies || []).length, 'study', 'studies')}) `,
+    h('button', { class: 'btn small', type: 'button', onclick: () => restore(last) }, 'Restore'), ' ',
+    h('button', { class: 'btn small ghost', type: 'button', onclick: () => { try { localStorage.removeItem(LAST_KEY); } catch {} restoreNote.remove(); } }, 'Discard')) : null;
+  function restore(L) {
+    Object.assign(state, { seed: String(L.seed || ''), title: L.title || '', div: L.div || '',
+      studies: (Array.isArray(L.studies) ? L.studies : []).map((s, i) => ({ ...s, _id: 'p' + Date.now() + i })),
+      variations: (Array.isArray(L.variations) ? L.variations : []).map((v, i) => ({ ...v, _id: 'v' + i })),
+      specialties: Array.isArray(L.specialties) ? L.specialties.slice(0, 2) : [], country: L.country || null, picos: L.picos || null, chosen: null });
+    if (Number.isInteger(L.chosenIdx) && state.variations[L.chosenIdx]) state.chosen = state.variations[L.chosenIdx];
+    seedI.value = state.seed; drawSpecChips(); drawStudies(); drawVariations(); drawPlanIdle();
+    if (state.country) { if (countrySel.querySelector(`option[value="${CSS.escape(state.country.code || '')}"]`)) countrySel.value = state.country.code; countryFacts.replaceChildren(h('span', { class: 'meta' }, 'Scoped to ', h('b', {}, state.country.name), ' (restored).')); }
+    restoreNote?.remove(); toast('Last session restored');
+  }
   view.replaceChildren(h('div', { class: 'section rb-wrap' },
     h('div', { class: 'rb-head' },
       h('div', { class: 'kicker' }, 'Research tools'),
       h('h1', {}, 'Idea builder'),
       h('p', { class: 'rb-sub' }, 'Push a question and it suggests sharper, answerable research questions \u2014 each from a different angle: a limitation, an evidence gap, a point that needs supporting evidence, a different viewpoint, a new method, population or mechanism, and more. Edit or regenerate any one.'),
       h('p', { class: 'rb-disclaimer' }, icon('info', 13), ' ', LABEL)),
-    seededNote,
+    seededNote, restoreNote,
     h('div', { class: 'rb-seedbox' },
       h('div', { class: 'rb-seg-h' }, h('b', {}, '1 \u00b7 Your question'), h('span', { class: 'meta' }, 'push the idea here')),
       seedI,
@@ -322,6 +369,9 @@ export async function builder(rest) {
       planBox)));
 
   drawPlanIdle();
+  seedI.addEventListener('change', () => { state.seed = seedI.value.trim(); persist(); });
+  const flush = () => persist(true);
+  addEventListener('pagehide', flush); addEventListener('hashchange', () => { flush(); removeEventListener('pagehide', flush); }, { once: true });
   if (!apiBase()) varBox.replaceChildren(h('div', { class: 'empty' }, 'The research builder needs the Evidara backend, which isn\u2019t connected in this local/offline view.'));
 
   // Seeded from an Idea: auto-pull supporting & gap studies once per seed (so it feels automatic),
@@ -336,9 +386,11 @@ export async function builder(rest) {
 function sheet(title, ...content) {
   const close = () => { m.classList.add('out'); setTimeout(() => m.remove(), 200); removeEventListener('keydown', esc); };
   const esc = e => { if (e.key === 'Escape') close(); };
+  const back = document.activeElement;
   const m = h('div', { class: 'savepop', onclick: e => { if (e.target === m) close(); } },
-    h('div', { class: 'savepop-card glass', style: 'width:min(520px,94vw);display:grid;gap:10px' },
-      h('div', { class: 'rhead' }, h('b', {}, title), h('button', { class: 'iconbtn sm', type: 'button', onclick: close }, '\u2715')), ...content));
+    h('div', { class: 'savepop-card glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, style: 'width:min(520px,94vw);display:grid;gap:10px' },
+      h('div', { class: 'rhead' }, h('b', {}, title), h('button', { class: 'iconbtn sm', type: 'button', 'aria-label': 'Close', onclick: close }, '\u2715')), ...content));
   addEventListener('keydown', esc); document.body.append(m);
-  return close;
+  const close0 = close;
+  return () => { close0(); try { back?.focus?.(); } catch {} };
 }

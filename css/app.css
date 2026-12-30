@@ -40,6 +40,7 @@ main#view { min-width: 0; padding: 22px 28px calc(40px + var(--player-h)); outli
 .rcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 10px; }
 .rhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rhead a, .linkbtn { color: var(--accent); text-decoration: none; font-weight: 700; font-size: 14px; background: none; border: 0; cursor: pointer; padding: 0; }
+button.linkbtn { min-height: 24px; } /* WCAG 2.5.8 target size */
 .rfoot { font-size: 12px; color: var(--muted); padding: 0 6px; }
 .rlink { display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 6px 0; color: var(--text); }
 .bignum { font-family: var(--font-display); font-size: 30px; font-weight: 800; line-height: 1.1; }
@@ -3787,6 +3788,7 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .rb-disclaimer { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .rb-disclaimer svg { flex: none; margin-top: 2px; opacity: .8; }
 .rb-seeded { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); background: color-mix(in srgb, var(--accent) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-radius: 10px; padding: 9px 13px; margin: 0; }
+.rb-seeded.rb-restore { display: block; line-height: 2; } .rb-restore svg { vertical-align: -2px; }
 .rb-seedbox, .rb-seg { display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 16px; }
 .rb-seg-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .rb-seg-h b { font-size: 15px; }

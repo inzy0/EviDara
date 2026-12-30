@@ -75,7 +75,7 @@ export function compareTable(initial, { limit = 50 } = {}) {
     card.replaceChildren(
       h('div', { class: 'rhead' }, h('h3', {}, `Side-by-side comparison of ${cols.length} stud${cols.length === 1 ? 'y' : 'ies'}`),
         h('div', { class: 'row' }, h('button', { class: 'btn ghost small', type: 'button', onclick: () => { const c = wrap.cloneNode(true); enlarge(c, 'Study comparison'); } }, '⤢ Expand'),
-          h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-comparison.csv', toCSV(rows, cols), 'text/csv') }, 'Download CSV'))),
+          h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('evidara-comparison.csv', '\uFEFF' + toCSV(rows, cols), 'text/csv') }, 'Download CSV'))),
       h('div', { class: 'row cmpcontrols' }, h('span', { class: 'meta' }, 'Study type:'), designSel, h('span', { class: 'meta' }, 'Show up to'), capIn,
         h('button', { class: 'btn small ghost', type: 'button', title: 'Pull in related studies from OpenAlex to compare against', onclick: e => addSimilar(e.currentTarget) }, '+ Add similar studies')),
       h('p', { class: 'meta' }, `Quoted from each abstract; ★ marks the strongest design and the most quality signals. "Not reported" means not in the abstract, not absent from the study.${pool.length > cols.length ? ` ${pool.length} in the set; showing ${cols.length}.` : ''}`),
@@ -85,12 +85,14 @@ export function compareTable(initial, { limit = 50 } = {}) {
   return card;
 }
 function toCSV(rows, cols) {
-  const cell = v => `"${String(v instanceof Node ? v.textContent : Array.isArray(v) ? v.join(' ') : v ?? '').replace(/"/g, '""')}"`;
-  return rows.map(([label, fn]) => [cell(label), ...cols.map(c => cell(fn(c)))].join(',')).join('\n');
+  // Formula-safe: a cell starting with = + - @ would run as a formula in Excel or Sheets, so it gets a leading apostrophe.
+  const cell = v => { let t = String(v instanceof Node ? v.textContent : Array.isArray(v) ? v.join(' ') : v ?? '').replace(/\s+/g, ' ').trim(); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  return rows.map(([label, fn]) => [cell(label), ...cols.map(c => cell(fn(c)))].join(',')).join('\r\n');
 }
 
 // ---------- citations ----------
-const clean = s => String(s || '').replace(/[{}]/g, '').trim();
+// One line per field: a line break inside a title or abstract would start a new RIS tag (or break a BibTeX field).
+const clean = s => String(s || '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
 function risOf(x) {
   const L = [`TY  - ${x.trial ? 'GEN' : x.preprint ? 'UNPB' : 'JOUR'}`, `TI  - ${clean(x.title)}`];
   for (const a of x.authors || []) L.push(`AU  - ${clean(a)}`);
