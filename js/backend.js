@@ -113,6 +113,9 @@ async function finishLogin(res) { store.set('session', { token: res.token, expir
 // sign-up — no email server needed. Each returns after signing the user in; signup/reset also return a new recovery code.
 export async function emailSignup({ email, name, password, acceptTerms }) { const res = await api('/auth/signup', { method: 'POST', body: { email, name, password, acceptTerms } }); await finishLogin(res); return res.recoveryCode; }
 export async function emailLogin({ email, password, acceptTerms }) { await finishLogin(await api('/auth/login', { method: 'POST', body: { email, password, acceptTerms } })); }
+// Set or change this member's password (Google members can then sign in with their Evidara ID or email).
+export async function setPassword({ password, current }) { return api('/me/password', { method: 'POST', body: { password, current } }); }
+export async function passwordState() { return api('/me/password'); }
 export async function emailReset({ email, recoveryCode, newPassword }) { const res = await api('/auth/reset', { method: 'POST', body: { email, recoveryCode, newPassword } }); await finishLogin(res); return res.recoveryCode; }
 export async function devSignIn(email, name, acceptTerms = TERMS_VERSION) { await finishLogin(await api('/auth/dev', { method: 'POST', body: { email, name, acceptTerms } })); }
 // Shared computers (wards, libraries): sign out and remove everything Evidara kept in this browser, i.e. library,
@@ -148,13 +151,14 @@ export async function openSignIn({ onClose } = {}) {
   })() : null;
   // Email + password sign-in / create account / forgot-password (recovery code), all on the free Evidara server.
   let emode = 'login';
-  const efEmail = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email', 'aria-label': 'Email' });
+  const efEmail = h('input', { type: 'text', placeholder: 'Email or Evidara ID', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Email or Evidara ID' });
   const efName = h('input', { type: 'text', placeholder: 'Your name', autocomplete: 'name', 'aria-label': 'Name' });
   const efPw = h('input', { type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password', 'aria-label': 'Password' });
   const efCode = h('input', { type: 'text', placeholder: 'Recovery code (XXXX-XXXX-XXXX-XXXX)', 'aria-label': 'Recovery code' });
   const efNew = h('input', { type: 'password', placeholder: 'New password (8+ characters)', 'aria-label': 'New password' });
   const emailBox = h('div', { class: 'emailauth' });
   const emailSubmit = h('button', { class: 'btn', type: 'button', disabled: true, onclick: runEmail }, 'Sign in');
+  for (const i of [efEmail, efPw, efNew, efCode]) i.addEventListener('keydown', e => { if (e.key === 'Enter' && !emailSubmit.disabled) { e.preventDefault(); runEmail(); } });
   async function runEmail() {
     if (!agree.checked) { showErr('Please accept the terms first'); return; }
     const email = efEmail.value.trim(); err.hidden = true;
@@ -169,13 +173,18 @@ export async function openSignIn({ onClose } = {}) {
   function drawEmail() {
     emailSubmit.textContent = emode === 'login' ? 'Sign in' : emode === 'signup' ? 'Create account' : 'Reset password';
     emailSubmit.disabled = !agree.checked;
+    // Sign in and reset accept an email or an Evidara ID; creating an account needs a real email.
+    efEmail.type = emode === 'signup' ? 'email' : 'text';
+    efEmail.placeholder = emode === 'signup' ? 'Email' : 'Email or Evidara ID (e.g. PHYS-913Z6W)';
+    efEmail.setAttribute('aria-label', emode === 'signup' ? 'Email' : 'Email or Evidara ID');
     emailBox.replaceChildren(
       h('div', { class: 'seg small authtabs' }, tabBtn('login', 'Sign in'), tabBtn('signup', 'Create account'), tabBtn('reset', 'Forgot?')),
       emode === 'signup' ? efName : null,
       efEmail,
       emode === 'reset' ? efCode : null,
       emode === 'reset' ? efNew : efPw,
-      emode === 'reset' ? h('p', { class: 'meta' }, 'Enter the recovery code you saved when you created the account.') : null,
+      emode === 'reset' ? h('p', { class: 'meta' }, 'Enter the recovery code you saved when you created the account (or set your password).') : null,
+      emode === 'login' ? h('p', { class: 'meta' }, 'Joined with Google? Sign in with Google once, then set a password under Profile → Your data to use your Evidara ID.') : null,
       emailSubmit);
   }
   function showRecovery(code, title) {

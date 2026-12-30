@@ -24,13 +24,13 @@ function lineChart(rows, series, { w = 860, h: H = 240 } = {}) {
   });
   return svg;
 }
-function barList(rows, { label = 'label', value = 'n', max = 12, empty = 'No data yet' } = {}) {
+export function barList(rows, { label = 'label', value = 'n', max = 12, empty = 'No data yet' } = {}) {
   const top = rows.slice(0, max); const m = Math.max(1, ...top.map(r => Number(r[value] || 0)));
   if (!top.length) return h('p', { class: 'meta' }, empty);
   return h('div', { class: 'abars' }, ...top.map(r => h('div', { class: 'abar' }, h('span', { class: 'al' }, String(r[label] ?? '—')), h('span', { class: 'at' }, h('i', { style: `width:${(Number(r[value] || 0) / m) * 100}%` })), h('b', {}, fmt(r[value])))));
 }
 const card = (title, ...kids) => h('div', { class: 'card acard' }, h('h3', {}, title), ...kids);
-const PAGE = { feed: 'Explore', hub: 'Research hub', paper: 'Paper reader', article: 'Article page', reels: 'Reels', podcasts: 'Podcasts', studio: 'Studio', messages: 'Messages', learn: 'Learn', map: 'Map', people: 'People', library: 'My Library', history: 'History', profile: 'Profile', about: 'About', admin: 'Admin', u: 'Member profiles', mp: 'Member posts', report: 'Report & help', 'publish-with-us': 'Publish with us' };
+export const PAGE = { feed: 'Explore', hub: 'Research hub', paper: 'Paper reader', article: 'Article page', reels: 'Reels', podcasts: 'Podcasts', studio: 'Studio', messages: 'Messages', learn: 'Learn', map: 'Map', people: 'People', library: 'My Library', history: 'History', profile: 'Profile', about: 'About', admin: 'Admin', u: 'Member profiles', mp: 'Member posts', report: 'Report & help', 'publish-with-us': 'Publish with us' };
 
 export async function analyticsPanel(box) {
   const { api } = await import('./backend.js');

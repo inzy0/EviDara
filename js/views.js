@@ -529,7 +529,7 @@ export function profilePage() {
       h('div', { class: 'card' }, h('h3', {}, 'Your Evidara ID'), idBox,
         h('p', { class: 'note' }, 'Format: DOMAIN-XXXXXC. For example CARD-7K3QX7 is a cardiology member. The domain code lets anyone browse people by specialty.')))));
   const pc = privacyCard(); if (pc) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, pc));
-  if (online() && user()) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, dataCard()));
+  if (online() && user()) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, passwordCard()), h('div', { style: 'margin-top:20px' }, dataCard()));
   view.querySelector('.section')?.append(h('div', { class: 'row', style: 'margin-top:20px' }, h('a', { class: 'btn', href: '#publish' }, 'Publish a post'), h('a', { class: 'btn ghost', href: '#people' }, 'People directory'), h('a', { class: 'btn ghost', href: '#library' }, 'My Library'), user()?.admin ? h('a', { class: 'btn ghost', href: '#admin' }, 'Admin portal') : null, h('a', { class: 'btn ghost', href: '#report' }, 'Report & help'), h('a', { class: 'btn ghost', href: '#terms' }, 'Terms'),
     online() && user() ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => { if (!confirm('Sign out of your Evidara account on this device?')) return; await signOut(); location.hash = '#feed'; } }, 'Sign out') : null,
     online() && user() ? h('button', { class: 'btn ghost danger', type: 'button', title: 'For shared or public computers', onclick: async () => { if (!confirm('Sign out and clear this device?\n\nThis removes everything Evidara keeps in this browser: your library copy, notes, reading history, AI conversations, drafts and settings. Download anything you need first (History and Library have export buttons). Your account and anything saved to your account are not affected.')) return; (await import('./backend.js')).signOutAndClear(); } }, 'Sign out & clear this device') : null), h('div', { style: 'margin-top:20px' }, verificationCard()));
@@ -545,6 +545,34 @@ export function profilePage() {
 
 // Your data: a copy of everything the account holds (server-side export) and a tracked deletion request.
 // Deletion goes through the help desk on purpose: published work has citable Evidara IDs, so a person reviews it.
+// Sign-in password: lets a member (including one who joined with Google) sign in with their Evidara ID or email.
+function passwordCard() {
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Sign-in password'), h('p', { class: 'meta' }, 'Checking…'));
+  import('./backend.js').then(B => B.passwordState()).then(st => {
+    const cur = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Current password', 'aria-label': 'Current password' });
+    const nw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'New password (8+ characters)', 'aria-label': 'New password', minlength: 8 });
+    const nw2 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'Repeat the new password', 'aria-label': 'Repeat the new password' });
+    const out = h('div', { role: 'status', 'aria-live': 'polite' });
+    const go = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+      if (nw.value.length < 8) { toast('Use at least 8 characters'); return; }
+      if (nw.value !== nw2.value) { toast('The two new passwords do not match'); return; }
+      go.disabled = true;
+      try {
+        const r = await (await import('./backend.js')).setPassword({ password: nw.value, current: cur.value });
+        cur.value = nw.value = nw2.value = '';
+        out.replaceChildren(h('p', { class: 'note' }, r.changed ? 'Password changed. Other devices were signed out.' : 'Password set.',
+          r.memberId ? [' You can now sign in with ', h('b', {}, r.memberId), ' or your email.'] : ' You can now sign in with your email.'),
+          h('p', { class: 'note bad' }, 'Save this recovery code somewhere safe. It is the only way to reset the password, and you will not see it again:'),
+          h('div', { class: 'reccode' }, r.recoveryCode), h('button', { class: 'btn small ghost', type: 'button', onclick: () => copyText(r.recoveryCode) }, 'Copy code'));
+      } catch (e) { toast(e.message); }
+      go.disabled = false;
+    } }, st.hasPassword ? 'Change password' : 'Set password');
+    card.replaceChildren(h('h3', {}, 'Sign-in password'),
+      h('p', { class: 'meta' }, st.hasPassword ? 'You can sign in with ' : 'Set a password to sign in with ', st.memberId ? h('b', {}, st.memberId) : 'your Evidara ID', ' (your Evidara ID) or your email, as well as with Google.'),
+      h('div', { style: 'display:grid;gap:8px;max-width:380px;margin:8px 0' }, st.hasPassword ? cur : null, nw, nw2), h('div', { class: 'row' }, go), out);
+  }).catch(e => card.replaceChildren(h('h3', {}, 'Sign-in password'), h('p', { class: 'meta' }, e.message || 'Not available right now.')));
+  return card;
+}
 function dataCard() {
   const out = h('p', { class: 'note', role: 'status', 'aria-live': 'polite' });
   const dl = h('button', { class: 'btn small', type: 'button', onclick: async () => {

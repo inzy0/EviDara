@@ -75,9 +75,57 @@ function evidenceSwitch(name) {
 // Navigation generations: a slow page that finishes after a newer page has drawn would paint over it, so when that
 // happens the current page is drawn again.
 let navGen = 0, drawnGen = 0;
+// Admin page rules (Admin → Site control): pages hidden from everyone, and pages only premium members can open.
+// Cached on this device so the gate applies instantly; refreshed from the server on every load. Admins see every page.
+// This controls what the site shows; it is not a security boundary for open data behind those pages.
+const PAGE_LOCKED = new Set(['feed', 'home', 'admin', 'help', 'report', 'profile', 'u', 'member', 'terms', 'privacy', 'about', 'signin']);
+let PAGES = (() => { try { const v = JSON.parse(localStorage.getItem('evd:pages') || 'null'); return v && Array.isArray(v.hidden) ? v : { hidden: [], premium: [] }; } catch { return { hidden: [], premium: [] }; } })();
+function pageGate(name) {
+  if (PAGE_LOCKED.has(name)) return '';
+  const u = user(); if (u?.admin) return '';
+  if ((PAGES.hidden || []).includes(name)) return 'hidden';
+  if ((PAGES.premium || []).includes(name) && !u?.premium) return 'premium';
+  return '';
+}
+function paintNavRules() {
+  const prem = new Set(PAGES.premium || []);
+  document.querySelectorAll('[data-nav], [data-ovp]').forEach(a => {
+    const k = a.dataset.nav || a.dataset.ovp; const g = pageGate(k);
+    a.classList.toggle('nav-off', g === 'hidden'); a.classList.toggle('nav-premium', prem.has(k));   // a class, so a member's own hidden menu items stay hidden
+    if (prem.has(k)) a.setAttribute('title', 'Premium page'); else if (a.getAttribute('title') === 'Premium page') a.removeAttribute('title');
+  });
+}
+function gatedPage(kind) {
+  return async () => {
+    const u = user();
+    view.replaceChildren(h('section', { class: 'section narrow gate-page' }, h('div', { class: 'card gate-card' },
+      h('div', { class: 'gate-ico', 'aria-hidden': 'true' }, kind === 'premium' ? '⭐' : '🔒'),
+      h('h1', {}, kind === 'premium' ? 'A premium page' : 'This page is not available right now'),
+      h('p', {}, kind === 'premium' ? 'This part of Evidara is open to premium members.' : 'It has been switched off for now.'),
+      PAGES.message ? h('p', { class: 'meta' }, PAGES.message) : null,
+      h('div', { class: 'row', style: 'gap:8px;justify-content:center;flex-wrap:wrap' },
+        kind === 'premium' && !u ? h('button', { class: 'btn', type: 'button', onclick: () => import('./backend.js').then(B => B.openSignIn()) }, 'Sign in') : null,
+        kind === 'premium' && u ? h('a', { class: 'btn', href: '#help' }, 'Ask for premium access') : null,
+        h('a', { class: 'btn ghost', href: '#feed' }, 'Go to Explore')))));
+  };
+}
+async function loadPageRules() {
+  if (!online()) return;
+  try {
+    const r = await (await import('./backend.js')).api('/config/pages');
+    const next = { hidden: r.hidden || [], premium: r.premium || [], message: r.message || '' };
+    const changed = JSON.stringify(next) !== JSON.stringify({ hidden: PAGES.hidden || [], premium: PAGES.premium || [], message: PAGES.message || '' });
+    PAGES = next; try { localStorage.setItem('evd:pages', JSON.stringify(next)); } catch {}
+    paintNavRules();
+    if (changed) { const n = (location.hash.slice(1).split('?')[0] || 'feed').split('/')[0]; if (pageGate(n) || document.querySelector('.gate-page')) route(); }
+  } catch { /* keep the cached rules */ }
+}
+window.addEventListener('evd:pages', e => { if (e.detail) { PAGES = e.detail; try { localStorage.setItem('evd:pages', JSON.stringify(e.detail)); } catch {} paintNavRules(); } });
+
 function route() {
   const [name, ...rest] = (location.hash.slice(1).split('?')[0] || 'feed').split('/');
-  const fn = routes[name] || explore;
+  const gate = pageGate(name);
+  const fn = gate ? gatedPage(gate) : (routes[name] || explore);
   import('./stats.js').then(S => S.track('view', name in routes ? name : 'feed')).catch(() => {});
   const navKey = name === 'u' && rest[0] && rest[0] === user()?.profile?.member_id ? 'profile' : (parent[name] || name);
   const run = () => {
@@ -106,6 +154,27 @@ window.addEventListener('hashchange', e => { try { const o = new URL(e.oldURL).h
   const tick = () => { if (clockT) clockT.textContent = new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   const mark = () => { const r = (location.hash.slice(1).split(/[/?]/)[0] || 'feed').replace(/^home$/, 'feed'); document.querySelectorAll('[data-ovp]').forEach(a => { const on = a.dataset.ovp === r; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); };
   tick(); setInterval(tick, 30000); mark(); window.addEventListener('hashchange', mark);
+  // Active time on Evidara today: counts only while this tab is visible and its window has focus; stops when you
+  // switch tab or window and resumes when you come back. Kept on this device (evd:active = { day, ms }).
+  {
+    const AK = 'evd:active', day = () => new Date().toLocaleDateString('en-CA');
+    const read = () => { try { const v = JSON.parse(localStorage.getItem(AK) || 'null'); return v && v.day === day() ? v : { day: day(), ms: 0 }; } catch { return { day: day(), ms: 0 }; } };
+    let since = 0;
+    const on = () => document.visibilityState === 'visible' && document.hasFocus();
+    const flush = () => { if (!since) return; const t = Date.now(), v = read(); v.ms += Math.min(t - since, 120000); since = t; try { localStorage.setItem(AK, JSON.stringify(v)); } catch {} };
+    const sync = () => { if (on()) { if (!since) since = Date.now(); } else { flush(); since = 0; } window.dispatchEvent(new CustomEvent('evd:active', { detail: { active: !!since } })); };
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    // Clicking into an embedded video or map moves focus into its frame; that is still Evidara, so it does not count as leaving.
+    window.addEventListener('blur', () => setTimeout(() => { if (document.activeElement?.tagName !== 'IFRAME') sync(); }, 0));
+    window.addEventListener('pagehide', flush);
+    setInterval(() => { if (since) flush(); }, 30000);
+    sync();
+    window.__evdActive = () => { const v = read(); return v.ms + (since ? Date.now() - since : 0); };
+    window.__evdActiveOn = () => !!since;
+    const tip = () => { const m = Math.floor(window.__evdActive() / 60000); clock?.setAttribute('title', 'Move & Mind health companion · active on Evidara today: ' + (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min') + (since ? '' : ' (paused while you are away)')); };
+    tip(); setInterval(tip, 30000); window.addEventListener('evd:active', tip);
+  }
   // Move & Mind health companion behind the clock (loaded on demand; starts by itself only if the member turned it on)
   clock?.addEventListener('click', () => import('./wellbeing.js').then(m => m.openPanel()).catch(() => {}));
   try { const w = JSON.parse(localStorage.getItem('evd:well') || 'null'); if (w && (w.on || w.breakEnd || w.breakLeft || w.walkStart)) (window.requestIdleCallback || setTimeout)(() => import('./wellbeing.js').then(m => m.boot()).catch(() => {})); } catch {}
@@ -125,9 +194,10 @@ import('./bgsearch.js').then(B => B.mountSearchIndicator()).catch(() => {});
 // Retraction warnings on any card with a DOI, checked in idle time.
 (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { import('./retracted.js').then(R => R.watch()).catch(() => {}); import('./mxfollow.js').then(F => F.notify()).catch(() => {}); import('./qfollow.js').then(Q => Q.notify()).catch(() => {}); import('./preprint.js').then(P => P.watch()).catch(() => {}); }, { timeout: 4000 });
 CH().then(C => C.startUnreadBadge()).catch(() => {});   // after first paint: not needed to draw the page
-loadMe().then(u => { if (u) syncLibrary(); });
+loadMe().then(u => { if (u) syncLibrary(); paintNavRules(); if (u && (PAGES.premium || []).length) { const n = (location.hash.slice(1).split('?')[0] || 'feed').split('/')[0]; if (document.querySelector('.gate-page') && !pageGate(n)) route(); } });
+paintNavRules(); setTimeout(loadPageRules, 300);
 let lastUid = null;
-onAuth(u => { const id = u?.id || null; if (id !== lastUid) { lastUid = id; if (u) syncLibrary(); const r = location.hash.split('/')[0]; if (['#profile', '#admin', '#publish', '#messages', '#member', '#u', '#report', '#lab'].includes(r)) route(); } });
+onAuth(u => { paintNavRules(); const id = u?.id || null; if (id !== lastUid) { lastUid = id; if (u) syncLibrary(); if (document.querySelector('.gate-page')) { route(); return; } const r = location.hash.split('/')[0]; if (['#profile', '#admin', '#publish', '#messages', '#member', '#u', '#report', '#lab'].includes(r)) route(); } });
 startBackground();
 startReveal();
 startTilt();

@@ -590,3 +590,33 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 /* Profile: the header (avatar, name, stats, buttons) and its highlights sit in the middle of the page as one group */
 .pdash .phero { width: fit-content; max-width: min(100%, 1040px); margin-inline: auto; }
 .pdash .phl { width: fit-content; max-width: 100%; margin-inline: auto; }
+
+/* Admin page rules: hidden pages leave the menus; premium pages carry a star */
+.nav-off { display: none !important; }
+.nav-premium .lbl::after, a.nav-premium[data-ovp]::after { content: " ⭐"; font-size: .8em; }
+.gate-card { text-align: center; display: grid; gap: 10px; justify-items: center; padding: 34px 24px; }
+.gate-ico { font-size: 54px; line-height: 1; }
+
+/* Admin: Focus & insights, Site control */
+.ins-d.up { color: var(--ok); } .ins-d.down { color: var(--bad); }
+.ins-list { display: grid; gap: 4px; }
+.ins-item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.ins-item:first-of-type { border-top: 0; }
+.ins-txt p { margin: 3px 0 0; }
+@media (max-width: 640px) { .ins-item { grid-template-columns: 1fr; gap: 6px; } }
+.sc-pages { display: grid; gap: 2px; margin: 10px 0 14px; max-height: 60vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+.sc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; flex-wrap: wrap; }
+.sc-row:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.sc-row.hidden { opacity: .7; } .sc-row.hidden .sc-name b { text-decoration: line-through; }
+.sc-row.premium .sc-name b::after { content: " ⭐"; }
+.sc-row .seg button[disabled] { opacity: .35; cursor: not-allowed; }
+.sc-prem { display: grid; gap: 6px; margin-top: 10px; }
+.sc-pm { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+
+/* Move & Mind: active time on Evidara today */
+.wb-active { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 10px; font-size: .92rem; }
+.wb-active small { flex-basis: 100%; }
+.wb-active-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted, #8a8f98); flex: none; }
+.wb-active-dot.on { background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.5); animation: wbActPulse 2s ease-out infinite; }
+@keyframes wbActPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.5); } 100% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } }
+@media (prefers-reduced-motion: reduce) { .wb-active-dot.on { animation: none; } }

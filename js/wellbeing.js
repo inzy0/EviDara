@@ -32,6 +32,9 @@ const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// Time actively using Evidara today (counted by the app shell: only while this tab is visible and focused).
+const activeMs = () => (window.__evdActive ? window.__evdActive() : 0);
+const hm = ms => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- illustrations: one stick figure, animated per drill (CSS), plus a few special scenes ----------
@@ -193,9 +196,9 @@ function breakPop() {
       { label: 'Snooze 5 min', ghost: true, run: c => { c(); save({ breakEnd: Date.now() + 5 * 60000, breakLeft: 0 }); } },
     ], onClose: () => { if (!S().breakEnd) startBreak(); } });
 }
-function startBreak(min) { const m = Math.max(1, Math.min(240, Number(min) || S().breakMin)); save({ breakMin: m, breakEnd: Date.now() + m * 60000, breakLeft: 0 }); paintPill(); refreshPanel(); }
-function pauseBreak() { const s = S(); if (s.breakEnd) save({ breakLeft: Math.max(0, s.breakEnd - Date.now()), breakEnd: 0 }); else if (s.breakLeft) save({ breakEnd: Date.now() + s.breakLeft, breakLeft: 0 }); paintPill(); refreshPanel(); }
-function resetBreak() { save({ breakEnd: 0, breakLeft: 0 }); paintPill(); refreshPanel(); }
+function startBreak(min) { const m = Math.max(1, Math.min(240, Number(min) || S().breakMin)); save({ breakMin: m, breakEnd: Date.now() + m * 60000, breakLeft: 0, autoPaused: false }); paintPill(); refreshPanel(); }
+function pauseBreak() { const s = S(); if (s.breakEnd) save({ breakLeft: Math.max(0, s.breakEnd - Date.now()), breakEnd: 0, autoPaused: false }); else if (s.breakLeft) save({ breakEnd: Date.now() + s.breakLeft, breakLeft: 0, autoPaused: false }); paintPill(); refreshPanel(); }
+function resetBreak() { save({ breakEnd: 0, breakLeft: 0, autoPaused: false }); paintPill(); refreshPanel(); }
 
 // ---------- guided drill ----------
 function runDrill(d, fromBreak = false) {
@@ -396,6 +399,15 @@ export function boot() {
   for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']) addEventListener(ev, activity, { passive: true, capture: true });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lastAct = Date.now(); });
   addEventListener('storage', e => { if (e.key === K || e.key === LK) { paintPill(); refreshPanel(); } });
+  // The break timer counts time spent using Evidara: it pauses itself when you switch tab or window and carries on
+  // when you come back. A pause you chose yourself stays paused.
+  addEventListener('evd:active', e => {
+    const st = S(), t = Date.now();
+    if (!e.detail?.active && st.breakEnd) save({ breakLeft: Math.max(1000, st.breakEnd - t), breakEnd: 0, autoPaused: true });
+    else if (e.detail?.active && st.autoPaused && st.breakLeft) save({ breakEnd: t + st.breakLeft, breakLeft: 0, autoPaused: false });
+    paintPill(); refreshPanel();
+  });
+  if (window.__evdActiveOn && !window.__evdActiveOn()) dispatchEvent(new CustomEvent('evd:active', { detail: { active: false } }));
   tick(); tickT = setInterval(tick, 1000);
 }
 
@@ -460,6 +472,7 @@ function drawPanel() {
         ringEl(d.walk / s.walkGoal, `${d.walk}`, `of ${s.walkGoal} min walk`, 'walk'),
         ringEl(d.water / s.waterGoal, `${d.water}`, `of ${s.waterGoal} glasses`, 'water'),
         ringEl(Math.min(1, d.drills.length / 6), `${d.drills.length}`, 'drills', 'drill')),
+      h('div', { class: 'wb-active' }, h('span', { class: 'wb-active-dot' + (window.__evdActiveOn?.() ? ' on' : '') }), h('span', {}, 'Active on Evidara today: ', h('b', {}, hm(activeMs()))), h('small', { class: 'meta' }, 'Counts only while you are using Evidara; stops when you switch tab or window.')),
       h('div', { class: 'wb-chips' }, h('span', { class: 'chip' }, `☕ ${d.breaks} break${d.breaks === 1 ? '' : 's'}`), h('span', { class: 'chip' }, `🔥 ${streak()}-day streak`),
         avg ? h('span', { class: 'chip' }, `🧠 ${avg} s avg answer`) : null, d.mood.length ? h('span', { class: 'chip' }, `Mood ${d.mood[d.mood.length - 1].v}`) : null),
       h('div', { class: 'wb-card wb-chal' + (d.challenge ? ' done' : '') }, h('div', { class: 'wb-chal-art' }, figure(ch.d.anim)),
@@ -476,7 +489,8 @@ function drawPanel() {
     const run = !!s.breakEnd, paused = !!s.breakLeft, rem = run ? s.breakEnd - now : paused ? s.breakLeft : s.breakMin * 60000;
     const custom = h('input', { type: 'number', min: 1, max: 240, value: s.breakMin, 'aria-label': 'Custom minutes', class: 'wb-num' });
     body = h('div', { class: 'wb-timer' },
-      ringEl(run || paused ? 1 - rem / (s.breakMin * 60000) : 0, mmss(rem), run ? 'until your break' : paused ? 'paused' : 'ready', 'big' + (run ? ' live' : '')),
+      ringEl(run || paused ? 1 - rem / (s.breakMin * 60000) : 0, mmss(rem), run ? 'until your break' : paused ? (s.autoPaused ? 'paused while you are away' : 'paused') : 'ready', 'big' + (run ? ' live' : '')),
+      h('p', { class: 'meta' }, 'The timer counts time spent using Evidara: it pauses when you switch to another tab or window and carries on when you come back.'),
       h('div', { class: 'wb-presets' }, ...[20, 30, 45, 60, 90].map(m => h('button', { type: 'button', class: 'wb-pre' + (s.breakMin === m ? ' on' : ''), 'aria-pressed': String(s.breakMin === m), onclick: () => startBreak(m) }, `${m} min`))),
       h('div', { class: 'row', style: 'gap:8px;justify-content:center;align-items:center;flex-wrap:wrap' }, h('span', { class: 'meta' }, 'Custom'), custom, h('span', { class: 'meta' }, 'min'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { const m = Math.round(Number(custom.value)); if (!(m >= 1 && m <= 240)) { toast('Choose 1 to 240 minutes'); return; } startBreak(m); } }, 'Start')),
