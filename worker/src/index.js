@@ -23,6 +23,7 @@ const FEATURE_LABEL = { post: 'posting', comment: 'commenting', message: 'messag
 const MOCK_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const now = () => new Date().toISOString();
+let VMEET_READY = false;   // validation-call tables created (once per isolate)
 const uid = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
 // Workers AI free plan: 10,000 neurons a day for the whole site (resets 00:00 UTC = 05:30 IST). When it runs out the
 // model calls fail with code 4006; Studio routes report that plainly instead of "busy".
@@ -1359,6 +1360,181 @@ async function route(req, env, url, u, ctx) {
     return { ok: true, version: TERMS_VERSION };
   }
   if (seg[0] === 'me' && seg[1] === 'notices' && seg[2] && M === 'POST') { need(u); await env.DB.prepare('UPDATE account_notices SET seen = 1 WHERE id = ?1 AND email = ?2').bind(seg[2], u.email).run(); return { ok: true }; }
+
+  // ---------- validation calls (js/vroom.js) ----------
+  // Scheduled video calls where a study's team, invited members and Evidara admins check its data live: collection,
+  // entry, testing and results, item by item. Video and audio go directly between the participants' browsers
+  // (WebRTC); this server only stores the schedule, passes the connection set-up messages, and keeps the written
+  // validation record (who checked what, when, with what evidence). Nothing is recorded here: a host may record to
+  // their own computer, only after every participant consents, and the consents are part of the record.
+  if (seg[0] === 'vmeets') {
+    need(u); allowed(u, 'video');
+    if (!VMEET_READY) {
+      await env.DB.batch([
+        env.DB.prepare('CREATE TABLE IF NOT EXISTS vmeet (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, host_name TEXT, title TEXT, purpose TEXT, xp_id TEXT, xp_title TEXT, starts_at TEXT, duration_min INTEGER, visibility TEXT, status TEXT, checklist TEXT, allow_record INTEGER, invite_admins INTEGER, created_at TEXT, started_at TEXT, ended_at TEXT)'),
+        env.DB.prepare('CREATE TABLE IF NOT EXISTS vmeet_inv (meet_id TEXT NOT NULL, email TEXT NOT NULL, rsvp TEXT, at TEXT, PRIMARY KEY (meet_id, email))'),
+        env.DB.prepare('CREATE TABLE IF NOT EXISTS vmeet_peer (meet_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT, mode TEXT, sid TEXT, seen_at TEXT, PRIMARY KEY (meet_id, user_id))'),
+        env.DB.prepare('CREATE TABLE IF NOT EXISTS vmeet_sig (id INTEGER PRIMARY KEY AUTOINCREMENT, meet_id TEXT NOT NULL, from_id TEXT, to_id TEXT, kind TEXT, data TEXT, at TEXT)'),
+        env.DB.prepare('CREATE TABLE IF NOT EXISTS vmeet_log (id INTEGER PRIMARY KEY AUTOINCREMENT, meet_id TEXT NOT NULL, user_id TEXT, name TEXT, kind TEXT, data TEXT, at TEXT)'),
+        env.DB.prepare('CREATE INDEX IF NOT EXISTS vmeet_sig_to ON vmeet_sig (meet_id, to_id, id)'),
+        env.DB.prepare('CREATE INDEX IF NOT EXISTS vmeet_log_m ON vmeet_log (meet_id, id)'),
+      ]);
+      VMEET_READY = true;
+    }
+    const meName = clip(u.profile?.name || u.name || 'Member', 80);
+    const adminEmails = async () => {
+      const own = (await env.DB.prepare("SELECT email FROM users WHERE role = 'admin'").all()).results.map(r => r.email);
+      const gr = (await env.DB.prepare('SELECT email FROM admin_grants').all()).results.map(r => r.email);
+      return [...new Set([...own, ...gr].map(e => String(e).toLowerCase()))];
+    };
+    const link = id => `${env.SITE_URL || 'https://inzy0.github.io/EviDara/'}app.html#vroom/${id}`;
+    const meetOut = (m, extra = {}) => ({ id: m.id, hostId: m.host_id, hostName: m.host_name, title: m.title, purpose: m.purpose, xpId: m.xp_id, xpTitle: m.xp_title,
+      startsAt: m.starts_at, durationMin: m.duration_min, visibility: m.visibility, status: m.status, allowRecord: !!m.allow_record, inviteAdmins: !!m.invite_admins,
+      checklist: (() => { try { return JSON.parse(m.checklist || '[]'); } catch { return []; } })(), createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at, ...extra });
+    // Who may see a meeting and what they may do. Host: everything. Invited (by email) and admins: join and check
+    // items. Public meetings: any signed-in member may join, to watch and comment.
+    const access = async m => {
+      if (!m) fail(404, 'Meeting not found');
+      const host = m.host_id === u.id;
+      const inv = await env.DB.prepare('SELECT rsvp FROM vmeet_inv WHERE meet_id = ?1 AND email = ?2').bind(m.id, u.email.toLowerCase()).first();
+      const admin = u.admin;
+      if (!host && !inv && !admin && m.visibility !== 'public') fail(403, 'This is a private meeting. Ask the host for an invitation.');
+      return { host, invited: !!inv, rsvp: inv?.rsvp || null, admin, canCheck: host || !!inv || admin, role: host ? 'host' : inv ? 'invited' : admin ? 'admin' : 'viewer' };
+    };
+    const getMeet = id => env.DB.prepare('SELECT * FROM vmeet WHERE id = ?1').bind(id).first();
+    const addLog = (id, kind, data) => env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, kind, JSON.stringify(data ?? {}), now()).run();
+    const cleanList = l => (Array.isArray(l) ? l : []).slice(0, 60).map((x, i) => ({ id: clip(x.id || 'c' + i, 24).replace(/[^\w-]/g, ''), stage: clip(x.stage, 60), text: clip(x.text, 300) })).filter(x => x.text.trim());
+    const cleanEmails = l => [...new Set((Array.isArray(l) ? l : String(l || '').split(/[\s,;]+/)).map(e => String(e).trim().toLowerCase()).filter(e => /^[^@\s]{1,64}@[^@\s]{1,190}\.[a-z]{2,}$/.test(e)))].slice(0, 40);
+    const inviteAll = async (m, emails, msg) => {
+      for (const e of emails) {
+        await env.DB.prepare('INSERT OR IGNORE INTO vmeet_inv (meet_id, email, rsvp, at) VALUES (?1,?2,?3,?4)').bind(m.id, e, 'pending', now()).run();
+        await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)').bind(uid(), e, 'vmeet', clip(msg, 1500), now()).run();
+      }
+    };
+
+    // list: mine, invited, admin-visible and public; ?xp= filters to one experiment
+    if (!seg[1] && M === 'GET') {
+      const xp = url.searchParams.get('xp');
+      const rows = (await env.DB.prepare(`SELECT DISTINCT m.* FROM vmeet m LEFT JOIN vmeet_inv i ON i.meet_id = m.id
+        WHERE (m.host_id = ?1 OR i.email = ?2 OR m.visibility = 'public' OR (?3 = 1 AND m.invite_admins = 1)) ${xp ? 'AND m.xp_id = ?4' : ''}
+        ORDER BY m.starts_at DESC LIMIT 200`).bind(u.id, u.email.toLowerCase(), u.admin ? 1 : 0, ...(xp ? [xp] : [])).all()).results;
+      const mine = new Set((await env.DB.prepare('SELECT meet_id, rsvp FROM vmeet_inv WHERE email = ?1').bind(u.email.toLowerCase()).all()).results.map(r => r.meet_id));
+      return { meetings: rows.map(m => meetOut(m, { role: m.host_id === u.id ? 'host' : mine.has(m.id) ? 'invited' : u.admin ? 'admin' : 'viewer' })) };
+    }
+    // create
+    if (!seg[1] && M === 'POST') {
+      await rate(env, 'vmeet:' + u.id, 30);
+      const b = await body(40000);
+      const title = clip(b.title, 160).trim(); if (title.length < 4) fail(400, 'Give the meeting a title');
+      const purpose = clip(b.purpose, 3000).trim();
+      if (screenText(title + ' ' + purpose)) fail(400, 'Remove patient-identifying details from the title and purpose');
+      const t = new Date(b.startsAt); if (isNaN(t)) fail(400, 'Choose a date and time');
+      const m = { id: uid(), host_id: u.id, host_name: meName, title, purpose, xp_id: clip(b.xpId, 40) || null, xp_title: clip(b.xpTitle, 200) || null, starts_at: t.toISOString(),
+        duration_min: Math.max(10, Math.min(240, Number(b.durationMin) || 45)), visibility: b.visibility === 'public' ? 'public' : 'private', status: 'scheduled',
+        checklist: JSON.stringify(cleanList(b.checklist)), allow_record: b.allowRecord ? 1 : 0, invite_admins: b.inviteAdmins ? 1 : 0, created_at: now() };
+      await env.DB.prepare('INSERT INTO vmeet (id, host_id, host_name, title, purpose, xp_id, xp_title, starts_at, duration_min, visibility, status, checklist, allow_record, invite_admins, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)')
+        .bind(m.id, m.host_id, m.host_name, m.title, m.purpose, m.xp_id, m.xp_title, m.starts_at, m.duration_min, m.visibility, m.status, m.checklist, m.allow_record, m.invite_admins, m.created_at).run();
+      const emails = cleanEmails(b.invite).filter(e => e !== u.email.toLowerCase());
+      const when = m.starts_at.slice(0, 16).replace('T', ' ') + ' UTC';
+      await inviteAll(m, emails, `${meName} invited you to a data validation call: “${title}” on ${when}. Open: ${link(m.id)}`);
+      if (m.invite_admins) for (const e of (await adminEmails()).filter(e => e !== u.email.toLowerCase() && !emails.includes(e)))
+        await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)').bind(uid(), e, 'vmeet', clip(`Admin review requested: ${meName} scheduled a data validation call “${title}” on ${when}. Open: ${link(m.id)}`, 1500), now()).run();
+      await addLog(m.id, 'created', { title, startsAt: m.starts_at, visibility: m.visibility, invited: emails.length, admins: !!m.invite_admins });
+      return { meeting: meetOut(m, { role: 'host' }), link: link(m.id) };
+    }
+    const id = clip(seg[1], 40);
+    const m = await getMeet(id);
+    const A = await access(m);
+    const act = seg[2] || '';
+    if (!act && M === 'GET') {
+      const inv = A.host || A.admin ? (await env.DB.prepare('SELECT email, rsvp, at FROM vmeet_inv WHERE meet_id = ?1 ORDER BY at').bind(id).all()).results : [];
+      const counts = (await env.DB.prepare('SELECT rsvp, COUNT(*) AS n FROM vmeet_inv WHERE meet_id = ?1 GROUP BY rsvp').bind(id).all()).results;
+      return { meeting: meetOut(m, { role: A.role, canCheck: A.canCheck, rsvp: A.rsvp }), invites: inv, rsvpCounts: Object.fromEntries(counts.map(r => [r.rsvp, r.n])), link: link(id), me: { id: u.id, name: meName } };
+    }
+    if (!act && M === 'PATCH') {
+      if (!A.host) fail(403, 'Only the host can change this meeting');
+      if (m.status === 'ended') fail(400, 'This meeting has ended');
+      const b = await body(40000);
+      const set = {};
+      if (b.title != null) { set.title = clip(b.title, 160).trim(); if (screenText(set.title)) fail(400, 'Remove patient-identifying details'); }
+      if (b.purpose != null) { set.purpose = clip(b.purpose, 3000); if (screenText(set.purpose)) fail(400, 'Remove patient-identifying details'); }
+      if (b.startsAt != null) { const t = new Date(b.startsAt); if (isNaN(t)) fail(400, 'Bad date'); set.starts_at = t.toISOString(); }
+      if (b.durationMin != null) set.duration_min = Math.max(10, Math.min(240, Number(b.durationMin) || 45));
+      if (b.visibility != null) set.visibility = b.visibility === 'public' ? 'public' : 'private';
+      if (b.checklist != null) set.checklist = JSON.stringify(cleanList(b.checklist));
+      if (b.allowRecord != null) set.allow_record = b.allowRecord ? 1 : 0;
+      if (b.cancel) set.status = 'cancelled';
+      const keys = Object.keys(set);
+      if (keys.length) await env.DB.prepare(`UPDATE vmeet SET ${keys.map((k, i) => `${k} = ?${i + 2}`).join(', ')} WHERE id = ?1`).bind(id, ...keys.map(k => set[k])).run();
+      const emails = cleanEmails(b.invite).filter(e => e !== u.email.toLowerCase());
+      if (emails.length) await inviteAll(m, emails, `${meName} invited you to a data validation call: “${set.title || m.title}”. Open: ${link(id)}`);
+      if (b.cancel) { const all = (await env.DB.prepare('SELECT email FROM vmeet_inv WHERE meet_id = ?1').bind(id).all()).results;
+        for (const r of all) await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)').bind(uid(), r.email, 'vmeet', clip(`Cancelled: the data validation call “${m.title}”.`, 1500), now()).run(); }
+      await addLog(id, b.cancel ? 'cancelled' : 'edited', { fields: keys, invited: emails.length });
+      return { meeting: meetOut({ ...m, ...set }, { role: 'host' }) };
+    }
+    if (act === 'rsvp' && M === 'POST') {
+      if (!A.invited) fail(403, 'Only invited people can reply');
+      const b = await body(); const r = ['yes', 'no', 'maybe'].includes(b.rsvp) ? b.rsvp : 'maybe';
+      await env.DB.prepare('UPDATE vmeet_inv SET rsvp = ?3, at = ?4 WHERE meet_id = ?1 AND email = ?2').bind(id, u.email.toLowerCase(), r, now()).run();
+      return { rsvp: r };
+    }
+    if (act === 'end' && M === 'POST') {
+      if (!A.host) fail(403, 'Only the host can end the meeting');
+      await env.DB.prepare("UPDATE vmeet SET status = 'ended', ended_at = ?2 WHERE id = ?1").bind(id, now()).run();
+      await env.DB.prepare('DELETE FROM vmeet_sig WHERE meet_id = ?1').bind(id).run();
+      await addLog(id, 'ended', {});
+      return { ok: true };
+    }
+    if (act === 'log' && M === 'GET') {
+      const rows = (await env.DB.prepare('SELECT id, user_id, name, kind, data, at FROM vmeet_log WHERE meet_id = ?1 ORDER BY id LIMIT 5000').bind(id).all()).results;
+      return { log: rows.map(r => ({ ...r, data: JSON.parse(r.data || '{}') })) };
+    }
+    // One call while in the room: presence heartbeat, outgoing connection messages and validation entries in;
+    // peers, incoming messages and new record entries out. Polled about every 1-3 seconds by each participant.
+    if (act === 'sync' && M === 'POST') {
+      if (m.status === 'cancelled') fail(400, 'This meeting was cancelled');
+      if (m.status === 'ended') return { ended: true };
+      const early = new Date(m.starts_at).getTime() - 15 * 60e3;
+      if (Date.now() < early && !A.host) fail(400, 'The room opens 15 minutes before the start time');
+      const b = await body(200000);
+      const t = now(), stale = new Date(Date.now() - 10e3).toISOString();
+      const mode = ['call', 'watch'].includes(b.mode) ? b.mode : 'call', sid = clip(b.sid, 24).replace(/[^\w]/g, '') || 'x';
+      const wr = [];
+      // a fresh join: drop connection messages left over from an earlier visit
+      if (b.first) wr.push(env.DB.prepare('DELETE FROM vmeet_sig WHERE meet_id = ?1 AND to_id = ?2').bind(id, u.id));
+      // presence: insert, or refresh only when older than 10 s (keeps database writes low)
+      wr.push(env.DB.prepare('INSERT INTO vmeet_peer (meet_id, user_id, name, mode, sid, seen_at) VALUES (?1,?2,?3,?4,?7,?5) ON CONFLICT(meet_id, user_id) DO UPDATE SET seen_at = ?5, mode = ?4, name = ?3, sid = ?7 WHERE seen_at < ?6 OR mode != ?4 OR sid != ?7')
+        .bind(id, u.id, meName, mode, t, stale, sid));
+      if (b.leave) wr.push(env.DB.prepare('DELETE FROM vmeet_peer WHERE meet_id = ?1 AND user_id = ?2').bind(id, u.id));
+      for (const s of (Array.isArray(b.signals) ? b.signals : []).slice(0, 60)) {
+        if (!s || typeof s.to !== 'string' || !['desc', 'ice', 'bye'].includes(s.kind)) continue;
+        wr.push(env.DB.prepare('INSERT INTO vmeet_sig (meet_id, from_id, to_id, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, clip(s.to, 40), s.kind, clip(JSON.stringify(s.data ?? null), 60000), t));
+      }
+      const KINDS = { check: 1, note: 1, file: 1, consent: 1, 'record-request': 1, 'record-start': 1, 'record-stop': 1, join: 1, leave: 1, share: 1 };
+      for (const e of (Array.isArray(b.log) ? b.log : []).slice(0, 20)) {
+        if (!e || !KINDS[e.kind]) continue;
+        if (e.kind === 'check' && !A.canCheck) continue;
+        if (/^record-/.test(e.kind) && !A.host) continue;
+        if (e.kind === 'record-request' && !m.allow_record) continue;
+        const d = e.data || {};
+        if (e.kind === 'note' && screenText(String(d.text || ''))) continue;
+        wr.push(env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, e.kind, clip(JSON.stringify(d), 4000), t));
+      }
+      if (A.host && m.status === 'scheduled' && mode === 'call') wr.push(env.DB.prepare("UPDATE vmeet SET status = 'live', started_at = ?2 WHERE id = ?1 AND status = 'scheduled'").bind(id, t));
+      await env.DB.batch(wr);
+      const after = Math.max(0, Number(b.after) || 0), logAfter = Math.max(0, Number(b.logAfter) || 0);
+      const [peers, sigs, log] = await Promise.all([
+        env.DB.prepare('SELECT user_id AS id, name, mode, sid FROM vmeet_peer WHERE meet_id = ?1 AND seen_at > ?2').bind(id, new Date(Date.now() - 25e3).toISOString()).all(),
+        env.DB.prepare('SELECT id, from_id AS "from", kind, data FROM vmeet_sig WHERE meet_id = ?1 AND to_id = ?2 AND id > ?3 ORDER BY id LIMIT 300').bind(id, u.id, after).all(),
+        env.DB.prepare('SELECT id, user_id, name, kind, data, at FROM vmeet_log WHERE meet_id = ?1 AND id > ?2 ORDER BY id LIMIT 300').bind(id, logAfter).all(),
+      ]);
+      if (Math.random() < .02) await env.DB.prepare('DELETE FROM vmeet_sig WHERE at < ?1').bind(new Date(Date.now() - 3 * 3600e3).toISOString()).run();
+      return { status: A.host && m.status === 'scheduled' && mode === 'call' ? 'live' : m.status, peers: peers.results.filter(p2 => p2.id !== u.id),
+        signals: sigs.results.map(s => ({ ...s, data: JSON.parse(s.data || 'null') })), log: log.results.map(r => ({ ...r, data: JSON.parse(r.data || '{}') })) };
+    }
+    fail(404, 'Not found');
+  }
 
   // help desk: issues, reviews, content reports, account appeals (works while suspended)
   if (p === '/tickets' && M === 'POST') {

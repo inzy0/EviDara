@@ -295,6 +295,7 @@ export async function labPage(rest = []) {
         h('p', { class: 'sub' }, 'Not a finished study: an experimental idea you run with evidence, data and honest reasoning. Build it in sections, attach tables, images, audio, video, links and documents, test it with real numbers, keep a time frame, and talk to write. When it is ready, submit it for review and it can be published in Explore → Experiments, labelled experimental and not peer reviewed.'),
         h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' }, h('button', { class: 'btn', type: 'button', onclick: () => document.getElementById('xl-kinds')?.scrollIntoView({ behavior: 'smooth' }) }, 'Start an experiment'),
           h('a', { class: 'btn ghost', href: '#feed?tab=c-exp', onclick: () => { const s = store.get('explore', {}); s.tab = 'c-exp'; store.set('explore', s); } }, 'See published experiments'),
+          h('a', { class: 'btn ghost', href: '#vroom', title: 'Video calls to check a study’s data live, with a written validation record' }, 'Validation calls'),
           h('button', { class: 'btn ghost', type: 'button', onclick: () => fileIn.click() }, 'Import (.json)'), fileIn)),
       h('div', { class: 'xl-orbit', 'aria-hidden': 'true' }, h('div', { class: 'xo-core' }, icon('flask', 22)), ...['Frame', 'Evidence', 'Test', 'Reason', 'Review'].map((t, i) => h('span', { class: 'xo-node', style: `--i:${i}` }, t)))),
     h('h2', { class: 'h3x', id: 'xl-kinds' }, 'Choose a format'),
@@ -338,7 +339,7 @@ async function editor(id, tabArg) {
   if (!x) { view.replaceChildren(h('div', { class: 'empty' }, 'That experiment is not in this browser. ', h('a', { href: '#lab' }, 'Back to the Lab'))); return; }
   // defaults for older records
   Object.assign(x, { tests: x.tests || [], time: x.time || { start: today(), end: addDays(today(), 42), milestones: [] }, log: x.log || [], refs: x.refs || [], rigor: x.rigor || {}, decl: x.decl || {}, ai: x.ai || {}, tags: x.tags || [] });
-  let tab = ['build', 'tests', 'time', 'notebook', 'sources', 'review', 'preview'].includes(tabArg) ? tabArg : 'build';
+  let tab = ['build', 'tests', 'time', 'notebook', 'sources', 'validate', 'review', 'preview'].includes(tabArg) ? tabArg : 'build';
   let timer = null, saving = false;
   const saveLbl = h('span', { class: 'xl-save' }, 'Saved');
   const syncLbl = h('span', { class: 'xl-sync', title: 'Account sync' });
@@ -355,7 +356,7 @@ async function editor(id, tabArg) {
   const outline = h('aside', { class: 'xl-outline' });
   const main = h('div', { class: 'xl-main' });
   const index = h('aside', { class: 'xl-index' });
-  const TABS = [['build', 'Build', '✎'], ['tests', 'Tests', 'Σ'], ['time', 'Time frame', '◷'], ['notebook', 'Notebook', '☰'], ['sources', 'Sources', '❝'], ['review', 'Review & publish', '✓'], ['preview', 'Preview', '◉']];
+  const TABS = [['build', 'Build', '✎'], ['tests', 'Tests', 'Σ'], ['time', 'Time frame', '◷'], ['notebook', 'Notebook', '☰'], ['sources', 'Sources', '❝'], ['validate', 'Validation calls', '◎'], ['review', 'Review & publish', '✓'], ['preview', 'Preview', '◉']];
   const drawTabs = () => tabsEl.replaceChildren(...TABS.map(([k, l, ic]) => h('button', { class: 'xl-tab' + (tab === k ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; history.replaceState(null, '', `#lab/${x.id}/${k}`); drawTabs(); render(); } }, h('span', { class: 'xt-ic' }, ic), l)));
 
   view.replaceChildren(h('section', { class: 'section wide xlab' },
@@ -614,6 +615,24 @@ async function editor(id, tabArg) {
   }
 
   // --- Notebook tab ---
+  // Validation calls for this experiment (js/vroom.js): schedule one, see past records as proof and a clarity check.
+  function validatePanel() {
+    const list = h('div', { class: 'xv-list' }, h('div', { class: 'meta' }, 'Loading validation calls…'));
+    const sched = () => { location.hash = '#vroom?xp=' + encodeURIComponent(x.id) + '&title=' + encodeURIComponent('Data validation: ' + (x.title || 'experiment')); };
+    (async () => {
+      try {
+        const B = await import('./backend.js');
+        if (!B.online() || !B.user()) { list.replaceChildren(h('p', { class: 'meta' }, 'Sign in to schedule validation calls and see their records.')); return; }
+        const ms = (await B.api('/vmeets?xp=' + encodeURIComponent(x.id))).meetings || [];
+        list.replaceChildren(...(ms.length ? ms.map(m => h('a', { class: 'xl-row', href: '#vroom/' + m.id }, h('div', { class: 'xl-row-main' }, h('b', {}, m.title),
+          h('div', { class: 'meta' }, new Date(m.startsAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (m.status === 'ended' ? 'record ready' : m.status) + ' · ' + (m.visibility === 'public' ? 'public' : 'private'))))) : [h('p', { class: 'meta' }, 'No validation calls for this experiment yet.')]));
+      } catch (e) { list.replaceChildren(h('p', { class: 'meta' }, /not found|404/i.test(e.message) ? 'Validation calls need the latest Evidara server update.' : 'Could not load: ' + e.message)); }
+    })();
+    return h('div', { class: 'card xe-validate' }, h('h3', {}, 'Validation calls'),
+      h('p', { class: 'meta' }, 'Show this experiment’s data live to your team, invited reviewers and Evidara admins: how it was collected, entered, tested and reported. Each check is marked verified, queried or failed, data files are fingerprinted on your device, and the call leaves a validation record you can attach here as proof.'),
+      h('div', { class: 'row', style: 'gap:10px;margin:10px 0' }, h('button', { class: 'btn', type: 'button', onclick: sched }, 'Schedule a validation call'), h('a', { class: 'btn ghost', href: '#vroom' }, 'All validation calls')),
+      list);
+  }
   function notebookPanel() {
     const TAGS = [['observation', 'Observation'], ['decision', 'Decision'], ['problem', 'Problem'], ['idea', 'Idea'], ['data', 'Data']];
     let tag = 'observation';
@@ -708,7 +727,7 @@ async function editor(id, tabArg) {
   function render() {
     const y = scrollY;
     drawOutline();
-    main.replaceChildren(tab === 'build' ? buildPanel() : tab === 'tests' ? testsPanel() : tab === 'time' ? timePanel() : tab === 'notebook' ? notebookPanel() : tab === 'sources' ? sourcesPanel() : tab === 'review' ? reviewPanel() : renderXp(x, { local: true }));
+    main.replaceChildren(tab === 'build' ? buildPanel() : tab === 'tests' ? testsPanel() : tab === 'time' ? timePanel() : tab === 'notebook' ? notebookPanel() : tab === 'sources' ? sourcesPanel() : tab === 'validate' ? validatePanel() : tab === 'review' ? reviewPanel() : renderXp(x, { local: true }));
     document.querySelector('.xlab')?.classList.toggle('previewing', tab === 'preview');
     refreshIndex();
     requestAnimationFrame(() => scrollTo(0, y));
