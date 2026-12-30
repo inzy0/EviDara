@@ -719,7 +719,8 @@ async function route(req, env, url, u, ctx) {
       const items = entries.map(e => {
         const title = cdata(tag(tag(e, 'article_title'), 'en')) || cdata(tag(e, 'title')) || cdata(tag(tag(e, 'article_title'), 'ja'));
         const doi = (e.match(/<prism:doi>([\s\S]*?)<\/prism:doi>/i) || [])[1]?.trim() || null;
-        const link = cdata(tag(tag(e, 'article_link'), 'en')) || (e.match(/<link[^>]*href=["']([^"']+)/i) || [])[1] || (doi ? `https://doi.org/${doi}` : '');
+        const link1 = (cdata(tag(tag(e, 'article_link'), 'en')) || (e.match(/<link[^>]*href=["']([^"']+)/i) || [])[1] || '').trim();
+        const link = /^https?:\/\//i.test(link1) ? link1 : (doi ? `https://doi.org/${doi}` : '');
         const year = (tag(e, 'pubyear').replace(/<[^>]+>/g, '').trim() || '').slice(0, 4);
         const authEn = tag(tag(e, 'author'), 'en');
         const authors = [...authEn.matchAll(/<name>([\s\S]*?)<\/name>/gi)].map(m => cdata(m[1])).filter(Boolean).slice(0, 12);
@@ -1120,7 +1121,7 @@ async function route(req, env, url, u, ctx) {
         const pub = un((e.match(/<pubDate>([^<]+)<\/pubDate>/i) || [, ''])[1]).trim();
         const dur = durSecs(un((e.match(/<itunes:duration>([^<]+)<\/itunes:duration>/i) || [, ''])[1]));
         const img = attr((e.match(/<itunes:image\b[^>]*>/i) || [''])[0], 'href');
-        const link = un((e.match(/<link>([^<]+)<\/link>/i) || [, ''])[1]).trim();
+        const link0 = un((e.match(/<link>([^<]+)<\/link>/i) || [, ''])[1]).trim(), link = /^https?:\/\//i.test(link0) ? link0 : ''; // feeds are third-party: only http(s) pages
         let desc = un((e.match(/<(?:itunes:summary|description)>([\s\S]*?)<\/(?:itunes:summary|description)>/i) || [, ''])[1]);
         desc = desc.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         episodes.push({ title: title || 'Untitled episode', date: pub, duration: dur, audio: audio.replace(/^http:/, 'https:'), type, image: img, link, desc: clip(desc, 600) });
