@@ -115,6 +115,14 @@ export async function emailSignup({ email, name, password, acceptTerms }) { cons
 export async function emailLogin({ email, password, acceptTerms }) { await finishLogin(await api('/auth/login', { method: 'POST', body: { email, password, acceptTerms } })); }
 export async function emailReset({ email, recoveryCode, newPassword }) { const res = await api('/auth/reset', { method: 'POST', body: { email, recoveryCode, newPassword } }); await finishLogin(res); return res.recoveryCode; }
 export async function devSignIn(email, name, acceptTerms = TERMS_VERSION) { await finishLogin(await api('/auth/dev', { method: 'POST', body: { email, name, acceptTerms } })); }
+// Shared computers (wards, libraries): sign out and remove everything Evidara kept in this browser, i.e. library,
+// notes, history, AI conversations, drafts and settings. Server-side account data is untouched.
+export async function signOutAndClear() {
+  await signOut();
+  try { localStorage.clear(); sessionStorage.clear(); } catch {}
+  try { const dbs = (await indexedDB.databases?.()) || []; await Promise.all(dbs.map(d => d.name && new Promise(r => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = () => r(); }))); } catch {}
+  location.replace(location.pathname + '#feed'); location.reload();
+}
 export async function signOut() { try { await api('/auth/logout', { method: 'POST' }); } catch {} store.set('session', null); me = null; emit(); restrictionBanner(null); toast('Signed out'); }
 
 let gisP = null;
