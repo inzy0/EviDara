@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T21:05:58.440Z",
+ "built": "2026-12-30T08:20:49.580Z",
  "source": "interest",
  "lenses": [
   {
@@ -299,8 +299,8 @@
   {
    "lens": "women",
    "of": 58,
-   "have": 10,
-   "withArticle": 8
+   "have": 58,
+   "withArticle": 40
   }
  ]
 }

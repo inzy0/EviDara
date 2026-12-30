@@ -1,1 +1,1 @@
-{"lens":"teeth","sum":{"withDrug":3,"drugs":2},"drugs":[{"drug":"water","kind":"sub","reports":10444,"serious":6259,"nodes":["fl_water"]},{"drug":"fluoride","kind":"sub","reports":4970,"serious":2771,"nodes":["fl_paste","fl_varn"]}],"built":"2026-12-29"}
+{"lens":"teeth","sum":{"withDrug":3,"drugs":2},"drugs":[{"drug":"water","kind":"sub","reports":10444,"serious":6259,"nodes":["fl_water"]},{"drug":"fluoride","kind":"sub","reports":4970,"serious":2771,"nodes":["fl_paste","fl_varn"]}],"built":"2026-12-30"}

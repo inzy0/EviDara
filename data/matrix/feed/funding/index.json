@@ -1,5 +1,5 @@
 {
- "built": "2026-12-29T21:16:18.018Z",
+ "built": "2026-12-30T08:34:20.628Z",
  "source": "funding",
  "lenses": [
   {
@@ -292,65 +292,65 @@
   {
    "lens": "sports",
    "of": 312,
-   "have": 71,
-   "projects": 589,
-   "withFunding": 39
+   "have": 312,
+   "projects": 28745,
+   "withFunding": 178
   },
   {
    "lens": "surg",
    "of": 18,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 18,
+   "projects": 6524,
+   "withFunding": 15
   },
   {
    "lens": "tech",
    "of": 23,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 23,
+   "projects": 16530,
+   "withFunding": 23
   },
   {
    "lens": "teeth",
    "of": 31,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 31,
+   "projects": 2990,
+   "withFunding": 29
   },
   {
    "lens": "transp",
    "of": 13,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 13,
+   "projects": 4778,
+   "withFunding": 11
   },
   {
    "lens": "uro",
    "of": 24,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 24,
+   "projects": 3654,
+   "withFunding": 23
   },
   {
    "lens": "vacc",
    "of": 15,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 15,
+   "projects": 3223,
+   "withFunding": 14
   },
   {
    "lens": "violence",
    "of": 15,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 15,
+   "projects": 996,
+   "withFunding": 11
   },
   {
    "lens": "women",
    "of": 58,
-   "have": 0,
-   "projects": 0,
-   "withFunding": 0
+   "have": 20,
+   "projects": 8474,
+   "withFunding": 20
   }
  ]
 }
