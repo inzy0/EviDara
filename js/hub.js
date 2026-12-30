@@ -196,6 +196,8 @@ export async function hubPage() {
   async function searchRecord() {
     if (!curJob || !items.length) { toast('Gather articles first'); return; }
     if (!curJob.done) toast('Some databases are still answering; the record shows the counts so far');
+    flowBox.replaceChildren(h('div', { class: 'card' }, h('span', { class: 'spinner' }), ' Building the search record…'));
+    flowBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const rows = [...curJob.sources.entries()].map(([id, v]) => ({ name: srcName(id), ok: /^\d+$/.test(v), count: /^\d+$/.test(v) ? +v : 0, status: /^\d+$/.test(v) ? 'searched' : (v === '…' ? 'still searching' : v) }))
       .sort((a, b) => b.ok - a.ok || b.count - a.count);
     const vis = visible(); const visIds = new Set(vis.map(x => x.id));
