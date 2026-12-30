@@ -1669,6 +1669,8 @@ async function route(req, env, url, u, ctx) {
     if (!docs.length) fail(400, 'Add at least one proof document');
     if (!/^data:image\/(jpeg|webp|png);base64,/.test(b.selfie || '')) fail(400, 'Take the live face photo with your camera');
     const id = uid(); const keys = [];
+    // Proof documents are opened by admins, so only images and PDF: an HTML or SVG file here could act with an admin's session.
+    for (const d of docs) if (!/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,/.test(String(d.dataUrl || ''))) fail(400, 'Proof documents must be PDF, JPEG, PNG or WebP');
     for (const [i, d] of docs.entries()) keys.push({ name: clip(d.name, 120), key: await putDataUrl(env, `priv/verif/${id}/${i}`, d.dataUrl, 5.5e6) });
     keys.push({ name: 'Live face photo', selfie: true, takenAt: clip(b.selfieAt, 40), key: await putDataUrl(env, `priv/verif/${id}/selfie`, b.selfie, 1.5e6) });
     const data = { name: clip(b.name, 120), role: clip(b.role, 120), institution: clip(b.institution, 200), orcid: clip(b.orcid, 19), council: clip(b.council, 120), regNo: clip(b.regNo, 60), consentPublic: !!b.consentPublic, memberId: u.profile.member_id };
@@ -3572,6 +3574,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (!u?.admin) {
       const cap = Number(u ? env.STUDIO_PER_USER || 40 : env.STUDIO_PER_CLIENT || 6);
       if (await bump(env.DB, day, 'st:' + who, cap) === null) fail(429, `Daily limit of ${cap} Studio scripts reached. It refreshes at 05:30 IST.${u ? '' : ' Sign in for more.'}`);
+      if (!u && await bump(env.DB, day, 'st:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.STUDIO_PER_IP || 60)) === null) fail(429, 'Daily Studio limit reached for this network. Sign in for more.');
       if (await bump(env.DB, day, 'st:global', Number(env.STUDIO_GLOBAL || 1500)) === null) fail(429, 'Studio has used today\'s free AI budget. It refreshes at 05:30 IST.');
     }
     if (b.task === 'fix') {
@@ -3697,6 +3700,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (!u?.admin) {
       const cap = Number(u ? env.TTS_PER_USER || 200 : env.TTS_PER_CLIENT || 30);
       if (await bump(env.DB, day, 'tts:' + who, cap) === null) fail(429, `Daily limit of ${cap} voice clips reached. It refreshes at 05:30 IST.`);
+      // per network as well: the client id is chosen by the caller, so it alone cannot protect the shared budget
+      if (!u && await bump(env.DB, day, 'tts:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.TTS_PER_IP || 300)) === null) fail(429, 'Daily voice limit reached for this network. Sign in for more.');
       if (await bump(env.DB, day, 'tts:global', Number(env.TTS_GLOBAL || 3000)) === null) fail(429, 'Studio has used today\'s free voice budget.');
     }
     try {
