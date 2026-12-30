@@ -1379,8 +1379,15 @@ async function route(req, env, url, u, ctx) {
         env.DB.prepare('CREATE INDEX IF NOT EXISTS vmeet_sig_to ON vmeet_sig (meet_id, to_id, id)'),
         env.DB.prepare('CREATE INDEX IF NOT EXISTS vmeet_log_m ON vmeet_log (meet_id, id)'),
       ]);
+      try { await env.DB.prepare('ALTER TABLE vmeet ADD COLUMN room TEXT').run(); } catch { /* already there */ }
       VMEET_READY = true;
     }
+    // Room controls set during a call by the host or a co-host: lock (new people wait to be let in), who may share
+    // a screen, co-hosts, people allowed to share, people let in while locked, and people removed from the call.
+    const ids = a => (Array.isArray(a) ? a : []).map(x => clip(x, 40)).filter(Boolean).slice(0, 100);
+    const roomOf = mm => { let r = {}; try { r = JSON.parse(mm?.room || '{}') || {}; } catch { /* default */ }
+      return { lock: !!r.lock, share: r.share === 'mods' ? 'mods' : 'all', grants: ids(r.grants), cohosts: ids(r.cohosts), admitted: ids(r.admitted),
+        removed: (Array.isArray(r.removed) ? r.removed : []).filter(x => x && x.id).map(x => ({ id: clip(x.id, 40), name: clip(x.name, 80) })).slice(0, 100) }; };
     const meName = clip(u.profile?.name || u.name || 'Member', 80);
     const adminEmails = async () => {
       const own = (await env.DB.prepare("SELECT email FROM users WHERE role = 'admin'").all()).results.map(r => r.email);
@@ -1390,7 +1397,7 @@ async function route(req, env, url, u, ctx) {
     const link = id => `${env.SITE_URL || 'https://inzy0.github.io/EviDara/'}app.html#vroom/${id}`;
     const meetOut = (m, extra = {}) => ({ id: m.id, hostId: m.host_id, hostName: m.host_name, title: m.title, purpose: m.purpose, xpId: m.xp_id, xpTitle: m.xp_title,
       startsAt: m.starts_at, durationMin: m.duration_min, visibility: m.visibility, status: m.status, allowRecord: !!m.allow_record, inviteAdmins: !!m.invite_admins,
-      checklist: (() => { try { return JSON.parse(m.checklist || '[]'); } catch { return []; } })(), createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at, ...extra });
+      checklist: (() => { try { return JSON.parse(m.checklist || '[]'); } catch { return []; } })(), createdAt: m.created_at, startedAt: m.started_at, endedAt: m.ended_at, room: roomOf(m), ...extra });
     // Who may see a meeting and what they may do. Host: everything. Invited (by email) and admins: join and check
     // items. Public meetings: any signed-in member may join, to watch and comment.
     const access = async m => {
@@ -1399,7 +1406,8 @@ async function route(req, env, url, u, ctx) {
       const inv = await env.DB.prepare('SELECT rsvp FROM vmeet_inv WHERE meet_id = ?1 AND email = ?2').bind(m.id, u.email.toLowerCase()).first();
       const admin = u.admin;
       if (!host && !inv && !admin && m.visibility !== 'public') fail(403, 'This is a private meeting. Ask the host for an invitation.');
-      return { host, invited: !!inv, rsvp: inv?.rsvp || null, admin, canCheck: host || !!inv || admin, role: host ? 'host' : inv ? 'invited' : admin ? 'admin' : 'viewer' };
+      const cohost = roomOf(m).cohosts.includes(u.id);
+      return { host, invited: !!inv, rsvp: inv?.rsvp || null, admin, cohost, mod: host || cohost, canCheck: host || !!inv || admin || cohost, role: host ? 'host' : inv ? 'invited' : admin ? 'admin' : 'viewer' };
     };
     const getMeet = id => env.DB.prepare('SELECT * FROM vmeet WHERE id = ?1').bind(id).first();
     const addLog = (id, kind, data) => env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, kind, JSON.stringify(data ?? {}), now()).run();
@@ -1447,14 +1455,14 @@ async function route(req, env, url, u, ctx) {
     const A = await access(m);
     const act = seg[2] || '';
     if (!act && M === 'GET') {
-      const inv = A.host || A.admin ? (await env.DB.prepare('SELECT email, rsvp, at FROM vmeet_inv WHERE meet_id = ?1 ORDER BY at').bind(id).all()).results : [];
+      const inv = A.mod || A.admin ? (await env.DB.prepare('SELECT email, rsvp, at FROM vmeet_inv WHERE meet_id = ?1 ORDER BY at').bind(id).all()).results : [];
       const counts = (await env.DB.prepare('SELECT rsvp, COUNT(*) AS n FROM vmeet_inv WHERE meet_id = ?1 GROUP BY rsvp').bind(id).all()).results;
-      return { meeting: meetOut(m, { role: A.role, canCheck: A.canCheck, rsvp: A.rsvp }), invites: inv, rsvpCounts: Object.fromEntries(counts.map(r => [r.rsvp, r.n])), link: link(id), me: { id: u.id, name: meName } };
+      return { meeting: meetOut(m, { role: A.role, canCheck: A.canCheck, rsvp: A.rsvp, cohost: A.cohost }), invites: inv, rsvpCounts: Object.fromEntries(counts.map(r => [r.rsvp, r.n])), link: link(id), me: { id: u.id, name: meName } };
     }
     if (!act && M === 'PATCH') {
-      if (!A.host) fail(403, 'Only the host can change this meeting');
       if (m.status === 'ended') fail(400, 'This meeting has ended');
       const b = await body(40000);
+      if (!A.host && !(A.mod && Object.keys(b).every(k => ['checklist', 'invite'].includes(k)))) fail(403, 'Only the host can change this meeting');
       const set = {};
       if (b.title != null) { set.title = clip(b.title, 160).trim(); if (screenText(set.title)) fail(400, 'Remove patient-identifying details'); }
       if (b.purpose != null) { set.purpose = clip(b.purpose, 3000); if (screenText(set.purpose)) fail(400, 'Remove patient-identifying details'); }
@@ -1471,7 +1479,21 @@ async function route(req, env, url, u, ctx) {
       if (b.cancel) { const all = (await env.DB.prepare('SELECT email FROM vmeet_inv WHERE meet_id = ?1').bind(id).all()).results;
         for (const r of all) await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)').bind(uid(), r.email, 'vmeet', clip(`Cancelled: the data validation call “${m.title}”.`, 1500), now()).run(); }
       await addLog(id, b.cancel ? 'cancelled' : 'edited', { fields: keys, invited: emails.length });
-      return { meeting: meetOut({ ...m, ...set }, { role: 'host' }) };
+      return { meeting: meetOut({ ...m, ...set }, { role: A.role, cohost: A.cohost }) };
+    }
+    // delete: host only, not while live; everyone invited is told
+    if (!act && M === 'DELETE') {
+      if (!A.host) fail(403, 'Only the host can delete this meeting');
+      if (m.status === 'live' && (await env.DB.prepare('SELECT 1 FROM vmeet_peer WHERE meet_id = ?1 AND seen_at > ?2 LIMIT 1').bind(id, new Date(Date.now() - 60e3).toISOString()).first())) fail(400, 'People are still in this call. End it before deleting it.');
+      const all = (await env.DB.prepare('SELECT email FROM vmeet_inv WHERE meet_id = ?1').bind(id).all()).results;
+      const held = m.status === 'ended';
+      await env.DB.batch([
+        ...all.map(r => env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,0,0,?5)').bind(uid(), r.email, 'vmeet',
+          clip(held ? `${meName} deleted the data validation call “${m.title}” and its record from Evidara.` : `Cancelled: the data validation call “${m.title}” was deleted by the host.`, 1500), now())),
+        ...['vmeet_inv', 'vmeet_peer', 'vmeet_sig', 'vmeet_log'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE meet_id = ?1`).bind(id)),
+        env.DB.prepare('DELETE FROM vmeet WHERE id = ?1').bind(id),
+      ]);
+      return { deleted: true };
     }
     if (act === 'rsvp' && M === 'POST') {
       if (!A.invited) fail(403, 'Only invited people can reply');
@@ -1486,6 +1508,33 @@ async function route(req, env, url, u, ctx) {
       await addLog(id, 'ended', {});
       return { ok: true };
     }
+    if (act === 'room' && M === 'POST') {
+      if (!A.mod) fail(403, 'Only the host or a co-host can do this');
+      if (m.status === 'ended' || m.status === 'cancelled') fail(400, 'This meeting is over');
+      const b = await body(4000);
+      const R = roomOf(m), a = String(b.act || ''), tgt = clip(b.target, 40), tname = clip(b.name, 80);
+      const tog = (list, on) => { const i = R[list].indexOf(tgt); if (on && i < 0) R[list].push(tgt); if (!on && i >= 0) R[list].splice(i, 1); };
+      const needT = () => { if (!tgt) fail(400, 'Choose a person'); };
+      if (a === 'lock' || a === 'unlock') R.lock = a === 'lock';
+      else if (a === 'share') R.share = b.value === 'mods' ? 'mods' : 'all';
+      else if (a === 'grant' || a === 'ungrant') { needT(); tog('grants', a === 'grant'); }
+      else if (a === 'cohost' || a === 'uncohost') { needT(); if (!A.host) fail(403, 'Only the host can choose co-hosts'); if (tgt === m.host_id) fail(400, 'That is the host'); tog('cohosts', a === 'cohost'); }
+      else if (a === 'admit') { needT(); tog('admitted', true); }
+      else if (a === 'deny' || a === 'remove') {
+        needT(); if (tgt === m.host_id) fail(400, 'The host cannot be removed'); if (tgt === u.id) fail(400, 'Use Leave instead');
+        if (R.cohosts.includes(tgt) && !A.host) fail(403, 'Only the host can remove a co-host');
+        for (const l of ['cohosts', 'grants', 'admitted']) tog(l, false);
+        if (!R.removed.some(x => x.id === tgt)) R.removed.push({ id: tgt, name: tname });
+        await env.DB.prepare('DELETE FROM vmeet_peer WHERE meet_id = ?1 AND user_id = ?2').bind(id, tgt).run();
+      } else if (a === 'unremove') { needT(); if (!A.host) fail(403, 'Only the host can let someone back'); R.removed = R.removed.filter(x => x.id !== tgt); }
+      else if (!['mute', 'lower', 'focus'].includes(a)) fail(400, 'Unknown action');
+      await env.DB.batch([
+        env.DB.prepare('UPDATE vmeet SET room = ?2 WHERE id = ?1').bind(id, JSON.stringify(R)),
+        env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, 'mod',
+          JSON.stringify({ act: a, target: tgt || (['mute', 'lower'].includes(a) ? 'all' : ''), name: tname, value: clip(b.value, 40) }), now()),
+      ]);
+      return { room: R };
+    }
     if (act === 'log' && M === 'GET') {
       const rows = (await env.DB.prepare('SELECT id, user_id, name, kind, data, at FROM vmeet_log WHERE meet_id = ?1 ORDER BY id LIMIT 5000').bind(id).all()).results;
       return { log: rows.map(r => ({ ...r, data: JSON.parse(r.data || '{}') })) };
@@ -1497,9 +1546,20 @@ async function route(req, env, url, u, ctx) {
       if (m.status === 'ended') return { ended: true };
       const early = new Date(m.starts_at).getTime() - 15 * 60e3;
       if (Date.now() < early && !A.host) fail(400, 'The room opens 15 minutes before the start time');
+      const R = roomOf(m);
+      if (R.removed.some(x => x.id === u.id)) fail(403, 'The host removed you from this call');
       const b = await body(200000);
       const t = now(), stale = new Date(Date.now() - 10e3).toISOString();
-      const mode = ['call', 'watch'].includes(b.mode) ? b.mode : 'call', sid = clip(b.sid, 24).replace(/[^\w]/g, '') || 'x';
+      let mode = ['call', 'watch'].includes(b.mode) ? b.mode : 'call'; const sid = clip(b.sid, 24).replace(/[^\w]/g, '') || 'x';
+      // locked room: people who were not already in wait until the host or a co-host lets them in
+      if (R.lock && !A.mod && !R.admitted.includes(u.id) && !b.leave) {
+        const cur = await env.DB.prepare('SELECT mode, seen_at FROM vmeet_peer WHERE meet_id = ?1 AND user_id = ?2').bind(id, u.id).first();
+        if (!cur || cur.mode === 'wait' || cur.seen_at < new Date(Date.now() - 25e3).toISOString()) {
+          await env.DB.prepare('INSERT INTO vmeet_peer (meet_id, user_id, name, mode, sid, seen_at) VALUES (?1,?2,?3,?4,?6,?5) ON CONFLICT(meet_id, user_id) DO UPDATE SET seen_at = ?5, mode = ?4, name = ?3, sid = ?6')
+            .bind(id, u.id, meName, 'wait', sid, t).run();
+          return { status: m.status, waiting: true, room: R, peers: [], signals: [], log: [] };
+        }
+      }
       const wr = [];
       // a fresh join: drop connection messages left over from an earlier visit
       if (b.first) wr.push(env.DB.prepare('DELETE FROM vmeet_sig WHERE meet_id = ?1 AND to_id = ?2').bind(id, u.id));
@@ -1511,14 +1571,16 @@ async function route(req, env, url, u, ctx) {
         if (!s || typeof s.to !== 'string' || !['desc', 'ice', 'bye'].includes(s.kind)) continue;
         wr.push(env.DB.prepare('INSERT INTO vmeet_sig (meet_id, from_id, to_id, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, clip(s.to, 40), s.kind, clip(JSON.stringify(s.data ?? null), 60000), t));
       }
-      const KINDS = { check: 1, note: 1, file: 1, consent: 1, 'record-request': 1, 'record-start': 1, 'record-stop': 1, join: 1, leave: 1, share: 1 };
+      const KINDS = { check: 1, note: 1, file: 1, consent: 1, 'record-request': 1, 'record-start': 1, 'record-stop': 1, join: 1, leave: 1, share: 1, chat: 1, hand: 1, snapshot: 1 };
+      const mayShare = A.mod || R.share === 'all' || R.grants.includes(u.id);
       for (const e of (Array.isArray(b.log) ? b.log : []).slice(0, 20)) {
         if (!e || !KINDS[e.kind]) continue;
         if (e.kind === 'check' && !A.canCheck) continue;
         if (/^record-/.test(e.kind) && !A.host) continue;
         if (e.kind === 'record-request' && !m.allow_record) continue;
         const d = e.data || {};
-        if (e.kind === 'note' && screenText(String(d.text || ''))) continue;
+        if ((e.kind === 'note' || e.kind === 'chat') && screenText(String(d.text || ''))) continue;
+        if (e.kind === 'share' && d.on && !mayShare) continue;
         wr.push(env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, e.kind, clip(JSON.stringify(d), 4000), t));
       }
       if (A.host && m.status === 'scheduled' && mode === 'call') wr.push(env.DB.prepare("UPDATE vmeet SET status = 'live', started_at = ?2 WHERE id = ?1 AND status = 'scheduled'").bind(id, t));
@@ -1530,7 +1592,7 @@ async function route(req, env, url, u, ctx) {
         env.DB.prepare('SELECT id, user_id, name, kind, data, at FROM vmeet_log WHERE meet_id = ?1 AND id > ?2 ORDER BY id LIMIT 300').bind(id, logAfter).all(),
       ]);
       if (Math.random() < .02) await env.DB.prepare('DELETE FROM vmeet_sig WHERE at < ?1').bind(new Date(Date.now() - 3 * 3600e3).toISOString()).run();
-      return { status: A.host && m.status === 'scheduled' && mode === 'call' ? 'live' : m.status, peers: peers.results.filter(p2 => p2.id !== u.id),
+      return { status: A.host && m.status === 'scheduled' && mode === 'call' ? 'live' : m.status, room: R, mod: A.mod, canCheck: A.canCheck, peers: peers.results.filter(p2 => p2.id !== u.id),
         signals: sigs.results.map(s => ({ ...s, data: JSON.parse(s.data || 'null') })), log: log.results.map(r => ({ ...r, data: JSON.parse(r.data || '{}') })) };
     }
     fail(404, 'Not found');
