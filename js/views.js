@@ -557,7 +557,7 @@ function dataCard() {
     dl.disabled = false;
   } }, 'Download my data');
   const del = h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => {
-    if (!confirm('Ask Evidara to delete your account? A member of the team will confirm by message before anything is removed. You can download your data first.')) return;
+    if (!confirm('Ask Evidara to delete your account? A member of the team will confirm by message before anything is removed. Your profile, posts, comments, messages, reviews, notes, credits and uploaded files are deleted. Grey literature already published with an Evidara ID stays public so citations keep working, but your name and IDs are removed from it. You can download your data first.')) return;
     del.disabled = true;
     try {
       const r = await api('/tickets', { method: 'POST', body: { kind: 'account', subject: 'Account deletion request', text: 'Please delete my Evidara account and the personal data linked to it.', page: '#profile' } });
@@ -565,6 +565,6 @@ function dataCard() {
     } catch (e) { out.textContent = e.message || 'Could not send the request.'; del.disabled = false; }
   } }, 'Request account deletion');
   return h('div', { class: 'card' }, h('h3', {}, 'Your data'),
-    h('p', { class: 'note' }, 'Download a copy of what Evidara holds about your account: profile, library, posts, comments, messages you sent, reviews, credits and requests. Password hashes and sign-in tokens are never included.'),
+    h('p', { class: 'note' }, 'Download a copy of what Evidara holds about your account: profile, library, posts, comments, messages you sent, reviews, credits and requests. Password hashes and sign-in tokens are never included. If you delete your account, grey literature you already published stays public (it has a citable Evidara ID) with your name removed.'),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del), out);
 }
