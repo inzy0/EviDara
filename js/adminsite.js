@@ -72,9 +72,31 @@ export async function insightsPanel(box, { goTab } = {}) {
       ...items.map(it => h('div', { class: 'ins-item sev' + it.sev }, h('span', { class: 'chip ' + SEV[it.sev][1] }, SEV[it.sev][0]),
         h('div', { class: 'ins-txt' }, h('b', {}, it.title), h('p', { class: 'meta' }, it.detail)),
         it.act ? h('button', { class: 'btn small ghost', type: 'button', onclick: it.act[1] }, it.act[0]) : null))),
+    trackingCard(api, a.trackingFrom, () => insightsPanel(box, { goTab })),
     h('div', { class: 'grid two' },
       h('div', { class: 'card acard' }, h('h3', {}, 'Every page, by views (60 days)'), barList(pageRows, { max: 60, empty: 'No page views yet' })),
       h('div', { class: 'card acard' }, h('h3', {}, 'Top searches (60 days)'), barList(a.searches || [], { max: 20, empty: 'No searches yet' }))));
+}
+
+// ---------- Monthly tracking: counters start fresh each month; each finished month is saved as a report ----------
+function trackingCard(api, from, refresh) {
+  const list = h('div', { class: 'aiq-low' }, h('p', { class: 'meta' }, 'Loading saved months…'));
+  const dl = (name, obj) => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+  api('/admin/analytics/saves').then(r => {
+    const saves = r.saves || [];
+    list.replaceChildren(...(saves.length ? saves.map(sv => h('div', { class: 'aiq-lrow' }, h('span', { class: 'chip' }, sv.label),
+      h('div', {}, h('p', { class: 'meta' }, `${sv.fromDay} to ${sv.toDay} · saved ${new Date(sv.at).toLocaleString()}${sv.byWho === 'auto' ? ' (monthly)' : ' by ' + sv.byWho}`),
+        h('button', { class: 'linkbtn', type: 'button', onclick: async () => { try { const d = await api('/admin/analytics/saves/' + encodeURIComponent(sv.id)); const t = d.totals || {};
+          toast(`${sv.label}: ${fmt(d.visitors)} visitors, ${fmt(t.view)} page views, ${fmt(t.search)} searches, ${fmt(t.ai)} AI questions`); dl('evidara-tracking-' + sv.label.replace(/[^\w-]+/g, '_') + '.json', d); } catch (e) { toast(e.message); } } }, 'Download report'))))
+      : [h('p', { class: 'meta' }, 'No saved months yet.')]));
+  }).catch(() => list.replaceChildren(h('p', { class: 'meta' }, 'Saved months appear after the next server update.')));
+  return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Monthly tracking'),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => {
+        if (!confirm('Save this period’s activity report, then reset the tracking counters to zero? Members, posts and AI answers are not affected.')) return;
+        try { const r = await api('/admin/analytics/reset', { method: 'POST' }); toast(r.saved ? `Saved “${r.label}” (${fmt(r.views)} page views, ${fmt(r.visitors)} visitors). Tracking starts fresh now.` : 'Nothing tracked yet; tracking starts now.'); refresh(); } catch (e) { toast(e.message); }
+      } }, 'Save & reset now')),
+    h('p', { class: 'meta' }, (from ? `Counting since ${from}. ` : '') + 'On the 1st of each month the activity counters (visitors, page views, searches, AI questions, devices, countries) are saved as a report below and start again from zero. Members, posts and AI answers are real records and are never reset.'),
+    list);
 }
 
 // ---------- Site control ----------
