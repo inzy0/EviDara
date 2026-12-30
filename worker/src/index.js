@@ -1535,6 +1535,18 @@ async function route(req, env, url, u, ctx) {
       ]);
       return { room: R };
     }
+    // after the call: people who attended or were invited say whether the record reflects what they saw
+    if (act === 'signoff' && M === 'POST') {
+      if (m.status !== 'ended') fail(400, 'Sign-off opens when the call has ended');
+      const attended = await env.DB.prepare("SELECT 1 FROM vmeet_log WHERE meet_id = ?1 AND user_id = ?2 AND kind = 'join' LIMIT 1").bind(id, u.id).first();
+      if (!A.canCheck && !attended) fail(403, 'Only people who attended or were invited can sign off');
+      await rate(env, 'vsign:' + u.id, 60);
+      const b = await body(4000); const comment = clip(b.comment, 1000).trim();
+      if (screenText(comment)) fail(400, 'Remove patient-identifying details');
+      if (!b.agree && comment.length < 5) fail(400, 'Say briefly what you disagree with');
+      await addLog(id, 'signoff', { agree: !!b.agree, comment, attended: !!attended });
+      return { ok: true };
+    }
     if (act === 'log' && M === 'GET') {
       const rows = (await env.DB.prepare('SELECT id, user_id, name, kind, data, at FROM vmeet_log WHERE meet_id = ?1 ORDER BY id LIMIT 5000').bind(id).all()).results;
       return { log: rows.map(r => ({ ...r, data: JSON.parse(r.data || '{}') })) };
@@ -1571,7 +1583,7 @@ async function route(req, env, url, u, ctx) {
         if (!s || typeof s.to !== 'string' || !['desc', 'ice', 'bye'].includes(s.kind)) continue;
         wr.push(env.DB.prepare('INSERT INTO vmeet_sig (meet_id, from_id, to_id, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, clip(s.to, 40), s.kind, clip(JSON.stringify(s.data ?? null), 60000), t));
       }
-      const KINDS = { check: 1, note: 1, file: 1, consent: 1, 'record-request': 1, 'record-start': 1, 'record-stop': 1, join: 1, leave: 1, share: 1, chat: 1, hand: 1, snapshot: 1 };
+      const KINDS = { check: 1, note: 1, file: 1, consent: 1, 'record-request': 1, 'record-start': 1, 'record-stop': 1, join: 1, leave: 1, share: 1, chat: 1, hand: 1, snapshot: 1, sample: 1, diff: 1 };
       const mayShare = A.mod || R.share === 'all' || R.grants.includes(u.id);
       for (const e of (Array.isArray(b.log) ? b.log : []).slice(0, 20)) {
         if (!e || !KINDS[e.kind]) continue;
@@ -1581,7 +1593,8 @@ async function route(req, env, url, u, ctx) {
         const d = e.data || {};
         if ((e.kind === 'note' || e.kind === 'chat') && screenText(String(d.text || ''))) continue;
         if (e.kind === 'share' && d.on && !mayShare) continue;
-        wr.push(env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, e.kind, clip(JSON.stringify(d), 4000), t));
+        const js = JSON.stringify(d); if (js.length > 6000) continue;   // never store cut-off JSON
+        wr.push(env.DB.prepare('INSERT INTO vmeet_log (meet_id, user_id, name, kind, data, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(id, u.id, meName, e.kind, js, t));
       }
       if (A.host && m.status === 'scheduled' && mode === 'call') wr.push(env.DB.prepare("UPDATE vmeet SET status = 'live', started_at = ?2 WHERE id = ?1 AND status = 'scheduled'").bind(id, t));
       await env.DB.batch(wr);

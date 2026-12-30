@@ -9,6 +9,7 @@
 import { h, toast, copyText, download } from './util.js';
 import { icon } from './icons.js';
 import { inCall } from './vcall.js';
+import { readTable, sampleRows, sha256hex } from './vdata.js';
 
 const view = document.getElementById('view');
 const MAX_CALL = 8;   // shown in the help text; the call engine (js/vcall.js) uses the same limit
@@ -236,7 +237,7 @@ async function room(id) {
       m.xpId ? h('div', { class: 'meta' }, 'Experiment: ', h('a', { href: '#lab/' + m.xpId }, m.xpTitle || 'linked experiment')) : null),
     h('span', { class: 'chip ' + (m.status === 'live' ? 'ok' : m.status === 'cancelled' ? 'bad' : '') }, { live: 'Live', scheduled: 'Scheduled', ended: 'Ended', cancelled: 'Cancelled' }[m.status] || m.status));
   if (m.status === 'cancelled') { box.replaceChildren(head(), h('div', { class: 'card vr-note' }, 'This meeting was cancelled.')); return; }
-  if (m.status === 'ended') { const log = (await B.api(`/vmeets/${id}/log`)).log; box.replaceChildren(head(), recordView(m, log, B)); return; }
+  if (m.status === 'ended') { const log = (await B.api(`/vmeets/${id}/log`)).log; box.replaceChildren(head(), recordView(m, log, B, me)); return; }
   // lobby
   const opensAt = new Date(m.startsAt).getTime() - 15 * 60e3;
   const lobby = h('div', { class: 'card vr-lobby' });
@@ -360,6 +361,9 @@ export function eventText(e) {
         mute: all ? 'Muted everyone' : `Muted ${who}`, lower: all ? 'Lowered all hands' : `Lowered ${who}\u2019s hand`,
         focus: d.value ? 'Moved everyone to a check' : 'Cleared the check focus' })[d.act] || 'Changed the room';
     }
+    case 'sample': return `Drew ${d.n} random rows of ${d.name} (${Number(d.total).toLocaleString()} rows) to check against the source: rows ${(d.picked || []).join(', ')}`;
+    case 'diff': return d.identical ? `Compared ${d.a?.name} with ${d.b?.name}: byte-for-byte identical` : `Compared ${d.a?.name} with ${d.b?.name}: ${d.changed} rows changed, ${d.onlyA} ${d.key ? 'removed' : 'extra in the earlier file'}, ${d.onlyB} ${d.key ? 'added' : 'extra in the later file'}, ${d.same} unchanged (${d.key ? 'matched by ' + d.key : 'matched by position'})`;
+    case 'signoff': return d.agree ? `Signed off: the record reflects what they saw${d.comment ? ': ' + d.comment : ''}` : `Disagreed with the record: ${d.comment}`;
     case 'created': return 'Scheduled the meeting';
     case 'edited': return 'Changed the meeting';
     case 'cancelled': return 'Cancelled the meeting';
@@ -369,7 +373,66 @@ export function eventText(e) {
 }
 
 // ---------- the validation record ----------
-export function recordView(m, log, B) {
+// The record's fingerprint: SHA-256 of every event (id, person, kind, data, time) in order.
+const canon = events => JSON.stringify(events.map(e => [e.id, e.user_id, e.kind, e.data, e.at]));
+export function recordView(m, log, B, me = null) {
+  let el;
+  const reload = async () => { try { const nl = (await B.api(`/vmeets/${m.id}/log`)).log; el.replaceWith(recordView(m, nl, B, me)); } catch (e) { toast(e.message); } };
+  const samples = log.filter(e => e.kind === 'sample'), diffs = log.filter(e => e.kind === 'diff');
+  const signs = [...new Map(log.filter(e => e.kind === 'signoff').map(e => [e.user_id, e])).values()];
+  const attendedMe = !!me && log.some(e => e.kind === 'join' && e.user_id === me.id);
+  const canSign = m.status === 'ended' && !!me && (m.canCheck || m.role === 'host' || attendedMe);
+  const mySign = me ? signs.find(e => e.user_id === me.id) : null;
+  const fpEl = h('code', { class: 'vr-hash' }, 'computing\u2026');
+  sha256hex(new TextEncoder().encode(canon(log))).then(x => { fpEl.textContent = x; });
+  const recheck = async e => {
+    const f = await pickFile(); if (!f) return;
+    try {
+      const T = await readTable(f);
+      if (T.sha256 !== e.data.sha256) { alert(`Not the same file. "${f.name}" has fingerprint ${T.sha256.slice(0, 16)}\u2026; the sample was drawn from ${e.data.sha256.slice(0, 16)}\u2026. The rows cannot be compared.`); return; }
+      const { picked } = await sampleRows(T.rows.length, e.data.n, e.data.seed);
+      const same = picked.join() === (e.data.picked || []).join();
+      const w = window.open('', '_blank');
+      const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const html = `<!doctype html><meta charset="utf-8"><title>Sample re-check</title><style>body{font:13px Arial,sans-serif;margin:24px}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 6px}</style>
+<h2>${same ? 'Same rows: the draw repeats exactly' : 'Different rows: the draw does not repeat'}</h2><p>${esc(f.name)} · SHA-256 ${T.sha256}<br>Seed: ${esc(e.data.seed)}</p>
+<table><tr><th>Row</th>${T.header.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${picked.map(i => `<tr><td>${i}</td>${T.header.map((_, j) => `<td>${esc(T.rows[i - 1][j])}</td>`).join('')}</tr>`).join('')}</table><p>Shown only on this computer; nothing was uploaded.</p>`;
+      if (w) { w.document.write(html); w.document.close(); } else alert(same ? 'Same rows: the draw repeats exactly.' : 'Different rows: the draw does not repeat.');
+    } catch (er) { toast(er.message); }
+  };
+  const checkDownload = async () => {
+    const f = await pickFile(); if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()); const evs = Array.isArray(j.events) ? j.events : [];
+      if (!evs.length || evs.some(e => e.id == null)) { alert('This file is not a downloaded Evidara validation record (or is from before records carried event ids).'); return; }
+      const own = j.recordSha256 ? (await sha256hex(new TextEncoder().encode(canon(evs.map(e => ({ id: e.id, user_id: e.user, kind: e.kind, data: e.data, at: e.at })))))) === j.recordSha256 : null;
+      const live = new Map(log.map(e => [e.id, e]));
+      let same = 0, diff = 0, missing = 0;
+      for (const e of evs) { const l = live.get(e.id); if (!l) missing++; else if (l.kind === e.kind && l.at === e.at && JSON.stringify(l.data) === JSON.stringify(e.data)) same++; else diff++; }
+      const later = log.filter(e => !evs.some(x => x.id === e.id)).length;
+      alert([diff || missing ? `Does not match. ${diff} event(s) differ from Evidara's record and ${missing} are not in it.` : `Matches. All ${same} events in the file are identical to Evidara's record.`,
+        later ? `Evidara's record has ${later} later event(s) (for example sign-offs).` : '',
+        own === false ? 'The file was changed after download: its own fingerprint no longer matches its events.' : own ? 'The file\u2019s own fingerprint matches its events.' : ''].filter(Boolean).join('\n\n'));
+    } catch (er) { toast('Could not read that file: ' + er.message); }
+  };
+  const signBox = canSign ? (() => {
+    const c = h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Comment (needed if you disagree). No patient details.' });
+    const go = async agree => { try { await B.api(`/vmeets/${m.id}/signoff`, { method: 'POST', body: { agree, comment: c.value } }); toast('Sign-off recorded'); reload(); } catch (e) { toast(e.message); } };
+    return h('div', { class: 'vr-sign' }, h('p', { class: 'meta' }, mySign ? `You ${mySign.data.agree ? 'signed off' : 'disagreed'} on ${fmtWhen(mySign.at)}. You can change it; the latest counts and earlier ones stay in the timeline.` : 'Does this record reflect what you saw in the call?'),
+      c, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small', type: 'button', onclick: () => go(true) }, 'I agree it reflects what I saw'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => go(false) }, 'I disagree')));
+  })() : null;
+  const extra = h('div', {},
+    samples.length || diffs.length ? h('div', {}, h('h4', {}, 'Data proofing'),
+      ...samples.map(e => h('div', { class: 'vr-file' }, h('div', {}, eventText(e)), h('div', { class: 'meta tiny' }, `${e.name}, ${fmtWhen(e.at)} · draw ${e.data.draw} · seed "${e.data.seed}"`), h('code', { class: 'vr-hash' }, e.data.sha256),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => recheck(e) }, 'Re-check with the file'))),
+      ...diffs.map(e => h('div', { class: 'vr-file' }, h('div', {}, eventText(e)),
+        Object.keys(e.data.colChanges || {}).length ? h('div', { class: 'meta tiny' }, 'Columns changed: ' + Object.entries(e.data.colChanges).map(([c, n]) => `${c} (${n})`).join(', ')) : null,
+        e.data.colsAdded?.length || e.data.colsRemoved?.length ? h('div', { class: 'meta tiny' }, [e.data.colsAdded?.length ? 'added ' + e.data.colsAdded.join(', ') : '', e.data.colsRemoved?.length ? 'removed ' + e.data.colsRemoved.join(', ') : ''].filter(Boolean).join(' · ')) : null,
+        h('div', { class: 'meta tiny' }, `${e.name}, ${fmtWhen(e.at)}`), h('code', { class: 'vr-hash' }, 'earlier ' + e.data.a?.sha256), h('code', { class: 'vr-hash' }, 'later ' + e.data.b?.sha256)))) : null,
+    m.status === 'ended' || signs.length ? h('div', {}, h('h4', {}, `Sign-off (${signs.filter(e => e.data.agree).length} agree, ${signs.filter(e => !e.data.agree).length} disagree)`),
+      signs.length ? h('ul', { class: 'vr-people' }, ...signs.map(e => h('li', {}, h('b', {}, e.name), ' ', eventText(e), h('span', { class: 'meta tiny' }, ` · ${fmtWhen(e.at)}${e.data.attended ? '' : ' · did not attend'}`)))) : h('p', { class: 'meta' }, 'Nobody has signed off yet.'),
+      signBox) : null,
+    h('div', { class: 'vr-fp' }, h('span', { class: 'meta tiny' }, 'Record fingerprint (SHA-256 of every event, in order). It changes if any event is added or altered.'), fpEl));
   const st = checkState(m, log);
   const tally = Object.fromEntries(Object.keys(STATUS).map(k => [k, st.filter(x => x.last?.data.status === k).length]));
   const open = st.filter(x => !x.last).length;
@@ -381,7 +444,7 @@ export function recordView(m, log, B) {
   const dlJson = () => download(`evidara-validation-record-${m.id.slice(0, 6)}.json`, JSON.stringify({ meeting: m, link: linkOf(m.id), exportedAt: new Date().toISOString(),
     checks: st.map(x => ({ stage: x.stage, check: x.text, status: x.last?.data.status || 'open', note: x.last?.data.note || '', by: x.last?.name || '', at: x.last?.at || '', history: x.hist.map(e => ({ status: e.data.status, note: e.data.note, by: e.name, at: e.at })) })),
     attendance: people.map(e => ({ name: e.name, firstJoined: e.at, mode: e.data.mode })), files: files.map(e => ({ ...e.data, by: e.name, at: e.at })),
-    events: log.map(e => ({ at: e.at, by: e.name, kind: e.kind, data: e.data })) }, null, 2), 'application/json');
+    events: log.map(e => ({ id: e.id, at: e.at, by: e.name, user: e.user_id, kind: e.kind, data: e.data })), recordSha256: fpEl.textContent.length === 64 ? fpEl.textContent : undefined }, null, 2), 'application/json');
   const attach = async () => {
     try {
       const X = await import('./experiment.js');
@@ -395,9 +458,9 @@ export function recordView(m, log, B) {
       toast(`Attached to “${x.title || 'experiment'}” under ${sec.title}`);
     } catch (e) { toast('Could not attach: ' + e.message); }
   };
-  return h('div', { class: 'card vr-record' },
+  el = h('div', { class: 'card vr-record' },
     h('div', { class: 'rhead' }, h('h3', {}, 'Validation record'), h('span', { class: 'meta' }, m.status === 'ended' ? 'Final' : 'So far')),
-    h('p', { class: 'meta' }, 'A written record of this call, kept by Evidara: who attended, each check with its decision, the data files shown (fingerprints only), screen shares and recording consents. It records what the people present saw and decided; it is not peer review or an audit certificate.'),
+    h('p', { class: 'meta' }, 'A written record of this call, kept by Evidara: who attended, each check with its decision, the data files shown (fingerprints only), data-proofing results, screen shares, recording consents and each person’s sign-off. It records what the people present saw and decided; it is not peer review or an audit certificate.'),
     h('div', { class: 'vr-tally' }, ...[['verified', 'Verified'], ['query', 'Queried'], ['failed', 'Failed'], ['na', 'Not applicable']].map(([k, l]) => h('div', { class: 'vr-t ' + k }, h('b', {}, String(tally[k])), h('span', {}, l))),
       h('div', { class: 'vr-t' }, h('b', {}, String(open)), h('span', {}, 'Not decided'))),
     h('div', { class: 'meta' }, [started ? 'first join ' + fmtWhen(started.at) : 'nobody joined', ended ? 'ended ' + fmtWhen(ended.at) : '', `${people.length} attended`].filter(Boolean).join(' · ')),
@@ -412,15 +475,18 @@ export function recordView(m, log, B) {
     h('h4', {}, 'Data files and captures fingerprinted'), files.length ? h('div', {}, ...files.map(fileRow)) : h('p', { class: 'meta' }, 'None.'),
     consents.length ? h('div', {}, h('h4', {}, 'Recording and consent'), h('ul', {}, ...consents.map(e => h('li', {}, `${fmtWhen(e.at)} · ${e.name}: ${eventText(e)}`)))) : null,
     chats.length ? h('details', {}, h('summary', {}, `Chat (${chats.length} message${chats.length === 1 ? '' : 's'})`), h('ol', { class: 'vr-timeline' }, ...chats.map(e => h('li', {}, h('span', { class: 'meta tiny' }, fmtWhen(e.at) + ' · ' + e.name + ' · '), e.data.text)))) : null,
+    extra,
     h('details', {}, h('summary', {}, `Full timeline (${log.length} events)`), h('ol', { class: 'vr-timeline' }, ...log.map(e => h('li', {}, h('span', { class: 'meta tiny' }, fmtWhen(e.at) + ' · ' + e.name + ' · '), eventText(e))))),
     h('div', { class: 'row vr-rec-actions' },
-      h('button', { class: 'btn small', type: 'button', onclick: () => printRecord(m, st, people, files, consents, tally, open, chats) }, 'Print or save as PDF'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => printRecord(m, st, people, files, consents, tally, open, chats, [...samples, ...diffs], signs) }, 'Print or save as PDF'),
       h('button', { class: 'btn small ghost', type: 'button', onclick: dlJson }, 'Download record (JSON)'),
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => verifyFile(files) }, 'Check a file against the record'),
+      h('button', { class: 'btn small ghost', type: 'button', onclick: checkDownload }, 'Check a downloaded record'),
       m.xpId ? h('button', { class: 'btn small ghost', type: 'button', onclick: attach }, 'Attach to the experiment') : null,
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => { copyText(linkOf(m.id)); toast('Record link copied. People who can see the meeting can open it.'); } }, 'Copy link')));
+  return el;
 }
-function printRecord(m, st, people, files, consents, tally, open, chats = []) {
+function printRecord(m, st, people, files, consents, tally, open, chats = [], proofs = [], signs = []) {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const rows = st.map(x => `<tr><td>${esc(x.stage)}</td><td>${esc(x.text)}</td><td>${esc(x.last ? STATUS[x.last.data.status]?.[0] : 'Not decided')}</td><td>${esc(x.last ? x.last.name + ', ' + fmtWhen(x.last.at) : '')}</td><td>${esc(x.last?.data.note || '')}</td></tr>`).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Validation record: ${esc(m.title)}</title><style>body{font:13px/1.45 Arial,Helvetica,sans-serif;color:#111;margin:28px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:5px 7px;text-align:left;vertical-align:top}th{background:#f2f2f2}code{font-size:11px;word-break:break-all}.m{color:#555}</style></head><body>
@@ -430,6 +496,8 @@ ${m.purpose ? `<p>${esc(m.purpose)}</p>` : ''}
 <h2>Checks</h2><table><tr><th>Stage</th><th>Check</th><th>Decision</th><th>By, when</th><th>Note</th></tr>${rows}</table>
 <h2>Attendance</h2><ul>${people.map(e => `<li>${esc(e.name)}, first joined ${esc(fmtWhen(e.at))}</li>`).join('') || '<li>Nobody joined</li>'}</ul>
 <h2>Data files and captures (SHA-256 fingerprints; files not uploaded)</h2><ul>${files.map(e => `<li>${esc(fileTitle(e))} (${esc(fileWhat(e))}, ${kb(e.data.size)}${e.data.rows != null ? ', ' + e.data.rows + ' lines' : ''}), by ${esc(e.name)}, ${esc(fmtWhen(e.at))}<br><code>${esc(e.data.sha256)}</code></li>`).join('') || '<li>None</li>'}</ul>
+${proofs.length ? `<h2>Data proofing (values not uploaded)</h2><ul>${proofs.map(e => `<li>${esc(fmtWhen(e.at))} · ${esc(e.name)}: ${esc(eventText(e))}<br><code>${esc(e.data.sha256 || (e.data.a?.sha256 + ' → ' + e.data.b?.sha256))}</code></li>`).join('')}</ul>` : ''}
+${signs.length ? `<h2>Sign-off</h2><ul>${signs.map(e => `<li>${esc(e.name)}: ${esc(eventText(e))} (${esc(fmtWhen(e.at))})</li>`).join('')}</ul>` : ''}
 ${chats.length ? `<h2>Chat</h2><ul>${chats.map(e => `<li>${esc(fmtWhen(e.at))} · ${esc(e.name)}: ${esc(e.data.text)}</li>`).join('')}</ul>` : ''}
 ${consents.length ? `<h2>Recording and consent</h2><ul>${consents.map(e => `<li>${esc(fmtWhen(e.at))} · ${esc(e.name)}: ${esc(eventText(e))}</li>`).join('')}</ul>` : ''}
 <p class="m">Made with Evidara. This record lists what the people present saw and decided in a video call. It is not peer review, an audit certificate or ethics approval. Printed ${esc(new Date().toLocaleString())}.</p>

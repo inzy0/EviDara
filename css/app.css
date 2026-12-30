@@ -6045,3 +6045,14 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
   .vr-grid-v.strip { flex: 0 0 118px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 170px; grid-auto-rows: 1fr; overflow-x: auto; overflow-y: hidden; }
 }
 @media (max-width: 700px) { .vr-ctl span { display: none; } .vr-ctl { padding: 8px 11px; } }
+
+/* v169 Data proofing, sign-off, record fingerprint (js/vdata.js, js/vcall.js, js/vroom.js) */
+.vr-proof:not(:empty) { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; }
+.vr-proof h4 { margin: 0; }
+.vr-proof select, .vr-proof input { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.vr-tbl { overflow: auto; max-height: 320px; border: 1px solid var(--line); border-radius: 8px; }
+.vr-tbl table { font-size: 12px; margin: 0; } .vr-tbl th { position: sticky; top: 0; background: var(--surface, #1b1613); }
+.vr-dsum { margin: 4px 0; padding-left: 18px; display: grid; gap: 2px; font-size: 14px; }
+.vr-sign { display: grid; gap: 8px; margin: 6px 0 10px; max-width: 640px; }
+.vr-sign textarea { font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.vr-fp { margin-top: 12px; display: grid; gap: 2px; }

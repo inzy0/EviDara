@@ -5,6 +5,7 @@
 // capture fingerprints, screen shares, moderation and recording consents.
 import { h, toast, download, copyText } from './util.js';
 import { icon } from './icons.js';
+import { readTable, sampleRows, diffTables, keyCandidates } from './vdata.js';
 import { STATUS, STAGES, checkState, fingerprint, pickFile, fileRow, verifyFile, eventText, fmtTime } from './vroom.js';
 
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
@@ -766,6 +767,69 @@ export function inCall(box, B, m, me, mode, localStream, head) {
     const chatIn = h('textarea', { rows: 2, placeholder: 'Message everyone. Chat is kept in the validation record.', onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } } });
     const chatList = h('div', { class: 'vr-chat', 'aria-live': 'polite' });
     const noteList = h('div', { class: 'vr-notes' });
+    // data proofing: results stay in this box (and on this device) until closed
+    const proofBox = h('div', { class: 'vr-proof', 'aria-live': 'polite' });
+    const pmeta = t => h('p', { class: 'meta tiny' }, t);
+    const closeProof = () => h('button', { class: 'btn small ghost', type: 'button', onclick: () => proofBox.replaceChildren() }, 'Close');
+    const tableOf = (header, rows, lead = null) => h('div', { class: 'vr-tbl' }, h('table', { class: 'stattable' },
+      h('thead', {}, h('tr', {}, lead ? h('th', {}, lead[0]) : null, ...header.map(c => h('th', {}, c)))),
+      h('tbody', {}, ...rows.map((r, i) => h('tr', {}, lead ? h('td', {}, String(lead[1][i])) : null, ...header.map((_, j) => h('td', {}, String(r[j] ?? ''))))))));
+    async function loadTable(f) {
+      proofBox.replaceChildren(pmeta('Reading ' + f.name + '\u2026'));
+      try { return await readTable(f); } catch (e) { proofBox.replaceChildren(pmeta(e.message), closeProof()); return null; }
+    }
+    async function doSample() {
+      const f = await pickFile(); if (!f) return;
+      const T = await loadTable(f); if (!T) return;
+      const nIn = h('input', { type: 'number', min: 1, max: Math.min(200, T.rows.length), value: Math.min(T.rows.length, Math.max(5, Math.min(20, Math.ceil(Math.sqrt(T.rows.length))))), 'aria-label': 'Rows to check' });
+      proofBox.replaceChildren(h('h4', {}, 'Random rows to check against the source'),
+        pmeta(`${T.name}: ${T.rows.length.toLocaleString()} data rows, ${T.header.length} columns. The draw is reproducible: anyone with this exact file can repeat it from the record and get the same rows.`),
+        h('label', { class: 'row tiny', style: 'gap:8px;align-items:center' }, 'How many rows', nIn),
+        h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small', type: 'button', onclick: async () => {
+          const n = Math.max(1, Math.min(200, T.rows.length, Math.round(Number(nIn.value)) || 10));
+          const draw = log.filter(e => e.kind === 'sample' && e.data.sha256 === T.sha256).length + outLog.filter(e => e.kind === 'sample' && e.data.sha256 === T.sha256).length + 1;
+          const seed = `evidara-vmeet|${m.id}|${T.sha256}|${draw}`;
+          const { picked } = await sampleRows(T.rows.length, n, seed);
+          addLog('sample', { name: T.name, sha256: T.sha256, total: T.rows.length, n: picked.length, draw, seed, picked });
+          proofBox.replaceChildren(h('h4', {}, `Rows to check: ${picked.length} of ${T.rows.length.toLocaleString()}`),
+            pmeta('Row numbers count data rows after the header. Show each row and compare it with its source (form, device export, lab report), then mark the related check. Only the row numbers go into the record; the values stay on this device.'),
+            tableOf(T.header, picked.map(i => T.rows[i - 1]), ['Row', picked]), closeProof());
+        } }, 'Draw the rows'), closeProof()));
+    }
+    async function doDiff() {
+      toast('Choose the earlier version, for example the raw export');
+      const fa = await pickFile(); if (!fa) return;
+      toast('Now choose the later version, for example the cleaned or locked dataset');
+      const fb = await pickFile(); if (!fb) return;
+      const A = await loadTable(fa); if (!A) return; const Bt = await loadTable(fb); if (!Bt) return;
+      const keys = keyCandidates(A, Bt);
+      const sel = h('select', { 'aria-label': 'How to match rows' }, ...keys.map(k => h('option', { value: k }, 'Match rows by ' + k)), h('option', { value: '' }, 'Match rows by position'));
+      proofBox.replaceChildren(h('h4', {}, 'Compare two versions'),
+        pmeta(`Earlier: ${A.name} (${A.rows.length.toLocaleString()} rows, ${A.header.length} columns). Later: ${Bt.name} (${Bt.rows.length.toLocaleString()} rows, ${Bt.header.length} columns).`),
+        keys.length ? pmeta('Matching by an ID column finds rows that were added, removed or edited even if the order changed.') : pmeta('No column has a unique value in every row of both files, so rows are matched by position.'),
+        sel, h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff(A, Bt, diffTables(A, Bt, sel.value)) }, 'Compare'), closeProof()));
+    }
+    function showDiff(A, Bt, d) {
+      const cols = Object.entries(d.colChanges).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+      const add = h('button', { class: 'btn small', type: 'button', onclick: () => {
+        const cut = a => a.slice(0, 15).map(x => String(x).slice(0, 60));
+        addLog('diff', { a: { name: A.name, sha256: A.sha256, rows: d.rowsA }, b: { name: Bt.name, sha256: Bt.sha256, rows: d.rowsB }, key: String(d.key).slice(0, 60), identical: d.identical,
+          same: d.same, changed: d.changed, onlyA: d.onlyA, onlyB: d.onlyB, dupA: d.dupA, dupB: d.dupB, colsAdded: cut(d.colsAdded), colsRemoved: cut(d.colsRemoved),
+          colChanges: Object.fromEntries(cols.slice(0, 25).map(([c, n]) => [String(c).slice(0, 60), n])) });
+        add.disabled = true; add.textContent = 'Added to the record';
+      } }, 'Add this summary to the record');
+      proofBox.replaceChildren(h('h4', {}, d.identical ? 'The two files are byte-for-byte identical' : 'What changed'),
+        h('ul', { class: 'vr-dsum' }, ...[[d.same, 'rows unchanged'], [d.changed, 'rows changed'], [d.onlyA, d.key ? 'rows only in the earlier file (removed)' : 'extra rows at the end of the earlier file'], [d.onlyB, d.key ? 'rows only in the later file (added)' : 'extra rows at the end of the later file']]
+          .map(([n, t]) => h('li', {}, h('b', {}, n.toLocaleString()), ' ' + (n === 1 ? t.replace(/^rows/, 'row') : t))),
+          d.dupA || d.dupB ? h('li', {}, `Repeated ${d.key} values: ${d.dupA} in the earlier file, ${d.dupB} in the later (only the first of each was compared)`) : null,
+          d.colsAdded.length ? h('li', {}, 'Columns added: ' + d.colsAdded.join(', ')) : null, d.colsRemoved.length ? h('li', {}, 'Columns removed: ' + d.colsRemoved.join(', ')) : null),
+        pmeta(d.key ? 'Rows matched by ' + d.key + '.' : 'Rows matched by position.'),
+        cols.length ? h('div', {}, h('h4', {}, 'Changes by column'), tableOf(['Column', 'Rows changed'], cols)) : null,
+        d.examples.length ? h('details', {}, h('summary', {}, `First ${d.examples.length} changed values (shown only here)`), tableOf(['Row', 'Column', 'Earlier', 'Later'], d.examples.map(x => [x.row, x.col, x.a, x.b]))) : null,
+        d.onlyAEx.length || d.onlyBEx.length ? h('details', {}, h('summary', {}, 'Examples of removed and added rows'), d.onlyAEx.length ? pmeta('Removed ' + d.key + ': ' + d.onlyAEx.join(', ')) : null, d.onlyBEx.length ? pmeta('Added ' + d.key + ': ' + d.onlyBEx.join(', ')) : null) : null,
+        pmeta('Only the counts, column names and both fingerprints go into the record; values stay on this device.'),
+        h('div', { class: 'row', style: 'gap:6px' }, add, closeProof()));
+    }
     function sendChat() { const t = chatIn.value.trim(); if (!t) return; addLog('chat', { text: t.slice(0, 1000) }); chatIn.value = ''; }
     function show(k) { cur = k; tabBtns.forEach((b, kk) => { b.classList.toggle('on', kk === k); b.setAttribute('aria-selected', String(kk === k)); }); draw(true); if (k === 'chat') setTimeout(() => chatIn.focus(), 0); }
     function counts() {
@@ -838,7 +902,7 @@ export function inCall(box, B, m, me, mode, localStream, head) {
           h('button', { class: 'btn small ghost', type: 'button', onclick: () => { editing = null; draw(true); } }, 'Cancel'))];
     }
     function evidence() {
-      const files = log.filter(e => e.kind === 'file'), snaps = log.filter(e => e.kind === 'snapshot');
+      const files = log.filter(e => e.kind === 'file'), snaps = log.filter(e => e.kind === 'snapshot'), proofs = log.filter(e => e.kind === 'sample' || e.kind === 'diff');
       return [h('p', { class: 'meta' }, 'Fingerprint a data file shown in the call, or capture a tile (with its drawings) from its \u2630 menu. Fingerprints (SHA-256) are computed on this device; files and captures are not uploaded. Later, anyone can check a file against the record.'),
         h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, h('button', { class: 'btn small', type: 'button', onclick: async () => {
           const f = await pickFile(); if (!f) return;
@@ -846,6 +910,9 @@ export function inCall(box, B, m, me, mode, localStream, head) {
           try { const fp = await fingerprint(f); const label = prompt('What is this file? (e.g. "Locked dataset v3", "Raw device export, site A")', '') || ''; addLog('file', { ...fp, label: label.slice(0, 200) }); } catch (e) { toast(e.message); }
         } }, 'Fingerprint a file'),
           h('button', { class: 'btn small ghost', type: 'button', onclick: () => verifyFile([...files, ...snaps]) }, 'Check a file against the record')),
+        h('h4', {}, 'Data proofing'), pmeta('Pick random rows to check against their source records, or compare two versions of a dataset (CSV or TSV). Both run on this device; show the results by sharing your screen.'),
+        h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, h('button', { class: 'btn small ghost', type: 'button', onclick: doSample }, 'Random rows to check'), h('button', { class: 'btn small ghost', type: 'button', onclick: doDiff }, 'Compare two versions')),
+        proofBox, ...proofs.map(e => h('div', { class: 'vr-noteline' }, h('span', { class: 'meta tiny' }, fmtTime(e.at) + ' \u00b7 ' + e.name), h('span', {}, eventText(e)))),
         h('h4', {}, `Data files (${files.length})`), ...files.map(fileRow), files.length ? null : h('p', { class: 'meta' }, 'None yet.'),
         h('h4', {}, `Captures (${snaps.length})`), ...snaps.map(fileRow), snaps.length ? null : h('p', { class: 'meta' }, 'None yet.')];
     }
@@ -912,7 +979,7 @@ export function inCall(box, B, m, me, mode, localStream, head) {
     if (document.body.contains(box)) {
       const { recordView } = await import('./vroom.js');
       let fullLog = log; try { fullLog = (await B.api(`/vmeets/${m.id}/log`)).log; } catch { /* keep what we have */ }
-      box.replaceChildren(head(), h('div', { class: 'card vr-note' }, msg || 'You left the call.', ' ', m.status !== 'ended' && !/removed|did not let/i.test(msg || '') ? h('a', { href: '#vroom/' + m.id, onclick: () => setTimeout(() => location.reload(), 30) }, 'Rejoin') : null), recordView(m, fullLog, B));
+      box.replaceChildren(head(), h('div', { class: 'card vr-note' }, msg || 'You left the call.', ' ', m.status !== 'ended' && !/removed|did not let/i.test(msg || '') ? h('a', { href: '#vroom/' + m.id, onclick: () => setTimeout(() => location.reload(), 30) }, 'Rejoin') : null), recordView(m, fullLog, B, me));
     }
   }
   const onHide = () => { if (!left) finish(); };
