@@ -97,6 +97,8 @@ function route() {
   if (first) { first = false; run(); } else transition(run);
 }
 window.addEventListener('hashchange', route);
+// Remember where the person was before opening Report & help, so a report names the page it is about.
+window.addEventListener('hashchange', e => { try { const o = new URL(e.oldURL).hash; if (o && !o.startsWith('#report') && !o.startsWith('#help')) sessionStorage.setItem('evd.from', o.slice(0, 200)); } catch {} });
 // Overhead panel: the clock, and which quick link is the current page
 {
   const clock = document.getElementById('ovpClock');

@@ -34,7 +34,7 @@ function form({ kind = 'issue', target = '' } = {}, onSent) {
     h('p', { class: 'meta' }, 'Not signed in? You can post a bug or idea publicly on GitHub instead (a free GitHub account is needed). It is public, so leave out your name, email and any patient details.'),
     h('button', { class: 'btn ghost small', type: 'button', onclick: () => {
       if (text.value.trim().length < 10) { toast('Please describe it in a sentence or two first'); return; }
-      const body = `${text.value.trim()}\n\n---\nPage: ${location.hash.slice(0, 120) || '#'}\nEvidara version: ${(document.querySelector('meta[name="evd-version"]')?.content) || 'web'}\nBrowser: ${navigator.userAgent.slice(0, 160)}`;
+      const body = `${text.value.trim()}\n\n---\nPage: ${fromPage().slice(0, 120)}\nEvidara version: ${(document.querySelector('meta[name="evd-version"]')?.content) || 'web'}\nBrowser: ${navigator.userAgent.slice(0, 160)}`;
       const u = `https://github.com/inzy0/EviDara/issues/new?title=${encodeURIComponent(((st.kind === 'idea' ? 'Idea: ' : 'Bug: ') + (subject.value.trim() || text.value.trim().slice(0, 60))).slice(0, 120))}&body=${encodeURIComponent(body.slice(0, 3500))}&labels=${st.kind === 'idea' ? 'enhancement' : 'bug'}`;
       window.open(u, '_blank', 'noopener');
     } }, 'Post on GitHub instead'));
@@ -45,7 +45,7 @@ function form({ kind = 'issue', target = '' } = {}, onSent) {
     if (st.kind === 'review' && !st.rating) { toast('Choose a star rating'); return; }
     send.disabled = true;
     try {
-      await api('/tickets', { method: 'POST', body: { kind: st.kind, subject: subject.value.trim(), text: text.value.trim(), target: tgt.value.trim(), rating: st.rating, page: location.hash.slice(0, 200) } });
+      await api('/tickets', { method: 'POST', body: { kind: st.kind, subject: subject.value.trim(), text: text.value.trim(), target: tgt.value.trim(), rating: st.rating, page: fromPage() } });
       toast('Sent. Thank you, an admin will look at it.'); subject.value = ''; text.value = ''; onSent?.();
     } catch (e) { toast(e.message); } finally { send.disabled = false; }
   } }, 'Send');
@@ -61,6 +61,8 @@ export function openReport(opts) {
   document.body.append(m);
 }
 
+// The page a report is about: the one open before Report & help, else the current hash.
+function fromPage() { let f = ''; try { f = sessionStorage.getItem('evd.from') || ''; } catch {} return (f || location.hash || '#').slice(0, 200); }
 export async function helpPage() {
   const view = document.getElementById('view');
   const mine = h('div', {});

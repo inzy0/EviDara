@@ -3966,7 +3966,7 @@ body[data-route="trees"]::after, body[data-route="guide"]::after {
 .lb-seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 2px; }
 .lb-seg button, .lb-chip { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 4px 10px; border-radius: 999px; cursor: pointer; line-height: 1.2; }
 .lb-seg button.on { background: var(--accent); color: #fff; }
-.lb-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); opacity: .55; }
+.lb-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); opacity: .55; min-height: 24px; }
 .lb-chip.on { opacity: 1; color: var(--text, inherit); }
 .lb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--accent)); flex: none; display: inline-block; }
 
