@@ -13,7 +13,8 @@ import { extractEffects } from './statextract.js';
 
 const view = document.getElementById('view');
 const PREFIX = 'pile:';
-const CAPS = [100, 300, 600, 1000];
+const CAPS = [100, 300, 600, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+const COMPACT_OVER = 2500, CHUNK = 5000, CHUNK_PREFIX = 'pilechunk:';
 const SR = 'Systematic review / meta-analysis', RCT = 'Randomised trial';
 const PRIMARY = new Set([RCT, 'Quasi-experimental / controlled study', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey', 'Observational (other)', 'Diagnostic / measurement study', 'Laboratory / experimental', 'Qualitative', 'Case report / series']);
 const DIR = { effect: ['Effect or association reported', 'ok'], null: ['No difference reported', 'warn'], mixed: ['Mixed', ''], unclear: ['Not clear from the abstract', ''] };
@@ -107,7 +108,6 @@ export function readStudy(a) {
     preprint: a.source === 'PPR', corrections: corr,
     retracted: pt.includes('retracted publication') || ct.some(x => /retraction in/.test(x)), concern: ct.some(x => /expression of concern in/.test(x)),
     corrected: ct.some(x => /erratum in|corrected and republished in|correction in/.test(x)), updatedBy: ct.some(x => /update in/.test(x)), updateOf: ct.some(x => /update of/.test(x)),
-    abstract: all.slice(0, 4000),
   };
 }
 
@@ -217,28 +217,53 @@ function findGaps(T) {
 }
 
 // ---------- storage ----------
-const load = id => idb.get(PREFIX + id);
-const save = T => idb.set(PREFIX + T.id, T);
+// A topic is stored as its metadata under pile:<id> and its studies in chunks of 5,000 under pilechunk:<id>:<n>,
+// so a 100,000-study pile is never one giant value.
+async function load(id) {
+  const T = await idb.get(PREFIX + id); if (!T) return null;
+  if (!T.studies) { T.studies = {}; for (let i = 0; i < (T.chunks || 0); i++) Object.assign(T.studies, (await idb.get(`${CHUNK_PREFIX}${id}:${i}`)) || {}); }
+  return T;
+}
+async function save(T) {
+  const keys = Object.keys(T.studies), n = Math.ceil(keys.length / CHUNK), old = T.chunks || 0;
+  for (let i = 0; i < n; i++) {
+    const part = {}; for (const k of keys.slice(i * CHUNK, (i + 1) * CHUNK)) part[k] = T.studies[k];
+    if (!(await idb.set(`${CHUNK_PREFIX}${T.id}:${i}`, part))) throw new Error('This browser\u2019s storage is full, so the pile could not be saved. Free some space or choose a smaller limit.');
+  }
+  for (let i = n; i < old; i++) await idb.del(`${CHUNK_PREFIX}${T.id}:${i}`);
+  const { studies, ...meta } = T; meta.chunks = n; meta.count = keys.length;
+  if (!(await idb.set(PREFIX + T.id, meta))) throw new Error('This browser\u2019s storage is full, so the topic could not be saved.');
+  T.chunks = n; T.count = keys.length;
+}
+async function removeTopic(T) { for (let i = 0; i < (T.chunks || 0); i++) await idb.del(`${CHUNK_PREFIX}${T.id}:${i}`); await idb.del(PREFIX + T.id); }
+const countOf = T => T.count ?? Object.keys(T.studies || {}).length;
+// Large piles keep the extracted fields but shorter text, so 100,000 studies fit in the browser.
+const clipT = (x, n) => x && x.length > n ? x.slice(0, n - 1) + '\u2026' : x;
+const compact = s => ({ ...s, question: clipT(s.question, 260), methods: clipT(s.methods, 260), conclusion: clipT(s.conclusion, 260), mesh: (s.mesh || []).slice(0, 12), keywords: (s.keywords || []).slice(0, 8), effects: (s.effects || []).slice(0, 4), corrections: (s.corrections || []).slice(0, 3) });
 async function allTopics() { const out = []; for (const k of await idb.keys(PREFIX)) { const T = await idb.get(k); if (T) out.push(T); } return out.sort((a, b) => String(b.lastScan || b.created).localeCompare(String(a.lastScan || a.created))); }
 
 // ---------- scanning ----------
-async function scanTopic(T, prog = () => {}) {
-  const t0 = nowIso(); const got = []; let cursor = '*', total = 0;
-  while (got.length < T.cap) {
-    const r = await searchArticles({ query: T.query, days: 0, openOnly: false, pageSize: Math.min(100, T.cap - got.length), cursor, sort: T.sort === 'date' ? 'date' : 'relevance' });
-    total = r.hitCount || 0; got.push(...r.results);
-    prog(`Gathered ${got.length.toLocaleString()} of ${Math.min(T.cap, total).toLocaleString()} records (${total.toLocaleString()} match in Europe PMC)\u2026`);
+async function scanTopic(T, prog = () => {}, stop = { stopped: false }) {
+  const t0 = nowIso(); let cursor = '*', total = 0, got = 0, added = 0, changed = 0, partial = false; const seenKeys = [];
+  const big = T.cap > COMPACT_OVER, size = T.cap >= 10000 ? 1000 : T.cap > 1000 ? 500 : 100, started = Date.now();
+  while (got < T.cap && !stop.stopped) {
+    let r = null;
+    for (let tries = 0; tries < 3 && !r; tries++) { try { r = await searchArticles({ query: T.query, days: 0, openOnly: false, pageSize: Math.min(size, T.cap - got), cursor, sort: T.sort === 'date' ? 'date' : 'relevance' }); } catch (e) { if (tries === 2) { if (!got) throw e; partial = true; } else await new Promise(res => setTimeout(res, 2000 * (tries + 1))); } }
+    if (!r) break;
+    total = r.hitCount || 0;
+    for (const a of r.results) {
+      let s = readStudy(a); if (big) s = compact(s); seenKeys.push(s.key);
+      const o = T.studies[s.key];
+      if (!o) { T.studies[s.key] = { ...s, firstSeen: t0, lastSeen: t0, history: [{ at: t0, text: 'Added to the pile' }], origin: 'scan' }; added++; }
+    else { const ch = studyChanges(o, s); T.studies[s.key] = { ...s, firstSeen: o.firstSeen, lastSeen: t0, manual: o.manual, checked: o.checked, note: o.note, origin: o.origin, published: o.published, versionCount: o.versionCount, reviewed: o.reviewed, versionOf: o.versionOf, history: [...(o.history || []), ...ch.map(text => ({ at: t0, text }))].slice(-30) }; if (ch.length) changed++; }
+    }
+    got += r.results.length;
+    const want = Math.min(T.cap, total), sec = (Date.now() - started) / 1000, left = got && want > got ? Math.round(sec / got * (want - got)) : 0;
+    prog(`Read ${got.toLocaleString()} of ${want.toLocaleString()} studies (${total.toLocaleString()} match in Europe PMC)${left > 20 ? `, about ${left >= 90 ? Math.round(left / 60) + ' min' : left + ' s'} left` : ''}\u2026`);
+    await new Promise(res => setTimeout(res, 0));
     if (!r.results.length || !r.next || r.next === cursor) break; cursor = r.next;
   }
-  prog(`Reading ${got.length.toLocaleString()} abstracts\u2026`);
-  let added = 0, changed = 0; const seenKeys = [];
-  for (let i = 0; i < got.length; i++) {
-    const s = readStudy(got[i]); seenKeys.push(s.key);
-    const o = T.studies[s.key];
-    if (!o) { T.studies[s.key] = { ...s, firstSeen: t0, lastSeen: t0, history: [{ at: t0, text: 'Added to the pile' }], origin: 'scan' }; added++; }
-    else { const ch = studyChanges(o, s); T.studies[s.key] = { ...s, firstSeen: o.firstSeen, lastSeen: t0, manual: o.manual, checked: o.checked, note: o.note, origin: o.origin, published: o.published, versionCount: o.versionCount, reviewed: o.reviewed, versionOf: o.versionOf, history: [...(o.history || []), ...ch.map(text => ({ at: t0, text }))].slice(-30) }; if (ch.length) changed++; }
-    if (i % 200 === 199) { prog(`Reading abstracts: ${i + 1} of ${got.length}\u2026`); await new Promise(r => setTimeout(r, 0)); }
-  }
+  if (stop.stopped) partial = true;
   // versions: preprints and their journal versions
   const pprs = Object.values(T.studies).filter(s => s.preprint).map(s => s.id).filter(x => /^PPR\d+$/i.test(x));
   if (pprs.length) {
@@ -257,11 +282,11 @@ async function scanTopic(T, prog = () => {}) {
   // the same study as a preprint and in a journal: link the two versions
   const byT = new Map(); for (const s of Object.values(T.studies)) { const k = tkey(s.title); if (!k) continue; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(s); }
   for (const list of byT.values()) if (list.length > 1 && list.some(s => s.preprint) && list.some(s => !s.preprint)) { const j = list.find(s => !s.preprint); for (const s of list.filter(x => x.preprint)) { if (!s.published) s.published = { ref: `${j.journal} ${j.year || ''}`.trim(), src: j.source, id: j.id }; s.versionOf = j.key; } }
-  T.scans.push({ at: t0, total, got: got.length, added, changed });
-  T.scans = T.scans.slice(-60); T.lastScan = t0; T.lastKeys = seenKeys;
+  T.scans.push({ at: t0, total, got, added, changed, partial });
+  T.scans = T.scans.slice(-60); T.lastScan = t0; if (!partial) T.lastKeys = seenKeys;
   const insight = integrate(T);
   await save(T);
-  return { added, changed, total, got: got.length, insight };
+  return { added, changed, total, got, insight, partial };
 }
 // Keep a new model version only when the insights changed.
 function integrate(T) {
@@ -319,7 +344,7 @@ export async function pilePage(rest = []) {
       h('p', { class: 'sub' }, 'Name the research topics to follow. Each scan gathers the studies from Europe PMC into a pile on this device and reads every one: what it asked, how it was identified and registered, its design, methods, sample, outcomes, the direction it reports, quoted effect sizes, and its versions and corrections. Rescans add new studies and log what changed. The trends, the topic\u2019s evidence model, its gaps and the hypotheses to test them update from the pile.'),
       h('p', { class: 'meta tiny' }, 'Automatic: rules read titles, records and abstracts, not full papers, and are not graded. Correct anything in the Studies tab; your corrections override the automatic reading. Nothing is uploaded.')),
     h('div', { class: 'pl-topics' }, h('h3', {}, 'Your topics'), topics.length ? h('div', { class: 'pl-tlist' }, ...topics.map(T => h('a', { class: 'pl-t' + (T.id === id ? ' on' : ''), href: '#pile/' + T.id }, h('b', {}, T.name),
-      h('span', { class: 'meta tiny' }, `${Object.keys(T.studies).length.toLocaleString()} studies \u00b7 ${T.lastScan ? 'scanned ' + fmtD(T.lastScan) : 'not scanned'}`)))) : h('p', { class: 'meta' }, 'No topics yet.'),
+      h('span', { class: 'meta tiny' }, `${countOf(T).toLocaleString()} studies \u00b7 ${T.lastScan ? 'scanned ' + fmtD(T.lastScan) : 'not scanned'}`)))) : h('p', { class: 'meta' }, 'No topics yet.'),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small', type: 'button', onclick: () => addForm() }, '+ Add a topic'),
         topics.length > 1 ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => scanAll(topics) }, 'Rescan all topics') : null)));
   const formBox = h('div', {}), main = h('div', {});
@@ -329,22 +354,30 @@ export async function pilePage(rest = []) {
   function addForm(T = null) {
     const name = h('input', { type: 'text', maxlength: 120, placeholder: 'Topic name, e.g. Exercise for knee osteoarthritis', value: T?.name || '' });
     const query = h('input', { type: 'text', maxlength: 600, placeholder: 'Search query, e.g. (knee osteoarthritis) AND (exercise OR "physical therapy")', value: T?.query || '' });
-    const cap = h('select', {}, ...CAPS.map(c => h('option', { value: c, selected: (T?.cap || 300) === c }, `Up to ${c.toLocaleString()} studies per scan`)));
+    const cap = h('select', { 'aria-label': 'Studies per scan', onchange: () => hint() }, ...CAPS.map(c => h('option', { value: c, selected: (T?.cap || 300) === c }, `Up to ${c.toLocaleString()} studies per scan`)));
+    const capHint = h('p', { class: 'meta tiny pl-caphint' });
+    const hint = () => {
+      const c = Number(cap.value);
+      if (c <= 1000) { capHint.textContent = ''; return; }
+      const mins = Math.max(1, Math.round(c / 1000 * 0.2)), mb = Math.round(c * (c > COMPACT_OVER ? 1.7 : 2.6) / 1000);
+      capHint.textContent = `A full scan of ${c.toLocaleString()} studies takes roughly ${mins < 60 ? mins + ' minute' + (mins === 1 ? '' : 's') : Math.round(mins / 6) / 10 + ' hours'} on a good connection and uses about ${mb.toLocaleString()} MB of this browser\u2019s storage.` + (c > COMPACT_OVER ? ' Piles this size keep shorter text for each study (question, methods and conclusion are clipped; identifiers, design, sample size, outcomes, direction and effects are kept).' : '') + (c >= 25000 ? ' Use a desktop browser with free memory; you can stop a scan at any time and keep what it has read.' : '');
+    };
     const sort = h('select', {}, h('option', { value: 'relevance', selected: T?.sort !== 'date' }, 'Most relevant first'), h('option', { value: 'date', selected: T?.sort === 'date' }, 'Newest first'));
     const err = h('span', { class: 'meta' });
     formBox.replaceChildren(h('div', { class: 'card pl-form' }, h('h3', {}, T ? 'Edit topic' : 'Add a research topic'),
       h('label', { class: 'pl-f' }, h('span', {}, 'Name'), name), h('label', { class: 'pl-f' }, h('span', {}, 'Query (title and abstract; AND, OR, NOT, brackets and "phrases" work)'), query),
-      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, cap, sort),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, cap, sort), capHint,
       h('div', { class: 'row', style: 'gap:8px;margin-top:10px' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
         if (name.value.trim().length < 3 || query.value.trim().length < 3) { err.textContent = 'Give the topic a name and a query'; return; }
         const t = T || { id: 't' + Date.now().toString(36), created: nowIso(), scans: [], studies: {}, models: [], ai: [] };
         Object.assign(t, { name: name.value.trim(), query: query.value.trim(), cap: Number(cap.value), sort: sort.value });
-        await save(t); formBox.replaceChildren(); location.hash = '#pile/' + t.id + (T ? '' : '?scan=1');
+        if (t.cap > 5000) try { await navigator.storage?.persist?.(); } catch {}
+        try { await save(t); } catch (e) { err.textContent = e.message; return; } formBox.replaceChildren(); location.hash = '#pile/' + t.id + (T ? '' : '?scan=1');
       } }, T ? 'Save' : 'Add and scan'), h('button', { class: 'btn ghost', type: 'button', onclick: () => formBox.replaceChildren() }, 'Cancel'), err)));
-    name.focus();
+    hint(); name.focus();
   }
   async function scanAll(list) {
-    for (const T of list) { status.textContent = `Scanning ${T.name}\u2026`; try { await scanTopic(T, t => { status.textContent = `${T.name}: ${t}`; }); } catch (e) { toast(`${T.name}: ${e.message}`); } }
+    for (const meta of list) { const T = await load(meta.id); if (!T) continue; status.textContent = `Scanning ${T.name}\u2026`; try { await scanTopic(T, t => { status.textContent = `${T.name}: ${t}`; }); } catch (e) { toast(`${T.name}: ${e.message}`); } }
     status.textContent = ''; toast('All topics rescanned'); pilePage(rest);
   }
   if (!id) {
@@ -367,16 +400,20 @@ export async function pilePage(rest = []) {
   main.append(h('div', { class: 'pl-head' }, h('div', {}, h('h2', {}, T.name), h('div', { class: 'meta' }, h('code', {}, T.query), ` \u00b7 up to ${T.cap.toLocaleString()} per scan \u00b7 ${T.sort === 'date' ? 'newest first' : 'most relevant first'}`)),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, scanBtn, h('button', { class: 'btn ghost', type: 'button', onclick: () => addForm(T) }, 'Edit'),
       h('button', { class: 'btn ghost', type: 'button', onclick: exportCsv }, 'Export CSV'), h('button', { class: 'btn ghost', type: 'button', onclick: () => download(`evidence-pile-${T.id}.json`, JSON.stringify(T, null, 1), 'application/json') }, 'Export JSON'),
-      h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the topic "${T.name}" and its pile from this browser?`)) return; await idb.del(PREFIX + T.id); location.hash = '#pile'; } }, 'Delete topic'))),
+      h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the topic "${T.name}" and its pile from this browser?`)) return; await removeTopic(T); location.hash = '#pile'; } }, 'Delete topic'))),
     status, tabBar, body);
+  const stopBtn = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => { stopFlag.stopped = true; stopBtn.disabled = true; stopBtn.textContent = 'Stopping\u2026'; } }, 'Stop scan');
+  let stopFlag = { stopped: false };
+  scanBtn.after(stopBtn);
   async function rescan() {
-    scanBtn.disabled = true;
+    scanBtn.disabled = true; stopFlag = { stopped: false }; stopBtn.hidden = false; stopBtn.disabled = false; stopBtn.textContent = 'Stop scan';
     try {
-      const r = await scanTopic(T, t => { status.textContent = t; });
-      status.textContent = `Scan done: ${r.got.toLocaleString()} records read, ${r.added.toLocaleString()} new, ${r.changed.toLocaleString()} changed. ` + (r.insight ? 'The evidence model changed: ' + r.insight.join('; ') + '.' : 'No new insight: the evidence model is unchanged.');
+      const r = await scanTopic(T, t => { status.textContent = t; }, stopFlag);
+      status.textContent = (r.partial ? `Scan stopped early: ${r.got.toLocaleString()} records read and kept` : `Scan done: ${r.got.toLocaleString()} records read`) + `, ${r.added.toLocaleString()} new, ${r.changed.toLocaleString()} changed. ` + (r.insight ? 'The evidence model changed: ' + r.insight.join('; ') + '.' : 'No new insight: the evidence model is unchanged.')
+        + (r.total < 20 ? ` Only ${r.total.toLocaleString()} ${r.total === 1 ? 'study matches' : 'studies match'} this query in Europe PMC, which does not correct spelling: check the words (for example fibromyalgia, not fibromialgia) or use OR for synonyms.` : '');
     } catch (e) { status.textContent = 'Scan failed: ' + e.message; }
-    scanBtn.disabled = false; scanBtn.textContent = 'Rescan now';
-    const card = box.querySelector('.pl-t.on .meta'); if (card) card.textContent = `${Object.keys(T.studies).length.toLocaleString()} studies \u00b7 scanned ${fmtD(T.lastScan)}`;
+    stopBtn.hidden = true; scanBtn.disabled = false; scanBtn.textContent = 'Rescan now';
+    const card = box.querySelector('.pl-t.on .meta'); if (card) card.textContent = `${countOf(T).toLocaleString()} studies \u00b7 scanned ${fmtD(T.lastScan)}`;
     draw();
   }
   function exportCsv() {
@@ -486,7 +523,7 @@ export async function pilePage(rest = []) {
         h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn small', type: 'button', onclick: async () => {
           s.manual = { design: dsel.value, direction: rsel.value, n: nIn.value ? Number(nIn.value) : undefined, outcomes: oIn.value.split(';').map(x => x.trim().toLowerCase()).filter(Boolean), excluded: ex.checked };
           s.note = note.value.trim(); s.checked = true; s.history = [...(s.history || []), { at: nowIso(), text: 'Checked and corrected by you' }];
-          const ch = integrate(T); await save(T); toast(ch ? 'Saved. The model changed: ' + ch.join('; ') : 'Saved'); draw();
+          const ch = integrate(T); try { await save(T); } catch (e) { toast(e.message); return; } toast(ch ? 'Saved. The model changed: ' + ch.join('; ') : 'Saved'); draw();
         } }, 'Save as checked'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => editing.replaceChildren() }, 'Cancel'))));
     };
     return h('div', { class: 'pl-detail' },
@@ -528,7 +565,7 @@ export async function pilePage(rest = []) {
         const sources = [{ title: `Evidence pile summary: ${T.name}`, journal: 'Evidara evidence pile', year: new Date().getFullYear(), text: `${(T.models.at(-1) || buildModel(T)).statement}\n\n${gapText}` },
           ...st.map(s => ({ title: s.title, journal: s.journal, year: s.year, doi: s.doi, text: [`Design: ${val(s, 'design')}`, s.question && 'Question: ' + s.question, val(s, 'n') && 'Sample: ' + val(s, 'n'), (val(s, 'outcomes') || []).length && 'Outcomes: ' + val(s, 'outcomes').join('; '), s.conclusion && 'Conclusion: ' + s.conclusion].filter(Boolean).join('\n') }))];
         const r = await askAI(`For the topic "${T.name.slice(0, 120)}": using only these sources, what is missing or unexplained, and which testable hypotheses and modified study protocols would address each gap? Name the sources you rely on.`, sources, 'standard', 'advanced', { mode: 'answer', engine: 'free' });
-        T.ai = [...(T.ai || []), { at: nowIso(), text: String(r.answer || '').slice(0, 20000) }].slice(-10); await save(T); drawAi();
+        T.ai = [...(T.ai || []), { at: nowIso(), text: String(r.answer || '').slice(0, 20000) }].slice(-10); await save(T).catch(e => toast(e.message)); drawAi();
       } catch (e) { toast(/sign in/i.test(e.message) ? 'Sign in to use Evidara AI' : e.message); }
       btn.disabled = false; btn.textContent = 'Draft more with Evidara AI';
     };
