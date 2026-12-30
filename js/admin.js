@@ -418,16 +418,27 @@ async function adminOnline() {
       body.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `All members (${ms.length})`), h('p', { class: 'meta' }, 'Newest profile changes first. Restrict some or all features, delete an account or send a message. Members always see the reason and can appeal.'),
         h('div', { class: 'row' }, search, filt), bar, list), hist);
     } else if (tab === 'mposts') {
-      const ps = (await api('/admin/mposts')).posts || [];
+      const all = (await api('/admin/mposts')).posts || [];
+      // Live posts by default; removed ones sit in their own view, where they can be deleted for good.
+      const view = store.get('adminMpView', 'live') === 'removed' ? 'removed' : 'live';
+      const nRemoved = all.filter(x => x.deleted).length;
+      const ps = all.filter(x => view === 'removed' ? x.deleted : !x.deleted);
+      const segMp = h('div', { class: 'seg' }, ...[['live', `Live (${all.length - nRemoved})`], ['removed', `Removed (${nRemoved})`]].map(([k, l]) => h('button', { type: 'button', class: k === view ? 'on' : '', 'aria-pressed': String(k === view), onclick: () => { store.set('adminMpView', k); draw(); } }, l)));
       const sel = new Set();
       const removeBtn = P.has('moderate') ? h('button', { class: 'btn small', type: 'button', onclick: async () => {
         if (!sel.size) { toast('Select posts first'); return; }
         const reason = prompt(`Reason sent to the authors for removing ${sel.size} post${sel.size > 1 ? 's' : ''}:`, 'It did not follow the Evidara community rules.'); if (reason === null) return;
         try { const r = await api('/admin/hide', { method: 'POST', body: { targets: [...sel].map(id => 'mp:' + id), reason } }); toast(`Removed ${r.results.filter(x => x.ok).length}. Authors have been told why.`); draw(); } catch (e) { toast(e.message); }
       } }, 'Remove selected') : null;
-      body.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, `Member posts (${ps.length})`), removeBtn), h('p', { class: 'meta' }, 'Give an EV star to posts Evidara verifies and likes. Select posts to remove them with a reason.'),
+      const purgeBtn = P.has('moderate') && view === 'removed' && ps.length ? h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!sel.size) { toast('Select removed posts first'); return; }
+        if (!confirm(`Delete ${sel.size} removed post${sel.size > 1 ? 's' : ''} permanently? Their media, likes and comments are deleted too, and this cannot be undone.`)) return;
+        try { const r = await api('/admin/mposts/purge', { method: 'POST', body: { ids: [...sel] } }); toast(`Deleted ${r.deleted} post${r.deleted === 1 ? '' : 's'} and ${r.files} file${r.files === 1 ? '' : 's'} for good`); draw(); } catch (e) { toast(e.message); }
+      } }, 'Delete permanently') : null;
+      body.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, `Member posts (${ps.length})`), h('div', { class: 'row' }, segMp, view === 'removed' ? purgeBtn : removeBtn)), h('p', { class: 'meta' }, view === 'removed' ? 'Removed posts are hidden from everyone. Select any to delete them permanently with their media, likes and comments.' : 'Give an EV star to posts Evidara verifies and likes. Select posts to remove them with a reason.'),
+        ps.length ? null : h('div', { class: 'empty' }, view === 'removed' ? 'No removed posts.' : 'No live member posts.'),
         ...ps.map(x => { const star = P.has('ev') ? h('button', { class: 'btn small' + (x.ev ? '' : ' ghost'), type: 'button', onclick: async () => { try { const r = await api('/admin/ev', { method: 'POST', body: { target: 'mp:' + x.id, on: !x.ev } }); x.ev = r.on; star.classList.toggle('ghost', !r.on); star.textContent = r.on ? '★ EV starred' : '☆ Give EV star'; } catch (e) { toast(e.message); } } }, x.ev ? '★ EV starred' : '☆ Give EV star') : null;
-          const cb = P.has('moderate') && !x.deleted ? h('input', { type: 'checkbox', 'aria-label': 'Select post' }) : null;
+          const cb = P.has('moderate') ? h('input', { type: 'checkbox', 'aria-label': x.deleted ? 'Select removed post' : 'Select post' }) : null;
           cb?.addEventListener('change', () => (cb.checked ? sel.add(x.id) : sel.delete(x.id)));
           return h('div', { class: 'vrow mprow' }, h('div', { class: 'row' }, cb, h('b', {}, x.author?.name || x.email), h('span', { class: 'chip' }, x.kind), x.deleted ? h('span', { class: 'chip bad' }, 'removed') : null, x.scheduled ? h('span', { class: 'chip warn' }, 'scheduled') : null, h('span', { class: 'meta' }, new Date(x.at).toLocaleString())),
             h('div', {}, (x.caption || '').slice(0, 240)), h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => openPost(x.id) }, 'Open'), x.deleted ? null : star)); })));
