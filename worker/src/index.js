@@ -221,6 +221,47 @@ async function qfLog(env, r) {
       .bind(uid(), now(), r.route, r.mode || '', r.intent, r.engine || '', r.score, r.score0 ?? r.score, r.retried ? 1 : 0, JSON.stringify(r.failed || []), r.words || 0, r.user || null, String(r.question || '').slice(0, 240)).run();
   } catch { /* logging never blocks an answer */ }
 }
+// Admin tracking (page views, searches, AI questions, visitors...): one report built from the anonymous counters.
+async function analyticsData(env, since, days) {
+    const all = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
+    const one = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).first())?.n || 0;
+    const daily = await all(`SELECT day, SUM(CASE WHEN kind = 'view' THEN n ELSE 0 END) AS views, SUM(CASE WHEN kind = 'search' THEN n ELSE 0 END) AS searches, SUM(CASE WHEN kind = 'ai' THEN n ELSE 0 END) AS ai,
+      SUM(CASE WHEN kind = 'listen' THEN n ELSE 0 END) AS listens, SUM(CASE WHEN kind = 'open' THEN n ELSE 0 END) AS opens FROM stats_ev WHERE day >= ?1 GROUP BY day ORDER BY day`, since);
+    const vis = await all('SELECT day, COUNT(*) AS n FROM stats_vis WHERE day >= ?1 GROUP BY day', since);
+    const vmap = Object.fromEntries(vis.map(r => [r.day, r.n]));
+    const top = async (kind, lim = 15) => all('SELECT label, SUM(n) AS n FROM stats_ev WHERE kind = ?1 AND day >= ?2 GROUP BY label ORDER BY n DESC LIMIT ?3', kind, since, lim);
+    const out = { days, since,
+      daily: daily.map(r => ({ ...r, visitors: vmap[r.day] || 0 })),
+      visitors: await one('SELECT COUNT(*) n FROM stats_vis WHERE day >= ?1', since),
+      totals: Object.fromEntries((await all('SELECT kind, SUM(n) AS n FROM stats_ev WHERE day >= ?1 GROUP BY kind', since)).map(r => [r.kind, r.n])),
+      pages: await top('view', 25), searches: await top('search', 30), ai: await top('ai'), features: await top('feature', 25), opens: await top('open'), dbfail: await top('dbfail'), errors: await top('error', 20),
+      devices: await top('device'), browsers: await top('browser'), countries: await top('country', 20), refs: await top('ref', 15), translate: await top('translate'),
+      signups: await all(`SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users WHERE substr(created_at, 1, 10) >= ?1 GROUP BY day ORDER BY day`, since),
+      aiEngines: await all(`SELECT model, COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache WHERE substr(at, 1, 10) >= ?1 GROUP BY model ORDER BY n DESC`, since),
+      content: { users: await one('SELECT COUNT(*) n FROM users'), verified: await one('SELECT COUNT(*) n FROM profiles WHERE verified = 1'), memberPosts: await one('SELECT COUNT(*) n FROM mposts WHERE deleted = 0'),
+        aiPosts: await one(`SELECT COUNT(*) n FROM mposts WHERE deleted = 0 AND tags LIKE '%evidara-ai%'`), comments: await one('SELECT COUNT(*) n FROM comments WHERE deleted = 0'), messages: await one('SELECT COUNT(*) n FROM messages'),
+        aiAnswers: await one('SELECT COUNT(*) n FROM ai_cache'), translations: await one('SELECT COUNT(*) n FROM tr_cache'), preprints: await one('SELECT COUNT(*) n FROM ext_items') },
+      limits: await all(`SELECT who, n FROM quota WHERE day = ?1 AND (who LIKE 'tr:all' OR who LIKE 'ai:global%' OR who LIKE 'claude:global%') ORDER BY n DESC`, now().slice(0, 10)) };
+    return out;
+}
+// Activity tracking runs one calendar month at a time: on the 1st (or when an admin presses "Save & reset"), the
+// report for the period is saved as a snapshot in D1, then the anonymous day counters (stats_ev, stats_vis) are cleared
+// so tracking starts fresh. Members, posts and AI answers are real records and are never touched. If the save fails,
+// nothing is cleared.
+async function statsSaveReset(env, { by = 'auto', label } = {}) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS stats_saves (id TEXT PRIMARY KEY, label TEXT, at TEXT, by_who TEXT, from_day TEXT, to_day TEXT, data TEXT)').run();
+  const first = (await env.DB.prepare('SELECT MIN(day) AS d, MAX(day) AS e FROM stats_ev').first()) || {};
+  if (!first.d) { await putSetting(env, 'statsReset', { from: now().slice(0, 10), at: now(), by }); return { saved: false }; }
+  const to = now().slice(0, 10), from = first.d;
+  const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1);
+  const data = await analyticsData(env, from, days);
+  const json = JSON.stringify(data);
+  const id = uid(), name = label || (from.slice(0, 7) === (first.e || to).slice(0, 7) ? from.slice(0, 7) : `${from} to ${first.e || to}`);
+  await env.DB.prepare('INSERT INTO stats_saves (id, label, at, by_who, from_day, to_day, data) VALUES (?1,?2,?3,?4,?5,?6,?7)').bind(id, name, now(), by, from, first.e || to, json.length < D1_MAX ? json : JSON.stringify({ ...data, daily: [], note: 'daily rows dropped to fit' })).run();
+  await env.DB.batch([env.DB.prepare('DELETE FROM stats_ev'), env.DB.prepare('DELETE FROM stats_vis')]);
+  await putSetting(env, 'statsReset', { from: to, at: now(), by });
+  return { saved: true, id, label: name, from, to: first.e || to, views: data.totals?.view || 0, visitors: data.visitors || 0 };
+}
 // The score log is kept one calendar month at a time. Each finished month (or a manual "Save & reset") is saved first —
 // every row as a JSON file in R2 (aiq/saved/...) plus a summary row in D1 — and only then cleared. Saved copies leave out
 // member ids, so they hold no account link. If the save fails, nothing is deleted.
@@ -2223,26 +2264,23 @@ async function route(req, env, url, u, ctx) {
     if (p === '/admin/analytics' && M === 'GET') {
       const days = Math.max(1, Math.min(90, Number(url.searchParams.get('days')) || 30));
       const since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
-      const all = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
-      const one = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).first())?.n || 0;
-      const daily = await all(`SELECT day, SUM(CASE WHEN kind = 'view' THEN n ELSE 0 END) AS views, SUM(CASE WHEN kind = 'search' THEN n ELSE 0 END) AS searches, SUM(CASE WHEN kind = 'ai' THEN n ELSE 0 END) AS ai,
-        SUM(CASE WHEN kind = 'listen' THEN n ELSE 0 END) AS listens, SUM(CASE WHEN kind = 'open' THEN n ELSE 0 END) AS opens FROM stats_ev WHERE day >= ?1 GROUP BY day ORDER BY day`, since);
-      const vis = await all('SELECT day, COUNT(*) AS n FROM stats_vis WHERE day >= ?1 GROUP BY day', since);
-      const vmap = Object.fromEntries(vis.map(r => [r.day, r.n]));
-      const top = async (kind, lim = 15) => all('SELECT label, SUM(n) AS n FROM stats_ev WHERE kind = ?1 AND day >= ?2 GROUP BY label ORDER BY n DESC LIMIT ?3', kind, since, lim);
-      const out = { days, since,
-        daily: daily.map(r => ({ ...r, visitors: vmap[r.day] || 0 })),
-        visitors: await one('SELECT COUNT(*) n FROM stats_vis WHERE day >= ?1', since),
-        totals: Object.fromEntries((await all('SELECT kind, SUM(n) AS n FROM stats_ev WHERE day >= ?1 GROUP BY kind', since)).map(r => [r.kind, r.n])),
-        pages: await top('view', 25), searches: await top('search', 30), ai: await top('ai'), features: await top('feature', 25), opens: await top('open'), dbfail: await top('dbfail'), errors: await top('error', 20),
-        devices: await top('device'), browsers: await top('browser'), countries: await top('country', 20), refs: await top('ref', 15), translate: await top('translate'),
-        signups: await all(`SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users WHERE substr(created_at, 1, 10) >= ?1 GROUP BY day ORDER BY day`, since),
-        aiEngines: await all(`SELECT model, COUNT(*) AS n, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout FROM ai_cache WHERE substr(at, 1, 10) >= ?1 GROUP BY model ORDER BY n DESC`, since),
-        content: { users: await one('SELECT COUNT(*) n FROM users'), verified: await one('SELECT COUNT(*) n FROM profiles WHERE verified = 1'), memberPosts: await one('SELECT COUNT(*) n FROM mposts WHERE deleted = 0'),
-          aiPosts: await one(`SELECT COUNT(*) n FROM mposts WHERE deleted = 0 AND tags LIKE '%evidara-ai%'`), comments: await one('SELECT COUNT(*) n FROM comments WHERE deleted = 0'), messages: await one('SELECT COUNT(*) n FROM messages'),
-          aiAnswers: await one('SELECT COUNT(*) n FROM ai_cache'), translations: await one('SELECT COUNT(*) n FROM tr_cache'), preprints: await one('SELECT COUNT(*) n FROM ext_items') },
-        limits: await all(`SELECT who, n FROM quota WHERE day = ?1 AND (who LIKE 'tr:all' OR who LIKE 'ai:global%' OR who LIKE 'claude:global%') ORDER BY n DESC`, now().slice(0, 10)) };
-      return out;
+      return { ...(await analyticsData(env, since, days)), trackingFrom: (await appSetting(env, 'statsReset', {})).from || null };
+    }
+    if (p === '/admin/analytics/reset' && M === 'POST') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const r = await statsSaveReset(env, { by: u.email });
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'tracking-reset', r.label || 'empty', r.saved ? `saved ${r.from} to ${r.to}` : 'nothing to save', now()).run().catch(() => {});
+      return { ok: true, ...r };
+    }
+    if (p === '/admin/analytics/saves' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      try { return { saves: (await env.DB.prepare('SELECT id, label, at, by_who AS byWho, from_day AS fromDay, to_day AS toDay FROM stats_saves ORDER BY at DESC LIMIT 60').all()).results || [] }; } catch { return { saves: [] }; }
+    }
+    if (seg[0] === 'admin' && seg[1] === 'analytics' && seg[2] === 'saves' && seg[3] && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const r = await env.DB.prepare('SELECT label, from_day, to_day, data FROM stats_saves WHERE id = ?1').bind(seg[3]).first().catch(() => null);
+      if (!r) fail(404, 'Saved report not found');
+      return { label: r.label, from: r.from_day, to: r.to_day, ...JSON.parse(r.data) };
     }
     if (p === '/admin/stats' && M === 'GET') {
       const one = async sql => (await env.DB.prepare(sql).first())?.n || 0;
@@ -4815,6 +4853,8 @@ export default {
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));
     // The daily "Thoughts & Ideas" exploration, generated independently of the brief.
     ctx.waitUntil(generateExploration(env, now().slice(0, 10), false).catch(() => {}));
+    // Admin tracking: once a month, save last month's report and start the counters fresh.
+    ctx.waitUntil((async () => { const r = await appSetting(env, 'statsReset', {}); if (!r.from) await putSetting(env, 'statsReset', { from: now().slice(0, 10), at: now(), by: 'start' }); else if (r.from.slice(0, 7) < now().slice(0, 7)) await statsSaveReset(env, { by: 'auto' }); })().catch(() => {}));
     // AI quality log: save and clear everything before the 1st of this month (one saved file per finished month).
     ctx.waitUntil(aiqSave(env, { before: now().slice(0, 7) + '-01T00:00:00.000Z' }).catch(() => {}));
   },
