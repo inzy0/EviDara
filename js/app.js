@@ -32,6 +32,7 @@ const P = () => import('./publish.js'), AB = () => import('./about.js'), CH = ()
 const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper.js'), 'paper'), reels: lazy(() => import('./reels.js'), 'reels'), podcasts: lazy(() => import('./podpage.js'), 'podcasts'), people: lazy(V, 'people'), join: lazy(V, 'joinPage'), researcher: lazy(V, 'researcher'), studio: () => { location.hash = '#feed'; }, library: lazy(V, 'library'), id: lazy(V, 'idLookup'), publish: lazy(P, 'publish'), post: lazy(P, 'postPage'), admin: lazy(() => import('./admin.js'), 'admin'), map: lazy(() => import('./map.js'), 'mapPage'), 'publish-with-us': lazy(AB, 'publishWithUs'), about: lazy(AB, 'about'), messages: lazy(CH, 'messages'), member: lazy(CH, 'memberPage'), u: async ([id]) => (await PD()).dashboard(id), mp: lazy(PD, 'postRoute'), learn: lazy(() => import('./learning.js'), 'learnPage'), terms: termsPage, report: lazy(() => import('./help.js'), 'helpPage'), hub: lazy(() => import('./hub.js'), 'hubPage'), article: lazy(() => import('./art.js'), 'articlePage'), validate: async r => (await import('./validator.js')).validatePage(r), credits: async () => (await import('./credits.js')).creditsPage(), attribution: async () => (await import('./attribution.js')).attributionPage(), trees: async r => (await import('./mindtree.js')).treesPage(r), guide: async r => (await import('./mindtree.js')).guidePage(r), history: async r => (await import('./history.js')).historyPage(r),
   lab: async r => (await import('./experiment.js')).labPage(r),
   vroom: async r => (await import('./vroom.js')).vroomPage(r),
+  pile: async r => (await import('./pile.js')).pilePage(r),
   matrix: async r => (await import('./matrix.js')).matrixPage(r),
   atlas: async () => (await import('./atlaspage.js')).atlasPage(),
   // The PICOS evidence map now lives beside the 3D atlas and MATRIX (the Evidence atlas switch); #map/picos/... sends here.
@@ -55,7 +56,7 @@ const routes = { feed: explore, home: explore, paper: lazy(() => import('./paper
     (await V()).profilePage();
     if (online() && me) { const cards = await (await PD()).editProfileCards(); const sec = document.querySelector('#view .section'); if (sec) sec.prepend(...cards); }
   } };
-const parent = { vroom: 'lab', matrix: 'atlas', picos: 'atlas', paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
+const parent = { vroom: 'lab', pile: 'hub', matrix: 'atlas', picos: 'atlas', paper: 'feed', researcher: 'people', id: 'people', home: 'feed', post: 'feed', article: 'feed', publish: 'publish-with-us', member: 'people', u: 'people', mp: 'feed', briefs: 'feed', read: 'library', xp: 'feed' };
 let first = true;
 
 // Evidence atlas: the 3D atlas, MATRIX and the PICOS evidence map are one menu item with a switch on top.
