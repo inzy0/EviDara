@@ -134,6 +134,12 @@ async function bump(db, day, who, limit) {
   return row ? row.n : null;
 }
 async function rate(env, who, limit) { const n = await bump(env.DB, now().slice(0, 10), who, limit); if (n === null) fail(429, 'Daily limit reached. It refreshes at 05:30 IST.'); }
+// Study keys are free text, so per-study credits need a daily ceiling: a new key per call must not mint credits.
+// True when this (user, kind, key) is not yet credited and today's cap for the kind still has room.
+async function creditRoom(env, uid_, kind, key, cap) {
+  if (await env.DB.prepare('SELECT 1 FROM credits WHERE user_id = ?1 AND kind = ?2 AND key = ?3').bind(uid_, kind, key).first()) return false;
+  return (await bump(env.DB, now().slice(0, 10), `creditcap:${kind}:${uid_}`, cap)) !== null;
+}
 
 // ---------- auth ----------
 async function sessionUser(env, req) {
@@ -2222,7 +2228,9 @@ async function route(req, env, url, u, ctx) {
     if (!had && n >= 5 && key.startsWith('mp:')) {
       try {
         const post = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(key.slice(3)).first();
-        if (post && post.user_id && post.user_id !== u.id)
+        // Only likes from five other verified members count, so self-likes and throwaway accounts cannot farm credits.
+        const real = post?.user_id ? (await env.DB.prepare('SELECT COUNT(*) n FROM likes l JOIN profiles p ON p.user_id = l.user_id WHERE l.key = ?1 AND l.user_id != ?2 AND p.verified = 1').bind(key, post.user_id).first()).n : 0;
+        if (post && post.user_id && post.user_id !== u.id && real >= 5)
           await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
             .bind(uid(), post.user_id, 'liked', key, 'A post the community valued', 2, JSON.stringify({ likes: n }), now()).run();
       } catch { /* likes still succeed if the bonus can't be awarded */ }
@@ -2410,16 +2418,19 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       UNIQUE(post_id, user_id))`).run();
     const postId = clip(seg[1], 40);
     if (seg[2] === 'reviews' && M === 'GET') {
-      const rows = (await env.DB.prepare(`SELECT r.id, r.member_id AS memberId, r.name, r.verified, r.recommendation, r.summary, r.strengths, r.concerns, r.rating, r.created_at AS at
+      const rows = (await env.DB.prepare(`SELECT r.id, r.user_id, r.member_id AS memberId, r.name, r.verified, r.recommendation, r.summary, r.strengths, r.concerns, r.rating, r.created_at AS at
         FROM greylit_reviews r WHERE r.post_id = ?1 AND r.hidden = 0 ORDER BY r.created_at DESC LIMIT 200`).bind(postId).all()).results;
-      return { reviews: rows.map(r => ({ ...r, verified: !!r.verified, strengths: JSON.parse(r.strengths || '[]'), concerns: JSON.parse(r.concerns || '[]'), mine: !!u && false })) };
+      return { reviews: rows.map(({ user_id, ...r }) => ({ ...r, verified: !!r.verified, strengths: JSON.parse(r.strengths || '[]'), concerns: JSON.parse(r.concerns || '[]'), mine: !!u && user_id === u.id })) };
     }
     if (seg[2] === 'review' && M === 'POST') {
       need(u, 'verified'); allowed(u, 'comment');
       await rate(env, 'glhreview:' + u.id, 20);
-      const post = await env.DB.prepare(`SELECT user_id, status, track FROM posts WHERE id = ?1`).bind(postId).first();
+      const post = await env.DB.prepare(`SELECT user_id, status, track, data FROM posts WHERE id = ?1`).bind(postId).first();
       if (!post || post.status !== 'published' || !['greylit', 'experiment'].includes(post.track)) fail(404, 'Published contribution not found');
       if (post.user_id === u.id) fail(403, 'You cannot review your own contribution');
+      // Co-authors listed by Evidara ID have a conflict of interest too.
+      { let au = []; try { au = (JSON.parse(post.data || '{}').authors || []).map(a => String(a?.memberId || '').toUpperCase()).filter(Boolean); } catch {}
+        const mid = String(u.profile?.member_id || '').toUpperCase(); if (mid && au.includes(mid)) fail(403, 'You are listed as an author of this contribution, so you cannot review it'); }
       const b = await body(60000);
       const strengths = (Array.isArray(b.strengths) ? b.strengths : []).slice(0, 12).map(x => clip(x, 400)).filter(Boolean);
       const concerns = (Array.isArray(b.concerns) ? b.concerns : []).slice(0, 20).map(x => clip(x, 400)).filter(Boolean);
@@ -2946,7 +2957,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,0,?16,?16)
       ON CONFLICT(user_id, study_key) DO UPDATE SET one_sentence=?7, short_text=?8, long_text=?9, audio_key=COALESCE(?10,audio_key), audio_mime=COALESCE(?11,audio_mime), mcq_correct=?12, mcq_total=?13, points=MAX(points,?14), name=?5, verified=?6, title=?15, updated_at=?16, hidden=0`)
       .bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, one, short, long, audioKey, audioMime, mcqCorrect, mcqTotal, points, clip(b.title, 300), now()).run();
-    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+    const cr = !(await creditRoom(env, u.id, 'reflect', key, Number(env.CREDIT_REFLECT_PER_DAY || 10))) ? { meta: { changes: 0 } } : await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(uid(), u.id, 'reflect', key, clip(b.title, 300), points, JSON.stringify({ mcqCorrect, mcqTotal, audio: hasAudio, words: longWords }), now()).run();
     return { ok: true, awarded: cr.meta?.changes ? points : 0, already: !cr.meta?.changes, points, total: await creditTotal(env, u.id) };
   }
@@ -3006,7 +3017,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,0,?14,?14)`)
       .bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, kind, color, quote, section, note, href, clip(b.title, 300), now()).run();
     // One small contribution credit per study for publishing your understanding (not per annotation — no gaming).
-    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+    const cr = !(await creditRoom(env, u.id, 'contribute', 'understand:' + key, Number(env.CREDIT_UNDERSTAND_PER_DAY || 10))) ? { meta: { changes: 0 } } : await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(uid(), u.id, 'contribute', 'understand:' + key, clip(b.title, 300), 2, JSON.stringify({ topic: 'Published understanding of a study' }), now()).run();
     return { ok: true, id, awarded: cr.meta?.changes ? 2 : 0, total: await creditTotal(env, u.id) };
   }
@@ -3050,7 +3061,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const id = uid(); const name = clip(u.profile?.name || u.name || 'Member', 120); const memberId = u.profile?.member_id || '';
     await env.DB.prepare(`INSERT INTO walkthroughs (id, study_key, user_id, member_id, name, verified, video_key, mime, secs, title, hidden, created_at)
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,?11)`).bind(id, key, u.id, memberId, name, u.verified ? 1 : 0, videoKey, mime, secs, title, now()).run();
-    const cr = await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+    const cr = !(await creditRoom(env, u.id, 'contribute', 'walk:' + key, Number(env.CREDIT_WALK_PER_DAY || 5))) ? { meta: { changes: 0 } } : await env.DB.prepare('INSERT OR IGNORE INTO credits (id, user_id, kind, key, title, points, detail, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(uid(), u.id, 'contribute', 'walk:' + key, title, 3, JSON.stringify({ topic: 'Recorded a study walkthrough' }), now()).run();
     return { ok: true, id, url: `${pubBase}/files/${videoKey}`, awarded: cr.meta?.changes ? 3 : 0, total: await creditTotal(env, u.id) };
   }
