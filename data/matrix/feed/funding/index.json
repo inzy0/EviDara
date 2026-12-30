@@ -1,5 +1,5 @@
 {
- "built": "2026-12-30T08:34:20.628Z",
+ "built": "2026-12-30T20:34:40.046Z",
  "source": "funding",
  "lenses": [
   {
@@ -348,9 +348,9 @@
   {
    "lens": "women",
    "of": 58,
-   "have": 20,
-   "projects": 8474,
-   "withFunding": 20
+   "have": 58,
+   "projects": 18786,
+   "withFunding": 55
   }
  ]
 }

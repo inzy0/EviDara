@@ -1,1 +1,1 @@
-{"lens":"fert","sum":{"withTrend":0},"rising":[],"built":"2026-12-30"}
+{"lens":"fert","sum":{"withTrend":20},"rising":[{"node":"o_mood","g":67},{"node":"o_sperm","g":29},{"node":"if_let","g":28},{"node":"cn_larc","g":27},{"node":"o_preg","g":20},{"node":"o_canc","g":18},{"node":"sf_dep","g":11},{"node":"id_art","g":10}],"built":"2026-12-30"}

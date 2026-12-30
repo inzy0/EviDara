@@ -1,5 +1,5 @@
 {
- "built": "2026-12-30T08:22:36.298Z",
+ "built": "2026-12-30T20:35:31.013Z",
  "source": "trend",
  "lenses": [
   {
@@ -71,26 +71,26 @@
   {
    "lens": "ent",
    "of": 32,
-   "have": 17,
-   "withTrend": 17
+   "have": 32,
+   "withTrend": 32
   },
   {
    "lens": "env",
    "of": 24,
-   "have": 0,
-   "withTrend": 0
+   "have": 24,
+   "withTrend": 24
   },
   {
    "lens": "eyes",
    "of": 31,
-   "have": 0,
-   "withTrend": 0
+   "have": 31,
+   "withTrend": 31
   },
   {
    "lens": "fert",
    "of": 21,
-   "have": 0,
-   "withTrend": 0
+   "have": 20,
+   "withTrend": 20
   },
   {
    "lens": "finance",
