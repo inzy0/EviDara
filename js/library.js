@@ -74,13 +74,17 @@ export function importJSON(text) {
 }
 
 const icsDate = iso => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-const icsEsc = s => String(s || '').replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+const icsEsc = s => String(s || '').replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n');
+// RFC 5545: content lines longer than 75 octets are folded (CRLF + one space), counted in UTF-8 bytes and never
+// splitting a character.
+const icsFold = line => { const out = []; let cur = '', n = 0; for (const ch of line) { const b = new TextEncoder().encode(ch).length; if (n + b > 74) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); };
+const validDate = v => v && !isNaN(new Date(v));
 export function toICS() {
-  const ev = all().filter(x => x.scheduledAt).map(x => [
+  const ev = all().filter(x => validDate(x.scheduledAt)).map(x => [
     'BEGIN:VEVENT', `UID:${x.id}@evidara`, `DTSTAMP:${icsDate(new Date().toISOString())}`,
     `DTSTART:${icsDate(x.scheduledAt)}`, `DURATION:PT15M`,
     `SUMMARY:${icsEsc(`Post: ${x.title}`)}`, `DESCRIPTION:${icsEsc(`${x.kind} for Evidara. ${x.source || ''}`)}`, 'END:VEVENT',
-  ].join('\r\n'));
+  ].map(icsFold).join('\r\n'));
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Evidara//Library//EN', ...ev, 'END:VCALENDAR'].join('\r\n');
 }
 

@@ -109,7 +109,10 @@ export function newXp(kind = 'hypo') {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const urls = new WeakMap();
 const blobUrl = b => { if (!(b instanceof Blob)) return ''; if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
-const srcOf = it => it.url || blobUrl(it.blob);
+// File sources: only https (uploaded files) or blob (this device). A published experiment is other people's data,
+// so a crafted javascript:/data: URL must never become a link or media source.
+const safeSrc = u => /^(https:|blob:)/i.test(String(u || '').trim()) ? String(u).trim() : '';
+const srcOf = it => safeSrc(it.url) || blobUrl(it.blob);
 const kb = n => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const fmtD = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }); };
 const autoGrow = t => { t.style.height = 'auto'; t.style.height = Math.min(900, t.scrollHeight + 2) + 'px'; };
@@ -754,7 +757,11 @@ async function importJson(f) {
   const j = JSON.parse(await f.text());
   if (!j.evidaraExperiment || !Array.isArray(j.sections)) throw new Error('not an Evidara experiment file');
   delete j.evidaraExperiment; j.id = uid(); delete j.submittedAt; delete j.postId; j.savedAt = new Date().toISOString();
-  for (const s of j.sections) for (const it of s.items || []) if (it.data) { it.blob = await (await fetch(it.data)).blob(); delete it.data; delete it.url; }
+  // Embedded files only: a shared file must not make this browser fetch some other address.
+  for (const s of j.sections) for (const it of s.items || []) {
+    if (it.data) { if (typeof it.data === 'string' && it.data.startsWith('data:')) { try { it.blob = await (await fetch(it.data)).blob(); } catch { it.onDevice = true; } } delete it.data; delete it.url; }
+    else if (it.url && !(it.type === 'link' ? /^https?:\/\//i : /^https:/i).test(String(it.url))) delete it.url;
+  }
   return j;
 }
 const slug = s => String(s || 'experiment').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'experiment';
@@ -804,7 +811,7 @@ export function renderXp(src, { local = false, post = null } = {}) {
   const authors = post?.authors || [];
   const stIc = { draft: '○', testing: '◐', supported: '●', refuted: '⊘', revised: '↻' };
   const ev = it => {
-    const src2 = local ? srcOf(it) : it.url;
+    const src2 = local ? srcOf(it) : safeSrc(it.url);
     const c = it.type === 'table' ? (() => { const d = h('div', {}); import('./chartstudio.js').then(C => d.append(C.chartStudio(it.spec, { compact: true, note: local ? '' : 'You can change the chart type or numbers here to explore; nothing is saved.' }))); return d; })()
       : it.type === 'image' && src2 ? h('img', { class: 'xe-img', src: src2, alt: it.caption || '', loading: 'lazy' })
       : it.type === 'audio' && src2 ? h('audio', { controls: true, src: src2, preload: 'none' })

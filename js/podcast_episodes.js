@@ -113,7 +113,8 @@ export function playEpisode(ep, show) {
   aArt.style.backgroundImage = (ep.image || (show && show.image)) ? `url("${esc(ep.image || show.image)}")` : '';
   aTitle.textContent = ep.title || 'Episode';
   aSub.textContent = [show && show.title, fmtDate(ep.date), fmtDur(ep.duration)].filter(Boolean).join(' · ');
-  if (ep.link) { aLink.href = ep.link; aLink.style.display = ''; } else aLink.style.display = 'none';
+  // The episode link comes straight from a third-party RSS feed: only an http(s) page becomes a link.
+  if (ep.link && /^https?:\/\//i.test(String(ep.link).trim())) { aLink.href = String(ep.link).trim(); aLink.style.display = ''; } else { aLink.removeAttribute('href'); aLink.style.display = 'none'; }
   aAudio.src = ep.audio;
   aAudio.play().catch(() => {/* user can press play; some browsers block autoplay */});
 }
