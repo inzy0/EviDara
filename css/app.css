@@ -6163,3 +6163,19 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .pl-pitem.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .pl-pforest .pl-dia { fill: var(--accent); }
 .pl-new { margin-top: 4px; align-self: flex-start; }
+
+/* v175 — GRADE certainty worksheet (journal club) */
+.jc-grade{margin-bottom:24px}
+.gr-box{display:flex;flex-direction:column;gap:12px}
+.gr-out{padding:16px}
+.gr-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gr-top input{flex:1 1 220px;min-width:0}
+.gr-res{display:flex;flex-direction:column;align-items:center;padding:4px 12px;border-radius:10px;border:1px solid var(--line,#444);min-width:96px}
+.gr-res b{font-size:18px;letter-spacing:2px;line-height:1.2}.gr-res span{font-size:12px;font-weight:600}
+.gr-l4{border-color:#3fa66b;color:#4cc27f}.gr-l3{border-color:#8bb33c;color:#a5cf4f}.gr-l2{border-color:#d19a2e;color:#e6b04a}.gr-l1{border-color:#c4553d;color:#e0705a}
+.gr-papers{border:1px solid var(--line,#444);border-radius:10px;padding:8px 12px;margin:10px 0;display:flex;flex-direction:column;gap:4px}
+.gr-papers legend{font-size:12px;padding:0 4px}
+.gr-paper{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.gr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:8px 0}
+.gr-f{display:flex;flex-direction:column;gap:4px;font-size:13px;min-width:0}.gr-f select{width:100%}
+.gr-out textarea{width:100%;margin-top:6px}

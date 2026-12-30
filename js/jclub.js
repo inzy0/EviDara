@@ -4,6 +4,7 @@
 // Word evidence table (landscape), PDF via the browser's print dialog, CSV, and copy-as-table for spreadsheets.
 // Appraisal prompts are Evidara's own short questions per study design, not a copy of any published checklist.
 import { h, store, toast, copyText, download } from './util.js';
+import { gradeWorksheet, gradeRows, GRADE_HEAD, GRADE_CREDIT } from './grade.js';
 import * as Lib from './library.js';
 
 const view = document.getElementById('view');
@@ -139,6 +140,8 @@ function handoutBlocks(st, { table = true } = {}) {
     const P = promptsFor(val(st, r, 'design'));
     B.push({ t: 'h3', text: `Appraisal questions \u2014 ${P.label}` }, ...P.qs.map(q => ({ t: 'li', text: q })), { t: 'p', text: 'Notes:' }, { t: 'line' }, { t: 'line' }, { t: 'line' });
   });
+  const gRows = gradeRows(st.grade || [], k => { const r = st.recs[k]; return r && { short: studyLine(r), design: val(st, r, 'design') }; });
+  if (gRows.length) B.push({ t: 'h2', text: 'Certainty of the evidence (GRADE, group judgement)' }, { t: 'table', header: true, size: 14, cols: [1.3, 1.6, 0.7, 1.3, 1, 0.9, 1.4], rows: [GRADE_HEAD, ...gRows] }, { t: 'small', text: GRADE_CREDIT });
   B.push({ t: 'h2', text: 'For the whole group' }, ...['Taken together, what do these papers tell us?', 'Would they change our practice? If so, what would we need first?', 'What question should next session\u2019s search answer?'].map(q => ({ t: 'li', text: q })));
   if (table && recs.length) B.push({ t: 'pb' }, { t: 'h2', text: 'Evidence table' }, { t: 'table', header: true, size: 14, cols: COLS.map(c => c[2]), rows: tableRows(st) });
   B.push({ t: 'small', text: `Prepared with Evidara (free, open sources) on ${new Date().toISOString().slice(0, 10)}. Appraisal prompts are Evidara\u2019s own short questions, not a published checklist.` });
@@ -184,6 +187,8 @@ export async function jclubPage(args = []) {
 
   const status = h('p', { class: 'meta jc-status', role: 'status' });
   const tableBox = h('div', { class: 'jc-tablewrap' });
+  const gradeBox = h('div', { class: 'jc-grade' });
+  const renderGrade = () => { st.grade ||= []; const papers = st.keys.map(k => st.recs[k]).filter(Boolean).map(r => ({ key: r.key, short: studyLine(r), design: val(st, r, 'design') })); gradeBox.replaceChildren(gradeWorksheet(st.grade, papers, () => save(st))); };
   const listBox = h('div', { class: 'jc-list' });
   const libBox = h('div', { class: 'jc-lib', hidden: true });
 
@@ -247,7 +252,7 @@ export async function jclubPage(args = []) {
         'Long sections are shortened with “…” in the table; the handout quotes them in full.'));
   }
 
-  function draw() { renderList(); renderTable(); if (!libBox.hidden) renderLib(); exportBar.hidden = !st.keys.some(k => st.recs[k]); }
+  function draw() { renderList(); renderTable(); renderGrade(); if (!libBox.hidden) renderLib(); exportBar.hidden = !st.keys.some(k => st.recs[k]); }
 
   let loading = false;
   async function loadAll(force = false) {
@@ -300,7 +305,8 @@ export async function jclubPage(args = []) {
       h('button', { class: 'btn ghost small', type: 'button', title: 'Look every paper up again (e.g. to catch a new retraction)', onclick: () => loadAll(true) }, 'Refresh')),
     listBox,
     h('div', { class: 'jc-head' }, h('h2', {}, 'Evidence table')),
-    exportBar, tableBox));
+    exportBar, tableBox,
+    h('div', { class: 'jc-head' }, h('h2', {}, 'Certainty of the evidence (GRADE)')), gradeBox));
   draw();
   loadAll();
 }
