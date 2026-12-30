@@ -2595,6 +2595,35 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   };
 
   if (p === '/me/privacy' && M === 'GET') { need(u); return await privacyOf(u.id); }
+  // Download my data: every row Evidara holds about the signed-in member, as one JSON file. Password hashes, session
+  // tokens and stored document files are left out; tables that do not exist yet are skipped.
+  if (p === '/me/export' && M === 'GET') {
+    need(u); await rate(env, 'export:' + u.id, 5);
+    const q = async (label, sql, ...args) => { try { return [label, (await env.DB.prepare(sql).bind(...args).all()).results]; } catch { return [label, []]; } };
+    const parse = rows => rows.map(r => { const o = { ...r }; for (const k of Object.keys(o)) if (typeof o[k] === 'string' && /^[[{]/.test(o[k])) { try { o[k] = JSON.parse(o[k]); } catch { /* keep text */ } } return o; });
+    const me = await env.DB.prepare('SELECT id, email, name, picture, role, created_at FROM users WHERE id = ?1').bind(u.id).first();
+    const parts = await Promise.all([
+      q('profile', 'SELECT * FROM profiles WHERE user_id = ?1', u.id), q('profileExtra', 'SELECT * FROM profile_ext WHERE user_id = ?1', u.id),
+      q('cv', 'SELECT * FROM profile_cv WHERE user_id = ?1', u.id), q('profileHistory', 'SELECT * FROM profile_history WHERE user_id = ?1', u.id),
+      q('privacy', 'SELECT * FROM privacy WHERE user_id = ?1', u.id), q('library', 'SELECT * FROM library WHERE user_id = ?1', u.id),
+      q('credits', 'SELECT kind, key, title, points, detail, at FROM credits WHERE user_id = ?1', u.id), q('follows', 'SELECT * FROM follows WHERE user_id = ?1', u.id),
+      q('likes', 'SELECT * FROM likes WHERE user_id = ?1', u.id), q('connections', 'SELECT * FROM connections WHERE from_user = ?1 OR to_user = ?1', u.id),
+      q('submissions', 'SELECT * FROM posts WHERE user_id = ?1', u.id), q('posts', 'SELECT * FROM mposts WHERE user_id = ?1', u.id),
+      q('comments', 'SELECT id, thread, parent, kind, text, created_at, deleted FROM comments WHERE user_id = ?1', u.id),
+      q('messagesSent', 'SELECT id, pair, text, created_at, read_at, deleted FROM messages WHERE sender = ?1', u.id),
+      q('reflections', 'SELECT * FROM reflections WHERE user_id = ?1', u.id), q('annotations', 'SELECT * FROM annotations WHERE user_id = ?1', u.id),
+      q('walkthroughs', 'SELECT * FROM walkthroughs WHERE user_id = ?1', u.id),
+      q('studyReviews', 'SELECT * FROM study_reviews WHERE user_id = ?1', u.id), q('greyLitReviews', 'SELECT * FROM greylit_reviews WHERE user_id = ?1', u.id),
+      q('quizzes', 'SELECT study_key, total, graded, correct, created_at, graded_at FROM quiz_sets WHERE user_id = ?1', u.id),
+      q('videos', 'SELECT * FROM videos WHERE user_id = ?1', u.id),
+      q('aiQuestions', 'SELECT question, answer, model, at FROM ai_cache WHERE user_id = ?1', u.id),
+      q('tickets', 'SELECT * FROM tickets WHERE user_id = ?1', u.id), q('termsAccepted', 'SELECT version, at FROM terms_accept WHERE user_id = ?1', u.id),
+      q('verifications', 'SELECT id, data, status, note, created_at, decided_at FROM verifications WHERE user_id = ?1', u.id),
+      q('restrictions', 'SELECT scope, reason, until, at FROM restrictions WHERE user_id = ?1', u.id),
+      q('notices', 'SELECT kind, text, seen, at FROM account_notices WHERE email = ?1', me?.email || ''),
+    ]);
+    return { exportedAt: now(), service: 'Evidara', note: 'Everything Evidara holds about your account. Password hashes, sign-in tokens and stored document files are not included; ask through Report & help for copies of your uploaded files.', account: me, ...Object.fromEntries(parts.map(([k, rows]) => [k, parse(rows)])) };
+  }
   if (p === '/me/privacy' && M === 'PUT') {
     need(u); const b = await body(20000);
     const dm = ['request', 'open', 'closed'].includes(b.dm) ? b.dm : 'request';
@@ -2711,7 +2740,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     return { id };
   }
   if (seg[0] === 'chats' && seg[1] && seg[2] === 'report' && M === 'POST') {
-    need(u);
+    need(u); await rate(env, 'chatrep:' + u.id, 20);
     const t = await targetUser(seg[1]); if (!t) fail(404, 'Member not found');
     const { reason } = await body(4000);
     await env.DB.prepare('INSERT INTO reports (id, reporter, pair, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(uid(), u.id, pairOf(u.id, t.id), clip(reason, 500), now()).run();
@@ -3119,7 +3148,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   }
   // A member edits their own post's text (caption + tags). Media/kind are not changed here; moderators may fix text too.
   if (seg[0] === 'mposts' && seg[1] && (M === 'PATCH' || M === 'PUT')) {
-    need(u); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
+    need(u); await rate(env, 'mpedit:' + u.id, 120); const r = await env.DB.prepare('SELECT user_id FROM mposts WHERE id = ?1 AND deleted = 0').bind(seg[1]).first(); if (!r) fail(404, 'Not found');
     if (r.user_id !== u.id && !can(u, 'moderate')) fail(403, 'Not yours');
     const b = await body(200000);
     const caption = clip(b.caption, 2200).trim();
@@ -3654,6 +3683,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const day = now().slice(0, 10);
     const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
     if (!u?.admin && await bump(env.DB, day, 'ref:' + who, Number(u ? 30 : 6)) === null) fail(429, 'Daily limit for reading reference images reached.');
+    if (!u && await bump(env.DB, day, 'ref:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.REF_PER_IP || 30)) === null) fail(429, 'Daily limit for reading reference images reached on this network. Sign in for more.');
+    if (!u?.admin && await bump(env.DB, day, 'ref:global', Number(env.REF_GLOBAL || 3000)) === null) fail(429, 'Reference reading has used today\'s budget. It refreshes at 05:30 IST.');
     try {
       const out = await env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content: [
         { type: 'text', text: 'Describe only the VISUAL STYLE of this image for an image-generation prompt: medium or rendering technique, colour palette, lighting, texture, mood, camera or composition. Do not describe people, faces, identities, text or brands. One sentence, under 45 words, comma-separated phrases.' },
@@ -3677,6 +3708,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const day = now().slice(0, 10);
     const who = u ? 'u:' + u.id : 'c:' + clip(req.headers.get('X-Evidara-Client') || 'anon', 80);
     if (!u?.admin && await bump(env.DB, day, 'ref:' + who, Number(u ? 30 : 6)) === null) fail(429, 'Daily limit for reading reference images reached.');
+    if (!u && await bump(env.DB, day, 'ref:ip:' + (req.headers.get('CF-Connecting-IP') || 'local'), Number(env.REF_PER_IP || 30)) === null) fail(429, 'Daily limit for reading reference images reached on this network. Sign in for more.');
+    if (!u?.admin && await bump(env.DB, day, 'ref:global', Number(env.REF_GLOBAL || 3000)) === null) fail(429, 'Reference reading has used today\'s budget. It refreshes at 05:30 IST.');
     try {
       const out = await env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content: [
         { type: 'text', text: 'You are screening ONE figure from a scientific paper to decide whether it can inspire an abstract illustration. Reply with ONLY a compact JSON object, no prose, with exactly these keys: "kind" (one of "photo","chart","diagram" — "photo" = photograph, micrograph, microscopy, histology, gel or blot, culture plate, specimen, or a medical scan such as CT/MRI/X-ray; "chart" = any graph or plot: bar, line, scatter, pie, forest, survival/Kaplan-Meier, box, ROC, spectra; "diagram" = schematic, flowchart, pathway or drawing), "person" (true if the image shows a recognisable face, a person, or an identifiable patient or body part; else false), "subject" (under 20 words describing only the scientific content, with NO people, NO identities, NO text, NO numbers), "style" (under 20 words of visual style: medium, colour palette, lighting, texture). Example: {"kind":"photo","person":false,"subject":"branching filamentous fungal hyphae on an agar culture plate","style":"macro microscopy, warm amber tones, soft shallow focus"}' },
