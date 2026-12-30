@@ -1,7 +1,7 @@
 // Editable chart + data table, used across the Analysis tab and the at-a-glance card. The reader can change the chart
 // type, title, every number and label, add or remove rows and series, and download PNG / SVG / CSV. "Reset" goes back
 // to the numbers exactly as the study reports them. The chart is drawn from the table, so the two never disagree.
-import { h, toast } from './util.js';
+import { h, toast, csvField } from './util.js';
 import { chartSVG, svgToPng, CHART_TYPES } from './charts.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -45,7 +45,7 @@ export function chartStudio(spec, opts = {}) {
     opts.onChange?.(clone(sp));
   }
   typeSel.addEventListener('change', draw); titleIn.addEventListener('input', draw);
-  const csv = () => [['Label', ...sp.series.map(s => s.name)], ...sp.cats.map((c, i) => [c, ...sp.series.map(s => s.values[i] ?? '')])].map(r => r.map(x => /[",\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x).join(',')).join('\n');
+  const csv = () => [['Label', ...sp.series.map(s => s.name)], ...sp.cats.map((c, i) => [c, ...sp.series.map(s => s.values[i] ?? '')])].map(r => r.map(csvField).join(',')).join('\r\n');
   const dl = h('div', { class: 'row cs-dl', style: 'gap:6px;flex-wrap:wrap' },
     h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { const png = await svgToPng(svgStr, 2); save(await (await fetch(png)).blob(), `evidara-${slug(sp.title)}.png`); } catch (e) { toast('Could not make the PNG: ' + e.message); } } }, '⬇ PNG'),
     h('button', { class: 'btn ghost small', type: 'button', onclick: () => save(new Blob([svgStr], { type: 'image/svg+xml' }), `evidara-${slug(sp.title)}.svg`) }, '⬇ SVG'),

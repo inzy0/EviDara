@@ -2,7 +2,7 @@
 // Crossref, OpenAlex and Europe PMC. Flags DOIs that do not exist, DOIs that belong to a different paper, titles no
 // index knows, wrong years or first authors, retracted papers, preprints and duplicates. All lookups are free APIs;
 // only the reference strings are sent, never the manuscript.
-import { h, store, toast, copyText, download } from './util.js';
+import { h, store, toast, copyText, download, csvSafe } from './util.js';
 import { oaUrl, epmcUrl } from './api.js';
 
 const view = document.getElementById('view');
@@ -259,7 +259,7 @@ export function vancouver(rec) {
   const loc = `${rec.year || 'n.d.'}${rec.vol ? ';' + rec.vol : ''}${rec.issue ? '(' + rec.issue + ')' : ''}${rec.pages ? ':' + rec.pages : ''}`;
   return `${au ? au + '. ' : ''}${stripRetracted(rec.title).replace(/\.$/, '')}. ${rec.journal ? rec.journal + '. ' : ''}${loc}.${rec.doi ? ' doi:' + rec.doi : ''}${rec.retracted ? ' [RETRACTED]' : ''}`;
 }
-const csvCell = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+const csvCell = s => `"${csvSafe(s).replace(/"/g, '""')}"`;
 // Verified records (or the suggested record when the DOI belonged to another paper) as RIS and BibTeX; references that
 // could not be verified are kept with their text as given and marked, so nothing silently drops out of the list.
 const recOf = r => r.rec && r.status !== 'wrongdoi' ? r.rec : r.suggest || null;

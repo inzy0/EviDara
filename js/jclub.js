@@ -3,7 +3,7 @@
 // (PubMed as fallback); the reader can edit any cell, and edited cells are marked. Exports: Word (.docx) handout,
 // Word evidence table (landscape), PDF via the browser's print dialog, CSV, and copy-as-table for spreadsheets.
 // Appraisal prompts are Evidara's own short questions per study design, not a copy of any published checklist.
-import { h, store, toast, copyText, download } from './util.js';
+import { h, store, toast, copyText, download, csvField } from './util.js';
 import { gradeWorksheet, gradeRows, GRADE_HEAD, GRADE_CREDIT } from './grade.js';
 import * as Lib from './library.js';
 
@@ -148,7 +148,7 @@ function handoutBlocks(st, { table = true } = {}) {
   return B;
 }
 const fileBase = st => (st.meta.title || 'journal-club').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'journal-club';
-const csvCell = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s);
+const csvCell = csvField;
 
 // Print: a clean document outside the app shell, in its own window, so the browser's "Save as PDF" gives a tidy file.
 export function printHtml(st, kind) {

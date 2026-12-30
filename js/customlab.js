@@ -9,7 +9,7 @@
 // 3. The chosen studies go into the combined workbench (pivots, charts, pooled meta-analysis from reported numbers).
 // Everything (PICOS edits, tiers, found studies, selection, whether the analysis was built) saves automatically on
 // this device and comes back the next time the study is opened.
-import { h, toast, download } from './util.js';
+import { h, toast, download, csvField } from './util.js';
 import * as X from './statextract.js';
 import { studyDesign } from './verify.js';
 import * as QF from './qfollow.js';
@@ -120,6 +120,8 @@ const recKey = r => r.pmcid || (r.pmid ? 'MED:' + r.pmid : r.source && r.id ? `$
 const SVGNS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}, ...kids) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) el.setAttribute(k, String(v)); for (const c of kids.flat()) if (c != null) el.append(c instanceof Node ? c : document.createTextNode(String(c))); return el; };
 const plain = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+// One RIS field per line: a line break inside a journal name or keyword would start a bogus tag.
+const one = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const urlOf = r => r.pmcid ? `https://europepmc.org/article/PMC/${r.pmcid}` : r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : r.doi ? `https://doi.org/${r.doi}` : '';
 // How many studies exist at each evidence level for this PICOS (Europe PMC's own counts), highest level on top.
 function pyramid(groups, ownTier) {
@@ -164,12 +166,12 @@ function flow(found, nSel) {
   return svg;
 }
 function toRIS(recs) {
-  return recs.map(({ r, tier, match }) => [`TY  - ${tier === 'ma' ? 'JOUR' : 'JOUR'}`, `TI  - ${plain(r.title)}`, ...(r.authors || []).map(x => `AU  - ${x.last ? `${x.last}, ${x.first || x.initials || ''}`.replace(/, $/, '') : x.name}`),
-    r.journal ? `JO  - ${r.journal}` : '', r.year ? `PY  - ${r.year}` : '', r.doi ? `DO  - ${r.doi}` : '', r.pmid ? `AN  - PMID:${r.pmid}` : '', urlOf(r) ? `UR  - ${urlOf(r)}` : '',
-    ...(r.keywords || []).map(k => `KW  - ${k}`), r.abstractHtml ? `AB  - ${plain(r.abstractHtml).slice(0, 4000)}` : '',
+  return recs.map(({ r, tier, match }) => [`TY  - ${tier === 'ma' ? 'JOUR' : 'JOUR'}`, `TI  - ${plain(r.title)}`, ...(r.authors || []).map(x => `AU  - ${one(x.last ? `${x.last}, ${x.first || x.initials || ''}`.replace(/, $/, '') : x.name)}`),
+    r.journal ? `JO  - ${one(r.journal)}` : '', r.year ? `PY  - ${r.year}` : '', r.doi ? `DO  - ${r.doi}` : '', r.pmid ? `AN  - PMID:${r.pmid}` : '', urlOf(r) ? `UR  - ${urlOf(r)}` : '',
+    ...(r.keywords || []).map(k => `KW  - ${one(k)}`), r.abstractHtml ? `AB  - ${plain(r.abstractHtml).slice(0, 4000)}` : '',
     `N1  - Evidara customised analysis. Evidence tier: ${tier ? tierById(tier).name : 'not classified'}. Matched PICOS: ${match || 'none'}.`, 'ER  - '].filter(Boolean).join('\r\n')).join('\r\n\r\n') + '\r\n';
 }
-const csvCell = v => { const t = String(v ?? ''); return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const csvCell = csvField;
 function toCSV(recs) {
   const head = ['evidence_tier', 'selected', 'title', 'journal', 'year', 'doi', 'pmid', 'pmcid', 'matched_picos', 'cited_by', 'url'];
   return [head.join(','), ...recs.map(({ r, tier, match, sel }) => [tier ? tierById(tier).name : '', sel ? 'yes' : 'no', plain(r.title), r.journal, r.year, r.doi, r.pmid, r.pmcid, match, r.citedBy, urlOf(r)].map(csvCell).join(','))].join('\r\n') + '\r\n';
@@ -241,7 +243,7 @@ export function customAnalysis({ a, text, self, combinedLab }) {
       h('div', { class: 'card soft' }, h('h4', {}, 'Search flow'), h('p', { class: 'meta' }, `PRISMA-style record of this search on ${stamp}, not a formal systematic review.`), flow(st.found, st.sel.length),
         h('div', { class: 'row cus-exp' }, h('span', { class: 'meta' }, 'Export: '),
           h('button', { class: 'btn small ghost', type: 'button', disabled: !st.sel.length, title: 'For Zotero, EndNote, Mendeley', onclick: () => { download(base + '-selected.ris', toRIS(recs().filter(x => x.sel)), 'application/x-research-info-systems'); toast('RIS file saved'); } }, 'RIS (selected)'),
-          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { download(base + '-screened.csv', toCSV(recs()), 'text/csv'); toast('CSV saved'); } }, 'CSV (all screened)'),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { download(base + '-screened.csv', '\uFEFF' + toCSV(recs()), 'text/csv'); toast('CSV saved'); } }, 'CSV (all screened)'),
           h('button', { class: 'btn small ghost', type: 'button', title: 'Exact queries, counts, PICOS and selection, so the search can be repeated', onclick: () => { download(base + '-search-log.md', searchLog(a, st, recs()), 'text/markdown'); toast('Search log saved'); } }, 'Search log')),
         h('div', { class: 'row cus-exp' }, followBtn(), h('span', { class: 'meta' }, 'Get a notice when new reviews or trials on this PICOS appear (checked daily, kept in this browser).'))));
     insight.append(TB.registryCard(TB.termsFromPicos(st.P)));

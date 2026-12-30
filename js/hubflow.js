@@ -2,7 +2,7 @@
 // paragraph built from the hub's own counts, so a search can be reported and repeated.
 // Every number comes from this search. The hub cannot know how records were screened by people, so the
 // methods text leaves that sentence for the author to complete.
-import { h, toast, copyText, download } from './util.js';
+import { h, toast, copyText, download, csvSafe } from './util.js';
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n = x => Number(x || 0).toLocaleString('en-GB');
@@ -88,12 +88,12 @@ export function methodsText(F) {
 }
 
 export function decisionsCSV(F) {
-  const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  const q = s => `"${csvSafe(s).replace(/"/g, '""')}"`;
   return ['record_id,title,year,doi,decision,reason', ...(F.decisions || []).map(d => [q(d.id), q(d.title), q(d.year), q(d.doi), d.decision, q(d.reason)].join(','))].join('\n');
 }
 
 export function logCSV(F) {
-  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  const q = s => `"${csvSafe(s).replace(/"/g, '""')}"`;
   return ['database,records_retrieved,status', ...F.rows.map(r => [q(r.name), r.ok ? r.count : '', r.ok ? 'searched' : q(r.status)].join(',')),
     '', `query,${q(F.expr)}`, `date,${F.date}`, `requested_per_database,${q(F.depthLabel)}`, `retrieved_total,${F.retrieved}`, `unique_after_merge,${F.merged ?? ''}`,
     `not_matching_query,${F.offTopic ?? ''}`, `kept_separate_after_review,${F.split || 0}`, `screened,${F.unique}`, `after_filters,${F.visible}`, `excluded_with_reasons,${F.excluded || 0}`, `selected,${F.selected}`].join('\n');

@@ -2,7 +2,7 @@
 // charted in the browser and NEVER uploaded — athlete data stays on this device. Produces descriptive statistics,
 // percentiles & rankings, readiness z-scores, coefficient of variation, smallest worthwhile change (SWC),
 // acute:chronic workload ratio (ACWR) and radar athlete profiles. No AI, no server, no account needed.
-import { h, toast, store, download } from './util.js';
+import { h, toast, store, download, csvField } from './util.js';
 
 const view = () => document.getElementById('view');
 const NAME_RE = /athlete|player|name|subject|participant|id$/i;
@@ -185,7 +185,7 @@ export function monitorPage() {
       acwrSection,
       h('div', { class: 'mon-sec' }, h('div', { class: 'row' }, h('h3', {}, 'Athlete profile'), (() => { const s = h('select', {}, ...athletes.map(a => h('option', { value: a, selected: a === athleteR }, a))); s.onchange = () => { athleteR = s.value; drawRadar(); }; return s; })()), radarBox),
       h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => {
-        const out = [['Metric', 'n', 'Mean', 'Median', 'SD', 'CV%', 'Min', 'Max', 'SWC'].join(','), ...descRows.map(r => [r.m, r.n, fmt(r.mean), fmt(r.median), fmt(r.sd), Math.round(r.cv), fmt(r.min), fmt(r.max), fmt(r.swc)].join(','))].join('\n');
+        const out = [['Metric', 'n', 'Mean', 'Median', 'SD', 'CV%', 'Min', 'Max', 'SWC'].join(','), ...descRows.map(r => [r.m, r.n, fmt(r.mean), fmt(r.median), fmt(r.sd), Math.round(r.cv), fmt(r.min), fmt(r.max), fmt(r.swc)].map(csvField).join(','))].join('\r\n');
         download('athlete-summary.csv', out, 'text/csv');
       } }, 'Download summary (CSV)'),
       h('span', { class: 'meta' }, 'This data never leaves your browser.')));

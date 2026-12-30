@@ -1,6 +1,6 @@
 // Compare studies side by side, and export citations (RIS for Zotero/Mendeley/EndNote, BibTeX for LaTeX).
 // Everything is read from the studies' own titles and abstracts; nothing is generated.
-import { h, toast, download } from './util.js';
+import { h, toast, download, csvSafe } from './util.js';
 import { articleHref, enlarge } from './art.js';
 import { sections, numbers, appraisal, keyFinding, DESIGN_RANK, LEVEL_NOTE } from './study.js';
 
@@ -86,7 +86,7 @@ export function compareTable(initial, { limit = 50 } = {}) {
 }
 function toCSV(rows, cols) {
   // Formula-safe: a cell starting with = + - @ would run as a formula in Excel or Sheets, so it gets a leading apostrophe.
-  const cell = v => { let t = String(v instanceof Node ? v.textContent : Array.isArray(v) ? v.join(' ') : v ?? '').replace(/\s+/g, ' ').trim(); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const cell = v => { let t = String(v instanceof Node ? v.textContent : Array.isArray(v) ? v.join(' ') : v ?? '').replace(/\s+/g, ' ').trim(); t = csvSafe(t); return `"${t.replace(/"/g, '""')}"`; };
   return rows.map(([label, fn]) => [cell(label), ...cols.map(c => cell(fn(c)))].join(',')).join('\r\n');
 }
 

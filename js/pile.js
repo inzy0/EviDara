@@ -6,7 +6,7 @@
 // topic's evidence model is rebuilt and a new version kept only when its insights change. Gaps in the pile are listed
 // with hypotheses and modified protocols to test them. Everything automatic is labelled automatic and is not graded:
 // the rules read abstracts, not full papers, and people should check what matters against the paper.
-import { h, toast, download } from './util.js';
+import { h, toast, download, csvSafe } from './util.js';
 import { idb } from './idb.js';
 import { searchArticles, getArticle, abstractSections, designOf, askAI, epmcCount, oaUrl } from './api.js';
 import { extractEffects } from './statextract.js';
@@ -755,7 +755,7 @@ export async function pilePage(rest = []) {
   }
   function exportCsv() {
     const cols = ['key', 'title', 'year', 'journal', 'doi', 'pmid', 'pmcid', 'registrations', 'design', 'question', 'methods', 'sample_size', 'outcomes', 'follow_up_months', 'populations', 'direction', 'conclusion', 'effects', 'preprint', 'journal_version', 'retracted', 'expression_of_concern', 'corrected', 'newer_version', 'cited_by', 'checked_by_you', 'excluded', 'note', 'first_seen', 'last_seen', 'changes'];
-    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
     const rows = Object.values(T.studies).map(s => [s.key, s.title, s.year, s.journal, s.doi, s.pmid, s.pmcid, (s.regs || []).join(' '), val(s, 'design'), s.question, s.methods, val(s, 'n'), (val(s, 'outcomes') || []).join('; '), s.followMonths, (val(s, 'groups') || []).join(' '), val(s, 'direction'), s.conclusion,
       (s.effects || []).map(e => e.raw).join(' | '), s.preprint, s.published?.ref || '', s.retracted, s.concern, s.corrected, s.updatedBy, s.citedBy, !!s.checked, !!val(s, 'excluded'), s.note || '', s.firstSeen, s.lastSeen, (s.history || []).map(x => x.at.slice(0, 10) + ' ' + x.text).join(' | ')].map(q).join(','));
     download(`evidence-pile-${T.name.replace(/[^\w]+/g, '-').slice(0, 40)}.csv`, [cols.join(','), ...rows].join('\r\n'), 'text/csv');
@@ -955,7 +955,7 @@ export async function pilePage(rest = []) {
       list.length > 120 ? h('p', { class: 'meta' }, `Showing 120 of ${list.length.toLocaleString()}; filter, or export the CSV for all.`) : null];
   }
   function exportTrials() {
-    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, linked = new Set(Object.values(T.studies).flatMap(s => s.regs || []));
+    const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`, linked = new Set(Object.values(T.studies).flatMap(s => s.regs || []));
     const rows = Object.values(T.trials || {}).map(t => [t.id, t.t, t.st, t.ph, t.ty, t.n, t.start, t.pc, t.done, t.res, linked.has(t.id), t.pubN ?? '', t.sp, (t.cty || []).join('; '), (t.po || []).join(' | '), t.first, t.last].map(q).join(','));
     download(`registered-trials-${T.name.replace(/[^\w]+/g, '-').slice(0, 40)}.csv`, ['nct,title,status,phase,type,enrolment,start,primary_completion,completion,results_posted,cited_in_pile,papers_naming_nct,sponsor,countries,primary_outcomes,first_seen,last_seen', ...rows].join('\r\n'), 'text/csv');
   }

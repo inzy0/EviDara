@@ -3,7 +3,7 @@
 // free open-source AI), a valuable post or comment, research-hub analysis, podcasts/reels with a check, a study path,
 // and posts the community values (likes). They are NOT accredited CME/CPD. Awarding and validation happen on the
 // server; the client only reports the action, and each action is credited once.
-import { h, toast, store, download } from './util.js';
+import { h, toast, store, download, csvField } from './util.js';
 import { icon } from './icons.js';
 import { online, user, api, openSignIn } from './backend.js';
 import { leaderboardWidget } from './reflect.js';
@@ -82,7 +82,7 @@ const studyLink = k => { const base = location.origin + location.pathname; const
   if (/^PMC\d+$/i.test(id) || /^MED:\d+$/i.test(id) || /^[A-Z]{2,4}:[\w.-]+$/.test(id)) return base + '#paper/' + encodeURIComponent(id);
   if (/^hub:/.test(id)) return base + '#hub?q=' + encodeURIComponent(id.slice(4).replace(/-/g, ' '));
   return ''; };
-const csvCell = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const csvCell = csvField;
 const escH = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function recordCard(all) {
   const day = d => new Date(d).toISOString().slice(0, 10);

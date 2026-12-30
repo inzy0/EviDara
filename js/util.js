@@ -95,3 +95,8 @@ export function linkify(text) {
   });
   return frag;
 }
+
+// CSV cells: text starting with = + - @ (or a tab/CR) runs as a formula when the file is opened in Excel or Sheets, so it
+// gets a leading apostrophe. Plain numbers (including negatives such as -0.32 or -12%) are left alone so they stay numbers.
+export const csvSafe = v => { const t = String(v ?? ''); return /^[=+\-@\t\r]/.test(t) && !/^[-+]?\d[\d.,]*(?:e[-+]?\d+)?%?$/i.test(t) ? "'" + t : t; };
+export const csvField = v => { const t = csvSafe(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };

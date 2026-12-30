@@ -4,7 +4,7 @@
 // random effects) and writes a transparent, rule-based interpretation. Published reviews and meta-analyses are listed
 // beside the pool but never pooled with it: they reuse the same trials, so pooling them would count patients twice.
 // Hard rule, as in the rest of the workbench: every number is one a paper reports, or a standard formula applied to it.
-import { h } from './util.js';
+import { h, csvSafe } from './util.js';
 import * as K from './statkit.js';
 import * as X from './statextract.js';
 import * as V from './statviz.js';
@@ -266,7 +266,7 @@ export function autoMetaPanel({ seed, selection = [], conf = () => 0.95, onSumma
           h('td', {}, x.r.design), h('td', { class: 'num' }, K.fmt(x.e.est)), h('td', { class: 'num' }, `${K.fmt(x.e.lo)} to ${K.fmt(x.e.hi)}`), h('td', { class: 'meta' }, '“' + x.e.raw.slice(0, 90) + '”')); })));
   }
   function csv(res) {
-    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const q = v => `"${csvSafe(v).replace(/"/g, '""')}"`;
     const lines = [['role', 'study', 'title', 'year', 'doi', 'pmid', 'pmcid', 'design', 'measure', 'estimate', 'ci_low', 'ci_high', 'included', 'quote'].join(',')];
     for (const [role, list] of [['study', res.prim], ['review', res.syn]]) for (const x of list) lines.push([role, x.label, plain(x.r.a.title), x.r.a.year, x.r.a.doi, x.r.a.pmid, x.r.a.pmcid, x.r.design, x.e.measure, x.e.est, x.e.lo, x.e.hi, role === 'study' ? !off.has(x.id) : false, x.e.raw].map(q).join(','));
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
