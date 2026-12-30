@@ -221,6 +221,31 @@ async function qfLog(env, r) {
       .bind(uid(), now(), r.route, r.mode || '', r.intent, r.engine || '', r.score, r.score0 ?? r.score, r.retried ? 1 : 0, JSON.stringify(r.failed || []), r.words || 0, r.user || null, String(r.question || '').slice(0, 240)).run();
   } catch { /* logging never blocks an answer */ }
 }
+// The score log is kept one calendar month at a time. Each finished month (or a manual "Save & reset") is saved first —
+// every row as a JSON file in R2 (aiq/saved/...) plus a summary row in D1 — and only then cleared. Saved copies leave out
+// member ids, so they hold no account link. If the save fails, nothing is deleted.
+async function aiqSave(env, { before = null, label, by = 'auto' } = {}) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_quality (id TEXT PRIMARY KEY, at TEXT, route TEXT, mode TEXT, intent TEXT, engine TEXT, score INTEGER, score0 INTEGER, retried INTEGER, failed TEXT, words INTEGER, user_id TEXT, question TEXT)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_quality_saves (id TEXT PRIMARY KEY, label TEXT, at TEXT, by_who TEXT, n INTEGER, avg INTEGER, first_at TEXT, last_at TEXT, r2_key TEXT, rows TEXT, summary TEXT)').run();
+  const where = before ? 'WHERE at < ?1' : '';
+  const rows = ((await env.DB.prepare(`SELECT at, route, mode, intent, engine, score, score0, retried, failed, words, question FROM ai_quality ${where} ORDER BY at`).bind(...(before ? [before] : [])).all()).results || [])
+    .map(r => ({ ...r, failed: (() => { try { return JSON.parse(r.failed || '[]'); } catch { return []; } })() }));
+  if (!rows.length) return { saved: false, n: 0 };
+  const avg = Math.round(rows.reduce((a, r) => a + r.score, 0) / rows.length);
+  const grp = k => Object.entries(rows.reduce((m, r) => ((m[r[k]] ||= []).push(r.score), m), {})).map(([key, v]) => ({ key, n: v.length, avg: Math.round(v.reduce((a, b) => a + b, 0) / v.length) }));
+  const fails = {}; for (const r of rows) for (const x of r.failed) fails[x] = (fails[x] || 0) + 1;
+  const summary = { byEngine: grp('engine'), byIntent: grp('intent'), fails, retried: rows.filter(r => r.retried).length, low: rows.filter(r => r.score < 60).length };
+  const id = uid(), first = rows[0].at, last = rows[rows.length - 1].at;
+  const name = label || (first.slice(0, 7) === last.slice(0, 7) ? first.slice(0, 7) : `${first.slice(0, 10)} to ${last.slice(0, 10)}`);
+  const json = JSON.stringify({ label: name, savedAt: now(), n: rows.length, avg, summary, rows });
+  let r2key = null, inline = null;
+  if (env.FILES) { r2key = `aiq/saved/${name.replace(/[^\w-]+/g, '_')}-${id}.json`; await putBytes(env, r2key, new TextEncoder().encode(json), 'application/json'); }
+  else if (json.length < D1_MAX) inline = json; else throw new Error('Score log too large to save without file storage');
+  await env.DB.prepare('INSERT INTO ai_quality_saves (id, label, at, by_who, n, avg, first_at, last_at, r2_key, rows, summary) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)')
+    .bind(id, name, now(), by, rows.length, avg, first, last, r2key, inline, JSON.stringify(summary)).run();
+  await env.DB.prepare('DELETE FROM ai_quality WHERE at <= ?1').bind(last).run();
+  return { saved: true, id, label: name, n: rows.length, avg };
+}
 async function isPremium(env, u) { if (!u) return false; const pr = await appSetting(env, 'premium', { members: [] }); return (pr.members || []).some(m => m.id === u.id); }
 const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, role: u.role, verified: u.verified, admin: u.admin, owner: u.owner, perms: u.perms, restriction: u.restr, termsOk: u.termsOk, termsVersion: TERMS_VERSION, profile: u.profile });
 
@@ -2019,10 +2044,29 @@ async function route(req, env, url, u, ctx) {
       if (answer.trim()) out.score = QF.score(answer, { question, intent, mode, nSources: Math.max(0, Math.min(50, Number(b.sources) || 0)), words: Math.max(0, Math.min(3000, Number(b.words) || 0)), citations: !!b.citations });
       return out;
     }
-    if (p === '/admin/aiq/log' && M === 'DELETE') {
+    if ((p === '/admin/aiq/log' && M === 'DELETE') || (p === '/admin/aiq/reset' && M === 'POST')) {
       if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
-      try { await env.DB.prepare('DELETE FROM ai_quality').run(); } catch {}
-      return { ok: true };
+      const r = await aiqSave(env, { by: u.email });
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'ai-quality-reset', r.label || 'empty', `saved ${r.n} rows`, now()).run().catch(() => {});
+      return { ok: true, ...r };
+    }
+    if (p === '/admin/aiq/saves' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      try { return { saves: ((await env.DB.prepare('SELECT id, label, at, by_who AS byWho, n, avg, first_at AS firstAt, last_at AS lastAt, summary FROM ai_quality_saves ORDER BY at DESC LIMIT 120').all()).results || []).map(r => ({ ...r, summary: JSON.parse(r.summary || '{}') })) }; }
+      catch { return { saves: [] }; }
+    }
+    if (seg[0] === 'admin' && seg[1] === 'aiq' && seg[2] === 'saves' && seg[3] && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const r = await env.DB.prepare('SELECT r2_key, rows FROM ai_quality_saves WHERE id = ?1').bind(seg[3]).first().catch(() => null);
+      if (!r) fail(404, 'Saved log not found');
+      if (r.rows) return JSON.parse(r.rows);
+      const o = r.r2_key && env.FILES ? await env.FILES.get(r.r2_key) : null; if (!o) fail(404, 'Saved file is missing');
+      return JSON.parse(await o.text());
+    }
+    if (p === '/admin/aiq/export' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      let rows = []; try { rows = (await env.DB.prepare('SELECT at, route, mode, intent, engine, score, score0, retried, failed, words, question FROM ai_quality ORDER BY at').all()).results || []; } catch {}
+      return { label: 'current', exportedAt: now(), n: rows.length, rows: rows.map(r => ({ ...r, failed: (() => { try { return JSON.parse(r.failed || '[]'); } catch { return []; } })() })) };
     }
     if (p === '/admin/pages' && (M === 'PUT' || M === 'POST')) {
       if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
@@ -4771,6 +4815,8 @@ export default {
     ctx.waitUntil(generateBrief(env, now().slice(0, 10), false, pub).catch(() => {}));
     // The daily "Thoughts & Ideas" exploration, generated independently of the brief.
     ctx.waitUntil(generateExploration(env, now().slice(0, 10), false).catch(() => {}));
+    // AI quality log: save and clear everything before the 1st of this month (one saved file per finished month).
+    ctx.waitUntil(aiqSave(env, { before: now().slice(0, 7) + '-01T00:00:00.000Z' }).catch(() => {}));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
