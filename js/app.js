@@ -102,9 +102,13 @@ window.addEventListener('hashchange', e => { try { const o = new URL(e.oldURL).h
 // Overhead panel: the clock, and which quick link is the current page
 {
   const clock = document.getElementById('ovpClock');
-  const tick = () => { if (clock) clock.textContent = new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const clockT = document.getElementById('ovpClockT') || clock;
+  const tick = () => { if (clockT) clockT.textContent = new Date().toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
   const mark = () => { const r = (location.hash.slice(1).split(/[/?]/)[0] || 'feed').replace(/^home$/, 'feed'); document.querySelectorAll('[data-ovp]').forEach(a => { const on = a.dataset.ovp === r; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); };
   tick(); setInterval(tick, 30000); mark(); window.addEventListener('hashchange', mark);
+  // Move & Mind health companion behind the clock (loaded on demand; starts by itself only if the member turned it on)
+  clock?.addEventListener('click', () => import('./wellbeing.js').then(m => m.openPanel()).catch(() => {}));
+  try { const w = JSON.parse(localStorage.getItem('evd:well') || 'null'); if (w && (w.on || w.breakEnd || w.breakLeft || w.walkStart)) (window.requestIdleCallback || setTimeout)(() => import('./wellbeing.js').then(m => m.boot()).catch(() => {})); } catch {}
   // Menu: on desktop and tablet the sidebar is gone; its pages, sign-in and Theme open as a sheet under the panel
   const mb = document.getElementById('ovpMenu'), body = document.body;
   const setOpen = open => { body.classList.toggle('ovp-open', open); mb?.setAttribute('aria-expanded', String(open)); };
