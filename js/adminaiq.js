@@ -3,7 +3,12 @@
 // where answers fall short, suggestions counted from the logs, the filter settings, and a checker for any answer.
 // Scores are rule-based checks, not a judgement of medical truth: a high score means complete and well-cited, and a
 // person still has to read the answer.
-import { h, toast } from './util.js';
+import { h, toast, csvField } from './util.js';
+
+// Downloads: the whole log as JSON, or its rows as a spreadsheet (CSV).
+const dl = (name, text, type) => { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+const toCsv = rows => ['at,route,mode,intent,engine,score,score_before_repair,repaired,failed_checks,words,question', ...rows.map(r => [r.at, r.route, r.mode, r.intent, r.engine, r.score, r.score0, r.retried ? 'yes' : 'no', (r.failed || []).join(' '), r.words, r.question].map(csvField).join(','))].join('\r\n');
+const saveFiles = (d, base) => { dl(base + '.json', JSON.stringify(d, null, 1), 'application/json'); dl(base + '.csv', '\ufeff' + toCsv(d.rows || []), 'text/csv'); };
 import { barList } from './analytics.js';
 
 const fmt = n => Number(n || 0).toLocaleString();
@@ -15,7 +20,7 @@ export async function aiqPanel(box) {
   let days = 30, d;
   const load = async () => {
     box.replaceChildren(h('p', { class: 'meta' }, 'Reading answer scores…'));
-    try { d = await api('/admin/aiq?days=' + days); } catch (e) { box.replaceChildren(h('div', { class: 'empty' }, e.message.includes('404') || /not found/i.test(e.message) ? 'The AI quality service is not on the server yet. It arrives with the next server update.' : e.message)); return; }
+    try { d = await api('/admin/aiq?days=' + days); d.saves = (await api('/admin/aiq/saves').catch(() => ({ saves: [] }))).saves; } catch (e) { box.replaceChildren(h('div', { class: 'empty' }, e.message.includes('404') || /not found/i.test(e.message) ? 'The AI quality service is not on the server yet. It arrives with the next server update.' : e.message)); return; }
     draw();
   };
   const label = id => d.intents.find(x => x.id === id)?.label || id;
@@ -105,7 +110,15 @@ export async function aiqPanel(box) {
         h('div', { class: 'aiq-intents' }, ...intentRows), h('div', { class: 'row' }, save)),
       h('div', { class: 'card' }, h('h3', {}, 'Quality checker'), h('p', { class: 'meta' }, 'See which filter a question gets and the exact brief sent to every engine. Paste an answer from any AI model to score it the same way.'),
         cq, h('div', { class: 'aiq-set' }, cmode, h('label', { class: 'meta' }, 'Sources given ', csrc), h('label', { class: 'meta' }, 'Word target ', cwords)), ca, h('div', { class: 'row' }, check), cout),
-      h('p', { class: 'meta' }, h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm('Clear every logged answer score? Settings stay.')) return; try { await api('/admin/aiq/log', { method: 'DELETE' }); toast('Score log cleared'); load(); } catch (e) { toast(e.message); } } }, 'Clear the score log')));
+      h('div', { class: 'card' }, h('h3', {}, 'Saved logs'),
+        h('p', { class: 'meta' }, 'The score log runs one calendar month at a time. On the 1st, last month is saved here and the log starts fresh. Saved copies keep every score and question but no member ids. Settings are never reset.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { saveFiles(await api('/admin/aiq/export'), 'evidara-ai-quality-current-' + new Date().toISOString().slice(0, 10)); } catch (e) { toast(e.message); } } }, 'Download current log'),
+          h('button', { class: 'btn small', type: 'button', onclick: async () => { if (!confirm('Save the current score log, then start a fresh one? The saved copy stays below.')) return; try { const r = await api('/admin/aiq/reset', { method: 'POST' }); toast(r.saved ? `Saved ${r.n} scores as “${r.label}” and started a fresh log` : 'The log was already empty; nothing to save'); load(); } catch (e) { toast(e.message); } } }, 'Save & reset now')),
+        d.saves.length ? h('div', { class: 'aiq-low' }, ...d.saves.map(sv => h('div', { class: 'aiq-lrow' }, scoreChip(sv.avg),
+          h('div', {}, h('b', {}, sv.label), h('p', { class: 'meta' }, `${fmt(sv.n)} answers · ${sv.firstAt.slice(0, 10)} to ${sv.lastAt.slice(0, 10)} · saved ${new Date(sv.at).toLocaleString()}${sv.byWho === 'auto' ? ' (monthly)' : ' by ' + sv.byWho} · ${sv.summary?.low ?? 0} below 60 · ${sv.summary?.retried ?? 0} repaired`),
+            h('button', { class: 'linkbtn', type: 'button', onclick: async () => { try { saveFiles(await api('/admin/aiq/saves/' + encodeURIComponent(sv.id)), 'evidara-ai-quality-' + sv.label.replace(/[^\w-]+/g, '_')); } catch (e) { toast(e.message); } } }, 'Download (JSON + CSV)')))))
+          : h('p', { class: 'meta' }, 'No saved logs yet.')));
   }
   load();
 }
