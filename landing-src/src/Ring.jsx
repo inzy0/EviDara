@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { motionOff, calm, onMotion } from './motion.js';
+import { flatRing } from './flat.js';
 
 /* The evidence ring: a scroll story in seven scenes. A ring woven from glowing strands (src/strands.js) (three.js, the same vendored copy the atlas uses)
    moves through the scenes while each one sets its own background. Every number here is Evidara's real Validator
@@ -203,7 +204,7 @@ function Laptop({ tab, setTab }) {
 
 /* ---------------------------------------------------------------- the story */
 export function RingStory() {
-  const root = useRef(null), stage = useRef(null), cv = useRef(null);
+  const root = useRef(null), stage = useRef(null), cv = useRef(null), cv2 = useRef(null);
   const pose = useRef({ at: 0, f: 0 });
   const [scene, setScene] = useState(0), [pick, setPick] = useState(3), [tab, setTab] = useState(0), [gl, setGl] = useState(true);
 
@@ -235,6 +236,15 @@ export function RingStory() {
     return () => { off = true; io.disconnect(); near.disconnect(); window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); ctl?.destroy(); };
   }, []);
 
+  // No WebGL: draw the ring in 2D instead (flat.js), so the hero is never empty.
+  useEffect(() => {
+    if (gl || !cv2.current) return;
+    let ctl;
+    try { ctl = flatRing(cv2.current, () => pose.current); } catch { return; }
+    const io = new IntersectionObserver(([e]) => ctl.run(e.isIntersecting)); io.observe(root.current);
+    return () => { io.disconnect(); ctl.destroy(); };
+  }, [gl]);
+
   const [name, bg] = SCENES[scene];
   const toLaptop = i => { setTab(i); root.current.querySelector('.rs-mac')?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); };
 
@@ -242,7 +252,7 @@ export function RingStory() {
     <section id="ring" ref={root} aria-label="How Evidara reads a paper" className="rs" style={{ backgroundColor: bg }}>
       <div ref={stage} className="rs-stage" aria-hidden="true">
         <div className="rs-glow" style={{ opacity: scene === 0 ? 1 : 0 }} />
-        {gl && <canvas ref={cv} style={{ opacity: scene === 4 || scene === 6 ? 0 : 1 }} />}
+        {gl ? <canvas key="gl" ref={cv} style={{ opacity: scene === 4 || scene === 6 ? 0 : 1 }} /> : <canvas key="flat" ref={cv2} className="rs-flat" style={{ opacity: scene === 4 || scene === 6 ? 0 : 1 }} />}
         <span className="rs-where" style={{ opacity: scene === 6 ? 0 : undefined }}>{String(scene + 1).padStart(2, '0')} / 07 · {name}</span>
       </div>
 

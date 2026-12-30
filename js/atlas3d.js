@@ -394,6 +394,11 @@ export async function mountAtlas(root, opts = {}) {
     root.append(el('div', { class: 'atl-fallback' }, el('p', {}, `The 3D atlas needs WebGL. The most-studied of ${fmt(N)} disease headings, ${D.from} to today:`),
       ...top.map(k => el('div', {}, el('span', {}, D.n[k]), el('span', {}, fmt(D.w[k]))))));
     opts.onReady?.({ count: N, fallback: true });
-    return { count: N, stats: { count: N, wSum: 0, iSum: 0, avgShare: 0, hot: 0, added: 0 }, info: () => null, linksOf: async () => ({ links: [] }), live: { on: false }, lensTo() {}, selectBand() {}, pick() {}, clear() {}, find() { return -1; }, findId() { return -1; }, destroy() { root.innerHTML = ''; } };
+    // The same counts as the 3D view (headings under a parent are not double-counted; tiny counts give no ratio),
+    // so the page's text stays true without WebGL. These are the saved snapshot's counts (the live PubMed recount
+    // is merged only by the 3D view), so the page labels them as such.
+    let fw = 0, fi = 0; for (let k = 0; k < N; k++) if (!parentOf.has(D.id[k])) { fw += D.w[k]; fi += D.i[k]; }
+    const fAvg = fw ? fi / fw : 0; let fHot = 0; for (let k = 0; k < N; k++) if (D.w[k] >= 20 && fAvg && (D.i[k] / D.w[k]) / fAvg >= 2) fHot++;
+    return { count: N, stats: { count: N, wSum: fw, iSum: fi, avgShare: fAvg, hot: fHot, added: parentOf.size, snapshot: true }, info: () => null, linksOf: async () => ({ links: [] }), live: { on: false }, lensTo() {}, selectBand() {}, pick() {}, clear() {}, find() { return -1; }, findId() { return -1; }, destroy() { root.innerHTML = ''; } };
   }
 }

@@ -154,19 +154,19 @@ function Story() {
             <p className="src">01 · The globe</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Every disease heading, sized by <Em>how much it is studied</Em></h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">Each point is one of {st ? fmt(st.count) : '5,190'} MeSH 2026 disease headings<Cite n={2} />. It rises by the number of papers Europe PMC indexed under it from 2016 to 2026<Cite n={1} />, and each band of the globe is one body system. Drag it, or search for a condition.</p>
-            <p className="src mt-4">{st ? `${fmt(st.wSum)} heading tags · a paper under three headings counts three times` : 'Loading the atlas'}</p>
+            <p className="src mt-4">{st ? `${fmt(st.wSum)} heading tags${st.snapshot ? ' (saved snapshot)' : ''} · a paper under three headings counts three times` : 'Loading the atlas'}</p>
           </>)}
           {ch(2, <>
             <p className="src">02 · The fourth axis</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Turn the lens from the world <Em>to India</Em></h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">The same headings, measured only by papers with an Indian affiliation. The landscape re-forms: what the world studies most is not always what India studies most. Scrub the lens under the globe to move between them.</p>
-            <p className="src mt-4">{st ? `India: ${fmt(st.iSum)} tags, ${(st.avgShare * 100).toFixed(1)}% of the world's` : '\u00a0'}</p>
+            <p className="src mt-4">{st ? `India: ${fmt(st.iSum)} tags, ${(st.avgShare * 100).toFixed(1)}% of the world's${st.snapshot ? ' (saved snapshot)' : ''}` : '\u00a0'}</p>
           </>)}
           {ch(3, <>
             <p className="src">03 · Where India looks harder</p>
             <h2 className="mt-3 text-[clamp(1.6rem,2.6vw,2.25rem)] font-medium leading-[1.15] tracking-[-0.02em]">Coral marks what India studies at <Em>twice its share</Em> or more</h2>
             <p className="mt-4 max-w-[32rem] text-[16px] leading-[26px] text-tx-2">
-              {st ? `${fmt(st.hot)} headings qualify. ` : ''}
+              {st ? `${fmt(st.hot)} headings qualify${st.snapshot ? ' in the saved snapshot' : ''}. ` : ''}
               {lep ? `Leprosy is one: ${fmt(lep.india)} of its ${fmt(lep.world)} papers have an Indian affiliation, ${lep.ratio.toFixed(1)} times India's average share. ` : ''}
               {per ? `Oral health leads by volume, with periodontitis at ${fmt(per.india)} papers.` : ''}
             </p>

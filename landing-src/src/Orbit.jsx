@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { makeHalo, makeSparks, makeStrands } from './strands.js';
 import { makeFX } from './fx.js';
 import { motionOff, calm, onMotion } from './motion.js';
+import { flatPlanet } from './flat.js';
 
 /* The closing planet. After the atlas, a small copy of its globe (the same 5,190 MeSH headings, each spike as long as
    its Europe PMC paper count, from data/atlas.json) rolls down behind the page. In the last section it settles in the
@@ -107,12 +108,20 @@ export function Orbit({ startSel = '#top' }) {
       if (mounting) return; mounting = true;
       mountOrbit(cv.current, { startEl, finEl })
         .then(c => { if (off) c.destroy(); else { ctl = c; vis(); } })
-        .catch(() => { if (cv.current) cv.current.style.display = 'none'; });
+        .catch(() => {
+          // No WebGL: the same planet in 2D (flat.js), on a fresh canvas (the failed one may hold a dead context).
+          const old = cv.current; if (!old || off) return;
+          const c2 = document.createElement('canvas'); c2.className = 'orb-cv'; c2.setAttribute('aria-hidden', 'true');
+          old.style.display = 'none'; old.after(c2);
+          flatPlanet(c2, { startEl, finEl, dataUrl: here('./data/atlas.json') })
+            .then(c => { if (off) { c.destroy(); c2.remove(); } else { ctl = c; vis(); } })
+            .catch(() => c2.remove());
+        });
     };
     const vis = () => { const b = startEl.getBoundingClientRect().bottom; if (!mounting && b < window.innerHeight * 2) mount(); ctl?.run(b < window.innerHeight * 1.05); };
     window.addEventListener('scroll', vis, { passive: true });
     vis();
-    return () => { off = true; window.removeEventListener('scroll', vis); ctl?.destroy(); };
+    return () => { off = true; window.removeEventListener('scroll', vis); ctl?.destroy(); cv.current?.parentNode?.querySelectorAll('canvas.orb-cv').forEach(c => c !== cv.current && c.remove()); };
   }, [startSel]);
   return <canvas ref={cv} className="orb-cv" aria-hidden="true" />;
 }
