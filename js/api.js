@@ -800,14 +800,14 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'epmc': {
       const r = await searchArticles({ query: q, days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
       return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi, pmid: a.pmid },
-        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' })), next: r.next };
+        { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR', retracted: (a.pubTypes || []).some(t => /retracted publication/i.test(t)) || (a.corrections || []).some(c => /retraction in/i.test(c.type || '')) })), next: r.next };
     }
     case 'openalex': {
       const pg = useCursor ? `&cursor=${encodeURIComponent(cursor || '*')}` : `&page=${page}`;
-      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
+      const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type,is_retracted`);
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmid: w.ids?.pmid?.split('/').pop() }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }), next: useCursor ? j.meta?.next_cursor : null };
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmid: w.ids?.pmid?.split('/').pop() }, { ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }), ...(w.is_retracted ? { retracted: true } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
@@ -986,7 +986,7 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
           (cur.mergeHow ||= { doi: 0, title: 0, similar: 0, repeat: 0 })[how]++;
           if (how === 'similar') (cur.similar ||= []).push({ rec: it, gaveAbs: !cur.abstract && !!it.abstract, gaveDoi: !cur.doi && !!it.doi, gavePmid: !cur.pmid && !!it.pmid, newDbs: it.dbs.filter(d => !cur.dbs.includes(d)) });
         }
-        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (!cur.pmid && it.pmid) cur.pmid = it.pmid; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
+        if (cur) { if (it.retracted) cur.retracted = true; for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (!cur.pmid && it.pmid) cur.pmid = it.pmid; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
         else { map.set(k, it); map.set('t:' + normTitle(it.title), it); if (sk.length > 14) map.set(sk, it); }
       }
       onSource?.(id, items.length, null);

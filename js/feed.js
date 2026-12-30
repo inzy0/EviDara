@@ -158,7 +158,7 @@ export function paperCard(a) {
     h('a', { class: 'ptitle', href }, a.title),
     authorChips(a),
     h('div', { class: 'pmeta' }, `${a.journal || 'Journal'} · ${a.date} · ${studyDesign(a)}`),
-    h('div', { class: 'chips' }, h('span', { class: `chip ${sc.cls}` }, sc.label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null, h('span', { class: 'chip' }, r.label)),
+    h('div', { class: 'chips' }, integrityChip(a, sc), h('span', { class: `chip ${sc.cls}` }, sc.label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null, h('span', { class: 'chip' }, r.label)),
     blurb(a) ? h('p', { class: 'pblurb' }, blurb(a), h('span', { class: 'src-tag' }, ' (from the abstract)')) : null,
     h('a', { href, class: 'media-link', 'aria-label': 'Open paper' }, mediaFor(a)),
     h('div', { class: 'actions' },
@@ -1119,4 +1119,12 @@ function buildRail(rail, list) {
       (() => { const n = PodMod ? PodMod.state().queue.length : 0; return h('a', { class: 'rlink', href: '#podcasts' }, icon('podcast', 18), ` Podcasts${n ? ` · ${n} queued` : ''}`); })(),
       h('a', { class: 'rlink', href: '#studio' }, icon('studio', 18), ' Studio: prompts for images, video, audio')),
     h('div', { class: 'rfoot' }, 'Data: Europe PMC, OpenAlex, OpenAIRE, DOAJ, Zenodo, Crossref, PLOS, ClinicalTrials.gov, medRxiv, SportRxiv. ', h('a', { href: '#about' }, 'All sources'), '. Each article\'s licence applies. No patient data, ever.'));
+}
+
+// Retraction / expression-of-concern marker on a result card, from the record Europe PMC already returned.
+function integrityChip(a, sc) {
+  const pt = (a.pubTypes || []).map(x => String(x).toLowerCase()); const ct = (a.corrections || []).map(c => String(c.type || ''));
+  if ((pt.includes('retracted publication') || ct.some(t => /retraction in/i.test(t))) && !/retract/i.test(sc?.label || '')) return h('span', { class: 'chip bad', title: 'This paper has been retracted' }, 'Retracted');
+  if (ct.some(t => /expression of concern in/i.test(t))) return h('span', { class: 'chip warn', title: 'The journal has published an expression of concern' }, 'Expression of concern');
+  return null;
 }
