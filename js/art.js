@@ -94,7 +94,7 @@ export async function articlePage([id]) {
       } catch (e) { trNote = h('div', { class: 'trnote' }, `This study is in ${TR.langName(lang)}. Automatic translation is unavailable right now (${e.message}).`); }
     }
   }
-  it.design = it.design || A.designOf(`${it.title} ${String(it.abstract || '').slice(0, 600)}`);
+  it.design = it.design || A.designOf(`${it.title} ${String(it.abstract || '').slice(0, 600)}`, (it.dbs || []).join(' '), it.title);
   const full = it.pmcid ? `#paper/${it.pmcid}` : null;
   const oa = meta.best_oa_location || {};
   const extUrl = oa.pdf_url || oa.landing_page_url || (it.doi ? `https://doi.org/${it.doi}` : it.url) || '';

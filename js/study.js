@@ -1,7 +1,7 @@
 // Deterministic study analysis from a title + abstract (no AI). Used by the article page and the Research hub.
 // Everything returned is either a sentence quoted from the abstract or a number/flag found in it.
 
-export const DESIGN_RANK = ['Systematic review / meta-analysis', 'Randomised trial', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey', 'Qualitative', 'Case report / series', 'Review', 'Guideline / consensus', 'Protocol', 'Other / not stated'];
+export const DESIGN_RANK = ['Systematic review / meta-analysis', 'Randomised trial', 'Quasi-experimental / controlled study', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey', 'Observational (other)', 'Diagnostic / measurement study', 'Qualitative', 'Case report / series', 'Laboratory / experimental', 'Review', 'Guideline / consensus', 'Protocol', 'Other / not stated'];
 export const LEVEL_NOTE = {
   'Systematic review / meta-analysis': 'Top of the evidence hierarchy when the included studies are good: it pools many studies.',
   'Randomised trial': 'Strong evidence for cause and effect: participants were allocated to groups at random.',
@@ -13,6 +13,14 @@ export const LEVEL_NOTE = {
   'Review': 'A narrative or scoping review: a useful overview, but not a systematic pooling of evidence.',
   'Guideline / consensus': 'Expert recommendations; check what evidence they rest on.',
   'Protocol': 'A plan for a study; it has no results yet.',
+  'Quasi-experimental / controlled study': 'Compares groups or before/after without random allocation; differences between groups may explain part of the effect.',
+  'Observational (other)': 'Describes rates or associations in people as they are; shows links, not proof of cause.',
+  'Diagnostic / measurement study': 'Tests how accurate or reliable a test or measurement is, not whether a treatment works.',
+  'Laboratory / experimental': 'Lab, animal, cadaver, model or healthy-volunteer work; useful for mechanisms, a long step from patient outcomes.',
+  'Trial registration': 'A trial\'s registry entry: what was planned, and results only if the sponsor posted them.',
+  'Technique description': 'Describes how a procedure is done; it does not test whether it works better.',
+  'Editorial / commentary': 'An expert\'s opinion on other work; not new evidence.',
+  'Dataset / code': 'Data or analysis files that support a study, not the study itself.',
   'Other / not stated': 'The design is not clear from the abstract; read the full paper.',
 };
 

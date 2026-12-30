@@ -704,18 +704,44 @@ export async function searchCORE(query, { size = 50, page = 1 } = {}) {
 
 // ---------- Search all databases at once (merged, de-duplicated) ----------
 // Study design from title + abstract, so items from every source can be grouped the same way.
-export function designOf(text) {
-  const t = String(text || '').toLowerCase();
+// `src` = the database(s) a record came from: a ClinicalTrials.gov record is a registration, not a results paper.
+// When the title names its own design ("…: a prospective cohort study"), that wins over words in the abstract.
+const TITLE_DESIGN = [
+  [/meta-?analys|systematic (and \w+ )?review|umbrella review/, 'Systematic review / meta-analysis'],
+  [/scoping review|narrative review|literature review|critical review/, 'Review'],
+  [/consensus statement|position statement|clinical practice guidelines?|delphi consensus|^guidelines? (for|on)\b|: (a |an )?(clinical |evidence-based )?guideline\b|recommendations (from|of) (the|an?) /, 'Guideline / consensus'],
+  [/study protocol|trial protocol|review protocol|protocol for (a|an|the) (randomi[sz]ed|prospective|multi|systematic|scoping|cluster|pilot|feasibility|mixed|qualitative|cohort|longitudinal|controlled|clinical|observational|study|trial)|: (a |the )?(study |trial )?protocol$/, 'Protocol'],
+  [/randomi[sz]ed|\brct\b/, 'Randomised trial'],
+  [/case[-–\s]?control/, 'Case-control'],
+  [/cohort|longitudinal study/, 'Cohort / longitudinal'],
+  [/cross[-–\s]?sectional(?! area)/, 'Cross-sectional / survey'],
+  [/case report|case series/, 'Case report / series'],
+  [/\ba review\b|: review$|current concepts/, 'Review'],
+  [/qualitative/, 'Qualitative'],
+];
+export function designOf(text, src = '', title = '') {
+  const tt = String(title || '').toLowerCase();
+  if (tt && !/clinicaltrials\.gov/i.test(src) && !/^\s*(editorial|commentary|comment on|letter|reply|response to|correspondence)\b/.test(tt)) for (const [re, d] of TITLE_DESIGN) if (re.test(tt)) return d;
+  const raw = String(text || ''), t = raw.toLowerCase();
+  const head = t.slice(0, 160);
+  if (/clinicaltrials\.gov/i.test(src)) return 'Trial registration';
+  if (/^\s*(editorial|commentary|editorial commentary|invited commentary|letter to the editor|letter:|reply\b|response to|correspondence|comment on|erratum|correction to)\b/.test(head)) return 'Editorial / commentary';
   if (/meta-?analys|systematic review|umbrella review/.test(t)) return 'Systematic review / meta-analysis';
-  if (/randomi[sz]ed|randomly assigned|controlled trial\b|\brct\b/.test(t)) return 'Randomised trial';
+  if (/randomi[sz]ed|randomly (assigned|allocated|divided|distributed)|random (number table|allocation|assignment)|controlled trial\b|\brct\b/.test(t)) return 'Randomised trial';
+  if (/case[-–]?control/.test(t)) return 'Case-control';
   if (/cohort|longitudinal|prospective|retrospective|follow-?up study/.test(t)) return 'Cohort / longitudinal';
-  if (/cross-?sectional|survey|questionnaire/.test(t)) return 'Cross-sectional / survey';
-  if (/case-?control/.test(t)) return 'Case-control';
-  if (/case report|case series/.test(t)) return 'Case report / series';
-  if (/scoping review|narrative review|\breview\b/.test(t)) return 'Review';
+  if (/cross[-–]?sectional(?! area)|survey|questionnaire/.test(t)) return 'Cross-sectional / survey';
+  if (/case report|case series|\bwe (present|report|describe) (a|an|the|two|three) (rare |unusual |unique )?(case|patient)|\ba case of\b|\ba case is (reported|presented|described)/.test(t)) return 'Case report / series';
+  if (/scoping review|narrative review|\breview\b|current concepts|an update\b|update article|state of the art|overview of/.test(t)) return 'Review';
   if (/protocol/.test(t)) return 'Protocol';
   if (/guideline|consensus|position statement/.test(t)) return 'Guideline / consensus';
   if (/qualitative|interview|focus group/.test(t)) return 'Qualitative';
+  if (/quasi-?experimental|non-?randomi[sz]ed|(control|comparison) group|(experimental|intervention|treatment|training|observation) group|divided into (two|three|four|2|3|4) groups|cross-?over (design|trial|study)|pre-? ?(and|\/|-)? ?post-?(test|intervention)|before and after|pilot (study|trial)|feasibility (study|trial)|single-?arm/.test(t)) return 'Quasi-experimental / controlled study';
+  if (/(diagnostic|predictive) (accuracy|value|performance)|sensitivity and specificity|\bauc\b|area under the (roc )?curve|reliability|reproducibility|validity|validation of|psychometric|inter-?rater|intra-?rater|agreement between/.test(t)) return 'Diagnostic / measurement study';
+  if (/cadaver|in vitro|\bmice\b|\bmouse\b|\brats?\b|rabbit|porcine|ovine|animal model|biomechanical (study|testing|analysis)|finite element|musculoskeletal model|computer simulation|simulation (study|model)|laborator|(healthy|male|female|recreationally (active|trained)) (volunteers|participants|adults|subjects) (underwent|performed|completed)|\b(volunteers|participants) (underwent|performed|completed) (two|three|four|\d) (testing |experimental )?(sessions|conditions|trials)/.test(t)) return 'Laboratory / experimental';
+  if (/incidence|prevalence|epidemiolog|risk factors?|injury surveillance|seasons?\b.*\binjur|registry data|database (study|analysis)|associated with|association between|correlat/.test(t)) return 'Observational (other)';
+  if (/\btechnique\b/.test(head.slice(0, 120)) && !/\b(effect|effects|versus|vs\.?|compar)/.test(head.slice(0, 120)) || /surgical technique|technical note|technique (paper|article)|we describe (a|our) (technique|approach)|step-by-step/.test(t)) return 'Technique description';
+  if (/^\s*(analysis code|r scripts?|data(set)? (for|from)|supplementary|source data|raw data)/.test(head) || /\bdataset\b.*\b(contains|includes)/.test(t)) return 'Dataset / code';
   return 'Other / not stated';
 }
 const invAbstract = inv => { if (!inv) return ''; const out = []; for (const [w, pos] of Object.entries(inv)) for (const i of pos) out[i] = w; return out.filter(Boolean).join(' '); };
@@ -933,9 +959,14 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
     it.unchecked = !ok && bare && !excluded(it.title); return ok || it.unchecked; };
   // The merged, ranked list so far: shown as soon as the first database answers, refined as the others arrive.
   const ranked = () => {
-    const uniq = [...new Set(map.values())].filter(keep);
-    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0) - (it.unchecked ? 10 : 0); }
-    return uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
+    const merged = [...new Set(map.values())];
+    const uniq = merged.filter(keep);
+    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`, it.dbs.join(' '), it.title); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0) - (it.unchecked ? 10 : 0); }
+    const out = uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
+    // Counts for the hub's search record (PRISMA-style flow): unique records after merging duplicates, and how many
+    // of those were dropped because their title/abstract did not match the query.
+    out.flow = { merged: merged.length, offTopic: merged.length - uniq.length };
+    return out;
   };
   await Promise.all(sources.map(async id => {
     try {

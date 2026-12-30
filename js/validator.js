@@ -62,7 +62,9 @@ const view = document.getElementById('view');
 function guidelinesFor(design) {
   const d = (design || '').toLowerCase();
   if (/meta|systematic/.test(d)) return { type: 'Systematic review / meta-analysis', lists: ['PRISMA 2020', 'AMSTAR-2', 'GRADE'] };
+  if (/quasi-experimental/.test(d)) return { type: 'Non-randomised intervention study', lists: ['TREND', 'ROBINS-I', 'GRADE'] };
   if (/random/.test(d)) return { type: 'Randomised controlled trial', lists: ['CONSORT 2010', 'RoB 2', 'GRADE'] };
+  if (/measurement/.test(d)) return { type: 'Diagnostic accuracy study', lists: ['STARD 2015', 'QUADAS-2', 'COSMIN'] };
   if (/diagnostic/.test(d)) return { type: 'Diagnostic accuracy study', lists: ['STARD 2015', 'QUADAS-2'] };
   if (/observational|cohort|case-control|case–control|cross-section|registry/.test(d)) return { type: 'Observational study', lists: ['STROBE', 'ROBINS-I'] };
   if (/case report|case series/.test(d)) return { type: 'Case report / series', lists: ['CARE'] };

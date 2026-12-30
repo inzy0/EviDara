@@ -191,6 +191,24 @@ export async function hubPage() {
   const listBox = h('div', { class: 'hublist' });
   let listLimit = 200;   // rows drawn at once; "Show more" adds 200 (deep pulls can return 50,000+)
   const cmpBox = h('div', {});
+  const flowBox = h('div', {});
+  // PRISMA 2020-style search record, from this search's own counts (hubflow.js).
+  async function searchRecord() {
+    if (!curJob || !items.length) { toast('Gather articles first'); return; }
+    if (!curJob.done) toast('Some databases are still answering; the record shows the counts so far');
+    const rows = [...curJob.sources.entries()].map(([id, v]) => ({ name: srcName(id), ok: /^\d+$/.test(v), count: /^\d+$/.test(v) ? +v : 0, status: /^\d+$/.test(v) ? 'searched' : (v === '…' ? 'still searching' : v) }))
+      .sort((a, b) => b.ok - a.ok || b.count - a.count);
+    const vis = visible(); const visIds = new Set(vis.map(x => x.id));
+    const filters = [fDesign.value && `design: ${fDesign.value}`, fYear.value && `published ${fYear.value} or later`, fPre.querySelector('input').checked && 'preprints hidden', fBare.querySelector('input').checked && 'records without an abstract hidden'].filter(Boolean);
+    const fl = items.flow || {};
+    const F = { expr: exprFor(), date: new Date(curJob.startedAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+      depthLabel: depth === 'all' ? 'all available' : Number(depth).toLocaleString('en-GB'), rows, dbOk: rows.filter(r => r.ok).length,
+      retrieved: rows.reduce((t, r) => t + r.count, 0), merged: fl.merged ?? null, offTopic: fl.offTopic ?? null, unique: items.length,
+      bare: items.filter(x => x.unchecked).length, visible: vis.length, selVisible: [...selected].filter(id => visIds.has(id)).length, selected: selected.size, filters };
+    flowBox.replaceChildren((await import('./hubflow.js')).flowPanel(F));
+    import('./stats.js').then(S => S.track('feature', 'hub search record')).catch(() => {});
+    flowBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   async function compareSel() {
     const sel = items.filter(x => selected.has(x.id));
     if (sel.length < 2) { toast('Select at least 2 studies to compare'); return; }
@@ -229,9 +247,10 @@ export async function hubPage() {
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
         h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected'),
         h('button', { class: 'btn small ghost', type: 'button', title: 'Put 2 to 6 selected studies side by side', onclick: compareSel }, 'Compare selected'),
+        h('button', { class: 'btn small ghost', type: 'button', title: 'PRISMA-style flow diagram, search log and methods text for this search', onclick: searchRecord }, 'Search record'),
         h('select', { class: 'btn small ghost', 'aria-label': 'Export citations', onchange: async e => { const f = e.target.value; e.target.value = ''; if (!f) return; (await import('./compare.js')).exportCitations(items.filter(x => selected.has(x.id)), f); } },
           h('option', { value: '' }, 'Export citations…'), h('option', { value: 'ris' }, 'RIS (Zotero, Mendeley, EndNote)'), h('option', { value: 'bib' }, 'BibTeX'))),
-      cmpBox, listBox, withDirectory ? directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)) : null);
+      flowBox, cmpBox, listBox, withDirectory ? directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)) : null);
     drawList();
   }
   function drawList() {

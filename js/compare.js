@@ -31,7 +31,7 @@ export function compareTable(initial, { limit = 50 } = {}) {
           const abstract = art ? String(art.abstractHtml || art.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
           const title = art?.title || w.title || 'Untitled';
           pool.push({ title, abstract, journal: art?.journal || w.venue || '', year: String(art?.year || w.year || ''), authors: (art?.authors || []).map(a => a.name || a).filter(Boolean),
-            doi: w.doi || art?.doi || null, design: designOf(`${title}. ${abstract}`), dbs: ['OpenAlex related'], inside: key, url: '#paper/' + encodeURIComponent(key), similar: true });
+            doi: w.doi || art?.doi || null, design: designOf(`${title}. ${abstract}`, '', title), dbs: ['OpenAlex related'], inside: key, url: '#paper/' + encodeURIComponent(key), similar: true });
           added++;
         }
       }

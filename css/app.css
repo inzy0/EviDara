@@ -5838,3 +5838,13 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .trialrec .tr-armval { font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .trialrec .tr-foot { margin-top: 12px; }
 @media (max-width: 640px) { .trialrec .tr-arm { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+
+/* v162 Research hub search record (PRISMA-style flow) */
+.hubrec .hubrec-svg { margin: 10px 0 12px; overflow-x: auto; }
+.hubrec .hubrec-svg svg { min-width: 620px; font-family: inherit; }
+.hubrec .hubrec-actions { gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.hubrec details.hubrec-dbs { margin: 10px 0; }
+.hubrec details.hubrec-dbs summary { cursor: pointer; font-weight: 650; }
+.hubrec details.hubrec-dbs table { margin-top: 8px; }
+.hubrec h4 { margin: 14px 0 4px; }
+.hubrec .hubrec-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2, #222) 55%, transparent); color: inherit; resize: vertical; }
