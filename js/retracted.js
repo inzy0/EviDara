@@ -57,6 +57,10 @@ const flagged = c => c && (c.r || c.w || c.e || c.c);
 function paint(card, c) {
   if (!flagged(c) || card.dataset.rpaint) return;
   card.dataset.rpaint = '1';
+  // The paper page and result cards may already show this from the Europe PMC record (paper.js integrity banner,
+  // feed/hub chips); never announce the same retraction or concern twice.
+  const shown = re => [...card.querySelectorAll('.chip, .pflag')].some(e => re.test(e.textContent));
+  if ((c.r && shown(/retract/i)) || (c.e && !c.r && !c.w && shown(/concern/i))) return;
   const kind = c.r ? ['RETRACTED', 'bad', 'This paper has been retracted.', ' Do not rely on its findings.'] : c.w ? ['WITHDRAWN', 'bad', 'This paper has been withdrawn.', ' Do not rely on its findings.']
     : c.e ? ['EXPRESSION OF CONCERN', 'warn', 'The publisher has issued an expression of concern.', ' Its findings are under question; read the notice.'] : ['CORRECTED', '', 'A correction has been published for this paper.', ' Read it alongside the correction.'];
   if (c.r || c.w) card.classList.add('is-retracted'); else if (c.e) card.classList.add('is-concern');
