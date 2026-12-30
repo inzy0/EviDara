@@ -2,7 +2,7 @@
 // reopen a conversation or followed topic, or send what you typed to Explore, the Research hub or Evidara AI.
 import { h } from './util.js';
 
-const PAGES = [['feed', 'Explore'], ['hub', 'Research hub'], ['history/conversations', 'History: AI conversations'], ['history/searches', 'History: searches'], ['history/following', 'Topics I follow'],
+const PAGES = [['feed', 'Explore'], ['hub', 'Research hub'], ['pile', 'Evidence pile: follow topics, trends and gaps'], ['history/conversations', 'History: AI conversations'], ['history/searches', 'History: searches'], ['history/following', 'Topics I follow'],
   ['history/notes', 'Highlights & notes'], ['reels', 'Reels'], ['podcasts', 'Podcasts'], ['messages', 'Messages'], ['learn', 'Learn'], ['map', 'Map'], ['trees', 'Mind trees'], ['guide', 'Study guide'], ['studio', 'Studio'], ['publish-with-us', 'Publish with us'],
   ['tour', 'What is Evidara — take the tour'], ['shortcuts', 'Keyboard shortcuts'], ['people', 'People'], ['library', 'My Library'], ['profile', 'Profile'], ['report', 'Report & help'], ['about', 'About & sources'], ['attribution', 'Sources, licences & credits'], ['admin', 'Admin portal']];
 let open = null;
@@ -24,7 +24,8 @@ async function items(q) {
   if (t.length >= 2) out.push(
     { group: 'Search', label: `Search papers for “${t}”`, href: `#feed?q=${encodeURIComponent(t)}`, run: () => H.addSearch(t, 'explore') },
     { group: 'Search', label: `Gather from every database in the Research hub: “${t}”`, href: `#hub?q=${encodeURIComponent(t)}` },
-    { group: 'Search', label: `Ask Evidara AI: “${t}”`, href: `#hub?q=${encodeURIComponent(t)}&ask=1` });
+    { group: 'Search', label: `Ask Evidara AI: “${t}”`, href: `#hub?q=${encodeURIComponent(t)}&ask=1` },
+    { group: 'Search', label: `Follow “${t}” as an evidence pile (trends, changes and gaps)`, href: `#pile?new=1&q=${encodeURIComponent(t)}` });
   if (!(low && pages.length)) out.push(...pages);
   out.push(...R.unfinished().filter(x => match(x.title)).slice(0, 4).map(x => ({ group: 'Continue reading', label: x.title, hint: `${Math.round(x.frac * 100)}% read · ${R.ago(x.at)}`, href: x.href })));
   out.push(...F.follows().filter(f => match(f.q)).slice(0, 5).map(f => ({ group: 'Topics you follow', label: f.q, hint: f.newCount ? `${f.newCount} new` : '', href: `#feed?q=${encodeURIComponent(f.q)}`, run: () => F.markSeen(f.q) })));

@@ -624,7 +624,7 @@ export async function hubPage() {
   view.replaceChildren(h('section', { class: 'section wide hub' },
     h('div', { class: 'kicker' }, 'Research hub'), h('h2', {}, 'Gather, select, analyse, understand'),
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
-    h('a', { class: 'hub-pile', href: '#pile' }, 'Evidence pile: follow topics over time, with trends, changes and gaps \u2192'),
+    h('a', { class: 'hub-pile', href: '#pile', title: 'Follow the words in the search box as an evidence pile', onclick: e => { const v = q.value.trim(); if (v) { e.preventDefault(); location.hash = '#pile?new=1&q=' + encodeURIComponent(v); } } }, 'Evidence pile: follow this search over time, with trends, changes and gaps \u2192'),
     h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow), boolBar,
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
       umb, savedStrip,
