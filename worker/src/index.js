@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { atlasTick, atlasLive, atlasLinks } from './atlas_live.js';
 import * as QF from './qfilter.js';
+import * as REC from './records.js';
 
 // Evidara backend: one Cloudflare Worker with D1 (database) and R2 (files). Free plan.
 // Accounts via Google sign-in (ID token checked with Google, audience must be our client ID), sessions as random
@@ -2192,7 +2193,7 @@ async function route(req, env, url, u, ctx) {
       // Tables created on demand may not exist yet, so each is cleared on its own.
       for (const q of ['DELETE FROM reflections WHERE user_id = ?1', 'DELETE FROM annotations WHERE user_id = ?1', 'DELETE FROM walkthroughs WHERE user_id = ?1',
         'DELETE FROM study_review_votes WHERE user_id = ?1', 'DELETE FROM study_reviews WHERE user_id = ?1', 'DELETE FROM greylit_reviews WHERE user_id = ?1',
-        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM ai_quality WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
+        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM ai_quality WHERE user_id = ?1', 'DELETE FROM rec_items WHERE user_id = ?1', 'DELETE FROM rec_sets WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
         { try { await env.DB.prepare(q).bind(id).run(); } catch { /* table not created yet */ } }
       const stmts = [
         'DELETE FROM sessions WHERE user_id = ?1', 'DELETE FROM profiles WHERE user_id = ?1', 'DELETE FROM profile_ext WHERE user_id = ?1', 'DELETE FROM profile_cv WHERE user_id = ?1',
@@ -3774,6 +3775,139 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // the conversation, mind map, reports, flashcards, quiz, related-study stance). The site sends numbered passages
   // [P1]..[Pn] taken word for word from the member's sources; the model may use only those, must cite them, and the
   // site checks every citation, number and quotation on its side before showing or speaking anything.
+
+  // ---- Records lab: a member's own de-identified records -> vectors -> similarity search -> cited synthesis. ----
+  // Everything stays inside Evidara (D1 + Workers AI). Each record is screened for patient identifiers and refused if it
+  // has any. Sets are private to their owner. Vectors: bge-base-en-v1.5 (MIT), int8 in D1, compared by dot product.
+  if (seg[0] === 'records') {
+    need(u);
+    const ensure = async () => { await env.DB.batch([
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_sets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT, created_at TEXT, n INTEGER DEFAULT 0)'),
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_items (id TEXT PRIMARY KEY, set_id TEXT NOT NULL, user_id TEXT NOT NULL, idx INTEGER, text TEXT, fields TEXT, system TEXT, systems TEXT, params TEXT, outcome TEXT, emb TEXT, created_at TEXT)'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS rec_items_set ON rec_items (set_id, idx)')]); };
+    await ensure();
+    const own = async id => { const r = await env.DB.prepare('SELECT * FROM rec_sets WHERE id = ?1 AND user_id = ?2').bind(String(id || ''), u.id).first(); if (!r) fail(404, 'Record set not found'); return r; };
+    const embed = async texts => {
+      if (!env.AI) fail(503, 'Evidara AI is not switched on yet.');
+      const out = []; for (let i = 0; i < texts.length; i += 50) { let r = null; try { r = await env.AI.run(REC.EMBED_MODEL, { text: texts.slice(i, i + 50).map(t => t.slice(0, 2000)) }); } catch {} const d = r?.data || []; for (let j = 0; j < Math.min(50, texts.length - i); j++) out.push(d[j] ? REC.packVec(d[j]) : null); }
+      return out; // null where the embedding service failed: the record is still found by keywords, and re-indexed on the next import
+    };
+    const reindex = async setId => { // fill vectors that an earlier embedding outage left empty
+      const miss = (await env.DB.prepare('SELECT id, text FROM rec_items WHERE set_id = ?1 AND emb IS NULL LIMIT 200').bind(setId).all()).results || []; if (!miss.length || !env.AI) return 0;
+      const v = await embed(miss.map(x => x.text)); const st = miss.map((x, i) => v[i] && env.DB.prepare('UPDATE rec_items SET emb = ?1 WHERE id = ?2').bind(v[i], x.id)).filter(Boolean);
+      for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50)); return st.length;
+    };
+    const rows = async (setId, system) => ((await env.DB.prepare('SELECT id, idx, text, fields, system, systems, params, outcome, emb FROM rec_items WHERE set_id = ?1 ' + (system ? 'AND (system = ?2 OR systems LIKE ?3)' : '') + ' ORDER BY idx').bind(setId, ...(system ? [system, '%"' + system + '"%'] : [])).all()).results || [])
+      .map(r => ({ ...r, systems: JSON.parse(r.systems || '[]'), params: JSON.parse(r.params || '[]'), fields: JSON.parse(r.fields || '{}') }));
+    const search = async (set, question, system, k) => {
+      const all = await rows(set.id, system); if (!all.length) return [];
+      const [qv] = await embed([question]); const q = qv ? REC.unpackVec(qv) : null; const qt = REC.terms(question);
+      // Hybrid: meaning (vectors) 75% + exact terms 25%; keywords alone when a vector is missing on either side
+      return all.map(r => { const kw = REC.kwScore(qt, r.text + ' ' + r.params.join(' ')); return { r, s: q && r.emb ? 0.75 * Math.max(0, REC.sim(q, REC.unpackVec(r.emb))) + 0.25 * kw : kw }; }).sort((a, b) => b.s - a.s).slice(0, k).map(({ r, s }) => ({ id: r.id, n: r.idx, text: r.text, system: r.system, systems: r.systems, params: r.params, outcome: r.outcome, score: Math.round(s * 1000) / 1000 }));
+    };
+
+    if (p === '/records/sets' && M === 'GET') {
+      return { sets: (await env.DB.prepare('SELECT id, name, created_at AS createdAt, n FROM rec_sets WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results || [], systems: Object.entries(REC.SYSTEMS).map(([key, [label]]) => ({ key, label })), best: !!(u.admin && env.ANTHROPIC_API_KEY) };
+    }
+    if (p === '/records/sets' && M === 'POST') {
+      allowed(u, 'post'); const b = await body();
+      const name = clip(String(b.name || '').trim(), 120) || 'My records'; if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
+      if (((await env.DB.prepare('SELECT COUNT(*) n FROM rec_sets WHERE user_id = ?1').bind(u.id).first())?.n || 0) >= 20) fail(400, 'You can keep up to 20 record sets');
+      const id = uid(); await env.DB.prepare('INSERT INTO rec_sets (id, user_id, name, created_at, n) VALUES (?1,?2,?3,?4,0)').bind(id, u.id, name, now()).run();
+      return { id, name };
+    }
+    if (seg[1] === 'sets' && seg[2] && !seg[3] && M === 'DELETE') {
+      const set = await own(seg[2]);
+      await env.DB.batch([env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1').bind(set.id), env.DB.prepare('DELETE FROM rec_sets WHERE id = ?1').bind(set.id)]);
+      return { ok: true };
+    }
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && M === 'POST') {
+      allowed(u, 'post'); const set = await own(seg[2]); const b = await body(2_000_000);
+      let parsed; try { parsed = REC.parseRecords(b.raw, b.format || 'auto'); } catch (e) { fail(400, e.message); }
+      parsed = parsed.map(x => ({ ...x, text: clip(String(x.text || '').replace(/\s+/g, ' ').trim(), 4000) })).filter(x => x.text.length >= 8);
+      if (!parsed.length) fail(400, 'No records found in that text');
+      if (set.n + parsed.length > 3000) fail(400, `A set holds up to 3000 records (this one has ${set.n})`);
+      const flagged = []; const keep = [];
+      parsed.forEach((x, i) => (screenText(x.text) ? flagged.push(i + 1) : keep.push(x)));
+      if (!keep.length) fail(400, 'Every record looked like it held patient identifiers (IDs, dates of birth, phone numbers). Remove them and try again.');
+      const day = now().slice(0, 10);
+      for (let i = 0; i < keep.length; i += 100) if (await bump(env.DB, day, 'rec:emb:' + u.id, Number(env.REC_PER_DAY || 60)) === null) fail(429, 'You have reached today\u2019s import limit. It refreshes at 05:30 IST.');
+      const vecs = await embed(keep.map(x => x.text));
+      const stmts = keep.map((x, i) => { const t = REC.tagRecord(x.text + ' ' + Object.values(x.fields || {}).join(' ')); return env.DB.prepare('INSERT INTO rec_items (id, set_id, user_id, idx, text, fields, system, systems, params, outcome, emb, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)')
+        .bind(uid(), set.id, u.id, set.n + i + 1, x.text, JSON.stringify(x.fields || {}), t.system, JSON.stringify(t.systems), JSON.stringify(t.params), t.outcome, vecs[i] || null, now()); });
+      for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+      await env.DB.prepare('UPDATE rec_sets SET n = n + ?1 WHERE id = ?2').bind(keep.length, set.id).run();
+      const unindexed = vecs.filter(v => !v).length; if (!unindexed) ctx?.waitUntil?.(reindex(set.id).catch(() => {}));
+      return { ok: true, added: keep.length, skipped: flagged, total: set.n + keep.length, unindexed };
+    }
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'profile' && M === 'GET') {
+      const set = await own(seg[2]); const all = await rows(set.id);
+      return { set: { id: set.id, name: set.name, n: set.n }, profile: REC.profile(all), sample: all.slice(0, 50).map(r => ({ n: r.idx, text: r.text.slice(0, 300), system: r.system, outcome: r.outcome, params: r.params })) };
+    }
+    if (p === '/records/search' && M === 'POST') {
+      const b = await body(); const set = await own(b.set); const q = clip(String(b.question || ''), 800).trim(); if (q.length < 3) fail(400, 'Type a question');
+      if (screenText(q)) fail(400, 'Remove patient-identifying details from your question');
+      const hits = await search(set, q, REC.SYSTEMS[b.system] ? b.system : '', Math.max(3, Math.min(30, Number(b.k) || 12)));
+      return { records: hits, profile: REC.profile(hits) };
+    }
+    if (p === '/records/ask' && M === 'POST') {
+      allowed(u, 'post'); const b = await body(); const set = await own(b.set);
+      const question = clip(String(b.question || ''), 800).trim(); if (question.length < 8) fail(400, 'Ask a full question');
+      if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
+      const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
+      const day = now().slice(0, 10);
+      if (!u.admin && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
+      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+      const hits = await search(set, question, REC.SYSTEMS[b.system] ? b.system : '', Math.max(3, Math.min(24, Number(b.k) || 12)));
+      if (!hits.length) fail(400, 'This set has no records yet');
+      const label = k => REC.SYSTEMS[k]?.[0] || 'Other';
+      const ctxBlock = 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; system: ${label(r.system)}; outcome: ${r.outcome}${r.params.length ? '; measures: ' + r.params.join(', ') : ''})\n${r.text}`).join('\n\n');
+      const system = 'You are Evidara\u2019s records analyst for healthcare and sports-science professionals. You answer ONLY from the numbered de-identified records below, retrieved by similarity search from the member\u2019s own set. ' +
+        'Cite every finding with its record number in square brackets, like [3] or [2, 5], quoting values exactly as written. Never invent records, values or patients; if the records do not answer the question, say so and say what data would. ' +
+        'Reason in physiological terms: group findings by body system, connect measures to mechanisms, and point out patterns in treatment outcomes (what improved, what did not, and in whom). This is retrospective, de-identified data: describe associations, not causes, and give no advice for an individual patient. ' +
+        'Use these headings: Summary; Findings by physiological system; Patterns in outcomes (include a markdown table with columns: Group or intervention | Records | Improved | Unchanged | Worsened | Notes); Notable records; Limitations of these records; Questions to explore next. ' +
+        'End with a line "Next questions:" followed by exactly three short follow-up questions, one per line starting with "- ".';
+      const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
+      const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: hits.length, words: 0, citations: true };
+      let answer = '', engine = '', drafts = [];
+      const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
+      const gptoss = () => runLlama(env, { messages: msgs, max_tokens: 2200, temperature: 0.2 }).then(o => o.response);
+      const gemma = () => env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: msgs, max_tokens: 2600, temperature: 0.2 }).then(cfText);
+      if (!best) { await draft('gpt-oss', gptoss); }
+      else {
+        // Combined engine (admins): the free open models draft in parallel, then Claude reads every record and every
+        // draft, checks each claim against the records, and writes one answer. Capped per day; falls back to the best draft.
+        await Promise.all([draft('gpt-oss-120b', gptoss), env.AI ? draft('gemma-4', gemma) : null]);
+        const capOk = await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
+        if (capOk && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+          try {
+            const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+            const model = env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5';
+            const draftsText = drafts.length ? drafts.map((d, i) => `--- Draft ${i + 1} (${d.name}, rule score ${d.score}/100) ---\n${d.text}`).join('\n\n') : '(no drafts were produced)';
+            const response = await client.beta.messages.create({
+              model, max_tokens: 16000,
+              betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+              thinking: { type: 'adaptive' }, output_config: { effort: 'high' },
+              system: [{ type: 'text', text: system }, { type: 'text', text: ctxBlock, cache_control: { type: 'ephemeral' } }],
+              messages: [{ role: 'user', content: `Question: ${question}\n\nOther models drafted answers from the same records. Use them only as leads: check every claim against the records, keep what is supported, correct or drop what is not, add what they missed, and write the single best answer in the required format.\n\n${draftsText}` }],
+            });
+            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = 'claude+' + drafts.map(d => d.name).join('+'); }
+          } catch (e) {
+            if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
+            globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
+          }
+        }
+      }
+      if (!answer && drafts.length) { const top = drafts.sort((a, b2) => b2.score - a.score)[0]; answer = top.text; engine = top.name + (best ? ' (best draft; Claude unavailable)' : ''); }
+      if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
+      const qs = QF.score(answer, qctx);
+      qfLater(ctx, qfLog(env, { route: 'records', mode: best ? 'best' : 'free', intent: qctx.intent, engine, score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question }));
+      const sp = splitFollowups(answer);
+      return { answer: sp.answer, followups: sp.followups, engine: u.admin ? engine : undefined, model: AI_PUBLIC, records: hits, profile: REC.profile(hits),
+        quality: u.admin ? { score: qs.score, failed: qs.failed, drafts: drafts.map(d => ({ name: d.name, score: d.score })) } : undefined };
+    }
+    fail(404, 'Not found');
+  }
   if (p === '/ai/nb' && M === 'POST') {
     need(u); allowed(u, 'post');
     if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Notebook AI is not switched on yet.');
