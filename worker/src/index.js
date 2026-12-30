@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { atlasTick, atlasLive, atlasLinks } from './atlas_live.js';
+import * as QF from './qfilter.js';
 
 // Evidara backend: one Cloudflare Worker with D1 (database) and R2 (files). Free plan.
 // Accounts via Google sign-in (ID token checked with Google, audience must be our client ID), sessions as random
@@ -195,6 +196,32 @@ const allowed = (u, feature) => {
   const sc = u.restr.scope;
   if (sc.includes('all') || sc.includes(feature)) fail(403, `Your account is restricted from ${FEATURE_LABEL[feature] || feature}${u.restr.until ? ' until ' + u.restr.until.slice(0, 10) : ''}. Reason: ${u.restr.reason || 'not given'}. You can appeal from Report & help.`);
 };
+// Sign-in name: an email, or an Evidara ID (e.g. PHYS-913Z6W) looked up to its account's email. '' when neither.
+async function loginEmail(env, who) {
+  who = String(who || '').trim();
+  if (/@/.test(who)) return who.toLowerCase();
+  if (/^[A-Z]{4}-[0-9A-Z]{6}$/i.test(who)) { const r = await env.DB.prepare('SELECT u.email FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.member_id = ?1').bind(who.toUpperCase()).first(); return r?.email ? String(r.email).toLowerCase() : ''; }
+  return '';
+}
+// Site page rules (admin): pages hidden from everyone, and pages only premium members (and admins) can open.
+// Explore, the admin portal, help, sign-in and the legal pages can never be hidden, so nobody is ever locked out.
+const PAGE_LOCKED = ['feed', 'home', 'admin', 'help', 'report', 'profile', 'u', 'member', 'terms', 'privacy', 'about', 'signin'];
+async function appSetting(env, k, d) {
+  try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, data TEXT, updated_at TEXT)').run();
+    const r = await env.DB.prepare('SELECT data, updated_at FROM app_settings WHERE k = ?1').bind(k).first(); return r ? { ...JSON.parse(r.data), updatedAt: r.updated_at } : d; } catch { return d; }
+}
+const putSetting = (env, k, v) => env.DB.prepare('INSERT INTO app_settings (k, data, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET data = ?2, updated_at = ?3').bind(k, JSON.stringify(v), now()).run();
+// Answer-quality filter (worker/src/qfilter.js): settings, and one log row per scored answer for the admin's AI quality tab.
+const qfLater = (ctx, pr) => (ctx && ctx.waitUntil ? ctx.waitUntil(pr) : pr);
+const qfConfig = async env => QF.config(await appSetting(env, 'aifilter', {}));
+async function qfLog(env, r) {
+  try {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_quality (id TEXT PRIMARY KEY, at TEXT, route TEXT, mode TEXT, intent TEXT, engine TEXT, score INTEGER, score0 INTEGER, retried INTEGER, failed TEXT, words INTEGER, user_id TEXT, question TEXT)').run();
+    await env.DB.prepare('INSERT INTO ai_quality (id, at, route, mode, intent, engine, score, score0, retried, failed, words, user_id, question) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)')
+      .bind(uid(), now(), r.route, r.mode || '', r.intent, r.engine || '', r.score, r.score0 ?? r.score, r.retried ? 1 : 0, JSON.stringify(r.failed || []), r.words || 0, r.user || null, String(r.question || '').slice(0, 240)).run();
+  } catch { /* logging never blocks an answer */ }
+}
+async function isPremium(env, u) { if (!u) return false; const pr = await appSetting(env, 'premium', { members: [] }); return (pr.members || []).some(m => m.id === u.id); }
 const publicUser = u => u && ({ id: u.id, email: u.email, name: u.name, picture: u.picture, role: u.role, verified: u.verified, admin: u.admin, owner: u.owner, perms: u.perms, restriction: u.restr, termsOk: u.termsOk, termsVersion: TERMS_VERSION, profile: u.profile });
 
 // ---------- files: R2 when the FILES bucket is bound, otherwise D1 (files up to ~1.9 MB) ----------
@@ -1348,14 +1375,17 @@ async function route(req, env, url, u, ctx) {
     const ip = req.headers.get('CF-Connecting-IP') || 'local';
     await rate(env, 'login:' + ip, Number(env.AUTH_PER_IP || 60));
     const { email, password, acceptTerms } = await body();
-    const em = String(email || '').trim().toLowerCase();
+    // The sign-in name can be the email or the member's Evidara ID.
+    const raw = String(email || '').trim().toLowerCase();
+    const em = await loginEmail(env, email);
     // Per account as well as per network, so guessing one member's password from many addresses stops too.
-    if (em) await rate(env, 'loginacct:' + em, Number(env.AUTH_PER_ACCOUNT || 30));
-    const row = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE email = ?1').bind(em).first();
-    // One answer whether or not the email has an account, so the form cannot be used to find out who is a member.
-    if (!row || !row.pw_hash) { await pbkdf2(password || '', '00112233445566778899aabbccddeeff'); fail(401, 'Wrong email or password. If you joined with Google, use Sign in with Google.'); }
+    if (raw) await rate(env, 'loginacct:' + (em || raw), Number(env.AUTH_PER_ACCOUNT || 30));
+    const row = em ? await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE email = ?1').bind(em).first() : null;
+    // One answer whether or not the account exists, so the form cannot be used to find out who is a member.
+    const WRONG = 'Wrong Evidara ID, email or password. If you joined with Google and never set a password, use Sign in with Google, then set one under Profile → Your data.';
+    if (!row || !row.pw_hash) { await pbkdf2(password || '', '00112233445566778899aabbccddeeff'); fail(401, WRONG); }
     const chk = await pbkdf2(password || '', row.pw_salt);
-    if (chk.hash !== row.pw_hash) fail(401, 'Wrong email or password. If you joined with Google, use Sign in with Google.');
+    if (chk.hash !== row.pw_hash) fail(401, WRONG);
     return startSession(env, em, undefined, undefined, acceptTerms);
   }
   if (p === '/auth/reset' && M === 'POST') {
@@ -1363,9 +1393,10 @@ async function route(req, env, url, u, ctx) {
     await rate(env, 'reset:' + ip, Number(env.AUTH_PER_IP || 20));
     const { email, recoveryCode, newPassword } = await body();
     if (!newPassword || String(newPassword).length < 8) fail(400, 'The new password must be at least 8 characters');
-    const em = (email || '').toLowerCase();
-    const row = await env.DB.prepare('SELECT id, recovery_hash, recovery_salt FROM users WHERE email = ?1').bind(em).first();
-    if (!row || !row.recovery_hash) fail(400, 'No recovery code is on file for this email.');
+    const em = await loginEmail(env, email);
+    await rate(env, 'resetacct:' + (em || String(email || '').toLowerCase()), Number(env.AUTH_PER_ACCOUNT || 30));
+    const row = em ? await env.DB.prepare('SELECT id, recovery_hash, recovery_salt FROM users WHERE email = ?1').bind(em).first() : null;
+    if (!row || !row.recovery_hash) fail(400, 'No recovery code is on file for this Evidara ID or email.');
     const chk = await pbkdf2(normCode(recoveryCode), row.recovery_salt);
     if (chk.hash !== row.recovery_hash) fail(401, 'That recovery code is not correct.');
     const pw = await pbkdf2(newPassword); const code = genRecoveryCode(); const rec = await pbkdf2(normCode(code));
@@ -1376,7 +1407,31 @@ async function route(req, env, url, u, ctx) {
   if (p === '/auth/logout' && M === 'POST') { const h = req.headers.get('Authorization') || ''; if (h.startsWith('Bearer ')) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?1').bind(await sha256(h.slice(7))).run(); return { ok: true }; }
   if (p === '/me' && M === 'GET') {
     const notices = u ? (await env.DB.prepare('SELECT id, kind, text, at FROM account_notices WHERE email = ?1 AND seen = 0 ORDER BY at DESC LIMIT 20').bind(u.email).all()).results : [];
-    return { user: publicUser(u), notices };
+    return { user: u ? { ...publicUser(u), premium: await isPremium(env, u) } : null, notices };
+  }
+  // Set a password (members who joined with Google), or change it. Lets a member sign in with their Evidara ID or email.
+  if (p === '/me/password' && M === 'POST') {
+    need(u);
+    await rate(env, 'setpw:' + u.id, Number(env.SETPW_PER_DAY || 10));
+    const b = await body();
+    const pwNew = String(b.password || '');
+    if (pwNew.length < 8) fail(400, 'Use at least 8 characters');
+    if (pwNew.length > 200) fail(400, 'That password is too long');
+    const row = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE id = ?1').bind(u.id).first();
+    if (row?.pw_hash) {
+      const chk = await pbkdf2(String(b.current || ''), row.pw_salt);
+      if (chk.hash !== row.pw_hash) fail(401, 'Your current password is not correct');
+    }
+    const pw = await pbkdf2(pwNew); const code = genRecoveryCode(); const rec = await pbkdf2(normCode(code));
+    await env.DB.prepare('UPDATE users SET pw_hash = ?2, pw_salt = ?3, recovery_hash = ?4, recovery_salt = ?5 WHERE id = ?1').bind(u.id, pw.hash, pw.salt, rec.hash, rec.salt).run();
+    // A changed password signs out every other device; this one stays signed in.
+    if (row?.pw_hash) { const hd = req.headers.get('Authorization') || ''; const th = hd.startsWith('Bearer ') ? await sha256(hd.slice(7)) : ''; await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2').bind(u.id, th).run(); }
+    return { ok: true, changed: !!row?.pw_hash, recoveryCode: code, memberId: u.profile?.member_id || null };
+  }
+  if (p === '/me/password' && M === 'GET') { need(u); const row = await env.DB.prepare('SELECT pw_hash FROM users WHERE id = ?1').bind(u.id).first(); return { hasPassword: !!row?.pw_hash, memberId: u.profile?.member_id || null }; }
+  if (p === '/config/pages' && M === 'GET') {
+    const pg = await appSetting(env, 'pages', { hidden: [], premium: [], message: '' });
+    return { hidden: pg.hidden || [], premium: pg.premium || [], message: pg.message || '', locked: PAGE_LOCKED, updatedAt: pg.updatedAt || null };
   }
   if (p === '/terms' && M === 'GET') return { version: TERMS_VERSION };
   if (p === '/me/terms' && M === 'POST') {
@@ -1917,6 +1972,82 @@ async function route(req, env, url, u, ctx) {
       const t = await findUser(email); if (t) await notifyUser(t.id, 'admin', 'Your Evidara admin access was removed.');
       return { ok: true };
     }
+    // (page rules and premium members sit after findUser, which they use)
+    // ---- AI quality: scores per answer, where answers fall short, filter settings, and a checker for any answer.
+    if (p === '/admin/aiq' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const days = Math.max(1, Math.min(90, Number(url.searchParams.get('days')) || 30));
+      const since = new Date(Date.now() - days * 864e5).toISOString();
+      let rows = [];
+      try { rows = (await env.DB.prepare('SELECT at, route, mode, intent, engine, score, score0, retried, failed, words, question FROM ai_quality WHERE at >= ?1 ORDER BY at DESC LIMIT 5000').bind(since).all()).results || []; } catch { rows = []; }
+      for (const r of rows) { try { r.failed = JSON.parse(r.failed || '[]'); } catch { r.failed = []; } }
+      const avg = rs => rs.length ? Math.round(rs.reduce((s, r) => s + r.score, 0) / rs.length) : null;
+      const group = k => Object.entries(rows.reduce((m, r) => ((m[r[k]] ||= []).push(r), m), {})).map(([key, rs]) => ({ key, n: rs.length, avg: avg(rs), low: rs.filter(r => r.score < 60).length })).sort((a, b) => b.n - a.n);
+      const fails = {}; for (const r of rows) for (const f of r.failed) fails[f] = (fails[f] || 0) + 1;
+      const byDay = Object.entries(rows.reduce((m, r) => ((m[r.at.slice(0, 10)] ||= []).push(r), m), {})).map(([d, rs]) => ({ d, n: rs.length, avg: avg(rs) })).sort((a, b) => a.d < b.d ? -1 : 1);
+      const ret = rows.filter(r => r.retried);
+      return {
+        days, n: rows.length, avg: avg(rows), low: rows.filter(r => r.score < 60).length,
+        retried: { n: ret.length, gain: ret.length ? Math.round(ret.reduce((s, r) => s + (r.score - r.score0), 0) / ret.length) : 0, improved: ret.filter(r => r.score > r.score0).length },
+        byEngine: group('engine'), byIntent: group('intent'), byRoute: group('route'), byDay,
+        fails: Object.entries(fails).map(([id, n]) => ({ id, label: QF.CHECKS[id]?.label || id, n, pct: Math.round(100 * n / rows.length) })).sort((a, b) => b.n - a.n),
+        lowest: rows.filter(r => r.score < 70).sort((a, b) => a.score - b.score).slice(0, 15).map(r => ({ at: r.at, intent: r.intent, engine: r.engine, score: r.score, score0: r.score0, retried: !!r.retried, failed: r.failed, question: r.question })),
+        suggestions: QF.suggest(rows),
+        config: await qfConfig(env),
+        intents: QF.INTENTS.map(x => ({ id: x.id, label: x.label, sections: x.sections, rule: x.rule, checks: x.checks.map(c => ({ id: c, label: QF.CHECKS[c].label })), pattern: x.re ? x.re.source : '' })),
+        checks: Object.entries(QF.CHECKS).map(([id, c]) => ({ id, label: c.label, w: c.w, fix: c.fix })),
+      };
+    }
+    if (p === '/admin/aiq/config' && (M === 'PUT' || M === 'POST')) {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const b = await body(40000);
+      const intents = {};
+      for (const it of QF.INTENTS) { const o = (b.intents || {})[it.id] || {}; const extra = clip(String(o.extra || ''), 800).trim(); if (extra && screenText(extra)) fail(400, 'Remove patient-identifying details'); intents[it.id] = { on: o.on !== false, extra }; }
+      const cfg = { on: b.on !== false, retry: b.retry !== false, threshold: Math.max(0, Math.min(100, Math.round(Number(b.threshold ?? 60)))), intents };
+      await putSetting(env, 'aifilter', cfg);
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'ai-filter', 'aifilter', `on=${cfg.on} retry=${cfg.retry} threshold=${cfg.threshold}`, now()).run().catch(() => {});
+      return { ok: true, config: QF.config(cfg) };
+    }
+    if (p === '/admin/aiq/check' && M === 'POST') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const b = await body(60000);
+      const question = clip(String(b.question || ''), 800).trim(); if (question.length < 3) fail(400, 'Type a question');
+      const cfg = await qfConfig(env); const intent = QF.INTENTS.some(x => x.id === b.intent) ? b.intent : QF.classify(question, cfg);
+      const mode = ['study', 'review', 'chat'].includes(b.mode) ? b.mode : 'answer';
+      const out = { intent, brief: QF.brief(intent, cfg, mode).trim(), keyTerms: QF.keyTerms(question) };
+      const answer = clip(String(b.answer || ''), 40000);
+      if (answer.trim()) out.score = QF.score(answer, { question, intent, mode, nSources: Math.max(0, Math.min(50, Number(b.sources) || 0)), words: Math.max(0, Math.min(3000, Number(b.words) || 0)), citations: !!b.citations });
+      return out;
+    }
+    if (p === '/admin/aiq/log' && M === 'DELETE') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      try { await env.DB.prepare('DELETE FROM ai_quality').run(); } catch {}
+      return { ok: true };
+    }
+    if (p === '/admin/pages' && (M === 'PUT' || M === 'POST')) {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const b = await body();
+      const keys = v => [...new Set((Array.isArray(v) ? v : []).map(x => String(x || '').trim().toLowerCase()).filter(x => /^[a-z0-9-]{1,40}$/.test(x) && !PAGE_LOCKED.includes(x)))].slice(0, 80);
+      const v = { hidden: keys(b.hidden), premium: keys(b.premium).filter(x => !keys(b.hidden).includes(x)), message: clip(String(b.message || ''), 300) };
+      await putSetting(env, 'pages', v);
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'pages', 'site', JSON.stringify(v).slice(0, 900), now()).run().catch(() => {});
+      return { ok: true, ...v };
+    }
+    if (p === '/admin/premium' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const pr = await appSetting(env, 'premium', { members: [] }); return { members: pr.members || [] };
+    }
+    if (p === '/admin/premium' && M === 'POST') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const b = await body(); const pr = await appSetting(env, 'premium', { members: [] }); let members = (pr.members || []).filter(m => m && m.id);
+      const t = await findUser(b.who);
+      if (!t) fail(404, 'Member not found: use their Evidara ID or email');
+      members = members.filter(m => m.id !== t.id);
+      if (b.on !== false) members.unshift({ id: t.id, mid: t.member_id || '', name: clip(String(t.name || ''), 80), at: now(), by: u.email });
+      await putSetting(env, 'premium', { members: members.slice(0, 5000) });
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, b.on === false ? 'premium-off' : 'premium-on', t.email, t.member_id || '', now()).run().catch(() => {});
+      return { ok: true, members };
+    }
     if (p === '/admin/restrict' && M === 'POST') {
       needPerm(u, 'moderate');
       const b = await body();
@@ -1976,7 +2107,7 @@ async function route(req, env, url, u, ctx) {
       // Tables created on demand may not exist yet, so each is cleared on its own.
       for (const q of ['DELETE FROM reflections WHERE user_id = ?1', 'DELETE FROM annotations WHERE user_id = ?1', 'DELETE FROM walkthroughs WHERE user_id = ?1',
         'DELETE FROM study_review_votes WHERE user_id = ?1', 'DELETE FROM study_reviews WHERE user_id = ?1', 'DELETE FROM greylit_reviews WHERE user_id = ?1',
-        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
+        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM ai_quality WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
         { try { await env.DB.prepare(q).bind(id).run(); } catch { /* table not created yet */ } }
       const stmts = [
         'DELETE FROM sessions WHERE user_id = ?1', 'DELETE FROM profiles WHERE user_id = ?1', 'DELETE FROM profile_ext WHERE user_id = ?1', 'DELETE FROM profile_cv WHERE user_id = ?1',
@@ -3300,13 +3431,18 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       'Depending on what the user asks, you synthesise findings, compare designs and populations, critique methods, list limitations and risk of bias, identify evidence gaps, and propose testable research ideas (state population, intervention or exposure, comparison, outcome and design). ' +
       'Separate what the studies show from your own suggestions, and label suggestions as ideas. Never invent studies, numbers or citations. ' +
       `Use short headings where useful, up to ${words} words. ` + levelText + next;
-    const system = mode === 'study' ? studySystem : mode === 'review' ? reviewSystem : 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
+    const system0 = mode === 'study' ? studySystem : mode === 'review' ? reviewSystem : 'You are Evidara AI, a research assistant for healthcare and sports-science professionals. ' +
       'Answer ONLY from the numbered sources the user provides (titles and abstracts of open-access articles). ' +
       'Cite every claim with its source number in square brackets, like [2] or [1, 3]. ' +
       'If the sources do not answer the question, say so plainly and say what kind of study would. Never invent studies, numbers or citations. ' +
       'This is evidence for professionals, not advice for an individual patient or athlete. ' +
       `Give a detailed, well-organised answer of up to ${words} words using these short headings: Summary; What the studies did; What they found; Strength of the evidence; Gaps and cautions; Practical takeaways. ` +
       (deep ? 'This is a deep analysis: compare the studies against each other, point out where they agree or conflict, and grade the overall certainty of the evidence. ' : '') + levelText + next;
+    // Quality filter: the same brief for every engine below (Claude, Gemma, gpt-oss, Groq, OpenRouter).
+    // A caller that sets its own output format (JSON, fixed headings) is left alone: no brief, no repair, no score.
+    const qfOwn = b.qf === false || /\b(json|headings?:|use these|format exactly|format:|one per line|return (only|strict))/i.test(question);
+    const qfc = await qfConfig(env); const qfi = QF.classify(question, qfc);
+    const system = system0 + (qfc.on && !qfOwn ? QF.brief(qfi, qfc, mode) : '');
     const docs = srcs.map(x => `[${x.n}] ${x.title} (${[x.journal, x.year].filter(Boolean).join(', ')}${x.doi ? ', doi:' + x.doi : ''})\n${x.text || '(no abstract available)'}`).join('\n\n');
     const sourcesBlock = (mode === 'study' ? 'The article:\n\n' : 'Sources:\n\n') + docs;
     const convo = [...history, { role: 'user', content: question }];
@@ -3358,10 +3494,23 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
     if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
+    // Score the answer; below the admin's threshold, one repair pass on the free engine names exactly what was missed.
+    // The repair draws from the same shared daily budget, and is skipped when that is spent. The better draft is kept.
+    const qctx = { question, intent: qfi, mode, nSources: srcs.length, words, citations: mode !== 'study' };
+    let qs = QF.score(answer, qctx); const qs0 = qs.score; let retried = false;
+    if (!qfOwn && qfc.on && qfc.retry && qs.score < qfc.threshold && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) !== null) {
+      try {
+        const out = await runLlama(env, { messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo, { role: 'assistant', content: answer }, { role: 'user', content: QF.repairPrompt(qs) }], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
+        const fixed = String(out?.response || '').trim(); retried = true;
+        if (fixed) { const s2 = QF.score(fixed, qctx); if (s2.score > qs.score) { answer = fixed; qs = s2; if (engine !== 'workers-ai') engine += '+repair'; usage.output_tokens = (usage.output_tokens || 0) + (out?.usage?.completion_tokens || 0); } }
+      } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
+    }
+    if (!qfOwn) qfLater(ctx, qfLog(env, { route: 'ask', mode, intent: qfi, engine: engine + (model ? ' · ' + String(model).split(' (')[0] : ''), score: qs.score, score0: qs0, retried, failed: qs.failed, words: qs.words, user: u.id, question }));
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u.id, question, answer, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
     const sp = splitFollowups(answer);
     return { answer: sp.answer, followups: sp.followups, mode, model: AI_PUBLIC, engine, depth: deep ? 'deep' : 'standard', level, cached: false, sources: srcs.length,
+      ...(u.admin && !qfOwn ? { quality: { score: qs.score, before: qs0, retried, intent: qfi, failed: qs.failed } } : {}),
       note: engine === 'workers-ai' && env.ANTHROPIC_API_KEY ? 'Answered by the free engine because Claude was unavailable.' : undefined };
   }
   // ---- Figure / table explainer (AI mode in the figure viewer, js/figai.js). Reads the figure image itself when a
@@ -3618,6 +3767,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (!u.admin && await bump(env.DB, day, 'nb:u:' + u.id, Number(env.NB_PER_USER || 150)) === null) fail(429, `You have used today's ${env.NB_PER_USER || 150} notebook AI steps. They refresh at 05:30 IST.`);
     if (await bump(env.DB, day, 'nb:global', Number(env.NB_GLOBAL || 4000)) === null) fail(429, "Notebook AI has used today's budget. It refreshes at 05:30 IST.");
     const convo = [...history, { role: 'user', content: userText }];
+    const qfc = task === 'chat' ? await qfConfig(env) : null; const qfi = qfc ? QF.classify(question, qfc) : null;
+    if (qfi && qfc.on) T.sys += QF.brief(qfi, qfc, 'chat');
     let text = '', model = '', engine = '', usage = {};
     if (env.USE_CLAUDE === '1' && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) { // off by default: open-source models answer
       try {
@@ -3647,6 +3798,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (!text) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Notebook AI is unavailable right now (the free daily allowance may be used up). Please try again later.');
     await env.DB.prepare('INSERT OR REPLACE INTO ai_cache (key, user_id, question, answer, model, tokens_in, tokens_out, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
       .bind(key, u.id, clip(`[nb:${task}] ${question || seg.title || prm.kind || ''}`, 400), text, model, (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0), usage.output_tokens || 0, now()).run();
+    if (qfi) { const qs = QF.score(text, { question, intent: qfi, mode: 'chat', nSources: 0, citations: false }); qfLater(ctx, qfLog(env, { route: 'notebook', mode: 'chat', intent: qfi, engine: engine + (model ? ' · ' + String(model).split(' (')[0] : ''), score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question })); }
     return { text, model: AI_PUBLIC, engine, cached: false, task };
   }
 
