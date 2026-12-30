@@ -799,7 +799,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
   switch (id) {
     case 'epmc': {
       const r = await searchArticles({ query: q, days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
-      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
+      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi, pmid: a.pmid },
         { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, preprint: a.source === 'PPR' })), next: r.next };
     }
     case 'openalex': {
@@ -807,7 +807,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
       const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=is_oa:true&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,authorships,abstract_inverted_index,type`);
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null;
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }), next: useCursor ? j.meta?.next_cursor : null };
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, pmid: w.ids?.pmid?.split('/').pop() }, pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : { preprint: w.type === 'preprint' }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'pubmed': {
       const { searchPubMed } = await import('./moresrc.js');
@@ -819,7 +819,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
       const j = await getJSON(`${OA_HOST}/works?search=${encodeURIComponent(q)}&filter=type:article|review&per-page=${size}${pg}&select=id,display_name,doi,ids,publication_year,primary_location,best_oa_location,open_access,authorships,abstract_inverted_index,type`);
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi, pmid: w.ids?.pmid?.split('/').pop() },
           { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'openaire': return { items: (await searchOpenAIRE(q.includes(' OR ') ? firstAlt(q) : plainQ(q), { size })).items.map(x => one(x)) };
@@ -839,7 +839,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
         : await physioAllWorks(q, { perPage: size, page, cursor: cur });
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name,
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi, pmid: w.ids?.pmid?.split('/').pop() },
           { open: oa, ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'greylit': case 'greylitpt': {
@@ -848,7 +848,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
       const kind = { dissertation: 'Thesis / dissertation', preprint: 'Preprint', report: 'Report' };
       return { items: (j.results || []).map(w => { const pmcid = w.ids?.pmcid ? pmcNorm(w.ids.pmcid) : null; const oa = !!w.open_access?.is_oa; const loc = w.best_oa_location || {};
         return one({ title: w.display_name, authors: (w.authorships || []).map(a => a.author?.display_name).filter(Boolean), year: w.publication_year, journal: w.primary_location?.source?.display_name || kind[w.type] || 'Grey literature',
-          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi },
+          abstract: invAbstract(w.abstract_inverted_index), doi: w.doi ? w.doi.replace('https://doi.org/', '') : null, url: oa ? (loc.pdf_url || loc.landing_page_url || w.doi) : w.doi, pmid: w.ids?.pmid?.split('/').pop() },
           { open: oa, preprint: w.type === 'preprint', ...(pmcid ? { inside: pmcid, url: `#paper/${pmcid}` } : {}) }); }), next: useCursor ? j.meta?.next_cursor : null };
     }
     case 'trials': {
@@ -891,7 +891,7 @@ async function fetchSourcePage(id, q, page, size, cursor, one, useCursor) {
     case 'reviews': {
       // Systematic reviews & meta-analyses — Europe PMC, filtered by publication type (open access, like the epmc feed).
       const r = await searchArticles({ query: q, raw: ' AND (PUB_TYPE:"systematic-review" OR PUB_TYPE:"meta-analysis")', days: 0, pageSize: size, sort: 'date', cursor: cursor || '*' });
-      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi },
+      return { items: r.results.map(a => one({ title: a.title, authors: (a.authorString || '').split(/,\s*/).filter(Boolean), year: a.year, journal: a.journal, abstract: a.abstractHtml, doi: a.doi, pmid: a.pmid },
         { inside: keyOf(a), url: `#paper/${encodeURIComponent(keyOf(a))}`, open: true })), next: r.next };
     }
     case 'preprints': {
@@ -918,7 +918,7 @@ async function fetchSource(id, q, { page = 1, want = 25, onPage, into, deadline 
   q = queryFor(id, q);
   const base = { books: 'NCBI Bookshelf', physioall: '35 physio & rehab journals', pharmaj: 'Pharmacology & medicine journals', openfda: 'openFDA', reporter: 'NIH RePORTER', euopendata: 'EU Open Data Portal', movesci: 'Physio & movement science', biomech: 'Biomechanics', oaall: 'OpenAlex (all)', epmc: 'Europe PMC', pubmed: 'PubMed', openalex: 'OpenAlex', openaire: 'OpenAIRE', doaj: 'DOAJ', plos: 'PLOS', crossref: 'Crossref CC BY', zenodo: 'Zenodo', sportrxiv: 'SportRxiv', medrxiv: 'medRxiv', sportsj: 'Sports & conditioning journals', physioj: 'Physiotherapy & rehab journals', sportspt: 'Sports physiotherapy journals', greylit: 'Grey literature (sports science)', greylitpt: 'Grey literature (physiotherapy)', trials: 'ClinicalTrials.gov', figshare: 'Figshare', dryad: 'Dryad', s2: 'Semantic Scholar', datacite: 'DataCite', euopendata: 'EU Open Data Portal', jstage: 'J-STAGE', hal: 'HAL', arxiv: 'arXiv', reviews: 'Systematic reviews & meta-analyses', preprints: 'Preprints', eric: 'ERIC', core: 'CORE' }[id];
   const one = (x, extra = {}) => ({ id: x.doi ? 'doi:' + String(x.doi).toLowerCase() : 't:' + normTitle(x.title), title: decodeEnt(x.title || 'Untitled'), authors: x.authors || [], year: String(x.year || '').slice(0, 4),
-    journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, ...extra });
+    journal: x.journal || base, abstract: decodeEnt(String(x.abstract || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(), doi: x.doi || null, url: x.url || (x.doi ? `https://doi.org/${x.doi}` : ''), dbs: [base], preprint: false, pmid: /^\d+$/.test(String(x.pmid || '')) ? String(x.pmid) : null, ...extra });
   const all = want === Infinity || want === 0 || want === 'all';
   want = all ? Infinity : Math.max(1, Number(want) || 25);
   const size = SRC_MAX[id] || 50;
@@ -984,9 +984,9 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
         if (cur) {
           const how = cur === it ? 'repeat' : byId ? (k.startsWith('doi:') ? 'doi' : 'title') : byT ? 'title' : 'similar';
           (cur.mergeHow ||= { doi: 0, title: 0, similar: 0, repeat: 0 })[how]++;
-          if (how === 'similar') (cur.similar ||= []).push({ rec: it, gaveAbs: !cur.abstract && !!it.abstract, gaveDoi: !cur.doi && !!it.doi, newDbs: it.dbs.filter(d => !cur.dbs.includes(d)) });
+          if (how === 'similar') (cur.similar ||= []).push({ rec: it, gaveAbs: !cur.abstract && !!it.abstract, gaveDoi: !cur.doi && !!it.doi, gavePmid: !cur.pmid && !!it.pmid, newDbs: it.dbs.filter(d => !cur.dbs.includes(d)) });
         }
-        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
+        if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (!cur.pmid && it.pmid) cur.pmid = it.pmid; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
         else { map.set(k, it); map.set('t:' + normTitle(it.title), it); if (sk.length > 14) map.set(sk, it); }
       }
       onSource?.(id, items.length, null);

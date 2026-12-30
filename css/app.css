@@ -5863,3 +5863,5 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .hubdup .hubdup-rec { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .hubdup .hubdup-act { flex-wrap: nowrap; gap: 6px; }
 @media (max-width: 720px) { .hubdup .hubdup-pair { grid-template-columns: 1fr; } }
+/* v165 hub iCite influence chip */
+.hubitem .icchip { font-variant-numeric: tabular-nums; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }

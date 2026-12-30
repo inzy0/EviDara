@@ -158,6 +158,33 @@ export async function hubPage() {
   let skey = '', scr = { ex: {}, split: [], same: [] }, fresh = null;
   const dupBox = h('div', {});
   const exOf = id => scr.ex[id] || '';
+  // Sort: the database relevance order (default), year, or NIH iCite influence (Relative Citation Ratio) for records
+  // with a PubMed ID. iCite is fetched on demand, 200 IDs per request, and cached on the records.
+  const fSort = h('select', { 'aria-label': 'Sort results' }, h('option', { value: '' }, 'Sort: best match'), h('option', { value: 'new' }, 'Sort: newest'), h('option', { value: 'old' }, 'Sort: oldest'),
+    h('option', { value: 'rcr' }, 'Sort: most influential (NIH iCite)'), h('option', { value: 'cites' }, 'Sort: most cited (NIH iCite)'));
+  let icBusy = false, icFailed = false;
+  async function loadIcite(list) {
+    const need = list.filter(x => x.pmid && !('ic' in x)).slice(0, 5000);
+    if (!need.length || icBusy) return;
+    icBusy = true; const t0 = need.length;
+    listBox.firstChild && (listBox.firstChild.textContent = `Fetching citation influence from NIH iCite for ${t0.toLocaleString()} record${t0 === 1 ? '' : 's'} with a PubMed ID…`);
+    try {
+      const IC = await import('./icite.js');
+      const got = await IC.iciteMany(need.map(x => x.pmid));
+      for (const x of need) { const r = got.get(String(x.pmid)); x.ic = r ? { rcr: r.rcr, prov: !!r.rcrIsProvisional, cites: r.citedByPmidCount ?? 0, pct: r.nihRcrPercentile } : null; }
+      import('./stats.js').then(S => S.track('feature', 'hub iCite sort')).catch(() => {});
+    } catch { icFailed = true; toast('NIH iCite did not answer; choose the sort again in a moment to retry'); }
+    icBusy = false;
+  }
+  fSort.addEventListener('change', async () => { listLimit = 200; icFailed = false; if (/rcr|cites/.test(fSort.value)) { await loadIcite(visible()); } drawList(); });
+  const icChip = x => x.ic ? h('span', { class: 'chip sm icchip', title: 'NIH iCite. Relative Citation Ratio (RCR): citations per year compared with papers in the same field; 1.0 is the median NIH-funded paper.' + (x.ic.prov ? ' Provisional: the paper is recent, so the ratio may change.' : '') + ' An attention signal, not a quality grade.' },
+    `${x.ic.rcr != null ? 'RCR ' + Number(x.ic.rcr).toFixed(2) + (x.ic.prov ? '*' : '') + ' · ' : ''}${x.ic.cites.toLocaleString()} citation${x.ic.cites === 1 ? '' : 's'}`) : null;
+  const sorted = list => {
+    const v = fSort.value; if (!v) return list;
+    const yr = x => +(x.year || 0);
+    const key = v === 'new' ? x => yr(x) : v === 'old' ? x => -yr(x) || -9999 : v === 'rcr' ? x => x.ic?.rcr ?? -1 : x => x.ic ? x.ic.cites : -1;
+    return [...list].sort((a, b) => key(b) - key(a));
+  };
   const fNew = h('label', { class: 'row tiny', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, h('input', { type: 'checkbox' }), ' Only records not in last run');
   fNew.querySelector('input').addEventListener('change', () => { listLimit = 200; drawList(); });
   // Undo a similar-title merge: the second record goes back into the list as its own entry.
@@ -166,6 +193,7 @@ export async function hubPage() {
     sim.done = 'split';
     if (sim.gaveAbs && cur.abstract === sim.rec.abstract) cur.abstract = '';
     if (sim.gaveDoi && cur.doi === sim.rec.doi) cur.doi = '';
+    if (sim.gavePmid && cur.pmid === sim.rec.pmid) { cur.pmid = null; delete cur.ic; }
     if (sim.newDbs.length) cur.dbs = cur.dbs.filter(d => !sim.newDbs.includes(d));
     const rec = sim.rec;
     rec.design ||= A.designOf(`${rec.title} ${(rec.abstract || '').slice(0, 600)}`, (rec.dbs || []).join(' '), rec.title);
@@ -330,7 +358,7 @@ export async function hubPage() {
     syncSelect(fYear, years.slice(0, 30).map(y => [y]), 'Any year', y => `${y} onwards`);
     results.replaceChildren(
       h('div', { class: 'rhead' }, h('h3', {}, `${items.length.toLocaleString()} unique articles`), h('span', { class: 'meta' }, 'duplicates across databases are merged')),
-      h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre, fBare,
+      h('div', { class: 'row hubfilters' }, fDesign, fYear, fSort, fPre, fBare,
         fresh && fresh.size ? fNew : null,
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => { if (!exOf(x.id)) selected.add(x.id); }); drawList(); } }, 'Select shown'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
@@ -345,10 +373,14 @@ export async function hubPage() {
     drawList();
   }
   function drawList() {
-    const vis = visible();
+    const icSort = /rcr|cites/.test(fSort.value);
+    // Records that arrived after the sort was chosen: fetch their iCite data too, then redraw (once; a failure stops it).
+    if (icSort && !icBusy && !icFailed && visible().some(x => x.pmid && !('ic' in x))) { loadIcite(visible()).then(() => drawList()); }
+    const vis = sorted(visible());
     const shown = Math.min(vis.length, listLimit);
     const exN = vis.filter(x => exOf(x.id)).length;
-    const headTxt = () => `${selected.size} selected · ${exN ? exN.toLocaleString() + ' excluded · ' : ''}${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`;
+    const icN = icSort ? vis.filter(x => x.ic).length : 0;
+    const headTxt = () => `${selected.size} selected · ${exN ? exN.toLocaleString() + ' excluded · ' : ''}${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}${icSort ? ` · NIH iCite data for ${icN.toLocaleString()} (records with a PubMed ID); the rest follow` : ''}`;
     listBox.replaceChildren(h('div', { class: 'meta' }, headTxt()), ...vis.slice(0, listLimit).map(x => {
       const ex = exOf(x.id);
       const cb = h('input', { type: 'checkbox', checked: selected.has(x.id), disabled: !!ex, 'aria-label': 'Select article' });
@@ -357,7 +389,7 @@ export async function hubPage() {
       const link = h('a', { href: articleHref(x) }, x.title);
       return h('div', { class: 'hubitem' + (ex ? ' ex' : '') }, cb, h('div', {}, h('b', {}, link),
         h('div', { class: 'meta' }, [x.authors.slice(0, 3).join(', ') + (x.authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' · ')),
-        h('div', { class: 'chips' }, fresh?.has(x.id) ? h('span', { class: 'chip sm ok', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, 'Not in last run') : null, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, x.unchecked ? h('span', { class: 'chip sm', title: 'This record has no abstract, so it could not be checked against your query; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)), exCtl)));
+        h('div', { class: 'chips' }, fresh?.has(x.id) ? h('span', { class: 'chip sm ok', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, 'Not in last run') : null, h('span', { class: 'chip sm' }, x.design), icChip(x), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, x.unchecked ? h('span', { class: 'chip sm', title: 'This record has no abstract, so it could not be checked against your query; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)), exCtl)));
     }));
     if (vis.length > listLimit) listBox.append(h('div', { class: 'row', style: 'justify-content:center;margin:12px 0' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { listLimit += 200; drawList(); } }, `Show more (${(vis.length - listLimit).toLocaleString()} more)`),

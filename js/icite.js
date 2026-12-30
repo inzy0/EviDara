@@ -21,6 +21,8 @@ async function fetchPubs(pmids) {
   return ids.map(p => mem.get(p)).filter(Boolean);
 }
 
+// Many records at once (200 per request); returns Map pmid -> record (missing ones absent).
+export async function iciteMany(pmids) { const recs = await fetchPubs(pmids); return new Map(recs.map(r => [String(r.pmid), r])); }
 export async function icite(pmid) { return (await fetchPubs([pmid]))[0] || null; }
 
 const fmt = (n, d = 2) => n == null || !isFinite(n) ? '—' : Number(n).toFixed(d);
