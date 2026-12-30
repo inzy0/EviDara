@@ -2879,7 +2879,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   if (p === '/me/credits' && M === 'GET') {
     need(u);
     const rows = (await env.DB.prepare('SELECT kind, key, title, points, detail, at FROM credits WHERE user_id = ?1 ORDER BY at DESC LIMIT 500').bind(u.id).all()).results;
-    return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })), total: rows.reduce((a, r) => a + r.points, 0) };
+    // The list is capped at 500 rows; the total is the true sum (the same number the leaderboard uses).
+    return { credits: rows.map(r => ({ ...r, detail: JSON.parse(r.detail || '{}') })), total: await creditTotal(env, u.id) };
   }
 
   // ---------- Comprehension quiz: a set fixed to the member, graded once on the server ----------
