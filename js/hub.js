@@ -11,6 +11,7 @@ import { directoryPanel } from './directory.js';
 import { talkPanel } from './talk.js';
 import { advancedSynthesis } from './hubadvanced.js';
 import * as BQ from './boolq.js';
+import * as HS from './hubscreen.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Leading+trailing throttle so streaming results repaint smoothly without thrashing the DOM.
@@ -152,6 +153,83 @@ export async function hubPage() {
     return [free && (topic ? `(${free})` : free), topic && (free ? `(${topic})` : topic)].filter(Boolean).join(' AND ');
   };
   let bgUnsub = null, curJob = null, askFired = false, lastLabel = params.get('q') || '';
+  // Screening state for the current search (hubscreen.js): exclusion reasons and duplicate decisions, remembered
+  // per query; plus, for a saved search, which records are new since its last run.
+  let skey = '', scr = { ex: {}, split: [], same: [] }, fresh = null;
+  const dupBox = h('div', {});
+  const exOf = id => scr.ex[id] || '';
+  const fNew = h('label', { class: 'row tiny', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, h('input', { type: 'checkbox' }), ' Only records not in last run');
+  fNew.querySelector('input').addEventListener('change', () => { listLimit = 200; drawList(); });
+  // Undo a similar-title merge: the second record goes back into the list as its own entry.
+  function splitDup(cur, sim, persist = true) {
+    if (sim.done) return;
+    sim.done = 'split';
+    if (sim.gaveAbs && cur.abstract === sim.rec.abstract) cur.abstract = '';
+    if (sim.gaveDoi && cur.doi === sim.rec.doi) cur.doi = '';
+    if (sim.newDbs.length) cur.dbs = cur.dbs.filter(d => !sim.newDbs.includes(d));
+    const rec = sim.rec;
+    rec.design ||= A.designOf(`${rec.title} ${(rec.abstract || '').slice(0, 600)}`, (rec.dbs || []).join(' '), rec.title);
+    if (!items.includes(rec)) items.push(rec);
+    if (persist) { if (!scr.split.includes(rec.id)) scr.split.push(rec.id); HS.saveScreen(skey, scr); }
+  }
+  function sameDup(cur, sim) { sim.done = 'same'; if (!scr.same.includes(sim.rec.id)) scr.same.push(sim.rec.id); HS.saveScreen(skey, scr); }
+  const dupCounts = () => items.reduce((c, x) => { const m = x.mergeHow; if (m) { c.doi += m.doi; c.title += m.title; c.similar += m.similar; c.repeat += m.repeat || 0; } for (const s2 of x.similar || []) { if (s2.done) c.checked++; if (s2.done === 'split') c.split++; } return c; }, { doi: 0, title: 0, similar: 0, repeat: 0, checked: 0, split: 0 });
+  const dupPending = () => items.reduce((t, x) => t + (x.similar || []).filter(s2 => !s2.done).length, 0);
+  function openDups() {
+    if (!curJob?.done) { toast('Wait for the search to finish, then review duplicates'); return; }
+    dupBox.replaceChildren(HS.dupPanel(items, { counts: dupCounts(), onSplit: (c, sm) => { splitDup(c, sm); drawResults(false); }, onSame: (c, sm) => { sameDup(c, sm); paintDupBtn(); } }));
+    dupBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const dupBtn = h('button', { class: 'btn small ghost', type: 'button', title: 'Check records that were merged only because their titles were similar', onclick: openDups });
+  const paintDupBtn = () => { const n = curJob?.done ? dupPending() : 0; dupBtn.textContent = n ? `Duplicates (${n} to check)` : 'Duplicates'; };
+  // Apply remembered decisions to a finished job (once per job), and mark what is new for a saved search.
+  function applyScreen(job) {
+    if (job._screened === skey) { if ('_fresh' in job && HS.getSaved(skey)) { fresh = job._fresh; paintSaved(); } return; }
+    job._screened = skey;
+    const split = new Set(scr.split), same = new Set(scr.same);
+    for (const cur of [...items]) for (const sm of cur.similar || []) { if (split.has(sm.rec.id)) splitDup(cur, sm, false); else if (same.has(sm.rec.id)) sm.done = 'same'; }
+    if (HS.getSaved(skey)) {
+      if (!('_fresh' in job)) { job._fresh = HS.noteRun(skey, items); const sv = HS.getSaved(skey); if (sv?.free) import('./follow.js').then(Fo => Fo.markSeen(sv.free)).catch(() => {}); }
+      fresh = job._fresh; paintSaved();
+    }
+  }
+  const saveBtn = h('button', { class: 'btn small ghost', type: 'button', onclick: () => toggleSave() });
+  const paintSaveBtn = () => { const on = !!(skey && HS.getSaved(skey)); saveBtn.textContent = on ? '\u2713 Saved search' : 'Save search'; saveBtn.title = on ? 'Remove this saved search' : 'Save this whole search (topic, umbrella topics, databases, depth) to run again; records not in the previous run are marked next time'; };
+  async function toggleSave() {
+    const expr = exprFor(); if (!expr) { toast('Type a topic or pick umbrella topics first'); return; }
+    const id = HS.searchKey(expr);
+    if (HS.getSaved(id)) { HS.removeSaved(id); toast('Saved search removed'); }
+    else {
+      const free = q.value.trim();
+      const ok = HS.saveSearch({ id, label: free || expr.replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90), free, picked: [...picked], mode,
+        srcs: srcBoxes.filter(([c]) => c.checked).map(([c]) => c.value), depth });
+      if (!ok) return;
+      if (curJob?.done && HS.searchKey(curJob.expr || '') === id) { curJob._fresh = HS.noteRun(id, items); }
+      if (free) { const Fo = await import('./follow.js'); if (!Fo.isFollowing(free)) Fo.follow(free); hubFollow?.repaint?.(); }
+      toast(free ? 'Search saved. Run it again from Saved searches; Evidara also counts new papers on this topic each time you open it.' : 'Search saved. Run it again from Saved searches; records not in this run are marked next time.');
+      import('./stats.js').then(S => S.track('feature', 'saved hub search')).catch(() => {});
+    }
+    paintSaveBtn(); paintSaved();
+  }
+  const savedStrip = h('div', { class: 'hubsaved' });
+  function restore(sv) {
+    q.value = sv.free || '';
+    picked.clear(); (sv.picked || []).forEach(l => picked.add(l));
+    umb.querySelectorAll('button.chip').forEach(b => b.classList.toggle('on', picked.has(b.textContent)));
+    mode = sv.mode === 'all' ? 'all' : 'any';
+    modeSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', (i === 1) === (mode === 'all')));
+    if (Array.isArray(sv.srcs) && sv.srcs.length) srcBoxes.forEach(([c]) => { c.checked = sv.srcs.includes(c.value); });
+    if (sv.depth) { depth = String(sv.depth); depthSel.value = depth; }
+    q.dispatchEvent(new Event('input'));
+  }
+  function paintSaved() {
+    const list = HS.savedAll();
+    savedStrip.replaceChildren(...(list.length ? [h('span', { class: 'meta' }, 'Saved searches:'),
+      ...list.map(sv => h('span', { class: 'chip hubsaved-item' + (sv.id === skey ? ' on' : '') },
+        h('button', { class: 'linkbtn', type: 'button', title: sv.lastRun ? `Last run ${new Date(sv.lastRun).toLocaleDateString('en-GB')}. Run again; records not in that run are marked.` : 'Run this saved search', onclick: () => { restore(sv); gather(); } }, sv.label.length > 48 ? sv.label.slice(0, 47) + '\u2026' : sv.label),
+        sv.id === skey && fresh ? h('b', { class: 'newbadge', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, `${fresh.size.toLocaleString()} not in last run`) : null,
+        h('button', { class: 'linkbtn', type: 'button', 'aria-label': 'Remove saved search ' + sv.label, onclick: () => { HS.removeSaved(sv.id); paintSaved(); paintSaveBtn(); } }, '\u00d7')))] : []));
+  }
   const srcName = id => A.ALL_SOURCES.find(x => x[0] === id)?.[1] || id;
   const paint = throttle(() => { if (items.length) drawResults(false); }, 600);
   // Render the hub from a background-search job (live or already finished/cached).
@@ -160,6 +238,7 @@ export async function hubPage() {
     const srcs = [...job.sources.keys()];
     if (job.done) {
       progress.replaceChildren();
+      applyScreen(job);
       if (!selected.size) selected = new Set(items.slice(0, 40).map(x => x.id));
       drawResults(true);
       if (!askFired && params.get('ask') && items.length >= 2) { askFired = true; selected = new Set(items.filter(x => x.abstract).slice(0, 12).map(x => x.id)); drawList(); analyse(); if (aiPanel) { aiPanel.ask(q.value.trim()); ai.scrollIntoView({ behavior: 'smooth' }); } }
@@ -174,7 +253,8 @@ export async function hubPage() {
     const srcs = srcBoxes.filter(([c]) => c.checked).map(([c]) => c.value);
     import('./history.js').then(H => H.addSearch(q.value.trim() || expr.slice(0, 200), 'hub'));
     import('./stats.js').then(S => S.track('search', q.value.trim() || expr.slice(0, 80))).catch(() => {});
-    analysis.replaceChildren(); ai.replaceChildren(); selected = new Set(); listLimit = 200;
+    analysis.replaceChildren(); ai.replaceChildren(); dupBox.replaceChildren(); flowBox.replaceChildren(); selected = new Set(); listLimit = 200;
+    skey = HS.searchKey(expr); scr = HS.screen(skey); fresh = null; fNew.querySelector('input').checked = false; paintSaveBtn(); paintSaved();
     const want = depth === 'all' ? Infinity : Number(depth);
     const label = q.value.trim() || expr.replace(/[()"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
     lastLabel = label;   // remember the topic of this search, so the combined chapter can name it even if the box is later cleared
@@ -182,6 +262,7 @@ export async function hubPage() {
     const job = BG.startSearch({ where: 'hub', key: `${expr}|${srcs.join(',')}|${want}`, q: q.value.trim(), label,
       href: `#hub?q=${encodeURIComponent(q.value.trim())}`,
       runner: ({ onSource, onItems }) => A.searchAll(expr, { sources: srcs, want, onSource, onItems }) });
+    job.expr = expr;
     if (bgUnsub) bgUnsub();
     bgUnsub = BG.subscribe(job.id, j => renderJob(j));
   }
@@ -201,12 +282,17 @@ export async function hubPage() {
     const rows = [...curJob.sources.entries()].map(([id, v]) => ({ name: srcName(id), ok: /^\d+$/.test(v), count: /^\d+$/.test(v) ? +v : 0, status: /^\d+$/.test(v) ? 'searched' : (v === '…' ? 'still searching' : v) }))
       .sort((a, b) => b.ok - a.ok || b.count - a.count);
     const vis = visible(); const visIds = new Set(vis.map(x => x.id));
-    const filters = [fDesign.value && `design: ${fDesign.value}`, fYear.value && `published ${fYear.value} or later`, fPre.querySelector('input').checked && 'preprints hidden', fBare.querySelector('input').checked && 'records without an abstract hidden'].filter(Boolean);
+    const filters = [fNew.querySelector('input').checked && 'only records not in the previous run of this saved search', fDesign.value && `design: ${fDesign.value}`, fYear.value && `published ${fYear.value} or later`, fPre.querySelector('input').checked && 'preprints hidden', fBare.querySelector('input').checked && 'records without an abstract hidden'].filter(Boolean);
     const fl = items.flow || {};
     const F = { expr: exprFor(), date: new Date(curJob.startedAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
       depthLabel: depth === 'all' ? 'all available' : Number(depth).toLocaleString('en-GB'), rows, dbOk: rows.filter(r => r.ok).length,
       retrieved: rows.reduce((t, r) => t + r.count, 0), merged: fl.merged ?? null, offTopic: fl.offTopic ?? null, unique: items.length,
       bare: items.filter(x => x.unchecked).length, visible: vis.length, selVisible: [...selected].filter(id => visIds.has(id)).length, selected: selected.size, filters };
+    const dc = dupCounts(); F.split = dc.split; F.dupSimilar = dc.similar; F.dupChecked = dc.checked;
+    const exVis = vis.filter(x => exOf(x.id));
+    F.excluded = exVis.length;
+    F.exReasons = count(exVis, x => HS.reasonName(exOf(x.id)));
+    F.decisions = items.filter(x => exOf(x.id) || selected.has(x.id)).map(x => ({ id: x.id, title: x.title, year: x.year, doi: x.doi || '', decision: exOf(x.id) ? 'excluded' : 'selected', reason: exOf(x.id) ? HS.reasonName(exOf(x.id)) : '' }));
     flowBox.replaceChildren((await import('./hubflow.js')).flowPanel(F));
     import('./stats.js').then(S => S.track('feature', 'hub search record')).catch(() => {});
     flowBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -219,7 +305,7 @@ export async function hubPage() {
     import('./stats.js').then(S => S.track('feature', 'compared studies')).catch(() => {});
     cmpBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  const visible = () => items.filter(x => (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint) && !(fBare.querySelector('input').checked && x.unchecked));
+  const visible = () => items.filter(x => (!fNew.querySelector('input').checked || !fresh || fresh.has(x.id)) && (!fDesign.value || x.design === fDesign.value) && (!fYear.value || (x.year || '0') >= fYear.value) && !(fPre.querySelector('input').checked && x.preprint) && !(fBare.querySelector('input').checked && x.unchecked));
   // Rebuild a filter <select> WITHOUT losing the user's choice. The results panel re-renders repeatedly while the
   // background search streams in more articles; naively replacing the options reset the dropdown to its first entry
   // every time ("renders back to all"). Here: if the set of values is unchanged we only refresh the counts in the
@@ -245,26 +331,33 @@ export async function hubPage() {
     results.replaceChildren(
       h('div', { class: 'rhead' }, h('h3', {}, `${items.length.toLocaleString()} unique articles`), h('span', { class: 'meta' }, 'duplicates across databases are merged')),
       h('div', { class: 'row hubfilters' }, fDesign, fYear, fPre, fBare,
-        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => selected.add(x.id)); drawList(); } }, 'Select shown'),
+        fresh && fresh.size ? fNew : null,
+        h('button', { class: 'btn small ghost', type: 'button', onclick: () => { visible().forEach(x => { if (!exOf(x.id)) selected.add(x.id); }); drawList(); } }, 'Select shown'),
         h('button', { class: 'btn small ghost', type: 'button', onclick: () => { selected.clear(); drawList(); } }, 'Clear'),
         h('button', { class: 'btn small', type: 'button', onclick: analyse }, 'Analyse selected'),
         h('button', { class: 'btn small ghost', type: 'button', title: 'Put 2 to 6 selected studies side by side', onclick: compareSel }, 'Compare selected'),
         h('button', { class: 'btn small ghost', type: 'button', title: 'PRISMA-style flow diagram, search log and methods text for this search', onclick: searchRecord }, 'Search record'),
+        curJob?.done ? dupBtn : null, saveBtn,
         h('select', { class: 'btn small ghost', 'aria-label': 'Export citations', onchange: async e => { const f = e.target.value; e.target.value = ''; if (!f) return; (await import('./compare.js')).exportCitations(items.filter(x => selected.has(x.id)), f); } },
           h('option', { value: '' }, 'Export citations…'), h('option', { value: 'ris' }, 'RIS (Zotero, Mendeley, EndNote)'), h('option', { value: 'bib' }, 'BibTeX'))),
-      flowBox, cmpBox, listBox, withDirectory ? directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)) : null);
+      flowBox, dupBox, cmpBox, listBox, withDirectory ? directoryPanel(q.value.trim() || exprFor().replace(/[()"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)) : null);
+    paintDupBtn(); paintSaveBtn();
     drawList();
   }
   function drawList() {
     const vis = visible();
     const shown = Math.min(vis.length, listLimit);
-    listBox.replaceChildren(h('div', { class: 'meta' }, `${selected.size} selected · ${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`), ...vis.slice(0, listLimit).map(x => {
-      const cb = h('input', { type: 'checkbox', checked: selected.has(x.id), 'aria-label': 'Select article' });
-      cb.addEventListener('change', () => { cb.checked ? selected.add(x.id) : selected.delete(x.id); listBox.firstChild.textContent = `${selected.size} selected · ${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`; });
+    const exN = vis.filter(x => exOf(x.id)).length;
+    const headTxt = () => `${selected.size} selected · ${exN ? exN.toLocaleString() + ' excluded · ' : ''}${vis.length.toLocaleString()} found · showing ${shown.toLocaleString()}`;
+    listBox.replaceChildren(h('div', { class: 'meta' }, headTxt()), ...vis.slice(0, listLimit).map(x => {
+      const ex = exOf(x.id);
+      const cb = h('input', { type: 'checkbox', checked: selected.has(x.id), disabled: !!ex, 'aria-label': 'Select article' });
+      cb.addEventListener('change', () => { cb.checked ? selected.add(x.id) : selected.delete(x.id); listBox.firstChild.textContent = headTxt(); });
+      const exCtl = HS.excludeControl(ex, r => { if (r) { scr.ex[x.id] = r; selected.delete(x.id); } else delete scr.ex[x.id]; HS.saveScreen(skey, scr); drawList(); });
       const link = h('a', { href: articleHref(x) }, x.title);
-      return h('div', { class: 'hubitem' }, cb, h('div', {}, h('b', {}, link),
+      return h('div', { class: 'hubitem' + (ex ? ' ex' : '') }, cb, h('div', {}, h('b', {}, link),
         h('div', { class: 'meta' }, [x.authors.slice(0, 3).join(', ') + (x.authors.length > 3 ? ' et al.' : ''), x.journal, x.year].filter(Boolean).join(' · ')),
-        h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, x.unchecked ? h('span', { class: 'chip sm', title: 'This record has no abstract, so it could not be checked against your query; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)))));
+        h('div', { class: 'chips' }, fresh?.has(x.id) ? h('span', { class: 'chip sm ok', title: 'Not in the results of your last run of this saved search: newly published, or returned this time by a database that answered differently' }, 'Not in last run') : null, h('span', { class: 'chip sm' }, x.design), x.preprint ? h('span', { class: 'chip sm warn' }, 'preprint') : null, x.unchecked ? h('span', { class: 'chip sm', title: 'This record has no abstract, so it could not be checked against your query; it is shown because the database itself matched it' }, 'No abstract \u00b7 matched by database') : null, ...x.dbs.map(d => h('span', { class: 'chip sm' }, d)), exCtl)));
     }));
     if (vis.length > listLimit) listBox.append(h('div', { class: 'row', style: 'justify-content:center;margin:12px 0' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { listLimit += 200; drawList(); } }, `Show more (${(vis.length - listLimit).toLocaleString()} more)`),
@@ -501,7 +594,7 @@ export async function hubPage() {
     h('p', { class: 'sub' }, 'Search every open database at once, pick the articles that matter, and read them together: charts, study designs, concepts, quoted findings and a downloadable report. Ask Evidara AI questions answered only from the articles you chose.'),
     h('div', { class: 'card' }, h('div', { class: 'searchrow' }, q, histDl, h('button', { class: 'searchbtn', type: 'button', 'aria-label': 'Gather', onclick: gather }, '→'), hubFollow), boolBar,
       h('div', { class: 'row', style: 'margin:8px 0' }, h('span', { class: 'meta' }, 'Combine picked topics:'), modeSeg),
-      umb,
+      umb, savedStrip,
       h('details', { class: 'hubsrc' }, h('summary', {}, 'Databases to search'), h('div', { class: 'chips' }, ...srcBoxes.map(b => b[1]))),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: gather }, 'Gather articles'),
         h('span', { class: 'meta' }, 'Depth:'), depthSel,
@@ -519,5 +612,7 @@ export async function hubPage() {
   // when done); re-subscribe automatically if the hub is reopened.
   const mo = new MutationObserver(() => { if (!document.body.contains(results)) { if (bgUnsub) { bgUnsub(); bgUnsub = null; } mo.disconnect(); } });
   mo.observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
-  if (params.get('q')) gather();
+  paintSaved();
+  const sv0 = params.get('saved') && HS.getSaved(params.get('saved'));
+  if (sv0) { restore(sv0); gather(); } else if (params.get('q')) gather();
 }

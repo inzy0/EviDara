@@ -5848,3 +5848,18 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .hubrec details.hubrec-dbs table { margin-top: 8px; }
 .hubrec h4 { margin: 14px 0 4px; }
 .hubrec .hubrec-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2, #222) 55%, transparent); color: inherit; resize: vertical; }
+
+/* v164 Research hub screening: exclusion reasons, duplicate review, saved searches */
+.hubitem.ex { opacity: .62; }
+.hubitem.ex b a { text-decoration: line-through; text-decoration-thickness: 1px; }
+.hubitem select.hubex { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; min-height: 26px; }
+.hubitem .hubex-on .linkbtn { font-size: 12px; margin-left: 2px; }
+.hubsaved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.hubsaved:empty { display: none; }
+.hubsaved-item { display: inline-flex; align-items: center; gap: 6px; }
+.hubsaved-item.on { border-color: var(--accent); }
+.hubsaved-item .linkbtn { padding: 0; }
+.hubdup .hubdup-pair { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.hubdup .hubdup-rec { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.hubdup .hubdup-act { flex-wrap: nowrap; gap: 6px; }
+@media (max-width: 720px) { .hubdup .hubdup-pair { grid-template-columns: 1fr; } }

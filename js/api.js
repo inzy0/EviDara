@@ -759,7 +759,7 @@ export function exclusionTest(expr) { return B.excluder(expr); }
 // Databases whose own search understands AND, OR, NOT and brackets get the query as written; the others get the
 // wanted terms only, so an excluded word is never searched for, and the filter above enforces the rest.
 const NATIVE_BOOL = new Set(['epmc', 'pubmed', 'openalex', 'oaall', 'sportsj', 'physioj', 'sportspt', 'movesci', 'biomech', 'greylit', 'greylitpt', 'doaj', 'plos', 'trials', 'zenodo', 'hal', 'reviews', 'preprints']);
-function queryFor(id, q) {
+export function queryFor(id, q) {
   if (!B.hasOperators(q)) return q;
   const neg = /\bNOT\b|\bNOR\b|(^|[\s(])-[\w"(]/.test(q);
   if (NATIVE_BOOL.has(id)) return /\bNOR\b|(^|[\s(])-[\w"(]/.test(q) ? B.toQuery(B.parse(q)) : q;
@@ -977,7 +977,15 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
         if (it.open === undefined) it.open = true;
         const k = it.doi ? 'doi:' + it.doi.toLowerCase() : 't:' + normTitle(it.title);
         const sk = 's:' + studyKey(it.title);
-        const cur = map.get(k) || map.get('t:' + normTitle(it.title)) || (sk.length > 14 ? map.get(sk) : null);
+        const byId = map.get(k), byT = byId ? null : map.get('t:' + normTitle(it.title));
+        const cur = byId || byT || (sk.length > 14 ? map.get(sk) : null);
+        // How each duplicate was found, for the hub's duplicate review: DOI and identical-title merges are safe;
+        // merges on a similar title alone are kept (with what they added) so the reader can check and undo them.
+        if (cur) {
+          const how = cur === it ? 'repeat' : byId ? (k.startsWith('doi:') ? 'doi' : 'title') : byT ? 'title' : 'similar';
+          (cur.mergeHow ||= { doi: 0, title: 0, similar: 0, repeat: 0 })[how]++;
+          if (how === 'similar') (cur.similar ||= []).push({ rec: it, gaveAbs: !cur.abstract && !!it.abstract, gaveDoi: !cur.doi && !!it.doi, newDbs: it.dbs.filter(d => !cur.dbs.includes(d)) });
+        }
         if (cur) { for (const d of it.dbs) if (!cur.dbs.includes(d)) cur.dbs.push(d); if (!cur.abstract && it.abstract) cur.abstract = it.abstract; if (!cur.doi && it.doi) cur.doi = it.doi; if (it.open && !cur.open) { cur.open = true; if (!cur.inside) cur.url = it.url; } if (!cur.inside && it.inside) { cur.inside = it.inside; cur.url = it.url; } if (cur.preprint && !it.preprint) cur.preprint = false; }
         else { map.set(k, it); map.set('t:' + normTitle(it.title), it); if (sk.length > 14) map.set(sk, it); }
       }
