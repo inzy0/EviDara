@@ -4454,7 +4454,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 .dblist .dbrow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; cursor: default; }
 .dblist .dbrow.sub { padding-left: 6px; }
 .dblist .dbrow.sub .dbname { padding-left: 10px; }
-.dbchk { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.dbchk { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .dbchk:disabled { opacity: .3; cursor: not-allowed; }
 .dbname { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dbname:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
@@ -5241,7 +5241,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opac
 @keyframes mxpl{50%{opacity:.25;transform:scale(.7)}}
 .mx-livelist{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .mx-li a{color:#f2efe8;text-decoration:none}.mx-li a:hover{color:var(--mxlil)}
-.mx-chip{background:none;border:1px solid var(--mxl2);color:var(--mxlil);font:9px ui-monospace,monospace;padding:0 5px;margin:2px 3px 0 0;cursor:pointer}
+.mx-chip{background:none;border:1px solid var(--mxl2);color:var(--mxlil);font:11px ui-monospace,monospace;padding:0 6px;margin:2px 3px 0 0;cursor:pointer;min-height:24px;display:inline-flex;align-items:center;gap:4px}
 a.mx-chip{display:inline-block;text-decoration:none}.mx-chip small{color:var(--mxdim)}
 .mx-pc{width:100%;display:block}
 .mx-scen{display:flex;flex-wrap:wrap;gap:3px}
@@ -6205,3 +6205,6 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .rpause { position: absolute; right: 8px; bottom: 8px; z-index: 3; min-width: 32px; min-height: 32px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; cursor: pointer; }
 .rpause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .concreel.paused .rbars span.run i { animation-play-state: paused; }
+
+/* MATRIX toolbar buttons: 24px minimum target (WCAG 2.5.8) */
+.mx-b { min-height: 24px; }

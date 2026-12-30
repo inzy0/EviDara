@@ -12,7 +12,7 @@ import{C as ce}from"./core-DbfgNw6r.js";const b=l=>l.toLocaleString("en-US"),de=
 .atl-ui{position:absolute;z-index:2;display:flex;flex-direction:column;gap:8px}
 .atl-lens{left:24px;bottom:24px;width:min(320px,calc(100% - 48px))}
 .atl-lab{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:#aaa398}
-.atl-lab button{all:unset;cursor:pointer;color:#aaa398;transition:color .15s cubic-bezier(.22,1,.36,1)}
+.atl-lab button{all:unset;cursor:pointer;display:inline-flex;align-items:center;min-height:24px;padding:0 4px;color:#aaa398;transition:color .15s cubic-bezier(.22,1,.36,1)}
 .atl-lab button:hover,.atl-lab button.on{color:#efe9de}
 .atl-lab button:focus-visible{outline:2px solid #E8573B;outline-offset:3px;border-radius:4px}
 .atl-range{-webkit-appearance:none;appearance:none;width:100%;height:24px;background:transparent;margin:0;cursor:pointer}
@@ -36,7 +36,7 @@ import{C as ce}from"./core-DbfgNw6r.js";const b=l=>l.toLocaleString("en-US"),de=
 .atl-hits button span:last-child{font:12px "Geist Mono","JetBrains Mono",monospace;color:#8a847a;font-variant-numeric:tabular-nums}
 .atl-hits button:hover,.atl-hits button:focus-visible{background:rgba(239,233,222,.06);color:#efe9de}
 .atl-bands{right:24px;bottom:24px;width:min(240px,calc(100% - 48px));gap:0;max-height:calc(100% - 120px);overflow:auto;scrollbar-width:thin}
-.atl-bands button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:12px;height:28px;align-items:center;font-size:13px;color:#aaa398;padding:0 8px;border-radius:6px;transition:color .15s cubic-bezier(.22,1,.36,1),background-color .15s cubic-bezier(.22,1,.36,1)}
+.atl-bands button{all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:12px;height:28px;min-height:24px;flex-shrink:0;align-items:center;font-size:13px;color:#aaa398;padding:0 8px;border-radius:6px;transition:color .15s cubic-bezier(.22,1,.36,1),background-color .15s cubic-bezier(.22,1,.36,1)}
 .atl-bands button span:last-child{font:12px "Geist Mono","JetBrains Mono",monospace;color:#7b7266;font-variant-numeric:tabular-nums}
 .atl-bands button:hover{color:#efe9de;background:rgba(239,233,222,.05)}
 .atl-bands button.on{color:#efe9de;background:rgba(239,233,222,.08)}
