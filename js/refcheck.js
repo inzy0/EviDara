@@ -250,13 +250,40 @@ export async function checkRefs(list, onProgress) {
 }
 
 // ---------- output helpers ----------
-const initials = full => { const p = String(full).trim().split(/\s+/); const fam = p.pop() || ''; return `${fam} ${p.map(x => x[0] || '').join('').toUpperCase()}`.trim(); };
+// Family name keeps its lower-case particles: "Nicol van Dyk" -> ["van Dyk", "Nicol"].
+const PARTICLE = /^(van|von|der|den|de|del|della|di|da|das|dos|du|la|le|ten|ter|bin|al|el|zu|y)$/;
+export function splitName(full) { const p = String(full).trim().split(/\s+/).filter(Boolean); const fam = [p.pop() || '']; while (p.length > 1 && PARTICLE.test(p[p.length - 1])) fam.unshift(p.pop()); return [fam.join(' '), p.join(' ')]; }
+const initials = full => { const [fam, giv] = splitName(full); return `${fam} ${giv.split(/[\s-]+/).map(x => x[0] || '').join('').toUpperCase()}`.trim(); };
 export function vancouver(rec) {
   const au = rec.authors.slice(0, 6).map(initials).join(', ') + (rec.authors.length > 6 ? ', et al' : '');
   const loc = `${rec.year || 'n.d.'}${rec.vol ? ';' + rec.vol : ''}${rec.issue ? '(' + rec.issue + ')' : ''}${rec.pages ? ':' + rec.pages : ''}`;
   return `${au ? au + '. ' : ''}${stripRetracted(rec.title).replace(/\.$/, '')}. ${rec.journal ? rec.journal + '. ' : ''}${loc}.${rec.doi ? ' doi:' + rec.doi : ''}${rec.retracted ? ' [RETRACTED]' : ''}`;
 }
 const csvCell = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+// Verified records (or the suggested record when the DOI belonged to another paper) as RIS and BibTeX; references that
+// could not be verified are kept with their text as given and marked, so nothing silently drops out of the list.
+const recOf = r => r.rec && r.status !== 'wrongdoi' ? r.rec : r.suggest || null;
+export function toRIS(res) {
+  return res.map(r => { const x = recOf(r);
+    if (!x) return ['TY  - GEN', `TI  - ${String(r.raw).replace(/\s+/g, ' ').slice(0, 500)}`, 'N1  - Not verified by the Evidara reference checker', 'ER  - ', ''].join('\r\n');
+    const L = ['TY  - JOUR', `TI  - ${stripRetracted(x.title)}`, ...x.authors.slice(0, 40).map(a => { const [fam, giv] = splitName(a); return `AU  - ${fam}${giv ? ', ' + giv : ''}`; })];
+    if (x.year) L.push(`PY  - ${x.year}`); if (x.journal) L.push(`JO  - ${x.journal}`); if (x.vol) L.push(`VL  - ${x.vol}`); if (x.issue) L.push(`IS  - ${x.issue}`);
+    if (x.pages) { const [sp, ep] = String(x.pages).split(/[-\u2013]/); L.push(`SP  - ${sp}`); if (ep) L.push(`EP  - ${ep}`); }
+    if (x.doi) L.push(`DO  - ${x.doi}`, `UR  - https://doi.org/${x.doi}`);
+    L.push(`N1  - Checked by Evidara${x.retracted ? '; RETRACTED' : ''}${r.status === 'wrongdoi' ? '; DOI corrected' : ''}`, 'ER  - ', '');
+    return L.join('\r\n'); }).join('\r\n');
+}
+export function toBibTeX(res) {
+  const used = new Set(), bs = t => String(t ?? '').replace(/[{}\\]/g, '');
+  return res.map((r, i) => { const x = recOf(r);
+    if (!x) return `@misc{unverified${i + 1},\n  note = {Not verified by the Evidara reference checker: ${bs(r.raw).replace(/\s+/g, ' ').slice(0, 400)}}\n}`;
+    const fam = (splitName(x.authors[0] || 'anon')[0] || 'anon').normalize('NFD').replace(/[^A-Za-z]/g, '').toLowerCase() || 'anon';
+    let key = `${fam}${x.year || ''}`; for (let n = 0; used.has(key); n++) key = `${fam}${x.year || ''}${String.fromCharCode(98 + n)}`; used.add(key);
+    const F = [['author', x.authors.slice(0, 40).map(a => { const [f2, g] = splitName(a); return g ? `{${f2}}, ${g}` : f2; }).join(' and ')],
+      ['title', stripRetracted(x.title)], ['journal', x.journal], ['year', x.year], ['volume', x.vol], ['number', x.issue], ['pages', x.pages && String(x.pages).replace(/[-\u2013]/, '--')], ['doi', x.doi],
+      ['note', x.retracted ? 'RETRACTED' : '']].filter(([, v]) => v);
+    return `@article{${key},\n${F.map(([k, v]) => `  ${k} = {${bs(v)}}`).join(',\n')}\n}`; }).join('\n\n');
+}
 
 // ---------- page ----------
 const EXAMPLE = `1. van Dyk N, Behan FP, Whiteley R. Including the Nordic hamstring exercise in injury prevention programmes halves the rate of hamstring injuries: a systematic review and meta-analysis of 8459 athletes. Br J Sports Med. 2019;53(21):1362-70. doi:10.1136/bjsports-2018-100045
@@ -345,7 +372,9 @@ function renderResults(out, res) {
         chip('grey', 'Books / reports / web', n('grey')), chip('ok', 'Verified', n('ok'), 'ok'), chip('error', 'Lookup failed', n('error'))),
       h('div', { class: 'row', style: 'margin-top:10px' },
         h('button', { class: 'btn small', type: 'button', onclick: () => copyText(corrected()) }, 'Copy corrected list (Vancouver)'),
-        h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('reference-check.csv', csv(), 'text/csv') }, 'Download CSV report'))),
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => download('reference-check.csv', csv(), 'text/csv') }, 'Download CSV report'),
+        h('button', { class: 'btn ghost small', type: 'button', title: 'Checked references for Zotero, EndNote or Mendeley', onclick: () => download('references-checked.ris', toRIS(res), 'application/x-research-info-systems') }, 'RIS'),
+        h('button', { class: 'btn ghost small', type: 'button', title: 'Checked references for LaTeX', onclick: () => download('references-checked.bib', toBibTeX(res), 'application/x-bibtex') }, 'BibTeX'))),
     list);
   draw();
 }
