@@ -2787,6 +2787,11 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const kind = KINDS.includes(b.kind) ? b.kind : null; if (!kind) fail(400, 'Unknown credit type');
     const key = clip(b.key, 200); if (!key) fail(400, 'Missing key');
     const day = now().slice(0, 10);
+    // The leaderboard must not be scriptable: the browser's claims are bounded per type and day (well above what one
+    // person reads, hears or watches), and research credits only come from the Research hub.
+    const CAP = { read: 20, listen: 15, watch: 15, research: 10 };
+    if (kind === 'research' && !/^hub:[a-z0-9-]{2,120}$/.test(key)) fail(400, 'Research credits come from the Research hub');
+    if (CAP[kind] && await bump(env.DB, day, `credit:${kind}:${u.id}`, Number(env['CREDIT_' + kind.toUpperCase() + '_PER_DAY'] || CAP[kind])) === null) fail(429, `Today's limit for ${kind} credits is reached. It refreshes at 05:30 IST.`);
     let detail = { progress: Math.round(Number(b.progress) || 0), question: clip(b.question, 300) };
     let points = 1;
     if (kind === 'study') {
@@ -2802,7 +2807,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       if (!b.passed) fail(400, 'Answer the question correctly to earn the credit');
       if ((Number(b.progress) || 0) < 80) fail(400, 'Listen to or watch at least 80% first');
     } else if (kind === 'read') {
-      const total = Number(b.total) || 0, correct = Number(b.correct) || 0;
+      const total = Math.floor(Number(b.total) || 0), correct = Math.floor(Number(b.correct) || 0);
+      if (total > 10 || correct < 0 || correct > total) fail(400, 'That score is not possible');
       if (total >= 3) {
         // Comprehension check built from the paper's own text: 70%+ earns the reading credit.
         if (!b.passed || correct / total < 0.7) fail(400, 'Score at least 70% on the comprehension check to earn the credit');
