@@ -51,8 +51,28 @@ export async function articlePage([id]) {
         if (w?.display_name) { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; it = { id, doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }; }
       } catch { /* fall through to the message */ }
     }
+    // Records with no DOI or database ID are keyed by their normalised title ("t:…"). On a cold load, find the
+    // same title in OpenAlex; only an exact normalised-title match is accepted, never a "close enough" paper.
+    else if (/^t:/i.test(id) && id.length > 12) {
+      view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Finding the article…')));
+      const want = id.slice(2).trim();
+      const norm = t => String(t || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120);
+      try {
+        const j = await (await fetch(A.oaUrl(`https://api.openalex.org/works?filter=title.search:${encodeURIComponent(want.slice(0, 200))}&per-page=10&select=id,display_name,doi,publication_year,primary_location,authorships`))).json();
+        const w = (j.results || []).find(x => norm(x.display_name) === want);
+        if (w) { const d = w.doi ? w.doi.replace('https://doi.org/', '') : null; it = { id, doi: d, title: w.display_name, year: String(w.publication_year || ''), journal: w.primary_location?.source?.display_name || '', authors: (w.authorships || []).map(x => x.author?.display_name).filter(Boolean), dbs: ['OpenAlex'] }; }
+      } catch { /* fall through */ }
+    }
   }
-  if (!it) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, 'This article is no longer in this session. Search for it again in Explore or the Research hub.'))); return; }
+  if (!it) {
+    const words = /^t:/i.test(id || '') ? id.slice(2).trim().slice(0, 160) : '';
+    view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' },
+      h('p', {}, id ? 'This article could not be reopened from its link. It was found in a search earlier and has no DOI or database ID to look it up again.' : 'No article was chosen.'),
+      h('div', { class: 'row', style: 'justify-content:center;gap:8px;flex-wrap:wrap' },
+        words ? h('a', { class: 'btn small', href: '#hub?q=' + encodeURIComponent(words) }, 'Search for it in the Research hub') : null,
+        h('a', { class: 'btn small ghost', href: '#feed' }, 'Explore papers')))));
+    return;
+  }
   view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Opening the article in Evidara…')));
   // Enrich from OpenAlex when there is a DOI
   let meta = {};
