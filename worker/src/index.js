@@ -221,6 +221,11 @@ async function getFile(env, key, req) {
   }
   return { body: new Uint8Array(row.data), mime: row.mime, size: row.size, range: null };
 }
+// Images people upload must be raster images: an SVG or HTML file labelled as an image would otherwise be served from this origin.
+const RASTER = /^data:image\/(png|jpe?g|gif|webp|avif|bmp);base64,/i;
+const rasterOnly = d => { if (!RASTER.test(String(d || ''))) fail(400, 'Images must be PNG, JPEG, GIF, WebP or AVIF'); return d; };
+// Served inline only for types a browser shows without running page script; everything else downloads in a sandbox.
+const INLINE_OK = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf)$/i;
 async function putDataUrl(env, key, dataUrl, maxBytes) {
   const m = String(dataUrl || '').match(/^data:([\w/+.-]+);base64,(.+)$/);
   if (!m) fail(400, 'Bad file data');
@@ -401,7 +406,7 @@ async function route(req, env, url, u, ctx) {
       if ((m.type === 'image' || m.type === 'video' || m.type === 'audio') && typeof m.src === 'string' && m.src.startsWith(`${pubBase}/files/`)) {
         out.push({ type: m.type, src: m.src, mime: clip(m.mime, 80), name: clip(m.name, 160), size: Math.round(Number(m.size) || 0), ...(m.type === 'image' ? { alt: clip(m.alt, 300) } : {}) });
       } else
-      if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, m.dataUrl, 1.9e6)}`, alt: clip(m.alt, 300) });
+      if (m.type === 'image' && m.dataUrl) out.push({ type: 'image', src: `${pubBase}/files/${await putDataUrl(env, `${keyBase}/${i}-${uid().slice(0, 6)}`, rasterOnly(m.dataUrl), 1.9e6)}`, alt: clip(m.alt, 300) });
       else if (m.type === 'drive' && DRIVE_ID.test(m.id || '')) out.push({ type: 'drive', id: m.id, mime: clip(m.mime, 80), name: clip(m.name, 160) });
       else if (m.type === 'youtube' && YT(m.url)) out.push({ type: 'youtube', id: YT(m.url) });
       else if (m.type === 'video' && m.dataUrl) {
@@ -1325,11 +1330,14 @@ async function route(req, env, url, u, ctx) {
     const ip = req.headers.get('CF-Connecting-IP') || 'local';
     await rate(env, 'login:' + ip, Number(env.AUTH_PER_IP || 60));
     const { email, password, acceptTerms } = await body();
-    const em = (email || '').toLowerCase();
+    const em = String(email || '').trim().toLowerCase();
+    // Per account as well as per network, so guessing one member's password from many addresses stops too.
+    if (em) await rate(env, 'loginacct:' + em, Number(env.AUTH_PER_ACCOUNT || 30));
     const row = await env.DB.prepare('SELECT pw_hash, pw_salt FROM users WHERE email = ?1').bind(em).first();
-    if (!row || !row.pw_hash) fail(401, 'No password account for this email. Create one, or sign in with Google.');
+    // One answer whether or not the email has an account, so the form cannot be used to find out who is a member.
+    if (!row || !row.pw_hash) { await pbkdf2(password || '', '00112233445566778899aabbccddeeff'); fail(401, 'Wrong email or password. If you joined with Google, use Sign in with Google.'); }
     const chk = await pbkdf2(password || '', row.pw_salt);
-    if (chk.hash !== row.pw_hash) fail(401, 'Wrong email or password');
+    if (chk.hash !== row.pw_hash) fail(401, 'Wrong email or password. If you joined with Google, use Sign in with Google.');
     return startSession(env, em, undefined, undefined, acceptTerms);
   }
   if (p === '/auth/reset' && M === 'POST') {
@@ -1757,7 +1765,7 @@ async function route(req, env, url, u, ctx) {
     const images = [];
     for (const [i, im] of (post.images || []).slice(0, 12).entries()) {
       const src = String(im.src || '');
-      images.push({ src: src.startsWith('data:') ? `${pubBase}/files/${await putDataUrl(env, `pub/posts/${id}/${i}-${uid().slice(0, 6)}`, src, 3e6)}` : clip(src, 500), caption: clip(im.caption, 600), alt: clip(im.alt, 300) });
+      images.push({ src: src.startsWith('data:') ? `${pubBase}/files/${await putDataUrl(env, `pub/posts/${id}/${i}-${uid().slice(0, 6)}`, rasterOnly(src), 3e6)}` : clip(src, 500), caption: clip(im.caption, 600), alt: clip(im.alt, 300) });
     }
     const track = ['evidara', 'greylit', 'experiment'].includes(post.track) ? post.track : 'community';
     let doc, article;
@@ -2538,7 +2546,9 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const obj = await getFile(env, key, req);
     if (!obj) fail(404, 'Not found');
     const h = new Headers({ 'Content-Type': obj.mime || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': env.FILES ? 'bytes' : 'none', 'X-Content-Type-Options': 'nosniff' });
-    if (key.startsWith('pub/gls/')) {   // supplementary attachments: always a download, never rendered on this origin
+    if (!INLINE_OK.test(obj.mime || '')) h.set('Content-Type', 'application/octet-stream');
+    if (!/^application\/pdf$/i.test(obj.mime || '')) h.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'");
+    if (key.startsWith('pub/gls/') || !INLINE_OK.test(obj.mime || '')) {   // attachments and unknown types: always a download, never rendered on this origin
       const fname = key.split('/').pop().replace(/["\\\r\n]/g, '_');
       h.set('Content-Disposition', `attachment; filename="${fname}"`); h.set('Content-Security-Policy', 'sandbox; default-src \'none\'');
     }
@@ -3026,7 +3036,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     for (const t of [b.headline, JSON.stringify(b.highlights || [])]) if (screenText(t)) fail(400, 'Remove patient-identifying details');
     const cur = await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first();
     let avatar = cur?.avatar || null;
-    if (b.avatar?.dataUrl) avatar = `${pubBase}/files/${await putDataUrl(env, `pub/avatars/${u.id}-${uid().slice(0, 6)}`, b.avatar.dataUrl, 1.2e6)}`;
+    if (b.avatar?.dataUrl) avatar = `${pubBase}/files/${await putDataUrl(env, `pub/avatars/${u.id}-${uid().slice(0, 6)}`, rasterOnly(b.avatar.dataUrl), 1.2e6)}`;
     else if (b.avatar?.drive && DRIVE_ID.test(b.avatar.drive)) avatar = `drive:${b.avatar.drive}`;
     else if (b.avatar === null) avatar = null;
     const website = b.website ? clip(String(b.website).trim(), 300) : '';
