@@ -6208,3 +6208,13 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 
 /* MATRIX toolbar buttons: 24px minimum target (WCAG 2.5.8) */
 .mx-b { min-height: 24px; }
+
+/* Study guide print / PDF: only the guide */
+.g-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+@media print {
+  body.printing-guide * { visibility: hidden !important; }
+  body.printing-guide .mt-guide-doc, body.printing-guide .mt-guide-doc * { visibility: visible !important; }
+  body.printing-guide .mt-guide-doc { position: absolute; left: 0; top: 0; width: 100%; max-width: none; color: #111; background: #fff; }
+  body.printing-guide .g-actions, body.printing-guide .mt-guide-doc button { display: none !important; }
+  body.printing-guide .g-aspect, body.printing-guide figure { break-inside: avoid; }
+}

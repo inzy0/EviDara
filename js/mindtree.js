@@ -1081,7 +1081,13 @@ function guideDoc(c, nb) {
       h('a', { class: 'btn', href: `#trees/${nb.id}/picos` }, 'Build it on the map →'),
       h('a', { class: 'btn ghost', href: `#picos/${encodeURIComponent(c.query)}`, target: '_blank' }, 'Open the evidence map ↗')));
 
-  return h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), guideFigures(c), ...sections, ...extra, footer);
+  const doc = h('article', { class: 'mt-guide-doc' }, header, legend, path, guideNotes(nb), guideFigures(c), ...sections, ...extra, footer);
+  // Take the guide away: print / PDF (only the guide is printed) and Markdown for notes apps.
+  const slug = String(c.query || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'guide';
+  header.append(h('div', { class: 'g-actions' },
+    h('button', { class: 'btn small', type: 'button', onclick: () => { document.body.classList.add('printing-guide'); const done = () => { document.body.classList.remove('printing-guide'); removeEventListener('afterprint', done); }; addEventListener('afterprint', done); window.print(); setTimeout(done, 1500); } }, 'Print / save as PDF'),
+    h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`evidara-study-guide-${slug}.md`, guideMarkdown(doc), 'text/markdown') }, 'Download Markdown')));
+  return doc;
 }
 // Grounded "talking area": answers a question ONLY from the studies in this scan and cites them.
 // Online + signed in → the free askAI engine summarises the matching sources (never Meridian, never invented
@@ -1557,4 +1563,24 @@ function chatView(nb) {
     h('p', { class: 'note' }, 'Your notes stay on this device. The AI organiser only restructures your own words into node types — it never adds studies, numbers or conclusions. Attach real studies in Map tree mode, or pull them from PICOS.'));
   draw();
   return wrap;
+}
+
+// Plain Markdown from the rendered guide: headings, paragraphs, list items and links, skipping buttons and controls.
+function guideMarkdown(root) {
+  const out = []; const abs = u => { try { return new URL(u, location.href).href; } catch { return u; } };
+  const inline = el => [...el.childNodes].map(n => n.nodeType === 3 ? n.textContent : n.nodeType !== 1 || n.matches('button,svg,script,style,.g-actions') ? '' : n.tagName === 'A' && n.getAttribute('href') ? `[${n.textContent.trim()}](${abs(n.getAttribute('href'))})` : /^(B|STRONG)$/.test(n.tagName) ? `**${n.textContent.trim()}**` : inline(n)).join('').replace(/\s+/g, ' ').trim();
+  const walk = el => { for (const n of el.children) {
+    if (n.matches('button,svg,script,style,.g-actions,input,select,textarea')) continue;
+    if (n.matches('.g-chips, .chips')) { const t = [...n.children].map(inline).filter(Boolean).join(' · '); if (t) out.push(t, ''); continue; }
+    const m = /^H([1-6])$/.exec(n.tagName);
+    if (m) { out.push('', '#'.repeat(+m[1]) + ' ' + inline(n), ''); continue; }
+    if (n.tagName === 'P' || n.tagName === 'FIGCAPTION') { const t = inline(n); if (t) out.push(t, ''); continue; }
+    if (n.tagName === 'LI') { const t = inline(n); if (t) out.push('- ' + t); continue; }
+    if (n.tagName === 'IMG') continue;
+    const block = [...n.children].some(c => /^(P|DIV|H[1-6]|UL|OL|LI|SECTION|ARTICLE|HEADER|FOOTER|FIGURE|FIGCAPTION|TABLE|NAV|ASIDE|DETAILS|SUMMARY)$/.test(c.tagName));
+    if (block) walk(n); else { const t = inline(n); if (t) out.push(t, ''); }
+  } };
+  walk(root);
+  out.push('', '---', `Study guide from Evidara (${location.origin}), built from an automatic evidence scan; check the linked studies before relying on it.`);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
