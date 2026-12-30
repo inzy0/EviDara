@@ -92,6 +92,17 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
   throw last || new Error('No open-source AI engine is configured');
 }
 // Credits helpers: total for a user, and an AI quality check for a text contribution (0-3, strict, 0 = rubbish).
+// Delete every stored file under a prefix (R2 lists 1000 at a time). keep(key) spares a file.
+async function r2Purge(env, prefix, keep = () => false) {
+  if (!env.FILES || !prefix || prefix.length < 6) return 0; let n = 0, cursor;
+  for (let i = 0; i < 20; i++) {
+    const l = await env.FILES.list({ prefix, cursor, limit: 1000 });
+    const ks = (l.objects || []).map(o => o.key).filter(k => !keep(k));
+    if (ks.length) { await env.FILES.delete(ks); n += ks.length; }
+    if (!l.truncated) break; cursor = l.cursor;
+  }
+  return n;
+}
 async function creditTotal(env, userId) { return (await env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1').bind(userId).first()).n; }
 async function rateContribution(env, text, topic) {
   if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return 1;   // AI off: give the minimum for a genuine try
@@ -1941,6 +1952,31 @@ async function route(req, env, url, u, ctx) {
       const t = await findUser(b.user); guardTarget(t);
       if (!u.owner && await isGrantee(t)) fail(403, 'Only an owner can remove an admin');
       const id = t.id;
+      // Owner's policy: published grey literature and experiments keep their citable Evidara IDs and stay public,
+      // de-attributed (the deleted member's author entry is anonymised). Unpublished submissions are deleted.
+      const mid = String(t.member_id || '').toUpperCase();
+      const pubs = (await env.DB.prepare(`SELECT id, data FROM posts WHERE user_id = ?1 AND status = 'published'`).bind(id).all()).results || [];
+      const keepFiles = pubs.map(r => r.data || '').join(' ');
+      for (const r of pubs) {
+        let d; try { d = JSON.parse(r.data || '{}'); } catch { continue; }
+        d.authors = (d.authors || []).map(a => a && mid && String(a.memberId || '').toUpperCase() === mid
+          ? { name: 'Author (account deleted)', memberId: '', orcid: '', affiliation: '', roles: a.roles || [], corresponding: false } : a);
+        if (String(d.submittedBy || '').toUpperCase() === mid) d.submittedBy = '';
+        d.deattributed = now();
+        await env.DB.prepare(`UPDATE posts SET data = ?2, user_id = 'deleted-account' WHERE id = ?1`).bind(r.id, JSON.stringify(d)).run();
+      }
+      // Files: collect keys that depend on rows about to be deleted, then purge after the rows are gone.
+      const ids = async (q) => { try { return ((await env.DB.prepare(q).bind(id).all()).results || []).map(x => x.id); } catch { return []; } };
+      const mpIds = await ids('SELECT id FROM mposts WHERE user_id = ?1');
+      const vfIds = await ids('SELECT id FROM verifications WHERE user_id = ?1');
+      const msgIds = (await ids(`SELECT id FROM messages WHERE pair LIKE ?1 || ':%' OR pair LIKE '%:' || ?1`)).slice(0, 500);
+      let vidKeys = []; try { vidKeys = ((await env.DB.prepare('SELECT r2_key FROM videos WHERE user_id = ?1').bind(id).all()).results || []).map(x => x.r2_key).filter(Boolean); } catch {}
+      await env.DB.prepare(`DELETE FROM posts WHERE user_id = ?1 AND status != 'published'`).bind(id).run();
+      // Tables created on demand may not exist yet, so each is cleared on its own.
+      for (const q of ['DELETE FROM reflections WHERE user_id = ?1', 'DELETE FROM annotations WHERE user_id = ?1', 'DELETE FROM walkthroughs WHERE user_id = ?1',
+        'DELETE FROM study_review_votes WHERE user_id = ?1', 'DELETE FROM study_reviews WHERE user_id = ?1', 'DELETE FROM greylit_reviews WHERE user_id = ?1',
+        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
+        { try { await env.DB.prepare(q).bind(id).run(); } catch { /* table not created yet */ } }
       const stmts = [
         'DELETE FROM sessions WHERE user_id = ?1', 'DELETE FROM profiles WHERE user_id = ?1', 'DELETE FROM profile_ext WHERE user_id = ?1', 'DELETE FROM profile_cv WHERE user_id = ?1',
         'DELETE FROM profile_history WHERE user_id = ?1', 'DELETE FROM privacy WHERE user_id = ?1', 'DELETE FROM library WHERE user_id = ?1', 'DELETE FROM likes WHERE user_id = ?1',
@@ -1951,9 +1987,16 @@ async function route(req, env, url, u, ctx) {
         'DELETE FROM users WHERE id = ?1'];
       await env.DB.batch(stmts.map(q => env.DB.prepare(q).bind(id)));
       await env.DB.prepare('DELETE FROM admin_grants WHERE email = ?1').bind(t.email).run();
+      let filesRemoved = 0;
+      try {
+        for (const pfx of [`reflect/${id}/`, `walk/${id}/`, `pub/avatars/${id}-`, `pub/mposts/up/${id}/`, `pub/gls/${id}/`,
+          ...mpIds.map(x => `pub/mposts/${x}/`), ...vfIds.map(x => `priv/verif/${x}/`), ...msgIds.map(x => `msg/${x}/`)]) filesRemoved += await r2Purge(env, pfx);
+        filesRemoved += await r2Purge(env, `pub/greylit/${id}/`, k => keepFiles.includes(k));
+        if (env.FILES && vidKeys.length) { await env.FILES.delete(vidKeys.slice(0, 1000)); filesRemoved += Math.min(1000, vidKeys.length); }
+      } catch { /* rows are already gone; a failed file purge is logged below */ }
       await env.DB.prepare('INSERT INTO account_notices (id, email, kind, text, block, seen, at) VALUES (?1,?2,?3,?4,?5,0,?6)').bind(uid(), t.email, 'deleted', reason, b.block ? 1 : 0, now()).run();
-      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'delete', t.email, JSON.stringify({ reason, block: !!b.block, memberId: t.member_id }), now()).run();
-      return { ok: true, blocked: !!b.block };
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1,?2,?3,?4,?5,?6)').bind(uid(), u.email, 'delete', t.email, JSON.stringify({ reason, block: !!b.block, memberId: t.member_id, deattributed: pubs.length, filesRemoved }), now()).run();
+      return { ok: true, blocked: !!b.block, deattributed: pubs.length, filesRemoved };
     }
     if (p === '/admin/notify' && M === 'POST') {
       needPerm(u, 'moderate', 'members');
