@@ -202,9 +202,12 @@ export async function fetchCitations(T, prog = () => {}) {
   return T.cites;
 }
 // ---------- new records since the last scan (Europe PMC index date) ----------
+// Index dates have day precision, so the scan day's own papers (already in the pile) also match: the count taken right
+// after the scan (T.newBase) is subtracted, leaving only what Europe PMC indexed since.
+const sinceCount = T => epmcCount(`${buildQuery(T)} AND FIRST_IDATE:[${T.lastScan.slice(0, 10)} TO ${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}]`);
 export async function newSince(T) {
   if (!T.lastScan) return 0;
-  return epmcCount(`${buildQuery(T)} AND FIRST_IDATE:[${T.lastScan.slice(0, 10)} TO ${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}]`);
+  return Math.max(0, (await sinceCount(T)) - (T.newBase || 0));
 }
 // ---------- identifiers from pasted text or an RIS / CSV file ----------
 export function parseIds(text) {
@@ -487,6 +490,23 @@ async function load(id) {
   if (!T.studies) { T.studies = {}; for (let i = 0; i < (T.chunks || 0); i++) Object.assign(T.studies, (await idb.get(`${CHUNK_PREFIX}${id}:${i}`)) || {}); }
   return T;
 }
+// Import a topic exported with "Export JSON" (another device, or a backup). Only well-formed study records are kept.
+export function parsePileJSON(text) {
+  let T; try { T = JSON.parse(text); } catch { throw new Error('That file is not JSON'); }
+  if (!T || typeof T !== 'object' || typeof T.name !== 'string' || typeof T.query !== 'string' || !T.studies || typeof T.studies !== 'object') throw new Error('That is not an Evidence pile export');
+  const studies = {}; let n = 0;
+  for (const [k, x] of Object.entries(T.studies)) { if (n >= 100000) break; if (x && typeof x === 'object' && typeof x.title === 'string' && (x.key || k)) { studies[k] = { ...x, key: x.key || k }; n++; } }
+  if (!n) throw new Error('No studies found in that file');
+  return { ...T, id: /^[\w-]{1,40}$/.test(T.id || '') ? T.id : 't' + Date.now().toString(36), name: T.name.slice(0, 120), studies, chunks: 0 };
+}
+async function importPile(file) {
+  const T = parsePileJSON(await file.text());
+  if (await idb.get(PREFIX + T.id)) {
+    if (!confirm(`A topic with this ID (“${T.name}”) is already on this device. OK replaces it with the file; Cancel imports the file as a copy.`)) { T.id = 't' + Date.now().toString(36); T.name += ' (imported)'; }
+    else await removeTopic(await idb.get(PREFIX + T.id));
+  }
+  await save(T); toast(`Imported “${T.name}”: ${Object.keys(T.studies).length.toLocaleString()} studies`); location.hash = '#pile/' + T.id;
+}
 async function save(T) {
   const keys = Object.keys(T.studies), n = Math.ceil(keys.length / CHUNK), old = T.chunks || 0;
   for (let i = 0; i < n; i++) {
@@ -552,6 +572,7 @@ async function scanTopic(T, prog = () => {}, stop = { stopped: false }) {
   for (const list of byT.values()) if (list.length > 1 && list.some(s => s.preprint) && list.some(s => !s.preprint)) { const j = list.find(s => !s.preprint); for (const s of list.filter(x => x.preprint)) { if (!s.published) s.published = { ref: `${j.journal} ${j.year || ''}`.trim(), src: j.source, id: j.id }; s.versionOf = j.key; } }
   T.scans.push({ at: t0, total, got, added, changed, partial, oa: extra.openalex?.added || 0, reg: extra.registry?.got || 0 });
   T.scans = T.scans.slice(-60); T.lastScan = t0; if (!partial) T.lastKeys = seenKeys;
+  try { T.newBase = await sinceCount(T); } catch { T.newBase = 0; }
   const insight = integrate(T);
   await save(T);
   return { added, changed, total, got, insight, partial, ...extra };
@@ -614,7 +635,9 @@ export async function pilePage(rest = []) {
     h('div', { class: 'pl-topics' }, h('h3', {}, 'Your topics'), topics.length ? h('div', { class: 'pl-tlist' }, ...topics.map(T => h('a', { class: 'pl-t' + (T.id === id ? ' on' : ''), href: '#pile/' + T.id }, h('b', {}, T.name),
       h('span', { class: 'meta tiny' }, `${countOf(T).toLocaleString()} studies \u00b7 ${T.lastScan ? 'scanned ' + fmtD(T.lastScan) : 'not scanned'}`)))) : h('p', { class: 'meta' }, 'No topics yet.'),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small', type: 'button', onclick: () => addForm() }, '+ Add a topic'),
-        topics.length > 1 ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => scanAll(topics) }, 'Rescan all topics') : null)));
+        topics.length > 1 ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => scanAll(topics) }, 'Rescan all topics') : null,
+        (() => { const fi = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => { try { await importPile(fi.files[0]); } catch (e) { toast(e.message); } fi.value = ''; } });
+          return [h('button', { class: 'btn small ghost', type: 'button', title: 'A topic saved with Export JSON, from this or another device', onclick: () => fi.click() }, 'Import a pile (.json)'), fi]; })())));
   const formBox = h('div', {}), main = h('div', {});
   box.append(hero, formBox, main);
   for (const t of topics.slice(0, 12)) {

@@ -6185,3 +6185,4 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 /* v178 — touch targets: at least 24px (WCAG 2.2 AA 2.5.8) */
 .seg.small button,.seg button,.lb-seg button{min-height:24px}
 .dbname{min-height:24px}
+.mt-backup{gap:8px;flex-wrap:wrap;margin:6px 0 14px}

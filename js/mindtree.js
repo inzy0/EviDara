@@ -6,7 +6,7 @@
 //    outcomes, untested intervention→outcome gaps) straight into the tree as nodes. Real scanned records only, no AI.
 //  • Chat — jot questions/findings; turn any message into a node; an AI *organizer* that only restructures YOUR words.
 // Everything is on-device (localStorage). No AI writes study content; real study facts come only from real sources.
-import { h, toast, uid, store } from './util.js';
+import { h, toast, uid, store, download } from './util.js';
 import { icon } from './icons.js';
 import { online, user } from './backend.js';
 
@@ -226,6 +226,17 @@ function hubToolbar(countText, onChange) {
     h('div', { class: 'mt-toolbar-r' }, h('span', { class: 'mt-sort-lbl meta' }, 'Sort'), sorter, viewSeg));
 }
 
+// Backup and restore: trees live only in this browser, so a file copy is the only protection against clearing it.
+export function backupTrees() { const v = read(); download(`evidara-mind-trees-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ kind: 'evidara-mind-trees', ...v }, null, 1), 'application/json'); return v.notebooks.length; }
+export function restoreTrees(text) {
+  let d; try { d = JSON.parse(text); } catch { throw new Error('That file is not JSON'); }
+  const incoming = (Array.isArray(d) ? d : d?.notebooks || []).filter(nb => nb && typeof nb.id === 'string' && typeof nb.title === 'string' && Array.isArray(nb.nodes));
+  if (!incoming.length) throw new Error('No mind trees found in that file');
+  const v = read(), byId = new Map(v.notebooks.map(nb => [nb.id, nb])); let added = 0, updated = 0;
+  for (const nb of incoming) { const cur = byId.get(nb.id); if (!cur) { byId.set(nb.id, nb); added++; } else if ((nb.updated || 0) > (cur.updated || 0)) { byId.set(nb.id, nb); updated++; } }
+  if (!write({ ...v, notebooks: [...byId.values()] })) throw new Error('This device is out of storage for mind trees');
+  return { added, updated, kept: incoming.length - added - updated };
+}
 function listView() {
   const section = h('section', { class: 'section mt-hub' });
   const paint = () => {
@@ -248,6 +259,9 @@ function listView() {
       h('h2', {}, 'Mind trees'),
       h('p', { class: 'sub' }, 'Build a living map of a topic — your questions, the studies that answer them, findings, gaps, theories, personal views and the connections between them. Infinite zoomable canvas, a PICOS pull from the evidence map, and a chat mode. Everything stays on this device. No AI writes study facts — real studies come from real sources.'),
       hubToolbar(`${nbs.length} tree${nbs.length === 1 ? '' : 's'}`, paint),
+      (() => { const file = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => { try { const r = restoreTrees(await file.files[0].text()); toast(`Restored: ${r.added} new, ${r.updated} updated${r.kept ? `, ${r.kept} already newer here` : ''}`); paint(); } catch (e) { toast(e.message); } file.value = ''; } });
+        return h('div', { class: 'row mt-backup' }, h('button', { class: 'btn ghost small', type: 'button', title: 'Trees are kept only in this browser; keep a copy', onclick: () => { const n = backupTrees(); toast(`Backed up ${n} tree${n === 1 ? '' : 's'}`); } }, 'Back up all (.json)'),
+          h('button', { class: 'btn ghost small', type: 'button', onclick: () => file.click() }, 'Restore from backup'), file); })(),
       grid);
   };
   paint();
