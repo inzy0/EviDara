@@ -6181,3 +6181,7 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .gr-out textarea{width:100%;margin-top:6px}
 .lib-check{padding:14px 16px;margin:12px 0}.lib-check ul{margin:4px 0 10px;padding-left:20px}.lib-check .bad{color:#e0705a}.lib-check .warn{color:#e6b04a}
 .lib-rmeta .chip.bad{background:rgba(224,112,90,.16);color:#e0705a;border-color:#e0705a}.lib-rmeta .chip.warn{background:rgba(230,176,74,.14);color:#e6b04a;border-color:#e6b04a}
+
+/* v178 — touch targets: at least 24px (WCAG 2.2 AA 2.5.8) */
+.seg.small button,.seg button,.lb-seg button{min-height:24px}
+.dbname{min-height:24px}

@@ -23,7 +23,7 @@ export function verificationCard() {
   const docs = [];
   const inp = (k, ph) => { const i = h('input', { type: 'text', placeholder: ph, value: f[k] }); i.addEventListener('input', () => (f[k] = i.value.trim())); return i; };
   const docList = h('div', { class: 'chips' });
-  const fileIn = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true, hidden: true, onchange: async () => {
+  const fileIn = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,application/pdf', multiple: true, hidden: true, onchange: async () => {
     for (const file of fileIn.files) {
       if (file.size > 5 * 1048576) { toast(`${file.name} is over 5 MB`); continue; }
       const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
@@ -238,7 +238,8 @@ async function adminOnline() {
   };
   const count = k => k === 'verif' ? ` (${q.verifications.length})` : k === 'posts' ? ` (${q.posts.length})` : k === 'help' ? ` (${(st.openReports || 0) + (st.openTickets || 0)})` : '';
   const drawTabs = () => tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: () => { tab = k; store.set('adminTab2', k); drawTabs(); draw(); } }, l + count(k))));
-  const fileBlob = async key => (await api('/admin/file?key=' + encodeURIComponent(key))).blob();
+  // Opened as a blob URL on this site's origin, so anything but an image or PDF is retyped to download, never render.
+  const fileBlob = async key => { const x = await (await api('/admin/file?key=' + encodeURIComponent(key))).blob(); return /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/i.test(x.type) ? x : new Blob([x], { type: 'application/octet-stream' }); };
   const docLink = d => h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { window.open(URL.createObjectURL(await fileBlob(d.key)), '_blank', 'noopener'); } catch (e) { toast(e.message); } } }, `Open ${d.name}`);
   const act = async (path, action, note, extra = {}) => { try { const r = await api(path, { method: 'POST', body: { action, note, ...extra } }); toast(action === 'approve' ? (r.articleId ? `Published as ${r.articleId}` : 'Approved') : 'Rejected'); await load(); } catch (e) { toast(e.message); } };
 

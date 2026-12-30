@@ -109,7 +109,7 @@ export async function builder(rest) {
   pullBtn.onclick = () => autoPull(true);
 
   // ---------- seed ----------
-  const seedI = h('textarea', { class: 'rb-seed', rows: 3, maxlength: 1200, placeholder: 'The open question to build from \u2014 e.g. an Idea from a daily brief, or your own research question.' }, state.seed || '');
+  const seedI = h('textarea', { class: 'rb-seed', rows: 3, maxlength: 1200, 'aria-label': 'Your research question', placeholder: 'The open question to build from \u2014 e.g. an Idea from a daily brief, or your own research question.' }, state.seed || '');
   const genBtn = h('button', { class: 'btn', type: 'button' }, icon('studio', 16), ' Suggest questions');
   const countSel = h('select', { 'aria-label': 'How many', class: 'rb-count' }, ...[4, 5, 6, 7, 8, 9, 10].map(n => h('option', { value: String(n), selected: n === 6 }, n + ' questions')));
 

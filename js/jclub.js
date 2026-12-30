@@ -194,7 +194,7 @@ export async function jclubPage(args = []) {
 
   const metaIn = (k, label, attrs = {}) => h('label', { class: 'jc-field' }, h('span', { class: 'meta' }, label),
     h('input', { ...attrs, value: st.meta[k] || '', oninput: e => { st.meta[k] = e.target.value; save(st); } }));
-  const notesIn = h('textarea', { class: 'jc-notes', rows: 2, placeholder: 'Why these papers, the clinical question, what to read before the session…', oninput: e => { st.meta.notes = e.target.value; save(st); } });
+  const notesIn = h('textarea', { class: 'jc-notes', rows: 2, 'aria-label': 'Session notes', placeholder: 'Why these papers, the clinical question, what to read before the session…', oninput: e => { st.meta.notes = e.target.value; save(st); } });
   notesIn.value = st.meta.notes || '';
 
   const paste = h('textarea', { class: 'jc-paste', rows: 3, placeholder: 'Paste DOIs, PMIDs, PMCIDs or doi.org / PubMed links — one per line', 'aria-label': 'Paper identifiers' });

@@ -2922,7 +2922,7 @@ async function fromText(text) {
 function landing() {
   const idIn = h('input', { type: 'text', class: 'bigsearch', placeholder: 'PMCID, DOI or PubMed ID of a study in Evidara', 'aria-label': 'Study id' });
   const fileIn = h('input', { type: 'file', accept: '.pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.html,.htm', hidden: true, onchange: () => fileIn.files[0] && run(() => fromFile(fileIn.files[0])) });
-  const paste = h('textarea', { rows: 5, maxlength: 200000, placeholder: 'Or paste the full study text here…' });
+  const paste = h('textarea', { rows: 5, maxlength: 200000, 'aria-label': 'Full study text', placeholder: 'Or paste the full study text here…' });
   const run = async (builder) => {
     view.replaceChildren(h('section', { class: 'section' }, h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Reading the study sentence by sentence…')));
     try { const doc = await builder(); if (!doc.sections.length) { toast('No readable text found in that study.'); return landing(); } render(doc); }

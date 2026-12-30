@@ -51,7 +51,7 @@ export function evidenceScore({ total, sr, rct, guide }) {
 }
 
 export function webExploreSection() {
-  const q = h('input', { type: 'search', class: 'bigsearch', placeholder: 'Search the open web and gauge the evidence, e.g. "blood flow restriction training"' });
+  const q = h('input', { type: 'search', class: 'bigsearch', 'aria-label': 'Search the open web', placeholder: 'Search the open web and gauge the evidence, e.g. "blood flow restriction training"' });
   const out = h('div', { class: 'wx-out' });
   const links = h('div', { class: 'wx-links' });
   const run = async () => {

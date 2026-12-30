@@ -224,7 +224,7 @@ function overlapRatio(text, sources) {
 export async function learnPage([seedKey]) {
   if (!seedKey) {
     const hist = history().filter(x => x.key && !String(x.key).startsWith('doc:') && !String(x.key).startsWith('post:')).slice(0, 12);
-    const inp = h('input', { type: 'text', placeholder: 'Start from a paper: PMCID, DOI or PMID' });
+    const inp = h('input', { type: 'text', 'aria-label': 'Paper to start from (PMCID, DOI or PMID)', placeholder: 'Start from a paper: PMCID, DOI or PMID' });
     const freeBox = h('div', { style: 'margin-top:24px' });
     import('./freelearn.js').then(F => freeBox.replaceChildren(F.freeLearningSection())).catch(() => {});
     view.replaceChildren(h('section', { class: 'section wide' }, h('div', { class: 'kicker' }, 'Learn'), h('h2', {}, 'Study paths'),

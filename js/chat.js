@@ -256,7 +256,9 @@ async function shrink(file) {
 }
 const asDataUrl = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 // Private attachments need the session token, so they are fetched and shown as blob URLs.
-async function authBlob(url) { const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token() } }); if (!r.ok) throw new Error('Attachment unavailable'); return URL.createObjectURL(await r.blob()); }
+// A blob URL runs with this site's origin, so only types a browser shows without running script keep their type; anything else downloads.
+const SAFE_BLOB = /^(image\/(png|jpe?g|webp|gif)|application\/pdf|text\/(plain|csv))$/i;
+async function authBlob(url) { const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token() } }); if (!r.ok) throw new Error('Attachment unavailable'); const b = await r.blob(); return URL.createObjectURL(SAFE_BLOB.test(b.type) ? b : new Blob([b], { type: 'application/octet-stream' })); }
 function attEl(a) {
   if (a.kind === 'link') return h('a', { class: 'attlink', href: a.url, target: '_blank', rel: 'noopener noreferrer nofollow' }, '', a.name.replace(/^https?:\/\//, '').slice(0, 60));
   if (a.kind === 'drive') return /^image\//.test(a.mime) ? h('a', { href: driveOpen(a.id), target: '_blank', rel: 'noopener noreferrer' }, h('img', { class: 'attimg', src: driveImage(a.id, 800), alt: a.name, referrerpolicy: 'no-referrer' }))
