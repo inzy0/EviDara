@@ -77,7 +77,7 @@ export async function messages([withId]) {
       listBox.replaceChildren(...(list.length ? list.map(c => row(c.with, c.name, c.last, shortWhen(c.lastAt), c.unread, c.admin ? 'Admin' : ''))
         : [chats.length ? h('p', { class: 'meta', style: 'padding:10px' }, 'No conversations match.') : emptyCard('chat', 'No conversations yet', 'Open a verified member’s profile and send a chat request, or message the admins.', h('a', { class: 'btn small', href: '#people' }, 'Find people'))]));
     } else if (tab === 'requests') {
-      const act = async (id, a) => { try { await api(`/connections/${id}/${a}`, { method: 'POST' }); toast(a === 'accept' ? 'Accepted. You can chat now.' : a === 'decline' ? 'Declined' : a === 'block' ? 'Blocked' : 'Withdrawn'); loadLists(); startUnreadBadge(); } catch (e) { toast(e.message); } };
+      const act = async (id, a) => { try { await api(`/connections/${id}/${a}`, { method: 'POST' }); toast(a === 'accept' ? 'Accepted. You can chat now.' : a === 'decline' ? 'Declined' : a === 'block' ? 'Blocked' : a === 'unblock' ? 'Unblocked. They can send you a new request.' : 'Withdrawn'); loadLists(); startUnreadBadge(); } catch (e) { toast(e.message); } };
       const inc = conn.incoming.filter(r => match(r.name, r.note)), out = conn.outgoing.filter(r => match(r.name));
       listBox.replaceChildren(h('div', { class: 'msg-sub' }, 'Asking to chat with you'),
         ...(inc.length ? inc.map(r => h('div', { class: 'reqcard' }, h('a', { class: 'req-who', href: `#member/${r.memberId}` }, av(r.name), h('span', {}, h('b', {}, r.name), h('span', { class: 'meta' }, `${r.memberId}${r.at ? ' · ' + shortWhen(r.at) : ''}`))),
@@ -86,7 +86,9 @@ export async function messages([withId]) {
           : [h('p', { class: 'meta', style: 'padding:4px 10px' }, 'No requests waiting.')]),
         h('div', { class: 'msg-sub' }, 'You asked'),
         ...(out.length ? out.map(r => h('div', { class: 'chatrow static' }, av(r.name), h('span', { class: 'cr-txt' }, h('span', { class: 'cr-top' }, h('b', {}, r.name)), h('span', { class: 'cr-sub' }, h('span', { class: 'cr-last' }, r.status === 'declined' ? 'Declined' : 'Waiting for a reply'),
-          r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: () => act(r.id, 'withdraw') }, 'Withdraw') : null)))) : [h('p', { class: 'meta', style: 'padding:4px 10px' }, 'None.')]));
+          r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: () => act(r.id, 'withdraw') }, 'Withdraw') : null)))) : [h('p', { class: 'meta', style: 'padding:4px 10px' }, 'None.')]),
+        ...((conn.blocked || []).length ? [h('div', { class: 'msg-sub' }, 'Blocked by you'), ...conn.blocked.filter(r => match(r.name)).map(r => h('div', { class: 'chatrow static' }, av(r.name), h('span', { class: 'cr-txt' }, h('span', { class: 'cr-top' }, h('b', {}, r.name)), h('span', { class: 'cr-sub' }, h('span', { class: 'cr-last' }, 'Cannot message you'),
+          h('button', { class: 'linkbtn', type: 'button', onclick: () => { if (confirm(`Unblock ${r.name}? They will be able to send you a new chat request.`)) act(r.id, 'unblock'); } }, 'Unblock')))))] : []));
     } else {
       const list = conn.connected.filter(c => match(c.name, c.memberId));
       listBox.replaceChildren(...(list.length ? list.map(c => row(c.memberId, c.name, c.memberId, '', 0, '')) : [emptyCard('people', 'No connections yet', 'People you connect with appear here, ready to message.', h('a', { class: 'btn small', href: '#people' }, 'Find people'))]));

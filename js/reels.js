@@ -121,7 +121,7 @@ function memberReel(x) {
   if (vid?.type === 'video') {
     player = h('video', { class: 'mr-video', src: vid.src || vid.dataUrl, playsinline: true, muted: true, loop: true, preload: 'metadata' });
     player.muted = true; bg.append(player);
-    player.addEventListener('click', e => { e.stopPropagation(); player.paused ? player.play().catch(() => {}) : player.pause(); });
+    player.addEventListener('click', e => { e.stopPropagation(); el._userPlayed = true; player.paused ? player.play().catch(() => {}) : player.pause(); });
     muteB = h('button', { class: 'rbtn', type: 'button', 'aria-label': 'Sound', onclick: e => { e.stopPropagation(); player.muted = !player.muted; muteB.classList.toggle('on', !player.muted); muteB.lastChild.textContent = player.muted ? 'Sound' : 'Mute'; if (!player.muted) player.play().catch(() => {}); } }, icon('volume', 26), h('span', {}, 'Sound'));
   } else if (vid) {
     bg.append(h('div', { class: 'mr-frame' })); // filled below (mediaEl lives in profiledash.js)
@@ -139,7 +139,7 @@ function memberReel(x) {
     h('div', { class: 'mr-text' }, h('div', { class: 'mr-title' }, clipWords(mTitle(x), 110)),
       x.tags?.length ? h('div', { class: 'mr-tags' }, x.tags.slice(0, 4).map(t => '#' + t).join(' ')) : null),
     h('a', { class: 'rinfo', href: `#u/${encodeURIComponent(a.id || '')}`, onclick: e => e.stopPropagation() }, h('b', {}, a.name || 'Evidara member'), a.verified ? ' \u2713' : '', h('span', {}, ' \u00b7 community reel \u203a')));
-  el._play = () => { player?.play().catch(() => {}); };
+  el._play = () => { if (calm() && !el._userPlayed) return; player?.play().catch(() => {}); };
   el._stop = () => { player?.pause(); };
   return el;
 }
@@ -180,7 +180,7 @@ export async function reels([startKey]) {
   }
   feed.addEventListener('scroll', () => { if (feed.scrollTop + feed.clientHeight * 3 > feed.scrollHeight) more(); }, { passive: true });
   feed.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); feed.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * feed.clientHeight, behavior: 'smooth' }); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); feed.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * feed.clientHeight, behavior: calm() ? 'auto' : 'smooth' }); }
   });
   // Community reels (members' videos), newest first. Signed-out visitors see them too (public feed).
   try { const { online, api } = await import('./backend.js'); if (online()) comm = ((await api('/mposts/feed?kind=reel&limit=40')).posts || []).filter(x => x.kind === 'reel' && !x.scheduled); } catch { /* optional */ }
@@ -188,7 +188,7 @@ export async function reels([startKey]) {
     comm.length ? h('div', { class: 'reels-comm-list' }, ...comm.slice(0, 12).map(x => h('button', { type: 'button', class: 'reels-comm-item', onclick: () => {
       let el = feed.querySelector(`.mreel[data-mp="${CSS.escape(x.id)}"]`);
       if (!el) { el = memberReel(x); shown.add(x.id); const cur = [...feed.children].find(r => r.getBoundingClientRect().top >= -10); cur?.nextSibling ? feed.insertBefore(el, cur.nextSibling) : feed.append(el); io.observe(el); }
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
+      el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); } },
       h('span', { class: 'rci-t' }, clipWords(mTitle(x), 60)), h('span', { class: 'meta' }, x.author?.name || 'Member')))) : h('p', { class: 'meta' }, 'No member reels yet. Verified members can post short teaching videos here.'),
     h('button', { class: 'btn small', type: 'button', onclick: async () => { const B = await import('./backend.js'); if (!B.requireVerified('post a reel')) return; const P = await import('./profiledash.js'); P.createPost(() => reels([]), 'reel'); } }, '+ Post a reel'));
   if (startKey?.startsWith('mp:')) { const id = startKey.slice(3); const x = comm.find(c => c.id === id); if (x) addMember(x); }
@@ -207,6 +207,8 @@ export async function reels([startKey]) {
 
 // Compact, auto-playing "conclusion reel" for an article page: title -> the authors' conclusion (a few sentences) ->
 // Evidara evidence score -> source. Built from real content only. Used on the paper page.
+// People who ask the system for less motion get no auto-advance, no autoplay and no smooth scrolling.
+const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 export function conclusionReel(a, full) {
   const key = keyOf(a);
   const { conclusion, finding } = pickLines(a, full);
@@ -230,10 +232,19 @@ export function conclusionReel(a, full) {
   const el = h('div', { class: 'concreel', dataset: { key } }, bg, h('div', { class: 'rshade' }), bars, slides,
     sc ? h('a', { class: 'rscore', href: `#paper/${encodeURIComponent(key)}` }, h('span', { class: 'rscore-stars' }, scoreStars(sc)), h('b', {}, String(sc.score)), h('span', { class: 'rscore-lbl' }, 'Evidara')) : null);
   const step = () => { idx = (idx + 1) % defs.length; render(); if (/score/.test(defs[idx]?.cls || '')) sfxScore(); else sfxSwipe(); };
+  // WCAG 2.2.2: anything that moves on its own for more than 5 s needs a pause. Hover/focus also hold it.
+  let paused = calm(), held = false, visible = false;
+  const sync = () => { const run = visible && !paused && !held; if (run && !timer) timer = setInterval(step, SLIDE_MS); if (!run && timer) { clearInterval(timer); timer = null; } el.classList.toggle('paused', !run); pb.setAttribute('aria-label', paused ? 'Play slides' : 'Pause slides'); pb.textContent = paused ? '▶' : '❚❚'; };
+  const pb = h('button', { class: 'rpause', type: 'button', onclick: e => { e.stopPropagation(); paused = !paused; sync(); } });
+  el.append(pb);
+  el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-roledescription', 'slides'); el.setAttribute('aria-label', 'Conclusion in brief. Press Enter or the right arrow for the next slide.');
+  el.addEventListener('keydown', e => { if (e.target !== el) return; if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); step(); } if (e.key === 'ArrowLeft') { e.preventDefault(); idx = (idx - 2 + defs.length) % defs.length; step(); } });
+  el.addEventListener('mouseenter', () => { held = true; sync(); }); el.addEventListener('mouseleave', () => { held = false; sync(); });
+  el.addEventListener('focusin', () => { held = true; sync(); }); el.addEventListener('focusout', () => { held = false; sync(); });
   el.addEventListener('click', () => { step(); });
   render();
-  // auto-advance while on screen
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { if (!timer) timer = setInterval(step, SLIDE_MS); } else { clearInterval(timer); timer = null; } }), { threshold: 0.4 });
+  // auto-advance while on screen (unless paused or reduced motion)
+  const io = new IntersectionObserver(es => es.forEach(e => { visible = e.isIntersecting; sync(); }), { threshold: 0.4 });
   io.observe(el);
   return el;
 }

@@ -110,6 +110,7 @@ export async function paper([key, tabArg]) {
     wall ? h('div', { class: 'pwall', 'aria-hidden': 'true' }, h('img', { src: wall, alt: '' })) : null,
     h('div', { class: 'chips' }, h('span', { class: 'chip' }, studyDesign(a)), h('span', { class: 'chip' }, a.journal), h('span', { class: 'chip' }, a.date), h('span', { class: 'chip' }, reuse(a).label), a.source === 'PPR' ? h('span', { class: 'chip warn' }, 'Preprint') : null),
     h('h1', { class: 'ptitle-xl' }, a.title),
+    integrityBanner(a),
     trNote,
     authorChips(a, 8),
     h('div', { class: 'actions' }, likeB,
@@ -307,7 +308,9 @@ function overview(box, ctx) {
   if (a.source === 'PPR') { const slot = h('div', {}); box.prepend(slot); import('./preprint.js').then(P => slot.replaceWith(P.preprintCard(a))).catch(() => {}); }
   if (a.pmid) box.append(influenceCard(a.pmid));
   { const ids = (() => { const t = [a.title, a.abstract, a.abstractHtml, ...ctx.abs.map(x => x.text), ...((ctx.full?.sections) || []).slice(0, 40).map(x => x.text || '')].join(' '); return [...new Set((t.match(/\bNCT\s?0*\d{8}\b/gi) || []).map(x => 'NCT' + x.replace(/\D/g, '').slice(-8)))]; })();
-    if (ids.length && navigator.onLine !== false) { const slot = h('div', {}); box.append(slot); import('./trialrecord.js').then(T => slot.replaceWith(T.trialRecordCard(ids))).catch(() => slot.remove()); } }
+    if (ids.length && navigator.onLine !== false) { const slot = h('div', {}); box.append(slot); import('./trialrecord.js').then(T => slot.replaceWith(T.trialRecordCard(ids))).catch(() => slot.remove()); }
+    const regs = otherRegistrations([a.title, a.abstract, a.abstractHtml, ...ctx.abs.map(x => x.text), ...((ctx.full?.sections) || []).slice(0, 40).map(x => x.text || '')].join(' '));
+    if (regs.length) box.append(registrationsCard(regs)); }
   const rel = h('div', { class: 'card' }, h('h3', {}, 'Related papers'), h('div', { class: 'meta' }, a.doi ? 'Loading…' : 'Needs a DOI.'));
   box.append(rel);
   if (a.doi) relatedPapers(a.doi).then(list => {
@@ -702,4 +705,51 @@ export function sharedVideos(ctx) {
   return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Videos shared by members'),
     h('button', { class: 'btn small', type: 'button', onclick: () => { if (requireVerified('share videos')) input.click(); } }, '+ Share a video')), input,
     h('p', { class: 'note' }, 'Visible to everyone. Only verified members can share. Never upload videos showing patients or identifiable people without consent.'), list);
+}
+
+// Integrity notice under the title. Europe PMC carries retraction, expression-of-concern and correction links
+// (commentCorrectionList) and the "Retracted Publication" type; a reader must see these before anything else.
+const corrLink = c => c.source === 'MED' && c.id ? 'https://pubmed.ncbi.nlm.nih.gov/' + encodeURIComponent(c.id) + '/' : c.id && c.source ? 'https://europepmc.org/article/' + encodeURIComponent(c.source) + '/' + encodeURIComponent(c.id) : null;
+function integrityBanner(a) {
+  const pt = (a.pubTypes || []).map(x => String(x).toLowerCase());
+  const cs = a.corrections || [];
+  const of = re => cs.filter(c => re.test(String(c.type || '')));
+  const retr = of(/retraction in/i), eoc = of(/expression of concern in/i), corr = of(/erratum in|correction in|corrected and republished in/i);
+  const retracted = pt.includes('retracted publication') || retr.length;
+  if (!retracted && !eoc.length && !corr.length) return null;
+  const refs = list => list.slice(0, 3).map(c => { const u = corrLink(c); const t = String(c.reference || c.type || 'Notice').slice(0, 140); return u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, t) : h('span', {}, t); });
+  const line = (cls, head, text, list) => h('div', { class: 'pflag ' + cls, role: cls === 'bad' ? 'alert' : 'note' },
+    h('strong', {}, head), ' ', text, list.length ? h('span', { class: 'pflag-refs' }, ...refs(list).flatMap((e, i) => i ? [' · ', e] : [e])) : null);
+  return h('div', { class: 'pflags' },
+    retracted ? line('bad', 'Retracted.', 'This paper has been retracted. Do not rely on its findings; read the retraction notice.', retr) : null,
+    eoc.length ? line('warn', 'Expression of concern.', 'The journal has raised concerns about this paper.', eoc) : null,
+    corr.length && !retracted ? line('info', 'Corrected.', 'A correction has been published; check it before citing numbers.', corr) : null);
+}
+
+// Trial and review registrations other than ClinicalTrials.gov (that one has its own card). Each opens the
+// public record: WHO ICTRP for trial registries (it indexes CTRI, ISRCTN, ANZCTR, ChiCTR, DRKS and more),
+// the EU register for EudraCT numbers, PROSPERO for systematic-review protocols.
+const REGS = [
+  ['CTRI', /\bCTRI\/\d{4}\/\d{2,3}\/\d{6}\b/g, id => 'https://trialsearch.who.int/Trial2.aspx?TrialID=' + encodeURIComponent(id), 'Clinical Trials Registry – India'],
+  ['ISRCTN', /\bISRCTN\s?\d{8}\b/g, id => 'https://trialsearch.who.int/Trial2.aspx?TrialID=' + id.replace(/\s/g, ''), 'ISRCTN registry'],
+  ['ANZCTR', /\bACTRN\s?\d{14}\b/g, id => 'https://trialsearch.who.int/Trial2.aspx?TrialID=' + id.replace(/\s/g, ''), 'Australian New Zealand Clinical Trials Registry'],
+  ['ChiCTR', /\bChiCTR-?(?:[A-Z]{2,4}-)?\d{8,10}\b/g, id => 'https://trialsearch.who.int/Trial2.aspx?TrialID=' + encodeURIComponent(id), 'Chinese Clinical Trial Registry'],
+  ['DRKS', /\bDRKS\d{8}\b/g, id => 'https://trialsearch.who.int/Trial2.aspx?TrialID=' + id, 'German Clinical Trials Register'],
+  ['EudraCT', /\b(?:19|20)\d{2}-\d{6}-\d{2}\b/g, id => 'https://www.clinicaltrialsregister.eu/ctr-search/search?query=' + id, 'EU Clinical Trials Register (EudraCT)'],
+  ['PROSPERO', /\bCRD\s?4\d{10}\b/g, id => 'https://www.crd.york.ac.uk/PROSPERO/view/' + id.replace(/\s/g, ''), 'PROSPERO review protocol'],
+];
+export function otherRegistrations(text) {
+  const out = []; const seen = new Set();
+  for (const [reg, re, url, name] of REGS) for (const m of String(text || '').match(re) || []) {
+    const id = m.replace(/\s/g, ''); if (seen.has(id)) continue; seen.add(id);
+    // A bare EudraCT-shaped number is only trusted when the text names EudraCT.
+    if (reg === 'EudraCT' && !/eudract/i.test(text)) continue;
+    out.push({ reg, id, url: url(id), name });
+  }
+  return out.slice(0, 8);
+}
+function registrationsCard(regs) {
+  return h('div', { class: 'card' }, h('h3', {}, 'Registered protocol'),
+    h('p', { class: 'meta' }, 'This paper names a registration. Compare what was planned (outcomes, sample size, dates) with what was reported.'),
+    h('ul', { class: 'reglist' }, ...regs.map(r => h('li', {}, h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, r.id), h('span', { class: 'meta' }, ' · ' + r.name)))));
 }

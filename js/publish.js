@@ -159,7 +159,11 @@ export async function publish([draftId, trackArg]) {
   if (!p) { p = blank(trackArg === 'evidara' ? 'evidara' : 'community'); if (p.track === 'evidara') p.type = COMPLETED_TYPES[0]; }
   const evd = p.track === 'evidara';
   const save = async (quiet) => { p.updatedAt = new Date().toISOString(); await idb.set('pub:' + p.id, p); const ds = store.get('pubDrafts', []).filter(x => x.id !== p.id); ds.unshift({ id: p.id, title: p.title || 'Untitled', updatedAt: p.updatedAt, status: p.status }); store.set('pubDrafts', ds.slice(0, 30)); if (!quiet) toast('Draft saved'); drawReport(); };
-  let saveT; const autosave = () => { clearTimeout(saveT); saveT = setTimeout(() => save(true), 800); };
+  let saveT; const autosave = () => { clearTimeout(saveT); saveT = setTimeout(() => { saveT = null; save(true); }, 800); };
+  // Leaving the page (or closing the tab) inside the 800 ms debounce must not lose the last edit.
+  const flush = () => { if (saveT) { clearTimeout(saveT); saveT = null; save(true); } };
+  addEventListener('pagehide', flush); addEventListener('hashchange', flush, { once: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   const field = (label, el, hint) => h('label', { class: 'f' }, label, el, hint ? h('span', { class: 'hint' }, hint) : null);
   const text = (get, set, ph, rows = 4) => { const t = h('textarea', { placeholder: ph, rows }); t.value = get() || ''; t.addEventListener('input', () => { set(t.value); autosave(); }); return t; };
   const inp = (get, set, ph) => { const t = h('input', { type: 'text', placeholder: ph }); t.value = get() || ''; t.addEventListener('input', () => { set(t.value); autosave(); }); return t; };

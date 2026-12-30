@@ -6187,3 +6187,21 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .dbname{min-height:24px}
 .mt-backup{gap:8px;flex-wrap:wrap;margin:6px 0 14px}
 .helpgh{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,#444)}
+
+/* Paper integrity notices (retraction / expression of concern / correction) */
+.pflags { display: grid; gap: 6px; margin: 8px 0 4px; position: relative; z-index: 1; }
+.pflag { padding: 10px 12px; border-radius: 10px; border: 1px solid; font-size: .95rem; line-height: 1.45; background: var(--surface, #fff); color: var(--text, #1d2433); }
+.pflag.bad { border-color: #c62828; background: #fdecea; color: #7f1d1d; }
+.pflag.warn { border-color: #b26a00; background: #fff4e0; color: #6b3f00; }
+.pflag.info { border-color: #2f6fb3; background: #eaf2fb; color: #173d66; }
+.pflag a { color: inherit; text-decoration: underline; }
+.pflag-refs { display: block; margin-top: 4px; font-size: .88rem; }
+.reglist { margin: 6px 0 0; padding-left: 18px; }
+.reglist li { margin: 4px 0; }
+
+/* Conclusion reel pause control (WCAG 2.2.2) */
+.concreel { position: relative; }
+.concreel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rpause { position: absolute; right: 8px; bottom: 8px; z-index: 3; min-width: 32px; min-height: 32px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; cursor: pointer; }
+.rpause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.concreel.paused .rbars span.run i { animation-play-state: paused; }
