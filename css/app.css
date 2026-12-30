@@ -6147,3 +6147,19 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .pl-reasons .chip.on { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 640px) { .pl-epicot th { width: auto; white-space: normal; } }
 .pl-tbl { overflow-x: auto; }
+/* v173 Evidence pile: screening, PRISMA, pooling, citations */
+.pl-prog { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; margin: 8px 0 12px; }
+.pl-prog i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
+.pl-scr { display: grid; gap: 8px; }
+.pl-scrt { margin: 4px 0 0; font-size: 18px; line-height: 1.35; }
+.pl-scrbtns { gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.pl-reasonrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 8px; border-top: 1px dashed var(--line, rgba(127,127,127,.3)); }
+.pl-reasonrow .chip { cursor: pointer; }
+.pl-reasonrow kbd { font-size: 11px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line, rgba(127,127,127,.4)); }
+.pl-prisma-wrap { overflow-x: auto; background: #fff; border-radius: 10px; padding: 8px; }
+.pl-prisma { width: 100%; min-width: 620px; height: auto; display: block; }
+.pl-plist { display: grid; gap: 6px; }
+.pl-pitem { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.2)); cursor: pointer; font-size: 14px; }
+.pl-pitem.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pl-pforest .pl-dia { fill: var(--accent); }
+.pl-new { margin-top: 4px; align-self: flex-start; }

@@ -10,6 +10,7 @@ import { h, toast, download } from './util.js';
 import { idb } from './idb.js';
 import { searchArticles, getArticle, abstractSections, designOf, askAI, epmcCount, oaUrl } from './api.js';
 import { extractEffects } from './statextract.js';
+import * as K from './statkit.js';
 
 const view = document.getElementById('view');
 const PREFIX = 'pile:';
@@ -160,6 +161,71 @@ async function scanOpenAlex(T, prog, stop, t0, seenKeys, readOne) {
   return { total, got, added };
 }
 // Comparators named in an abstract
+// ---------- screening (PRISMA 2020: Page et al. BMJ 2021;372:n71) ----------
+export const SCREEN_REASONS = [['population', 'Wrong population'], ['intervention', 'Wrong intervention or exposure'], ['comparator', 'Wrong comparison'], ['outcome', 'Wrong outcome'],
+  ['design', 'Wrong study design'], ['notprimary', 'Not primary research'], ['duplicate', 'Duplicate publication'], ['language', 'Language we cannot read'], ['nofull', 'Full text not available'], ['other', 'Other reason']];
+const reasonName = id => (SCREEN_REASONS.find(r => r[0] === id) || [, 'Other reason'])[1];
+// ---------- pooling: effect measure families (as in the automatic meta-analysis) ----------
+const FAM = { SMD: ['standardised mean difference', false], MD: ['mean difference', false], OR: ['odds ratio', true], RR: ['risk ratio', true], HR: ['hazard ratio', true], IRR: ['incidence rate ratio', true] };
+const famOf = m => /SMD|Hedges|Cohen/i.test(m || '') ? 'SMD' : (FAM[m] ? m : null);
+const firstAuthor = s => { const a = String(s.au || '').split(/,\s*/)[0].trim(); return a ? a.split(/\s+/)[0] : (s.title || '').split(/\s+/).slice(0, 3).join(' '); };
+// ---------- citations (OpenAlex): influence within the pile and highly cited papers missing from it ----------
+async function oaGet(url) {
+  for (let i = 0; i < 3; i++) { try { const r = await fetch(oaUrl(url)); if (r.status === 429) throw new Error('OpenAlex is busy (rate limit)'); if (!r.ok) throw new Error('OpenAlex answered ' + r.status); return await r.json(); } catch (e) { if (i === 2) throw e; await wait(1500 * (i + 1)); } }
+}
+const oaId = x => String(x || '').split('/').pop();
+export async function fetchCitations(T, prog = () => {}) {
+  const st = Object.values(T.studies).filter(s => s.pmid || s.doi).slice(0, 3000);
+  const byPmid = new Map(st.filter(s => s.pmid).map(s => [String(s.pmid), s])), byDoi = new Map(st.filter(s => !s.pmid && s.doi).map(s => [s.doi.toLowerCase(), s]));
+  const works = []; const SEL = 'id,ids,doi,cited_by_count,fwci,citation_normalized_percentile,referenced_works';
+  const pm = [...byPmid.keys()], dz = [...byDoi.keys()];
+  for (let i = 0; i < pm.length; i += 50) { const j = await oaGet(`https://api.openalex.org/works?filter=pmid:${pm.slice(i, i + 50).join('|')}&per-page=50&select=${SEL}`); works.push(...(j.results || [])); prog(`Citations: ${Math.min(i + 50, pm.length)} of ${pm.length + dz.length} studies\u2026`); }
+  for (let i = 0; i < dz.length; i += 40) { const j = await oaGet(`https://api.openalex.org/works?filter=doi:${dz.slice(i, i + 40).map(d => encodeURIComponent('https://doi.org/' + d)).join('|')}&per-page=50&select=${SEL}`); works.push(...(j.results || [])); prog(`Citations: ${pm.length + Math.min(i + 40, dz.length)} of ${pm.length + dz.length} studies\u2026`); }
+  const by = {}, inPile = new Map(), refsOf = new Map();
+  for (const w of works) {
+    const pmid = oaId(w.ids?.pmid), doi = String(w.doi || '').replace(/^https?:\/\/doi\.org\//i, '').toLowerCase();
+    const s = (pmid && byPmid.get(pmid)) || (doi && (byDoi.get(doi) || st.find(x => x.doi === doi))); if (!s) continue;
+    const id = oaId(w.id); inPile.set(id, s.key); refsOf.set(s.key, (w.referenced_works || []).map(oaId));
+    by[s.key] = { oa: id, c: w.cited_by_count || 0, f: w.fwci ?? null, p: w.citation_normalized_percentile?.value ?? null, rin: 0, cin: 0 };
+  }
+  const outCount = new Map();
+  for (const [k, refs] of refsOf) for (const r of refs) { const t = inPile.get(r); if (t) { by[k].rin++; if (by[t]) by[t].cin++; } else outCount.set(r, (outCount.get(r) || 0) + 1); }
+  const minN = Math.max(2, Math.round(refsOf.size * 0.03));
+  const top = [...outCount].filter(([, n]) => n >= minN).sort((a, b) => b[1] - a[1]).slice(0, 40);
+  const out = [];
+  for (let i = 0; i < top.length; i += 40) {
+    const j = await oaGet(`https://api.openalex.org/works?filter=openalex:${top.slice(i, i + 40).map(x => x[0]).join('|')}&per-page=50&select=id,ids,doi,title,publication_year,cited_by_count,type`);
+    const m = new Map((j.results || []).map(w => [oaId(w.id), w]));
+    for (const [id, n] of top.slice(i, i + 40)) { const w = m.get(id); if (w) out.push({ id, n, t: String(w.title || 'Untitled').slice(0, 240), y: w.publication_year, pmid: oaId(w.ids?.pmid) || null, doi: w.doi ? String(w.doi).replace(/^https?:\/\/doi\.org\//i, '') : null, c: w.cited_by_count || 0, ty: w.type }); }
+  }
+  T.cites = { at: nowIso(), matched: Object.keys(by).length, asked: st.length, by, out, minN };
+  return T.cites;
+}
+// ---------- new records since the last scan (Europe PMC index date) ----------
+export async function newSince(T) {
+  if (!T.lastScan) return 0;
+  return epmcCount(`${buildQuery(T)} AND FIRST_IDATE:[${T.lastScan.slice(0, 10)} TO ${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}]`);
+}
+// ---------- identifiers from pasted text or an RIS / CSV file ----------
+export function parseIds(text) {
+  const t = String(text || ''), out = new Set();
+  for (const m of t.matchAll(/\b10\.\d{4,9}\/[^\s"'<>,;]+/g)) out.add(m[0].replace(/[.)\]]+$/, '').toLowerCase());
+  for (const m of t.matchAll(/\bPMC\d{4,9}\b/gi)) out.add(m[0].toUpperCase());
+  for (const m of t.matchAll(/(?:^|[\s,;])(?:(?:AN|PM|ID|PMID)\s*-?\s*:?\s*)?(\d{6,9})(?=$|[\s,;])/gim)) out.add(m[1]);
+  return [...out].slice(0, 500);
+}
+export function toRIS(list) {
+  const L = [];
+  for (const s of list) {
+    L.push(`TY  - ${val(s, 'design') === SR || /review/i.test(val(s, 'design') || '') ? 'JOUR' : 'JOUR'}`, `TI  - ${s.title || ''}`);
+    for (const a of String(s.au || '').split(/,\s*/).filter(Boolean).slice(0, 30)) L.push(`AU  - ${a.replace(/\.$/, '')}`);
+    if (s.year) L.push(`PY  - ${s.year}`); if (s.journal) L.push(`JO  - ${s.journal}`); if (s.doi) L.push(`DO  - ${s.doi}`);
+    if (s.pmid) L.push(`AN  - ${s.pmid}`, `UR  - https://pubmed.ncbi.nlm.nih.gov/${s.pmid}/`); else if (s.doi) L.push(`UR  - https://doi.org/${s.doi}`);
+    if (s.conclusion) L.push(`N2  - ${String(s.conclusion).replace(/\s+/g, ' ')}`);
+    L.push(`KW  - ${val(s, 'design')}`, `N1  - Evidara evidence pile${s.scr ? '; screening: ' + s.scr.d + (s.scr.r ? ' (' + reasonName(s.scr.r) + ')' : '') : ''}${s.note ? '; note: ' + s.note : ''}`, 'ER  - ', '');
+  }
+  return L.join('\r\n');
+}
 const COMPS = [['placebo or sham', /\bplacebo|\bsham\b/], ['usual care, waitlist or no treatment', /\busual care|\bstandard care|\bwait(?:ing)?[- ]?list|\bno[- ]treatment\b|\bno intervention\b|\battention control/], ['another active treatment', /\b(?:versus|vs\.?|compared (?:with|to)|head[- ]to[- ]head)\b/]];
 const SR = 'Systematic review / meta-analysis', RCT = 'Randomised trial';
 const PRIMARY = new Set([RCT, 'Quasi-experimental / controlled study', 'Cohort / longitudinal', 'Case-control', 'Cross-sectional / survey', 'Observational (other)', 'Diagnostic / measurement study', 'Laboratory / experimental', 'Qualitative', 'Case report / series']);
@@ -246,7 +312,7 @@ export function readStudy(a) {
   const regs = [...new Set((all.match(REG) || []).map(x => x.toUpperCase()))].slice(0, 6);
   return {
     key: keyOfA(a), id: a.id, source: a.source, pmid: a.pmid, pmcid: a.pmcid, doi: a.doi ? a.doi.toLowerCase() : null,
-    title: a.title, year: Number(a.year) || null, journal: a.journal, citedBy: a.citedBy || 0, oa: !!a.isOA, lang: a.language,
+    title: a.title, year: Number(a.year) || null, journal: a.journal, au: String(a.authorString || '').slice(0, 300), citedBy: a.citedBy || 0, oa: !!a.isOA, lang: a.language,
     design, question, methods, outcomes: outcomesOf(all), n: sampleSize(all), followMonths: months || null, longterm: months >= 12 || /\blong[- ]term\b/.test(low),
     groups: GROUPS.filter(([, , re]) => re.test(low)).map(g => g[0]), outs: OUTS.filter(([k, , re]) => re && re.test(low)).map(o => o[0]).concat(months >= 12 || /\blong[- ]term\b/.test(low) ? ['longterm'] : []),
     direction, conclusion, effects: extractEffects(all).slice(0, 8).map(e => ({ measure: e.measure, est: e.est, lo: e.lo, hi: e.hi, raw: e.raw.slice(0, 160) })),
@@ -272,7 +338,7 @@ function studyChanges(o, s) {
 }
 // a study's working values: corrections a person made override the automatic reading
 const val = (s, k) => s.manual && s.manual[k] !== undefined && s.manual[k] !== '' ? s.manual[k] : s[k];
-const live = T => Object.values(T.studies).filter(s => !val(s, 'excluded') && val(s, 'design') !== 'Notice (erratum or retraction)');
+const live = T => Object.values(T.studies).filter(s => !val(s, 'excluded') && val(s, 'design') !== 'Notice (erratum or retraction)' && (!T.onlyIncl || s.scr?.d === 'include'));
 
 // ---------- the topic's evidence model ----------
 function buildModel(T) {
@@ -331,12 +397,12 @@ function termTrends(T) {
 export const REASONS = { A: 'Insufficient or imprecise information', B: 'Biased information', C: 'Inconsistent results', D: 'Not the right information' };
 const KIND = { design: ['B', 'Study design'], power: ['A', 'Population size'], conflict: ['C', 'Outcome'], synthesis: ['A', 'Synthesis'], population: ['D', 'Population'], outcome: ['D', 'Outcome'],
   measurement: ['C', 'Outcome'], identification: ['B', 'Study design'], integrity: ['B', 'Study design'], versions: ['B', 'Publication'], trend: ['A', 'Time'], update: ['A', 'Synthesis'],
-  comparator: ['D', 'Comparison'], registry: ['B', 'Publication'], ongoing: ['A', 'Time'], earlystop: ['A', 'Study design'], setting: ['D', 'Setting'] };
+  comparator: ['D', 'Comparison'], registry: ['B', 'Publication'], coverage: ['A', 'Search completeness'], ongoing: ['A', 'Time'], earlystop: ['A', 'Study design'], setting: ['D', 'Setting'] };
 // Study type for the EPICOT+ research recommendation (Brown et al. BMJ 2006;333:804)
 const STUDY = { design: 'Randomised controlled trial (pilot, then definitive)', power: 'Adequately powered multicentre randomised trial', conflict: 'Individual participant data meta-analysis, or a trial stratified by the suspected moderator',
   synthesis: 'Registered systematic review with meta-analysis', population: 'Randomised trial or prospective cohort in this group', outcome: 'Trial or cohort that measures the missing outcome', measurement: 'Core outcome set (Delphi), then trials that use it',
   identification: 'Registry audit of the published trials', integrity: 'Sensitivity re-analysis without the questioned studies', versions: 'Meta-research comparing preprints with journal versions', trend: 'Scoping or systematic review',
-  update: 'Updated or living systematic review', comparator: 'Head-to-head randomised trial', registry: 'Meta-research: registry-to-publication tracing', ongoing: 'Prospective meta-analysis', earlystop: 'Feasibility study with an embedded recruitment trial (SWAT)', setting: 'Multinational randomised trial' };
+  update: 'Updated or living systematic review', coverage: 'Search update (broader query or citation searching)', comparator: 'Head-to-head randomised trial', registry: 'Meta-research: registry-to-publication tracing', ongoing: 'Prospective meta-analysis', earlystop: 'Feasibility study with an embedded recruitment trial (SWAT)', setting: 'Multinational randomised trial' };
 function findGaps(T) {
   const st = live(T), M = T.models.at(-1) || buildModel(T), n = st.length; if (n < 5) return [];
   const prim = st.filter(s => PRIMARY.has(val(s, 'design')));
@@ -383,6 +449,11 @@ function findGaps(T) {
     if (pl === 0 && uc >= 3) add('comparator', 'No placebo- or sham-controlled trials', `${uc} trial abstracts compare with usual care, a waitlist or no treatment; none mention placebo or sham.`,
       `Part of the effect of ${topic} comes from expectation (non-specific effects).`, 'A trial with a credible sham or attention control and blinded outcome assessment; test whether blinding worked.', 1, { comp: 'sham or attention control', design: 'Sham-controlled randomised trial' });
   }
+  // highly cited papers that the pile's studies cite but the search missed
+  const miss = (T.cites?.out || []).filter(o => !Object.values(T.studies).some(x => (o.pmid && String(x.pmid) === o.pmid) || (o.doi && x.doi === o.doi.toLowerCase())));
+  if (miss.length >= 3) add('coverage', 'Often-cited papers missing from the pile', `${miss.length} papers are each cited by at least ${T.cites.minN} studies in the pile but are not in it, for example "${miss[0].t.slice(0, 90)}" (cited by ${miss[0].n}).`,
+    'The search misses part of the relevant literature, so the pile under-represents some designs, populations or earlier evidence.', 'Add these papers (Citations tab), then widen the query with their key terms or search everywhere; citation searching (backward and forward) is a recommended supplement to database searches.', 2,
+    { items: miss.slice(0, 10).map(o => [o.pmid ? 'PMID ' + o.pmid : o.doi || o.id, `${o.t} (${o.y || '?'}; cited by ${o.n} in the pile)`, o.pmid ? 'https://pubmed.ncbi.nlm.nih.gov/' + o.pmid + '/' : o.doi ? 'https://doi.org/' + o.doi : 'https://openalex.org/' + o.id]) });
   // registered trials
   const R = Object.values(T.trials || {});
   if (R.length >= 3) {
@@ -546,6 +617,15 @@ export async function pilePage(rest = []) {
         topics.length > 1 ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => scanAll(topics) }, 'Rescan all topics') : null)));
   const formBox = h('div', {}), main = h('div', {});
   box.append(hero, formBox, main);
+  for (const t of topics.slice(0, 12)) {
+    if (!t.lastScan) continue;
+    (async () => {
+      const ck = 'evidara.pile.new:' + t.id + ':' + t.lastScan; let n = sessionStorage.getItem(ck);
+      if (n == null) { try { n = await newSince(t); sessionStorage.setItem(ck, String(n)); } catch { return; } }
+      const el = box.querySelector(`.pl-t[href="#pile/${t.id}"]`);
+      if (el && Number(n) > 0) el.append(h('span', { class: 'chip sm ok pl-new', title: 'Records added to Europe PMC since the last scan that match this topic' }, `${Number(n).toLocaleString()} new since last scan`));
+    })();
+  }
   const status = h('p', { class: 'meta pl-status', 'aria-live': 'polite' });
 
   function addForm(T = null) {
@@ -619,7 +699,7 @@ export async function pilePage(rest = []) {
   }
   let T = await load(id);
   if (!T) { main.append(h('div', { class: 'card' }, 'That topic is not in this browser.')); return; }
-  const tabs = [['overview', 'Overview'], ['trends', 'Trends and insights'], ['map', 'Evidence map'], ['studies', 'Studies'], ['registry', 'Registered trials'], ['changes', 'Changes and versions'], ['gaps', 'Gaps and hypotheses']];
+  const tabs = [['overview', 'Overview'], ['trends', 'Trends and insights'], ['map', 'Evidence map'], ['studies', 'Studies'], ['screen', 'Screening'], ['pool', 'Pooling'], ['cites', 'Citations'], ['registry', 'Registered trials'], ['changes', 'Changes and versions'], ['gaps', 'Gaps and hypotheses']];
   const openTab = k => tabBar.querySelectorAll('button')[tabs.findIndex(t => t[0] === k)]?.click();
   let cur = tabs.some(t => t[0] === tabQ) ? tabQ : 'overview';
   const body = h('div', { class: 'pl-body' });
@@ -627,7 +707,7 @@ export async function pilePage(rest = []) {
   const scanBtn = h('button', { class: 'btn', type: 'button', onclick: () => rescan() }, T.lastScan ? 'Rescan now' : 'Scan now');
   main.append(h('div', { class: 'pl-head' }, h('div', {}, h('h2', {}, T.name), h('div', { class: 'meta' }, h('code', {}, T.query), ` \u00b7 up to ${T.cap.toLocaleString()} per scan \u00b7 ${T.sort === 'date' ? 'newest first' : 'most relevant first'}` + settingsText(T))),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, scanBtn, h('button', { class: 'btn ghost', type: 'button', onclick: () => addForm(T) }, 'Edit'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: exportCsv }, 'Export CSV'), h('button', { class: 'btn ghost', type: 'button', onclick: () => download(`evidence-pile-${T.id}.json`, JSON.stringify(T, null, 1), 'application/json') }, 'Export JSON'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: exportCsv }, 'Export CSV'), h('button', { class: 'btn ghost', type: 'button', title: 'For Zotero, EndNote or Mendeley', onclick: () => download(`evidence-pile-${T.name.replace(/[^\w]+/g, '-').slice(0, 40)}.ris`, toRIS(T.onlyIncl ? live(T) : Object.values(T.studies)), 'application/x-research-info-systems') }, 'Export RIS'), h('button', { class: 'btn ghost', type: 'button', onclick: () => download(`evidence-pile-${T.id}.json`, JSON.stringify(T, null, 1), 'application/json') }, 'Export JSON'),
       h('button', { class: 'linkbtn danger', type: 'button', onclick: async () => { if (!confirm(`Delete the topic "${T.name}" and its pile from this browser?`)) return; await removeTopic(T); location.hash = '#pile'; } }, 'Delete topic'))),
     status, tabBar, body);
   const stopBtn = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => { stopFlag.stopped = true; stopBtn.disabled = true; stopBtn.textContent = 'Stopping\u2026'; } }, 'Stop scan');
@@ -665,6 +745,9 @@ export async function pilePage(rest = []) {
     else if (cur === 'trends') body.replaceChildren(...trends(M));
     else if (cur === 'map') body.replaceChildren(...evmap(M));
     else if (cur === 'registry') body.replaceChildren(...registry());
+    else if (cur === 'screen') body.replaceChildren(...screen());
+    else if (cur === 'pool') body.replaceChildren(...pooling());
+    else if (cur === 'cites') body.replaceChildren(...citations());
     else if (cur === 'studies') body.replaceChildren(...studies());
     else if (cur === 'changes') body.replaceChildren(...changes());
     else body.replaceChildren(...gaps());
@@ -715,23 +798,19 @@ export async function pilePage(rest = []) {
     const all = Object.values(T.studies);
     const lastKeys = new Set(T.lastKeys || []);
     const list = all.filter(s => (!fDesign || val(s, 'design') === fDesign) && (!fOut || (val(s, 'outcomes') || []).includes(fOut)) && (!fCol || COLF[fCol](s)) && (!fDir || val(s, 'direction') === fDir)
-      && (!fFlag || (fFlag === 'new' ? s.firstSeen === T.lastScan : fFlag === 'changed' ? (s.history || []).some(x => x.at === T.lastScan && x.text !== 'Added to the pile') : fFlag === 'flagged' ? s.retracted || s.concern || s.corrected : fFlag === 'checked' ? s.checked : fFlag === 'excluded' ? val(s, 'excluded') : fFlag === 'manual' ? s.origin === 'you' : fFlag === 'gone' ? !lastKeys.has(s.key) : true))
+      && (!fFlag || (fFlag === 'new' ? s.firstSeen === T.lastScan : fFlag === 'changed' ? (s.history || []).some(x => x.at === T.lastScan && x.text !== 'Added to the pile') : fFlag === 'flagged' ? s.retracted || s.concern || s.corrected : fFlag === 'checked' ? s.checked : fFlag === 'excluded' ? val(s, 'excluded') : fFlag === 'manual' ? s.origin === 'you' : fFlag === 'gone' ? !lastKeys.has(s.key) : fFlag === 'incl' ? s.scr?.d === 'include' : fFlag === 'exclScr' ? s.scr?.d === 'exclude' : fFlag === 'maybe' ? s.scr?.d === 'maybe' : fFlag === 'unscreened' ? !s.scr : true))
       && (!fq || (s.title + ' ' + s.question + ' ' + (s.outcomes || []).join(' ') + ' ' + (s.journal || '')).toLowerCase().includes(fq.toLowerCase())))
       .sort((a, b) => (b.year || 0) - (a.year || 0));
     const sel = (opts, v, fn, label) => h('select', { 'aria-label': label, onchange: e => { fn(e.target.value); page = 0; draw(); } }, ...opts.map(([k, l]) => h('option', { value: k, selected: k === v }, l)));
     const q = h('input', { type: 'search', placeholder: 'Filter by words', value: fq, onkeydown: e => { if (e.key === 'Enter') { fq = e.target.value; page = 0; draw(); } } });
-    const addIn = h('input', { type: 'text', placeholder: 'DOI or PMID to add by hand' });
+    const addIn = h('input', { type: 'text', placeholder: 'DOIs, PMIDs or PMCIDs to add (paste one or many)', style: 'min-width:min(100%,360px)' });
     const PER = 40, shown = list.slice(page * PER, page * PER + PER);
     return [h('div', { class: 'card pl-filters' }, h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, q,
       sel([['', 'All designs'], ...[...new Set(all.map(s => val(s, 'design')))].sort().map(d => [d, d])], fDesign, v => { fDesign = v; }, 'Design'),
       sel([['', 'Any direction'], ...Object.entries(DIR).map(([k, v]) => [k, v[0]])], fDir, v => { fDir = v; }, 'Direction'),
-      sel([['', 'Everything'], ['new', 'New in the last scan'], ['changed', 'Changed in the last scan'], ['flagged', 'Retracted, questioned or corrected'], ['checked', 'Checked by you'], ['manual', 'Added by you'], ['excluded', 'Excluded'], ['gone', 'Not returned by the last scan']], fFlag, v => { fFlag = v; }, 'Show')),
-      h('div', { class: 'row', style: 'gap:8px;margin-top:8px' }, addIn, h('button', { class: 'btn small', type: 'button', onclick: async () => {
-        const raw = addIn.value.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, ''); if (!raw) return;
-        try { const a = await getArticle(/^\d+$/.test(raw) ? 'MED:' + raw : raw); if (!a) { toast('Not found in Europe PMC'); return; }
-          const s = readStudy(a); if (T.studies[s.key]) { toast('Already in the pile'); return; }
-          T.studies[s.key] = { ...s, firstSeen: nowIso(), lastSeen: nowIso(), origin: 'you', history: [{ at: nowIso(), text: 'Added by you' }] }; integrate(T); await save(T); addIn.value = ''; toast('Added'); draw();
-        } catch (e) { toast(e.message); } } }, 'Add study')),
+      sel([['', 'Everything'], ['new', 'New in the last scan'], ['changed', 'Changed in the last scan'], ['flagged', 'Retracted, questioned or corrected'], ['checked', 'Checked by you'], ['manual', 'Added by you'], ['excluded', 'Excluded'], ['gone', 'Not returned by the last scan'], ['incl', 'Included in screening'], ['exclScr', 'Excluded in screening'], ['maybe', 'Marked maybe'], ['unscreened', 'Not screened yet']], fFlag, v => { fFlag = v; }, 'Show')),
+      h('div', { class: 'row', style: 'gap:8px;margin-top:8px;flex-wrap:wrap' }, addIn, h('button', { class: 'btn small', type: 'button', onclick: async e => { await addMany(addIn.value, e.currentTarget); } }, 'Add studies'),
+        h('label', { class: 'btn small ghost', title: 'Reads DOIs, PMIDs and PMCIDs from the file' }, 'Import RIS, CSV or text', h('input', { type: 'file', accept: '.ris,.txt,.csv,.nbib,.enw,.bib', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) await addMany(await f.text(), null); e.target.value = ''; } }))),
       h('p', { class: 'meta' }, `${list.length.toLocaleString()} of ${all.length.toLocaleString()} studies`, fOut || fCol ? h('span', {}, ` \u00b7 from the evidence map: ${[fOut, { sr: 'systematic reviews', rct: 'randomised trials', prim: 'other primary studies', other: 'other' }[fCol]].filter(Boolean).join(', ')} `, h('button', { class: 'linkbtn', type: 'button', onclick: () => { fOut = ''; fCol = ''; draw(); } }, 'Clear')) : null)),
     ...shown.map(studyCard),
     list.length > PER ? h('div', { class: 'row', style: 'gap:8px;justify-content:center' }, h('button', { class: 'btn small ghost', type: 'button', disabled: page === 0, onclick: () => { page--; draw(); } }, 'Previous'), h('span', { class: 'meta' }, `${page + 1} of ${Math.ceil(list.length / PER)}`), h('button', { class: 'btn small ghost', type: 'button', disabled: (page + 1) * PER >= list.length, onclick: () => { page++; draw(); } }, 'Next')) : null];
@@ -769,6 +848,9 @@ export async function pilePage(rest = []) {
         .map(([k, v, href]) => h('span', { class: 'chip sm' }, k + ' ', href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, v) : v)),
         h('a', { class: 'chip sm', href: paperHref(s) }, 'Open in Evidara')),
       row('Journal', [s.journal, s.year, s.citedBy ? plural(s.citedBy, 'citation') : ''].filter(Boolean).join(' \u00b7 ')),
+      row('Authors', s.au), row('Found through', s.via || (s.origin === 'you' ? 'Added by you' : 'Europe PMC')),
+      row('Screening', s.scr ? `${s.scr.d === 'include' ? 'Included' : s.scr.d === 'exclude' ? 'Excluded: ' + reasonName(s.scr.r) : 'Maybe'} (${fmtD(s.scr.at)})` : ''),
+      T.cites?.by?.[s.key] ? row('Influence', (b => `${plural(b.c, 'citation')} in OpenAlex${b.f != null ? `, field-weighted impact ${b.f.toFixed(2)}` : ''}${b.p != null ? `, ${Math.round(b.p * 100)}th percentile` : ''}; cited by ${b.cin} and citing ${b.rin} other studies in the pile`)(T.cites.by[s.key])) : null,
       row('Question', s.question), row('Methods', s.methods), row('Sample size', val(s, 'n') ? Number(val(s, 'n')).toLocaleString() + (s.manual?.n ? ' (corrected by you)' : ' (largest number of people the abstract gives)') : ''),
       row('Outcomes', (val(s, 'outcomes') || []).join('; ')), row('Follow-up', s.followMonths ? `${Math.round(s.followMonths)} months` : s.longterm ? 'described as long-term' : ''),
       row('Populations', (val(s, 'groups') || []).map(k => GROUPS.find(g => g[0] === k)?.[1]).join(', ')), row('Conclusion', s.conclusion),
@@ -883,6 +965,204 @@ export async function pilePage(rest = []) {
         h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { download('research-recommendation.txt', text, 'text/plain'); } } }, 'Copy recommendation')));
   }
   function changes() { return [...changesBase(), ...regChanges()]; }
+  // ---------- adding many studies ----------
+  async function addMany(text, btn) {
+    let ids = parseIds(text); const raw = String(text || '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+    if (!ids.length && raw && !/\s/.test(raw)) ids = [raw];
+    if (!ids.length) { toast('No DOI, PMID or PMCID found'); return; }
+    if (btn) btn.disabled = true; let added = 0, have = 0, miss = 0, failed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]; status.textContent = `Adding ${i + 1} of ${ids.length}\u2026`;
+      try {
+        const a = await getArticle(/^\d+$/.test(id) ? 'MED:' + id : id); if (!a) { miss++; continue; }
+        const x = readStudy(a); if (T.studies[x.key]) { have++; continue; }
+        T.studies[x.key] = { ...x, firstSeen: nowIso(), lastSeen: nowIso(), origin: 'you', history: [{ at: nowIso(), text: 'Added by you' }] }; added++;
+      } catch { failed++; }
+    }
+    if (added) { integrate(T); try { await save(T); } catch (e) { toast(e.message); } }
+    status.textContent = `Added ${added.toLocaleString()}; ${have.toLocaleString()} already in the pile; ${miss.toLocaleString()} not found in Europe PMC.${failed ? ` ${failed} could not be fetched (network); try them again.` : ''}`;
+    if (btn) btn.disabled = false; draw();
+  }
+  // ---------- screening ----------
+  let scrHist = [], scrSaveT = null, scrKey = null; const scrSkip = new Set();
+  const saveSoon = () => { clearTimeout(scrSaveT); scrSaveT = setTimeout(() => save(T).catch(e => toast(e.message)), 1200); };
+  function dupPreprints() {
+    const keys = new Set(), byT = new Map();
+    for (const x of Object.values(T.studies)) { const k = tkey(x.title); if (!k) continue; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(x); }
+    for (const l of byT.values()) if (l.some(x => !x.preprint) && l.some(x => x.preprint)) l.filter(x => x.preprint).forEach(x => keys.add(x.key));
+    return keys;
+  }
+  const screenPool = () => { const dup = dupPreprints(); return Object.values(T.studies).filter(x => val(x, 'design') !== 'Notice (erratum or retraction)' && !val(x, 'excluded') && !dup.has(x.key)); };
+  function decide(x, d, r = '') {
+    scrHist.push([x.key, x.scr || null]);
+    x.scr = { d, r, at: nowIso() };
+    x.history = [...(x.history || []), { at: nowIso(), text: `Screened: ${d === 'include' ? 'included' : d === 'exclude' ? 'excluded (' + reasonName(r) + ')' : 'maybe'}` }].slice(-30);
+    if (T.onlyIncl) integrate(T); saveSoon(); draw();
+  }
+  function undo() {
+    const last = scrHist.pop(); if (!last) return; const x = T.studies[last[0]]; if (!x) return;
+    if (last[1]) x.scr = last[1]; else delete x.scr;
+    x.history = [...(x.history || []), { at: nowIso(), text: 'Screening decision undone' }].slice(-30); scrSkip.delete(x.key);
+    if (T.onlyIncl) integrate(T); saveSoon(); draw();
+  }
+  const onKey = e => {
+    if (!box.isConnected) { document.removeEventListener('keydown', onKey); return; }
+    if (cur !== 'screen' || /^(input|textarea|select)$/i.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const x = T.studies[scrKey], k = e.key.toLowerCase();
+    if (k === 'u') { undo(); e.preventDefault(); return; }
+    if (!x) return;
+    if (k === 'i') decide(x, 'include'); else if (k === 'm') decide(x, 'maybe'); else if (k === 's') { scrSkip.add(x.key); draw(); }
+    else if (k === 'e') box.querySelector('.pl-reasonrow button')?.focus();
+    else if (/^[0-9]$/.test(k)) decide(x, 'exclude', SCREEN_REASONS[(Number(k) + 9) % 10][0]); else return;
+    e.preventDefault();
+  };
+  document.addEventListener('keydown', onKey);
+  function screen() {
+    const pool = screenPool(), done = pool.filter(x => x.scr), inc = pool.filter(x => x.scr?.d === 'include'), exc = pool.filter(x => x.scr?.d === 'exclude'), may = pool.filter(x => x.scr?.d === 'maybe');
+    const queue = pool.filter(x => !x.scr && !scrSkip.has(x.key)).sort((a, b) => (b.year || 0) - (a.year || 0) || String(a.title).localeCompare(String(b.title)));
+    const x = queue[0]; scrKey = x?.key || null;
+    const pct = pool.length ? Math.round(done.length / pool.length * 100) : 0;
+    const row = (k, v) => v ? h('div', { class: 'pl-kv' }, h('span', { class: 'pl-k' }, k), h('span', {}, v)) : null;
+    const authors = a => { const l = String(a || '').split(/,\s*/).filter(Boolean); return l.length > 3 ? l.slice(0, 3).join(', ') + ' et al.' : l.join(', '); };
+    const head = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Screening'), h('span', { class: 'meta' }, `${done.length.toLocaleString()} of ${pool.length.toLocaleString()} screened (${pct}%)`)),
+      h('div', { class: 'pl-prog', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { style: `width:${pct}%` })),
+      h('div', { class: 'pl-tiles' }, tile(inc.length, 'included', 'ok'), tile(exc.length, 'excluded'), tile(may.length, 'maybe'), tile(pool.length - done.length, 'to screen')),
+      h('label', { class: 'row tiny', style: 'gap:6px;margin-top:10px' }, h('input', { type: 'checkbox', checked: !!T.onlyIncl, onchange: async e => { T.onlyIncl = e.target.checked; integrate(T); try { await save(T); } catch (er) { toast(er.message); } toast(T.onlyIncl ? 'The model, trends and gaps now use included studies only' : 'The model, trends and gaps use every study again'); draw(); } }),
+        ' Build the evidence model, trends, map and gaps from included studies only'),
+      h('p', { class: 'meta tiny' }, 'Title and abstract screening, one study at a time. Keys: I include, M maybe, 1\u20130 exclude with a reason (E jumps to the reasons), S skip, U undo. Saved on this device; the counts feed the PRISMA 2020 flow diagram below.'));
+    const card = x ? h('div', { class: 'card pl-scr' },
+      h('div', { class: 'chips' }, h('span', { class: 'chip sm' }, val(x, 'design')), x.year ? h('span', { class: 'chip sm' }, String(x.year)) : null, val(x, 'n') ? h('span', { class: 'chip sm' }, 'n = ' + Number(val(x, 'n')).toLocaleString()) : null, h('span', { class: 'chip sm' }, x.via || (x.origin === 'you' ? 'added by you' : 'Europe PMC')), x.retracted ? h('span', { class: 'chip sm bad' }, 'RETRACTED') : null),
+      h('h3', { class: 'pl-scrt' }, x.title), h('p', { class: 'meta' }, [authors(x.au), x.journal].filter(Boolean).join(' \u00b7 ')),
+      row('Question', x.question), row('Methods', x.methods), row('Outcomes', (val(x, 'outcomes') || []).join('; ')), row('Conclusion', x.conclusion), row('Reports', (DIR[val(x, 'direction')] || DIR.unclear)[0]),
+      h('div', { class: 'row pl-scrbtns' }, h('button', { class: 'btn ok', type: 'button', onclick: () => decide(x, 'include') }, 'Include (I)'), h('button', { class: 'btn ghost', type: 'button', onclick: () => decide(x, 'maybe') }, 'Maybe (M)'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => { scrSkip.add(x.key); draw(); } }, 'Skip (S)'), h('button', { class: 'btn ghost', type: 'button', disabled: !scrHist.length, onclick: undo }, 'Undo (U)'),
+        h('a', { class: 'btn ghost', href: paperHref(x), target: '_blank', rel: 'noopener noreferrer' }, 'Read the paper')),
+      h('div', { class: 'pl-reasonrow' }, h('span', { class: 'meta tiny' }, 'Exclude because:'), ...SCREEN_REASONS.map(([k, l], i) => h('button', { class: 'chip', type: 'button', onclick: () => decide(x, 'exclude', k) }, h('kbd', {}, String((i + 1) % 10)), ' ' + l))))
+      : h('div', { class: 'card' }, h('p', {}, !pool.length ? 'The pile is empty.' : scrSkip.size ? `Only skipped studies are left (${scrSkip.size}).` : 'Every study is screened.'), scrSkip.size ? h('button', { class: 'btn small', type: 'button', onclick: () => { scrSkip.clear(); draw(); } }, 'Show skipped studies again') : null);
+    const recent = done.slice().sort((a, b) => String(b.scr.at).localeCompare(String(a.scr.at))).slice(0, 12);
+    const recentCard = recent.length ? h('div', { class: 'card' }, h('h3', {}, 'Latest decisions'), h('ul', { class: 'pl-hist' }, ...recent.map(y => h('li', {}, h('span', { class: 'chip sm' + (y.scr.d === 'include' ? ' ok' : y.scr.d === 'exclude' ? ' warn' : '') }, y.scr.d === 'include' ? 'included' : y.scr.d === 'exclude' ? 'excluded: ' + reasonName(y.scr.r) : 'maybe'), ' ',
+      h('a', { href: paperHref(y), target: '_blank', rel: 'noopener noreferrer' }, y.title.slice(0, 110)), ' ', h('button', { class: 'linkbtn', type: 'button', onclick: () => { scrHist.push([y.key, y.scr]); delete y.scr; if (T.onlyIncl) integrate(T); saveSoon(); draw(); } }, 'Screen again'))))) : null;
+    return [head, card, prisma(pool, inc, exc, may), recentCard];
+  }
+  // PRISMA 2020 flow diagram (Page et al. BMJ 2021;372:n71), drawn from the pile's counts
+  function prisma(pool, inc, exc, may) {
+    const all = Object.values(T.studies), dup = dupPreprints();
+    const nE = all.filter(x => x.origin !== 'you' && x.via !== 'OpenAlex').length, nO = all.filter(x => x.via === 'OpenAlex' && x.origin !== 'you').length, nY = all.filter(x => x.origin === 'you').length;
+    const nR = Object.keys(T.trials || {}).length, notices = all.filter(x => val(x, 'design') === 'Notice (erratum or retraction)').length, exMan = all.filter(x => val(x, 'excluded')).length;
+    const screened = pool.filter(x => x.scr).length, reasons = {}; for (const x of exc) reasons[x.scr.r] = (reasons[x.scr.r] || 0) + 1;
+    const NS = 'http://www.w3.org/2000/svg', W = 760; const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'pl-prisma'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'PRISMA 2020 flow diagram'); svg.setAttribute('xmlns', NS);
+    let H = 0;
+    const box = (x, y, w, lines, head = false) => {
+      const g = document.createElementNS(NS, 'g'), hgt = lines.length * 17 + 16;
+      const r = document.createElementNS(NS, 'rect'); Object.entries({ x, y, width: w, height: hgt, rx: 6, fill: head ? '#e8eef7' : '#ffffff', stroke: '#4a5568', 'stroke-width': 1 }).forEach(([a, b]) => r.setAttribute(a, b)); g.append(r);
+      lines.forEach((l, i) => { const t = document.createElementNS(NS, 'text'); Object.entries({ x: x + 10, y: y + 22 + i * 17, 'font-size': 12.5, 'font-family': 'system-ui, sans-serif', fill: '#1a202c', 'font-weight': i === 0 ? 700 : 400 }).forEach(([a, b]) => t.setAttribute(a, b)); t.textContent = l; g.append(t); });
+      svg.append(g); H = Math.max(H, y + hgt); return { x, y, w, h: hgt };
+    };
+    const arrow = (x1, y1, x2, y2) => { const l = document.createElementNS(NS, 'line'); Object.entries({ x1, y1, x2, y2, stroke: '#4a5568', 'stroke-width': 1.4, 'marker-end': 'url(#pa)' }).forEach(([a, b]) => l.setAttribute(a, b)); svg.append(l); };
+    svg.innerHTML = '<defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/></marker></defs>';
+    const lw = 360, rx = 400, rw = 350;
+    const a = box(10, 10, lw, ['Records identified', `Europe PMC: ${nE.toLocaleString()}`, ...(nO ? [`OpenAlex (journals outside PubMed): ${nO.toLocaleString()}`] : []), ...(nY ? [`Added by hand or import: ${nY.toLocaleString()}`] : []), ...(nR ? [`Registers: ClinicalTrials.gov ${nR.toLocaleString()} (not screened here)`] : [])], true);
+    const b = box(rx, 10, rw, ['Records removed before screening', `Preprints with a journal version: ${dup.size.toLocaleString()}`, `Errata and retraction notices: ${notices.toLocaleString()}`, `Excluded by you in Studies: ${exMan.toLocaleString()}`]);
+    arrow(10 + lw, 10 + Math.min(a.h, b.h) / 2, rx, 10 + Math.min(a.h, b.h) / 2);
+    const y2 = Math.max(a.y + a.h, b.y + b.h) + 30; arrow(10 + lw / 2, a.y + a.h, 10 + lw / 2, y2);
+    const c = box(10, y2, lw, ['Records screened (title and abstract)', `${screened.toLocaleString()} of ${pool.length.toLocaleString()}`, `Maybe, to decide: ${may.length.toLocaleString()}`, `Not screened yet: ${(pool.length - screened).toLocaleString()}`]);
+    const exLines = Object.entries(reasons).sort((p, q) => q[1] - p[1]).slice(0, 8).map(([k, n]) => `  ${reasonName(k)}: ${n.toLocaleString()}`);
+    const d = box(rx, y2, rw, [`Records excluded: ${exc.length.toLocaleString()}`, ...exLines]);
+    arrow(10 + lw, y2 + 20, rx, y2 + 20);
+    const y3 = Math.max(c.y + c.h, d.y + d.h) + 30; arrow(10 + lw / 2, c.y + c.h, 10 + lw / 2, y3);
+    const nRct = inc.filter(x => val(x, 'design') === RCT).length, nSr = inc.filter(x => val(x, 'design') === SR).length;
+    box(10, y3, lw, ['Studies included', `${inc.length.toLocaleString()} (randomised trials ${nRct.toLocaleString()}, systematic reviews ${nSr.toLocaleString()})`], true);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H + 12}`);
+    const exportSvg = () => download(`prisma-flow-${T.name.replace(/[^\w]+/g, '-').slice(0, 40)}.svg`, new XMLSerializer().serializeToString(svg), 'image/svg+xml');
+    return h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'PRISMA 2020 flow diagram'), h('button', { class: 'btn small ghost', type: 'button', onclick: exportSvg }, 'Download SVG')),
+      h('div', { class: 'pl-prisma-wrap' }, svg), h('p', { class: 'meta tiny' }, 'Drawn from the pile and your screening decisions, after ', h('a', { href: 'https://www.prisma-statement.org/prisma-2020-flow-diagram', target: '_blank', rel: 'noopener noreferrer' }, 'PRISMA 2020'), '. Full-text assessment is outside the pile: add it yourself before reporting.'));
+  }
+  // ---------- pooling (quick meta-analysis of effects you select) ----------
+  let poolFam = '', poolQ = '';
+  function pooling() {
+    T.pool = T.pool || {};
+    const cands = {};
+    for (const x of live(T)) (x.effects || []).forEach((e, i) => { const f = famOf(e.measure); if (!f || !(e.lo <= e.est && e.est <= e.hi) || !(e.hi > e.lo)) return; if (FAM[f][1] && !(e.lo > 0)) return; (cands[f] ||= []).push({ s: x, e, i, id: `${x.key}#${i}` }); });
+    const fams = Object.keys(cands).sort((a, b) => cands[b].length - cands[a].length);
+    if (!fams.length) return [h('div', { class: 'card' }, h('p', {}, 'No effect estimates with 95% confidence intervals were found in these abstracts.'))];
+    if (!poolFam || !cands[poolFam]) poolFam = fams[0];
+    const log = FAM[poolFam][1], sel = new Set(T.pool[poolFam] || []);
+    const set = (c, on) => { if (on) { for (const y of [...sel]) if (y.split('#')[0] === c.s.key) sel.delete(y); sel.add(c.id); } else sel.delete(c.id); T.pool[poolFam] = [...sel]; saveSoon(); draw(); };
+    const list = cands[poolFam].filter(c => !poolQ || [c.s.title, c.e.raw, ...(val(c.s, 'outcomes') || [])].join(' ').toLowerCase().includes(poolQ.toLowerCase()));
+    const used = cands[poolFam].filter(c => sel.has(c.id));
+    const rows = used.map(c => ({ label: `${firstAuthor(c.s)} ${c.s.year || ''}`.trim(), yi: log ? Math.log(c.e.est) : c.e.est, sei: K.seFromCI(c.e.lo, c.e.hi, 0.95, log), design: val(c.s, 'design') }));
+    const mr = rows.length >= 2 ? K.metaIV(rows, { log }) : null;
+    const f2 = v => Number(v).toFixed(2), nullV = log ? 1 : 0;
+    let result;
+    if (mr?.ok) {
+      const R = mr.random, pi = K.predictionInterval(mr), eg = mr.k >= 10 ? K.egger(rows) : null, loo = K.leaveOneOut(rows, { log }).filter(Boolean);
+      const spans = R.lo <= nullV && R.hi >= nullV;
+      result = h('div', { class: 'card' }, h('h3', {}, `Pooled ${FAM[poolFam][0]} (${mr.k} studies)`),
+        h('p', { class: 'pl-statement' }, `Random effects (DerSimonian\u2013Laird): ${f2(R.est)} (95% CI ${f2(R.lo)} to ${f2(R.hi)}), p ${R.p < 0.001 ? '< 0.001' : '= ' + f2(R.p)}. ${spans ? 'The interval includes no effect.' : 'The interval excludes no effect.'}`),
+        h('p', {}, `Heterogeneity: I\u00b2 = ${Math.round(mr.I2)}% (${mr.heterogeneity}), \u03c4\u00b2 = ${mr.tau2.toFixed(3)}, Q = ${mr.Q.stat.toFixed(1)} on ${mr.Q.df} df (p ${mr.Q.p < 0.001 ? '< 0.001' : '= ' + f2(mr.Q.p)}).`
+          + (pi ? ` 95% prediction interval for a new study: ${f2(pi.lo)} to ${f2(pi.hi)}.` : '') + ` Fixed effect: ${f2(mr.fixed.est)} (${f2(mr.fixed.lo)} to ${f2(mr.fixed.hi)}).`),
+        loo.length ? h('p', { class: 'meta' }, `Leaving one study out moves the pooled estimate between ${f2(Math.min(...loo.map(x => x.est)))} and ${f2(Math.max(...loo.map(x => x.est)))}.`) : null,
+        eg ? h('p', { class: 'meta' }, `Egger test for small-study effects: intercept ${eg.intercept.toFixed(2)}, p ${eg.p < 0.001 ? '< 0.001' : '= ' + f2(eg.p)}.`) : h('p', { class: 'meta tiny' }, 'The small-study (Egger) test needs at least 10 studies.'),
+        poolForest(mr, log),
+        h('p', { class: 'meta tiny' }, 'Automatic and not graded. Each estimate is copied from an abstract, with its standard error worked back from the 95% CI. Pool only effects that compare the same intervention, comparison and outcome on the same scale; check each against the full paper, and assess risk of bias before using a pooled result.'));
+    } else result = h('div', { class: 'card' }, h('p', { class: 'meta' }, 'Tick at least two effects that compare the same thing to pool them.'));
+    const q = h('input', { type: 'search', placeholder: 'Filter by outcome or words (Enter)', value: poolQ, onkeydown: e => { if (e.key === 'Enter') { poolQ = e.target.value; draw(); } } });
+    return [h('div', { class: 'card' }, h('h3', {}, 'Pooling'), h('p', { class: 'meta tiny' }, 'A quick meta-analysis of effects you choose, using Evidara\u2019s statistics (inverse variance, DerSimonian\u2013Laird random effects). One effect per study: ticking a second effect from the same study replaces the first.'),
+        h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('select', { 'aria-label': 'Effect measure', onchange: e => { poolFam = e.target.value; draw(); } }, ...fams.map(f => h('option', { value: f, selected: f === poolFam }, `${FAM[f][0]} (${cands[f].length})`))), q,
+          h('button', { class: 'btn small ghost', type: 'button', onclick: () => { T.pool[poolFam] = []; saveSoon(); draw(); } }, 'Clear selection'))),
+      result,
+      h('div', { class: 'card' }, h('h3', {}, `Effects quoted in abstracts (${list.length})`), h('div', { class: 'pl-plist' }, ...list.slice(0, 200).map(c => h('label', { class: 'pl-pitem' + (sel.has(c.id) ? ' on' : '') },
+        h('input', { type: 'checkbox', checked: sel.has(c.id), onchange: e => set(c, e.target.checked) }),
+        h('span', {}, h('b', {}, `${firstAuthor(c.s)} ${c.s.year || ''}`), ` \u00b7 ${val(c.s, 'design')} \u00b7 ${c.e.est} (${c.e.lo} to ${c.e.hi})`, h('br'), h('span', { class: 'meta tiny' }, c.e.raw), h('br'), h('a', { class: 'tiny', href: paperHref(c.s), target: '_blank', rel: 'noopener noreferrer' }, c.s.title.slice(0, 120)))))))];
+  }
+  function poolForest(mr, log) {
+    const NS = 'http://www.w3.org/2000/svg', rows = mr.studies, rowH = 22, W = 720, L = 230, Rw = 150, plotW = W - L - Rw;
+    const vals = [...rows.flatMap(r => [r.lo, r.hi]), mr.random.lo, mr.random.hi, log ? 1 : 0].filter(Number.isFinite);
+    let lo = Math.min(...vals), hi = Math.max(...vals); if (log) { lo = Math.log(lo); hi = Math.log(hi); }
+    const pad = (hi - lo) * 0.05 || 0.1, sx = v => L + ((log ? Math.log(v) : v) - (lo - pad)) / (hi - lo + 2 * pad) * plotW;
+    const svg = document.createElementNS(NS, 'svg'); const Ht = (rows.length + 2) * rowH + 26; svg.setAttribute('viewBox', `0 0 ${W} ${Ht}`); svg.setAttribute('class', 'pl-forest pl-pforest'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Forest plot of the pooled studies');
+    const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); Object.entries(at).forEach(([a, b]) => e.setAttribute(a, b)); if (txt != null) e.textContent = txt; svg.append(e); return e; };
+    el('line', { x1: sx(log ? 1 : 0), y1: 4, x2: sx(log ? 1 : 0), y2: Ht - 22, class: 'pl-null' });
+    const maxW = Math.max(...rows.map(r => r.weightRandom || 0), 1);
+    rows.forEach((r, i) => { const y = i * rowH + 14; el('text', { x: 0, y: y + 4, class: 'pl-ax' }, String(r.label).slice(0, 34)); el('line', { x1: sx(r.lo), y1: y, x2: sx(r.hi), y2: y, class: 'pl-ci' });
+      const s = 4 + 6 * Math.sqrt((r.weightRandom || 0) / maxW); el('rect', { x: sx(r.est) - s / 2, y: y - s / 2, width: s, height: s, class: 'pl-pt' });
+      el('text', { x: W - Rw + 8, y: y + 4, class: 'pl-ax' }, `${r.est.toFixed(2)} (${r.lo.toFixed(2)}, ${r.hi.toFixed(2)}) ${(r.weightRandom || 0).toFixed(0)}%`); });
+    const R = mr.random, y = rows.length * rowH + 22;
+    el('polygon', { points: `${sx(R.lo)},${y} ${sx(R.est)},${y - 7} ${sx(R.hi)},${y} ${sx(R.est)},${y + 7}`, class: 'pl-dia' });
+    el('text', { x: 0, y: y + 4, class: 'pl-ax', 'font-weight': 700 }, 'Random effects'); el('text', { x: W - Rw + 8, y: y + 4, class: 'pl-ax', 'font-weight': 700 }, `${R.est.toFixed(2)} (${R.lo.toFixed(2)}, ${R.hi.toFixed(2)})`);
+    el('text', { x: sx(log ? 1 : 0), y: Ht - 6, class: 'pl-ax', 'text-anchor': 'middle' }, log ? 'no effect (1)' : 'no effect (0)');
+    return h('div', { class: 'pl-fgrp' }, svg);
+  }
+  // ---------- citations ----------
+  async function getCites(btn) {
+    btn.disabled = true;
+    try { await fetchCitations(T, t => { status.textContent = t; }); integrate(T); await save(T); status.textContent = `Citation data found for ${T.cites.matched.toLocaleString()} of ${T.cites.asked.toLocaleString()} studies (OpenAlex).`; }
+    catch (e) { status.textContent = 'Citation data failed: ' + e.message; }
+    btn.disabled = false; draw();
+  }
+  function citations() {
+    const C = T.cites;
+    const fetchBtn = h('button', { class: 'btn small', type: 'button', onclick: e => getCites(e.currentTarget) }, C ? 'Refresh citation data' : 'Fetch citation data');
+    const intro = h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, 'Citations and influence'), fetchBtn),
+      h('p', { class: 'meta tiny' }, 'From OpenAlex: how often each study is cited, its field-weighted citation impact (1 = average for its field and year), which studies in the pile cite each other, and papers the pile cites often that the search missed. Influence is not quality.'),
+      C ? h('p', { class: 'meta tiny' }, `Data for ${C.matched.toLocaleString()} of ${C.asked.toLocaleString()} studies with a PMID or DOI, fetched ${fmtD(C.at)}.`) : null);
+    if (!C) return [intro];
+    const rows = Object.entries(C.by).map(([k, b]) => ({ s: T.studies[k], ...b })).filter(r => r.s);
+    const has = o => Object.values(T.studies).some(x => (o.pmid && String(x.pmid) === String(o.pmid)) || (o.doi && x.doi === String(o.doi).toLowerCase()));
+    const connected = rows.filter(r => r.rin || r.cin).length, fw = rows.map(r => r.f).filter(v => v != null);
+    const keyP = rows.filter(r => r.cin > 0).sort((a, b) => b.cin - a.cin || b.c - a.c).slice(0, 15), topF = rows.filter(r => r.f != null).sort((a, b) => b.f - a.f).slice(0, 15);
+    const miss = (C.out || []).filter(o => !has(o));
+    const tbl = (title, note, list, cols) => h('div', { class: 'card' }, h('h3', {}, title), h('p', { class: 'meta tiny' }, note), list.length ? h('div', { class: 'pl-tbl' }, h('table', { class: 'stattable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Study'), ...cols.map(c => h('th', {}, c[0])))),
+      h('tbody', {}, ...list.map(r => h('tr', {}, h('td', {}, h('a', { href: paperHref(r.s), target: '_blank', rel: 'noopener noreferrer' }, r.s.title.slice(0, 100)), h('span', { class: 'meta tiny' }, ` ${r.s.year || ''} \u00b7 ${val(r.s, 'design')}`)), ...cols.map(c => h('td', {}, c[1](r)))))))) : h('p', { class: 'meta' }, 'None yet.'));
+    return [intro,
+      h('div', { class: 'pl-tiles' }, tile(rows.length, 'studies with citation data'), tile(connected, 'cite or are cited by another study in the pile'), tile(rows.length - connected, 'isolated in the pile'), tile(fw.length ? median(fw).toFixed(2) : '\u2014', 'median field-weighted impact'), tile(miss.length, 'often-cited papers missing', miss.length ? 'warn' : '')),
+      h('div', { class: 'card' }, h('div', { class: 'rhead' }, h('h3', {}, `Often cited by the pile, missing from it (${miss.length})`), miss.length ? h('button', { class: 'btn small', type: 'button', onclick: e => addMany(miss.slice(0, 20).map(o => o.pmid || o.doi).filter(Boolean).join(' '), e.currentTarget) }, `Add the top ${Math.min(20, miss.length)}`) : null),
+        h('p', { class: 'meta tiny' }, `Each is cited by at least ${C.minN} studies in the pile. Backward citation searching like this finds studies that keyword searches miss.`),
+        miss.length ? h('ul', { class: 'pl-hist' }, ...miss.map(o => h('li', {}, h('b', {}, `cited by ${o.n}`), ' \u00b7 ', h('a', { href: o.pmid ? 'https://pubmed.ncbi.nlm.nih.gov/' + o.pmid + '/' : o.doi ? 'https://doi.org/' + o.doi : 'https://openalex.org/' + o.id, target: '_blank', rel: 'noopener noreferrer' }, o.t), ` (${o.y || '?'}) `,
+          (o.pmid || o.doi) ? h('button', { class: 'linkbtn', type: 'button', onclick: e => addMany(o.pmid || o.doi, e.currentTarget) }, 'Add to the pile') : null))) : h('p', { class: 'meta' }, 'Nothing is missing above the threshold.')),
+      tbl('Key papers within the pile', 'Cited by the most other studies in this pile.', keyP, [['Cited in the pile', r => String(r.cin)], ['All citations', r => r.c.toLocaleString()], ['Field-weighted impact', r => r.f != null ? r.f.toFixed(2) : '\u2014']]),
+      tbl('Highest field-weighted impact', 'Citations relative to papers of the same field, year and type (OpenAlex FWCI).', topF, [['FWCI', r => r.f.toFixed(2)], ['Percentile', r => r.p != null ? Math.round(r.p * 100) + 'th' : '\u2014'], ['All citations', r => r.c.toLocaleString()]])];
+  }
   function changesBase() {
     const feed = []; for (const s of Object.values(T.studies)) for (const x of s.history || []) if (x.text !== 'Added to the pile') feed.push({ ...x, s });
     feed.sort((a, b) => b.at.localeCompare(a.at));
