@@ -278,13 +278,26 @@ export function library() {
         ...inF.map(r => h('div', { class: 'lib-read' },
           h('div', { class: 'lib-rmain' },
             h('a', { class: 'lib-rtitle', href: String(r.source || '').startsWith('#') ? r.source : `#paper/${encodeURIComponent(r.source)}` }, plainText(r.title) || r.source),
-            h('div', { class: 'lib-rmeta' }, r.design ? h('span', { class: 'lib-tag' }, r.design) : null, r.createdAt ? h('span', {}, 'Saved ' + new Date(r.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : null)),
+            h('div', { class: 'lib-rmeta' }, r.check?.retracted ? h('span', { class: 'chip bad', title: (r.check.ref || []).join(' | ') || 'Marked retracted in Europe PMC / PubMed' }, 'Retracted') : r.check?.concern ? h('span', { class: 'chip warn', title: (r.check.ref || []).join(' | ') }, 'Expression of concern') : null, r.check?.corrected && !r.check?.retracted ? h('span', { class: 'chip' }, 'Corrected') : null, r.design ? h('span', { class: 'lib-tag' }, r.design) : null, r.createdAt ? h('span', {}, 'Saved ' + new Date(r.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : null)),
           h('div', { class: 'row' },
             (() => { const sel = h('select', { 'aria-label': 'Move to folder' }, h('option', { value: '' }, 'Move to…'), ...names.filter(n => n !== name).map(n => h('option', { value: n }, n)), h('option', { value: '__new' }, '+ New folder…')); sel.addEventListener('change', () => { let t = sel.value; if (t === '__new') { t = (prompt('New folder name') || '').trim(); if (t) Lib.addFolder(t); } if (t) { Lib.moveToFolder(r.id, t); renderShelves(); } }); return sel; })(),
             h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { Lib.remove(r.id); renderShelves(); } }, 'Remove')))));
     }).filter(Boolean));
   };
   q.addEventListener('input', renderShelves);
+  const checkOut = h('div', { class: 'card lib-check', hidden: true, 'aria-live': 'polite' });
+  async function checkLib(b) {
+    const C = await import('./libcheck.js'); const n = C.checkable().length;
+    if (!n) { toast('No saved papers with a DOI, PMID or PMCID to check'); return; }
+    b.disabled = true; checkOut.hidden = false; checkOut.replaceChildren(spinner(), ` Checking 0 of ${n}\u2026`);
+    const r = await C.checkLibrary((d, t) => checkOut.replaceChildren(spinner(), ` Checking ${d} of ${t}\u2026`));
+    b.disabled = false; renderShelves();
+    const line = (lbl, l, cls) => l.length ? h('div', {}, h('b', { class: cls }, `${lbl} (${l.length})`), h('ul', {}, ...l.map(x => h('li', {}, h('a', { href: `#paper/${encodeURIComponent(x.source)}` }, plainText(x.title) || x.source), x.check.ref?.length ? h('span', { class: 'meta tiny' }, ' \u00b7 ' + x.check.ref.join('; ')) : null)))) : null;
+    checkOut.replaceChildren(h('p', {}, `Checked ${r.total - r.failed} of ${r.total} saved papers against Europe PMC on ${new Date().toLocaleDateString()}.`, r.failed ? ` ${r.failed} could not be looked up (network); check again later.` : ''),
+      !r.retracted.length && !r.concern.length && !r.corrected.length ? h('p', { class: 'meta' }, 'None is marked retracted, under an expression of concern or corrected.') : null,
+      line('Retracted: do not rely on these', r.retracted, 'bad'), line('Expression of concern', r.concern, 'warn'), line('Corrected (read the correction)', r.corrected, ''),
+      h('p', { class: 'meta tiny' }, 'From the notices linked to each record in Europe PMC (PubMed and publisher data). A paper with no notice can still have problems.'));
+  }
   const render = () => { renderBoard(board, boardBar, render); renderShelves(); };
   const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: async () => {
     try { const n = Lib.importJSON(await file.files[0].text()); toast(`Imported ${n} items`); render(); } catch (e) { toast('Import failed: ' + e.message); }
@@ -297,8 +310,10 @@ export function library() {
     h('div', { class: 'row lib-tools' }, h('label', { class: 'lib-search' }, icon('search', 16), q),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => download('evidara-library.json', JSON.stringify(Lib.all(), null, 2), 'application/json') }, 'Backup (.json)'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Import backup'),
+      h('button', { class: 'btn ghost', type: 'button', title: 'Look every saved paper up again and flag retractions, expressions of concern and corrections', onclick: e => checkLib(e.currentTarget) }, 'Check for retractions'),
+      h('button', { class: 'btn ghost', type: 'button', title: 'For Zotero, EndNote or Mendeley', onclick: async () => { const C = await import('./libcheck.js'); const ris = C.libraryRIS(); if (!ris) { toast('No saved papers to export'); return; } download('evidara-library.ris', ris, 'application/x-research-info-systems'); } }, 'Export RIS'),
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { const n = prompt('New folder name'); if (n && n.trim()) { Lib.addFolder(n.trim()); renderShelves(); } } }, '+ New folder'), file),
-    shelves,
+    checkOut, shelves,
     h('details', { class: 'lib-made' }, h('summary', {}, h('span', {}, 'Made content & schedule'), h('small', {}, 'Credits, history, your media and the content board')),
       h('div', { class: 'grid2', style: 'margin:12px 0' }, creditsCard(), historyCard()),
       h('div', { style: 'margin:0 0 16px' }, mediaStore()), boardBar, board)));
