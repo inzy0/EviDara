@@ -393,17 +393,20 @@ export function notesPanel(body) {
   let mode = 'list';
   const head = h('div', { class: 'row', style: 'justify-content:space-between;align-items:center;margin:10px 0' });
   const content = h('div', {});
+  const q = h('input', { type: 'search', class: 'hist-q', placeholder: 'Search highlights, comments and titles…', 'aria-label': 'Search highlights' });
+  q.addEventListener('input', () => { if (mode === 'list') drawList(); });
   const drawList = () => {
-    const list = read();
+    const term = q.value.trim().toLowerCase();
+    const list = read().filter(n => !term || `${n.quote || ''} ${(n.comments || []).map(c => c.text).join(' ')} ${n.title || ''} ${n.journal || ''}`.toLowerCase().includes(term));
     const by = new Map(); for (const n of list) { if (!by.has(n.key)) by.set(n.key, []); by.get(n.key).push(n); }
     content.replaceChildren(list.length ? h('div', { class: 'histconvos' }, ...[...by].map(([key, ns]) => h('div', { class: 'card histconvo' },
       h('div', { class: 'rhead' }, h('div', {}, h('div', { class: 'meta' }, `${ns.length} highlight${ns.length > 1 ? 's' : ''} · ${[ns[0].journal, ns[0].year].filter(Boolean).join(' · ')}`), h('h3', {}, ns[0].title || key)),
         h('a', { class: 'btn small', href: ns[0].href || `#paper/${encodeURIComponent(key)}/read` }, ns[0].href ? 'Open article' : 'Open in reader')),
       h('ul', { class: 'notelist' }, ...ns.map(n => h('li', {},
         h('div', { class: 'row', style: 'gap:8px;align-items:flex-start' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }), h('blockquote', { class: 'quote', style: 'flex:1' }, `“${n.quote}”`)),
-        ...n.comments.map(c => h('p', {}, h('b', {}, '• '), c.text)),
+        ...(n.comments || []).map(c => h('p', {}, h('b', {}, '• '), c.text)),
         n.links?.length ? h('div', { class: 'meta' }, `↔ linked to ${n.links.length}`) : null,
-        h('button', { class: 'linkbtn danger', type: 'button', onclick: () => { deleteNote(n.id); drawList(); } }, 'Delete'))))))) : h('div', { class: 'empty' }, 'No highlights yet. Open any paper in the reader ("Read paper"), select text, and tap Highlight or Add note.'));
+        h('button', { class: 'linkbtn danger', type: 'button', 'aria-label': `Delete highlight ${String(n.quote || '').slice(0, 40)}`, onclick: () => { if ((n.comments || []).length && !confirm(`Delete this highlight and its ${n.comments.length} comment${n.comments.length > 1 ? 's' : ''}? This cannot be undone.`)) return; deleteNote(n.id); drawList(); } }, 'Delete'))))))) : term ? h('div', { class: 'empty' }, 'No highlights match that search.') : h('div', { class: 'empty' }, 'No highlights yet. Open any paper in the reader ("Read paper"), select text, and tap Highlight or Add note.'));
   };
   // Tree: cluster the linked highlights and show each cluster as an expandable branch.
   const drawTree = () => {
@@ -420,9 +423,9 @@ export function notesPanel(body) {
       kids.forEach(k => shown.add(k.id));
       const node = h('div', { class: 'treenode' },
         h('div', { class: 'treeself' }, h('span', { class: 'swatchdot', style: `--sw:${colorSwatch(n.color)}` }),
-          h('a', { href: n.href || `#paper/${encodeURIComponent(n.key)}/read`, title: n.title || n.key }, `“${n.quote.slice(0, 70)}”`),
+          h('a', { href: n.href || `#paper/${encodeURIComponent(n.key)}/read`, title: n.title || n.key }, `“${String(n.quote || '').slice(0, 70)}”`),
           h('span', { class: 'meta' }, ` · ${n.title || n.key}`)),
-        n.comments.length ? h('div', { class: 'treecmt meta' }, n.comments.map(c => c.text).join(' · ')) : null);
+        (n.comments || []).length ? h('div', { class: 'treecmt meta' }, n.comments.map(c => c.text).join(' · ')) : null);
       if (kids.length) node.append(h('div', { class: 'treekids' }, ...kids.map(k => branch(k, shown))));
       return node;
     };
@@ -430,11 +433,11 @@ export function notesPanel(body) {
       ...comps.map(comp => { const shown = new Set([comp[0].id]); return h('div', { class: 'card treecard' }, branch(comp[0], shown)); }));
   };
   const seg = h('div', { class: 'seg small' },
-    h('button', { type: 'button', class: 'on', onclick: e => { mode = 'list'; setSeg(e); drawList(); } }, 'List'),
-    h('button', { type: 'button', onclick: e => { mode = 'tree'; setSeg(e); drawTree(); } }, 'Topic tree'));
-  const setSeg = e => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget));
+    h('button', { type: 'button', class: 'on', 'aria-pressed': 'true', onclick: e => { mode = 'list'; setSeg(e); q.hidden = false; drawList(); } }, 'List'),
+    h('button', { type: 'button', 'aria-pressed': 'false', onclick: e => { mode = 'tree'; setSeg(e); q.hidden = true; drawTree(); } }, 'Topic tree'));
+  const setSeg = e => seg.querySelectorAll('button').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   const total = read().length;
   head.replaceChildren(seg, total ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => exportNotes(read()) }, `Export all ${total} as Markdown`) : h('span', {}));
-  body.replaceChildren(head, content);
+  body.replaceChildren(head, total ? q : null, content);
   drawList();
 }
