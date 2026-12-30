@@ -32,7 +32,7 @@ export async function mountGreylitReviews(mount, post) {
       for (const r of reviews) {
         body.append(h('div', { class: 'gl-hr' },
           h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
-            h('b', {}, r.name || 'Member'), r.memberId ? h('span', { class: 'idbadge sm' }, r.memberId) : null,
+            h('b', {}, r.name || 'Member'), r.mine ? h('span', { class: 'chip sm' }, 'Your review') : null, r.memberId ? h('span', { class: 'idbadge sm' }, r.memberId) : null,
             r.verified ? h('span', { class: 'chip ok' }, 'Verified') : null,
             r.recommendation ? h('span', { class: `chip ${recTone(r.recommendation)}` }, r.recommendation) : null,
             r.rating ? h('span', { class: 'meta' }, `${r.rating}/5`) : null,
@@ -43,24 +43,25 @@ export async function mountGreylitReviews(mount, post) {
       }
     }
     // the form (verified, non-author)
-    if (me && !isAuthor) body.append(reviewForm());
+    if (me && !isAuthor) body.append(reviewForm(reviews.find(r => r.mine)));
     else if (!me) body.append(h('p', { class: 'meta' }, h('a', { href: '#u/me' }, 'Sign in as a verified member'), ' to add a community review.'));
     else if (isAuthor) body.append(h('p', { class: 'meta' }, 'You are an author of this contribution, so you cannot review it.'));
   };
 
-  const reviewForm = () => {
-    const st = { recommendation: 'endorse with revisions', summary: '', strengths: '', concerns: '', rating: 0 };
-    const recSel = h('select', {}, ...RECS.map(([v, l]) => h('option', { value: v, selected: v === st.recommendation }, l)));
+  const reviewForm = (mine) => {
+    const st = mine ? { recommendation: mine.recommendation || 'endorse with revisions', summary: mine.summary || '', strengths: (mine.strengths || []).join('\n'), concerns: (mine.concerns || []).join('\n'), rating: mine.rating || 0 }
+      : { recommendation: 'endorse with revisions', summary: '', strengths: '', concerns: '', rating: 0 };
+    const recSel = h('select', { 'aria-label': 'Recommendation' }, ...RECS.map(([v, l]) => h('option', { value: v, selected: v === st.recommendation }, l)));
     recSel.addEventListener('change', () => { st.recommendation = recSel.value; });
-    const sum = h('textarea', { rows: 4, placeholder: 'Your overall assessment of how this work is reported (not patient details).' });
-    sum.addEventListener('input', () => { st.summary = sum.value; });
-    const str = h('textarea', { rows: 2, placeholder: 'Strengths — one per line' });
-    str.addEventListener('input', () => { st.strengths = str.value; });
-    const con = h('textarea', { rows: 2, placeholder: 'Concerns / suggestions — one per line' });
-    con.addEventListener('input', () => { st.concerns = con.value; });
-    const rate = h('select', {}, h('option', { value: '0' }, 'No rating'), ...[1, 2, 3, 4, 5].map(n => h('option', { value: String(n) }, `${n}/5`)));
+    const sum = h('textarea', { rows: 4, 'aria-label': 'Review summary', placeholder: 'Your overall assessment of how this work is reported (not patient details).' });
+    sum.value = st.summary; sum.addEventListener('input', () => { st.summary = sum.value; });
+    const str = h('textarea', { rows: 2, 'aria-label': 'Strengths, one per line', placeholder: 'Strengths — one per line' });
+    str.value = st.strengths; str.addEventListener('input', () => { st.strengths = str.value; });
+    const con = h('textarea', { rows: 2, 'aria-label': 'Concerns or suggestions, one per line', placeholder: 'Concerns / suggestions — one per line' });
+    con.value = st.concerns; con.addEventListener('input', () => { st.concerns = con.value; });
+    const rate = h('select', { 'aria-label': 'Rating' }, h('option', { value: '0' }, 'No rating'), ...[1, 2, 3, 4, 5].map(n => h('option', { value: String(n), selected: n === st.rating }, `${n}/5`)));
     rate.addEventListener('change', () => { st.rating = Number(rate.value) || 0; });
-    const btn = h('button', { class: 'btn', type: 'button' }, 'Post review');
+    const btn = h('button', { class: 'btn', type: 'button' }, mine ? 'Update your review' : 'Post review');
     btn.addEventListener('click', async () => {
       if (!requireVerified('review grey literature')) return;
       if (st.summary.trim().length < 20) { toast('Write at least a short summary (20+ characters)'); return; }
@@ -71,11 +72,11 @@ export async function mountGreylitReviews(mount, post) {
           strengths: st.strengths.split('\n').map(s => s.trim()).filter(Boolean),
           concerns: st.concerns.split('\n').map(s => s.trim()).filter(Boolean),
           rating: st.rating } });
-        toast('Your review was posted');
+        toast(mine ? 'Your review was updated' : 'Your review was posted');
         load();
       } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Post review'; }
     });
-    return h('details', { class: 'gl-hr-form', open: false }, h('summary', {}, 'Write a community review'),
+    return h('details', { class: 'gl-hr-form', open: false }, h('summary', {}, mine ? 'Edit your community review' : 'Write a community review'),
       h('p', { class: 'meta' }, 'A structured, constructive review of how the work is written up. It is shown publicly next to your name. Not journal peer review.'),
       h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, 'Recommendation'), recSel),
       h('label', { class: 'fld' }, h('span', { class: 'fld-l' }, 'Summary'), sum),
