@@ -9,6 +9,9 @@
   for (const m of ['before', 'after', 'replaceWith']) { const f = Element.prototype[m]; if (f && !f.__evd) { const g = function (...a) { return f.apply(this, a.filter(keep)); }; g.__evd = true; Element.prototype[m] = g; } }
 })();
 
+const URL_ATTR = /^(href|src|action|formaction|xlink:href|poster|data)$/i;
+const BAD_URL = /^[\s\u0000-\u001f]*(javascript|vbscript)\s*:|^[\s]*data:(text\/html|application\/(x?html|xml|javascript))/i;
+const NAV_ATTR = /^(href|action|formaction|xlink:href|data)$/i, BAD_NAV = /^[\s]*data:image\/svg/i;   // an SVG in <img> cannot run script; opened as a page it can
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -16,6 +19,7 @@ export function h(tag, attrs = {}, ...kids) {
     if (k === 'class') el.className = v;
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (URL_ATTR.test(k) && (BAD_URL.test(String(v)) || (NAV_ATTR.test(k) && BAD_NAV.test(String(v))))) el.setAttribute(k, '#');   // never a script URL, whatever the data says
     else el.setAttribute(k, v === true ? '' : String(v));
   }
   for (const kid of kids.flat()) {

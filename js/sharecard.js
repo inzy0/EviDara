@@ -129,7 +129,7 @@ export function mountShare(host, opts = {}) {
       <div class="evs-cap"><h3>${esc(tgt.label)}</h3><p>${esc(tgt.line)}</p><div class="evs-url">${esc(short)}</div></div></div>
       <div class="evs-face evs-back"><div class="evs-top">${markSVG(theme, 30)}<b>Evidara</b><span class="evs-chip">Scan · share</span></div>
       <h3>A living home for research.</h3><p class="evs-sub">Read, verify, discuss and learn from open-access health and sports-science studies. AI helps you search; it never writes the science.</p>
-      <div class="evs-stats"><div><b>42M+</b><span>open-access studies</span></div><div><b>33</b><span>open databases</span></div><div><b>0</b><span>paywalls</span></div><div><b>100%</b><span>free to read</span></div></div>
+      <div class="evs-stats"><div><b>49M+</b><span>records searchable</span></div><div><b>8.5M+</b><span>open-access papers</span></div><div><b>0</b><span>fees to use</span></div><div><b>Free</b><span>for everyone</span></div></div>
       <ul class="evs-feat"><li>Explore papers, reels &amp; podcasts</li><li>Experiment Lab: ideas run with evidence</li><li>Publish grey literature with an Evidara ID</li><li>Evidara Com: community studies</li></ul>
       <div class="evs-foot"><span class="mini">${qrLogoSVG(tgt.url, { theme })}</span><span>${esc(tgt.label)}<br>${esc(short)}</span></div></div>`;
   };
@@ -204,7 +204,8 @@ export async function cardPNG(tgt, theme = 'aurora') {
   g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = '700 50px Inter, system-ui, sans-serif'; g.fillText(tgt.label, W / 2, qy + qs + 78);
   g.fillStyle = '#cbc6dc'; g.font = '400 30px Inter, system-ui, sans-serif'; g.fillText(tgt.line, W / 2, qy + qs + 132);
   g.fillStyle = '#a9a3bd'; g.font = '500 24px ui-monospace, monospace'; g.fillText(tgt.url.replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, qy + qs + 180);
-  const stats = [['42M+', 'open-access studies'], ['33', 'open databases'], ['0', 'paywalls']], sw = 280, sx = (W - sw * 3 - 40) / 2, sy = H - 170;
+  // Europe PMC counts measured 30 Dec 2026: 49.5M records, 8.55M open access (query OPEN_ACCESS:y).
+  const stats = [['49M+', 'records searchable'], ['8.5M+', 'open-access papers'], ['0', 'fees to use']], sw = 280, sx = (W - sw * 3 - 40) / 2, sy = H - 170;
   stats.forEach(([n, l], i) => {
     const x = sx + i * (sw + 20);
     g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.roundRect(x, sy, sw, 110, 22); g.fill();
