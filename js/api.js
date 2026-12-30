@@ -316,7 +316,12 @@ export async function searchResearchers(q) {
 }
 
 export async function getResearcher(id) {
-  const a = await getJSON(`${OA}/authors/${encodeURIComponent(id)}`);
+  // Accept an OpenAlex author ID (A…) or an ORCID iD, bare or as a link: people share ORCIDs.
+  const raw = String(id || '').trim().replace(/^https?:\/\/(www\.)?orcid\.org\//i, '').replace(/^orcid:/i, '');
+  const key = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(raw) ? 'orcid:' + raw.toUpperCase() : raw;
+  let a;
+  try { a = await getJSON(`${OA}/authors/${key.startsWith('orcid:') ? key : encodeURIComponent(key)}`); }
+  catch (e) { if (/404/.test(e.message || '')) throw new Error(key.startsWith('orcid:') ? 'No public research profile was found for this ORCID iD yet.' : 'No researcher was found with this ID. Check the link, or search by name in People.'); throw e; }
   const oid = (a.id || '').split('/').pop();
   const works = await getJSON(`${OA}/works?filter=author.id:${oid}&sort=cited_by_count:desc&per-page=12`);
   const recent = await getJSON(`${OA}/works?filter=author.id:${oid}&sort=publication_date:desc&per-page=12`);
