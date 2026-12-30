@@ -529,6 +529,7 @@ export function profilePage() {
       h('div', { class: 'card' }, h('h3', {}, 'Your Evidara ID'), idBox,
         h('p', { class: 'note' }, 'Format: DOMAIN-XXXXXC. For example CARD-7K3QX7 is a cardiology member. The domain code lets anyone browse people by specialty.')))));
   const pc = privacyCard(); if (pc) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, pc));
+  if (online() && user()) view.querySelector('.section')?.append(h('div', { style: 'margin-top:20px' }, dataCard()));
   view.querySelector('.section')?.append(h('div', { class: 'row', style: 'margin-top:20px' }, h('a', { class: 'btn', href: '#publish' }, 'Publish a post'), h('a', { class: 'btn ghost', href: '#people' }, 'People directory'), h('a', { class: 'btn ghost', href: '#library' }, 'My Library'), user()?.admin ? h('a', { class: 'btn ghost', href: '#admin' }, 'Admin portal') : null, h('a', { class: 'btn ghost', href: '#report' }, 'Report & help'), h('a', { class: 'btn ghost', href: '#terms' }, 'Terms'),
     online() && user() ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => { if (!confirm('Sign out of your Evidara account on this device?')) return; await signOut(); location.hash = '#feed'; } }, 'Sign out') : null), h('div', { style: 'margin-top:20px' }, verificationCard()));
   // App & updates: Evidara refreshes itself automatically (on focus, every few minutes, and weekly), but this is the
@@ -539,4 +540,30 @@ export function profilePage() {
     h('p', { class: 'meta' }, 'Evidara updates itself automatically. If a page looks out of date or a feature will not load, clear this browser\u2019s cached copy and reload the newest version. Your library, profile and drafts are kept.'),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: async () => { toast('Clearing cache and reloading\u2026'); await clearSiteCache(); } }, 'Clear cache & reload'))));
   showId();
+}
+
+// Your data: a copy of everything the account holds (server-side export) and a tracked deletion request.
+// Deletion goes through the help desk on purpose: published work has citable Evidara IDs, so a person reviews it.
+function dataCard() {
+  const out = h('p', { class: 'note', role: 'status', 'aria-live': 'polite' });
+  const dl = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    dl.disabled = true; out.textContent = 'Gathering your data…';
+    try {
+      const d = await api('/me/export');
+      download('evidara-my-data-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(d, null, 2), 'application/json');
+      out.textContent = 'Downloaded. Open it in any text editor; it is plain JSON.';
+    } catch (e) { out.textContent = /not found|404/i.test(e.message || '') ? 'Data export is being switched on. Please try again later today.' : (e.message || 'Could not export right now. Try again in a minute.'); }
+    dl.disabled = false;
+  } }, 'Download my data');
+  const del = h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => {
+    if (!confirm('Ask Evidara to delete your account? A member of the team will confirm by message before anything is removed. You can download your data first.')) return;
+    del.disabled = true;
+    try {
+      const r = await api('/tickets', { method: 'POST', body: { kind: 'account', subject: 'Account deletion request', text: 'Please delete my Evidara account and the personal data linked to it.', page: '#profile' } });
+      out.textContent = 'Request sent (reference ' + String(r.id || '').slice(0, 8) + '). Track it under Report & help.';
+    } catch (e) { out.textContent = e.message || 'Could not send the request.'; del.disabled = false; }
+  } }, 'Request account deletion');
+  return h('div', { class: 'card' }, h('h3', {}, 'Your data'),
+    h('p', { class: 'note' }, 'Download a copy of what Evidara holds about your account: profile, library, posts, comments, messages you sent, reviews, credits and requests. Password hashes and sign-in tokens are never included.'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, dl, del), out);
 }
