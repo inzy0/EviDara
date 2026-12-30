@@ -72,12 +72,16 @@ function evidenceSwitch(name) {
   put(); evxObs = new MutationObserver(put); evxObs.observe(view, { childList: true });
 }
 
+// Navigation generations: a slow page that finishes after a newer page has drawn would paint over it, so when that
+// happens the current page is drawn again.
+let navGen = 0, drawnGen = 0;
 function route() {
   const [name, ...rest] = (location.hash.slice(1).split('?')[0] || 'feed').split('/');
   const fn = routes[name] || explore;
   import('./stats.js').then(S => S.track('view', name in routes ? name : 'feed')).catch(() => {});
   const navKey = name === 'u' && rest[0] && rest[0] === user()?.profile?.member_id ? 'profile' : (parent[name] || name);
   const run = () => {
+    const g = ++navGen;
     document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === navKey));
     document.body.dataset.route = name in routes ? name : 'feed';
     view.replaceChildren();
@@ -85,6 +89,7 @@ function route() {
     const css = fn === explore || !window.__evdCss ? null : Promise.race([window.__evdCss, new Promise(r => setTimeout(r, 5000))]);
     evidenceSwitch(name in routes ? name : '');
     Promise.resolve(css).then(() => fn(rest.map(s => { try { return decodeURIComponent(s); } catch { return s; } })))
+      .then(() => { if (g === navGen) drawnGen = g; else if (drawnGen === navGen) { drawnGen = 0; route(); } }, e => { if (g !== navGen) { if (drawnGen === navGen) { drawnGen = 0; route(); } return; } throw e; })
       .catch(err => view.replaceChildren(h('div', { class: 'empty' }, `Something went wrong: ${err.message}. `, h('button', { class: 'btn small', type: 'button', onclick: route }, 'Retry'))));
     updateQuotaLine();
     if (name !== 'paper' || !rest[1]) window.scrollTo(0, 0);

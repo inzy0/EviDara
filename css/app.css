@@ -6186,3 +6186,4 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .seg.small button,.seg button,.lb-seg button{min-height:24px}
 .dbname{min-height:24px}
 .mt-backup{gap:8px;flex-wrap:wrap;margin:6px 0 14px}
+.helpgh{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,#444)}

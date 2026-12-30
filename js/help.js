@@ -17,7 +17,7 @@ function form({ kind = 'issue', target = '' } = {}, onSent) {
   const st = { kind, rating: 0 };
   const seg = h('div', { class: 'seg wide' });
   const desc = h('p', { class: 'meta' });
-  const subject = h('input', { type: 'text', maxlength: 160, placeholder: 'Short title' });
+  const subject = h('input', { type: 'text', maxlength: 160, placeholder: 'Short title', 'aria-label': 'Title' });
   const text = h('textarea', { rows: 5, maxlength: 4000, placeholder: 'What happened? Where? What did you expect? (No patient details.)' });
   const tgt = h('input', { type: 'text', maxlength: 300, value: target, placeholder: 'Link, post ID or Evidara ID (optional)' });
   const stars = h('div', { class: 'stars', role: 'radiogroup', 'aria-label': 'Rating' });
@@ -27,7 +27,17 @@ function form({ kind = 'issue', target = '' } = {}, onSent) {
     seg.replaceChildren(...KINDS.map(([k, l]) => h('button', { type: 'button', class: k === st.kind ? 'on' : '', onclick: () => { st.kind = k; draw(); } }, l)));
     desc.textContent = KINDS.find(k => k[0] === st.kind)[2];
     tgtRow.hidden = !['content', 'appeal'].includes(st.kind); starRow.hidden = st.kind !== 'review'; drawStars();
+    // Without an account, bugs and ideas can still reach the team as a public GitHub issue (never reports about people).
+    ghBox.hidden = (online() && user()) || !['issue', 'idea'].includes(st.kind);
   };
+  const ghBox = h('div', { class: 'helpgh', hidden: true },
+    h('p', { class: 'meta' }, 'Not signed in? You can post a bug or idea publicly on GitHub instead (a free GitHub account is needed). It is public, so leave out your name, email and any patient details.'),
+    h('button', { class: 'btn ghost small', type: 'button', onclick: () => {
+      if (text.value.trim().length < 10) { toast('Please describe it in a sentence or two first'); return; }
+      const body = `${text.value.trim()}\n\n---\nPage: ${location.hash.slice(0, 120) || '#'}\nEvidara version: ${(document.querySelector('meta[name="evd-version"]')?.content) || 'web'}\nBrowser: ${navigator.userAgent.slice(0, 160)}`;
+      const u = `https://github.com/inzy0/EviDara/issues/new?title=${encodeURIComponent(((st.kind === 'idea' ? 'Idea: ' : 'Bug: ') + (subject.value.trim() || text.value.trim().slice(0, 60))).slice(0, 120))}&body=${encodeURIComponent(body.slice(0, 3500))}&labels=${st.kind === 'idea' ? 'enhancement' : 'bug'}`;
+      window.open(u, '_blank', 'noopener');
+    } }, 'Post on GitHub instead'));
   draw();
   const send = h('button', { class: 'btn', type: 'button', onclick: async () => {
     if (!requireSignedIn('send a report')) return;
@@ -39,7 +49,7 @@ function form({ kind = 'issue', target = '' } = {}, onSent) {
       toast('Sent. Thank you, an admin will look at it.'); subject.value = ''; text.value = ''; onSent?.();
     } catch (e) { toast(e.message); } finally { send.disabled = false; }
   } }, 'Send');
-  return h('div', { class: 'card helpform' }, seg, desc, h('label', { class: 'f' }, 'Title', subject), tgtRow, starRow, h('label', { class: 'f' }, 'Details', text), h('div', { class: 'row' }, send));
+  return h('div', { class: 'card helpform' }, seg, desc, h('label', { class: 'f' }, 'Title', subject), tgtRow, starRow, h('label', { class: 'f' }, 'Details', text), h('div', { class: 'row' }, send), ghBox);
 }
 
 // Small sheet used by Report buttons on posts and profiles.
