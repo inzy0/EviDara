@@ -620,3 +620,25 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 .wb-active-dot.on { background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.5); animation: wbActPulse 2s ease-out infinite; }
 @keyframes wbActPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.5); } 100% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } }
 @media (prefers-reduced-motion: reduce) { .wb-active-dot.on { animation: none; } }
+
+/* Admin: AI quality */
+.aiq-score { font-variant-numeric: tabular-nums; min-width: 2.6em; justify-content: center; font-weight: 700; }
+.bignum.ok { color: var(--ok); } .bignum.warn { color: var(--warn, #d9a23b); } .bignum.bad { color: var(--bad); }
+.aiq-thr { width: 5.5em; }
+.aiq-set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 12px; }
+.aiq-chk { display: inline-flex; align-items: center; gap: 6px; }
+.aiq-intents { display: grid; gap: 6px; margin-bottom: 12px; }
+.aiq-intent { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.aiq-intent summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; }
+.aiq-ibody { display: grid; gap: 6px; padding-top: 8px; }
+.aiq-ibody p { margin: 0; } .aiq-ibody code { white-space: normal; font-size: .85em; }
+.aiq-ibody textarea, .aiq-out + *, .card > textarea { width: 100%; }
+.aiq-low { display: grid; gap: 2px; }
+.aiq-lrow { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.aiq-lrow:first-child { border-top: 0; } .aiq-lrow p { margin: 2px 0 0; }
+.aiq-pre { white-space: pre-wrap; font-size: .85rem; background: var(--surface-2); padding: 10px; border-radius: 10px; }
+.aiq-checks { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 3px; }
+.aiq-checks .pass { color: var(--ok); } .aiq-checks .fail { color: var(--bad); }
+.aiq-checks .meta { color: var(--muted); }
+.aiq-out { margin-top: 10px; }
+.aiq-badge { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; margin-top: 6px; }

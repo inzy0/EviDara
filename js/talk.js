@@ -81,7 +81,7 @@ export function talkPanel(opts) {
         catch (e) { if (engineSel === 'cloud' || engineSel === 'gemma') throw e; r = await onDevice(`The cloud engine is unavailable (${e.message.slice(0, 80)}).`); }
       } else r = await onDevice(engineSel === 'auto' && !cloudOk ? 'Not signed in, so' : '');
       history.push({ role: 'assistant', content: r.answer, followups: r.followups || [],
-        meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper` });
+        meta: `${r.model}${r.cached ? ' · from cache' : ''} · open-source AI: check citations against the paper${r.quality ? ` · quality ${r.quality.score}/100 (${r.quality.intent}${r.quality.retried ? ', repaired from ' + r.quality.before : ''}; admins only)` : ''}` });
     } catch (e) { history.pop(); toast(e.message); input.value = q; }
     persist(); busy = false; sendB.disabled = false; draw();
     // Credit a substantive discussion once per conversation — the server AI-checks it is genuine, on-topic engagement.

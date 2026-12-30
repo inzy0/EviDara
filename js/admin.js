@@ -222,7 +222,7 @@ async function adminOnline() {
   if (!u.admin) { view.replaceChildren(h('section', { class: 'section narrow' }, h('h2', {}, 'Admin portal'), h('div', { class: 'empty' }, 'This account is not an admin.'))); return; }
   const { sheet, openPost } = await import('./profiledash.js');
   const P = new Set(u.perms || []); const has = (...ps) => ps.some(x => P.has(x));
-  const TABS = [['insights', 'Focus & insights', ['admins']], ['analytics', 'Analytics', ['admins']], ['site', 'Site control', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']], ['covers', 'Cover images', ['moderate']],
+  const TABS = [['insights', 'Focus & insights', ['admins']], ['analytics', 'Analytics', ['admins']], ['site', 'Site control', ['admins']], ['aiq', 'AI quality', ['admins']], ['verif', 'Verifications', ['verify']], ['posts', 'Submissions', ['submissions']], ['members', 'Members', ['members', 'moderate']], ['mposts', 'Member posts', ['moderate', 'ev']], ['covers', 'Cover images', ['moderate']],
     ['help', 'Reports & help desk', ['reports']], ['live', 'Published', ['ev']], ['admins', 'Admins & roles', ['admins']], ['sreviews', 'Study reviews', ['moderate']], ['log', 'Action log', ['moderate', 'admins']]].filter(t => has(...t[2]));
   let tab = store.get('adminTab2', TABS[0]?.[0]); if (!TABS.some(t => t[0] === tab)) tab = TABS[0]?.[0];
   const body = h('div', {}); const tabs = h('div', { class: 'seg wide' }); const stats = h('div', { class: 'grid statgrid' });
@@ -320,6 +320,7 @@ async function adminOnline() {
     if (!tab) { body.replaceChildren(h('div', { class: 'empty' }, 'No permissions on this admin account yet.')); return; }
     if (tab === 'insights') { (await import('./adminsite.js')).insightsPanel(body, { goTab: k => { if (!TABS.some(t => t[0] === k)) return; tab = k; store.set('adminTab2', k); drawTabs(); draw(); } }); return; }
     if (tab === 'site') { (await import('./adminsite.js')).siteControlPanel(body); return; }
+    if (tab === 'aiq') { (await import('./adminaiq.js')).aiqPanel(body); return; }
     if (tab === 'analytics') { (await import('./analytics.js')).analyticsPanel(body); return; }
     if (tab === 'verif') {
       body.replaceChildren(...(q.verifications.length ? q.verifications.map(v => {
