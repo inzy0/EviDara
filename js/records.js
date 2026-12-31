@@ -56,23 +56,24 @@ export async function recordsPage(rest = []) {
   // ---- topic dossier builder
   const tInput = h('input', { type: 'text', maxlength: 200, placeholder: 'A topic, e.g. ACL injury prevention in female athletes', 'aria-label': 'Topic' });
   const tEng = h('select', { 'aria-label': 'Engine for the notes' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
+  const tDepth = h('select', { 'aria-label': 'How much to build' }, h('option', { value: 'full', selected: true }, 'Full class: 17 sections (5 to 10 min)'), h('option', { value: 'core' }, 'Core notes: 8 sections (2 to 4 min)'));
   const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
-  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', import: 'Turning studies into records (vectors + tags)' };
+  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', import: 'Turning studies into records (vectors + tags)' };
   const tGo = h('button', { class: 'btn', type: 'button', onclick: async () => {
     const topic = tInput.value.trim(); if (topic.length < 3) { toast('Type a topic'); return; }
     tGo.disabled = true; tGo.textContent = 'Building…'; tSteps.replaceChildren(); const rows = {}; const t0 = Date.now();
-    const timer = h('p', { class: 'meta' }); const tick = setInterval(() => { timer.textContent = `${Math.round((Date.now() - t0) / 1000)} s · keep this tab open; it usually takes 2 to 5 minutes`; }, 1000); tSteps.after(timer);
-    const onStep = (k, state, note) => { const label = STEP_LABELS[k] || (k.startsWith('s:') ? 'Writing: ' : '') + (note && k.startsWith('s:') ? note.replace(/:.*/, '') : '');
+    const timer = h('p', { class: 'meta' }); const tick = setInterval(() => { timer.textContent = `${Math.round((Date.now() - t0) / 1000)} s · keep this tab open; it usually takes 2 to 10 minutes`; }, 1000); tSteps.after(timer);
+    const onStep = (k, state, note) => { const sec = k.startsWith('s:'); const label = STEP_LABELS[k] || (sec ? (state === 'run' ? 'Writing: ' : state === 'done' ? 'Written: ' : 'Could not write: ') + String(note).replace(/:.*/, '') : '');
       const row = rows[k] ||= tSteps.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('b', {}), h('span', { class: 'meta' })));
-      row.className = 'tl-' + state; row.children[1].textContent = label || k; row.children[2].textContent = note && !k.startsWith('s:') ? ' · ' + note : state === 'fail' ? ' · ' + note : ''; };
-    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
+      row.className = 'tl-' + state; row.children[1].textContent = label || k; row.children[2].textContent = note && !sec ? ' · ' + note : sec && note.includes(':') ? ' · ' + note.replace(/^[^:]*:\s*/, '') : ''; };
+    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, depth: tDepth.value, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
       history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast('Topic notes ready'); drawSets(); drawSet(); }
     catch (e) { toast(e.message); } finally { clearInterval(tick); timer.remove(); tGo.disabled = false; tGo.textContent = 'Build notes'; }
   } }, 'Build notes');
   tInput.addEventListener('keydown', e => { if (e.key === 'Enter') tGo.click(); });
   const topicCard = h('div', { class: 'card tl-build' }, h('h3', {}, 'Build notes on a topic'),
-    h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and writes detailed cited notes: classification, timeline, what has been done, what is ongoing and planned, views and debates, gaps and key takeaways, with charts, tables and diagrams. Then you can chat with the topic.'),
-    h('div', { class: 'row' }, tInput, tEng, tGo), tSteps,
+    h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and builds a cited class on it: classification, timeline, what has been done and what is ongoing, body systems and how they interact from cells to community, responses to factors and conditions, nutrition and markers, daily habits with pros and cons, psychology and community, viewpoints and parallel angles, idea-to-practice roadmap, hidden gems, gaps, a learning path and quiz, with charts, interactive maps, diagrams, images and videos. Then you can chat with the topic.'),
+    h('div', { class: 'row' }, tInput, tDepth, tEng, tGo), tSteps,
     h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab.'));
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
@@ -149,7 +150,7 @@ export async function recordsPage(rest = []) {
     const del = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm(`Delete the set “${set.name}” and its ${set.n} records? This cannot be undone.`)) return; try { await api(`/records/sets/${cur}`, { method: 'DELETE' }); meta.sets = meta.sets.filter(s => s.id !== cur); cur = meta.sets[0]?.id || null; drawSets(); drawSet(); } catch (e) { toast(e.message); } } }, 'Delete this set');
     if (isTopic) {
       const T = await import('./topiclab.js');
-      const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: meta.best ? 'best' : 'free', renderWithTables, onRebuilt: () => drawSet() })
+      const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: meta.best ? 'best' : 'free', renderWithTables, onRebuilt: () => drawSet(), profile: prof.profile, onAsk: text => { q.value = text; q.closest('.rl-ask')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); ask(text); } })
         : h('div', { class: 'empty' }, 'This topic is still being built, or the build stopped early. Build it again from the box above.');
       main.replaceChildren(dossier, h('div', { class: 'card rl-ask' }, h('h3', {}, 'Chat with this topic'), q, h('div', { class: 'row' }, k, eng, go), h('p', { class: 'meta' }, `Answers come only from the ${set.n} studies, trials and posts in this topic, with citations. Ctrl+Enter to ask.`)), out, h('p', { class: 'meta' }, del));
       return;

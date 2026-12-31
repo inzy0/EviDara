@@ -6,12 +6,32 @@
 import { h, toast, download } from './util.js';
 
 const SOURCES = ['epmc', 'pubmed', 'openalex', 'oaall', 'reviews', 'preprints'];
+// [key, title, group]. Groups make the class: the evidence first, then the body, daily life, mind and society, angles, learning.
 export const SECTIONS = [
-  ['takeaways', 'Key takeaways'], ['overview', 'Overview and classification'], ['history', 'Research timeline: past to present'],
-  ['evidence', 'What has been done'], ['ongoing', 'What is ongoing and planned'], ['views', 'Views, debates and consensus'],
-  ['gaps', 'Gaps and future directions'], ['evidara', 'On Evidara'],
+  ['takeaways', 'Key takeaways', 'Start here'], ['learn', 'Learning path and quiz', 'Start here'],
+  ['overview', 'Overview and classification', 'The evidence'], ['history', 'Research timeline: past to present', 'The evidence'],
+  ['evidence', 'What has been done', 'The evidence'], ['ongoing', 'What is ongoing and planned', 'The evidence'],
+  ['systems', 'Body systems and how they interact', 'The human body'], ['responses', 'How the body responds to factors and conditions', 'The human body'],
+  ['nutrition', 'Nutrition, food and markers', 'The human body'],
+  ['lifestyle', 'Daily life, habits and lifestyle', 'Life and practice'], ['practice', 'From idea to practice', 'Life and practice'],
+  ['mind', 'Psychology, mindset and community', 'Mind and society'], ['evidara', 'On Evidara', 'Mind and society'],
+  ['views', 'Views, debates and consensus', 'Angles and directions'], ['perspectives', 'Viewpoints and parallel angles', 'Angles and directions'],
+  ['gems', 'Hidden gems and new directions', 'Angles and directions'], ['gaps', 'Gaps and future directions', 'Angles and directions'],
 ];
-const BUILD_ORDER = ['overview', 'history', 'evidence', 'ongoing', 'views', 'gaps', 'evidara', 'takeaways'];
+const CORE = ['overview', 'history', 'evidence', 'ongoing', 'views', 'gaps', 'evidara', 'takeaways'];
+const FULL = ['overview', 'history', 'evidence', 'ongoing', 'systems', 'responses', 'nutrition', 'lifestyle', 'practice', 'mind', 'evidara', 'views', 'perspectives', 'gems', 'gaps', 'learn', 'takeaways'];
+// How far a record can be trusted, from its design alone (not an appraisal of the study itself).
+export function reliability(r = {}) {
+  const d = r.design || '';
+  if (r.kind === 'trial') return ['plan', 'Registered trial: plan and status, results not included'];
+  if (r.kind === 'evidara') return ['community', 'Evidara community post: not peer reviewed'];
+  if (/Systematic review|Guideline/.test(d)) return ['high', 'High: systematic synthesis or guideline'];
+  if (/Randomised/.test(d)) return ['high', 'High to moderate: randomised trial'];
+  if (/Cohort|Case-control|Quasi|Diagnostic/.test(d)) return ['mod', 'Moderate: controlled or longitudinal observational'];
+  if (/Cross-sectional|Observational|Qualitative/.test(d)) return ['lowmod', 'Low to moderate: cross-sectional or descriptive'];
+  if (/Protocol/.test(d)) return ['plan', 'Protocol: planned study'];
+  return ['low', 'Low: narrative review, case report, opinion or design not stated'];
+}
 const ONGOING = /recruiting|active|enrolling|not yet/i;
 const isSR = d => /Systematic review/.test(d), isRCT = d => /Randomised trial/.test(d), isRev = d => /Review|Guideline|Editorial/.test(d), isProt = d => /Protocol/.test(d);
 const terms = t => String(t).toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g)?.filter(w => !/^(the|and|for|with|from|into|that|this|what|how|are|was|were|its|their|effect|effects)$/.test(w)) || [];
@@ -20,7 +40,7 @@ const strip = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 // ---- 1. gather -------------------------------------------------------------------------------------------------------
 async function gather(topic, step) {
   const want = terms(topic);
-  const [posts, studies, trials] = await Promise.all([
+  const [posts, studies, trials, media, background] = await Promise.all([
     (async () => { step('evidara', 'run'); try { const F = await import('./feed.js'); const all = await F.loadPosts();
       const hit = all.filter(p => { const t = `${p.title} ${p.dek || ''} ${p.summary || ''} ${p.abstract || ''} ${strip(p.body || p.html || '').slice(0, 3000)}`.toLowerCase(); const n = want.filter(w => t.includes(w)).length; return want.length && n >= Math.ceil(want.length * 0.6); }).slice(0, 30);
       step('evidara', 'done', `${hit.length} Evidara post${hit.length === 1 ? '' : 's'}`); return hit; } catch (e) { step('evidara', 'fail', e.message); return []; } })(),
@@ -29,8 +49,19 @@ async function gather(topic, step) {
         step('lit', 'done', `${r.length} unique studies after merging duplicates`); return r; } catch (e) { step('lit', 'fail', e.message); return []; } })(),
     (async () => { step('trials', 'run'); const A = await import('./api.js');
       try { const r = await A.searchTrials(topic, { pageSize: 80 }); step('trials', 'done', `${r.items.length} registered trials (of ${r.total})`); return r.items; } catch (e) { step('trials', 'fail', e.message); return []; } })(),
+    (async () => { step('media', 'run'); try { const M = await import('./moresrc.js');
+      // The full topic is often too specific for Commons: fall back to its two main terms, then the first one.
+      const qs = [...new Set([topic, want.slice(0, 2).join(' '), want[0]].filter(Boolean))];
+      const grab = async (kind, n, size) => { const out = [], ids = new Set(); for (const [qi, q] of qs.entries()) { if (out.length >= n) break; const r = await M.searchMedia(q, { kind, size }).catch(() => ({ items: [] }));
+        // Broader fallback searches only keep items whose own title or description names at least two topic words.
+        for (const x of r.items) { if (ids.has(x.id)) continue; const t = `${x.title} ${x.desc}`.toLowerCase(); if (qi > 0 && want.filter(w => t.includes(w)).length < Math.min(2, want.length)) continue; ids.add(x.id); out.push(x); } } return { items: out }; };
+      const [im, vi] = await Promise.all([grab('image', 12, 30), grab('video', 6, 12)]);
+      const pick = x => ({ title: x.title, desc: x.desc, author: x.author, licence: x.licence, licenceUrl: x.licenceUrl, thumb: x.thumb, play: x.play, page: x.page, video: !!x.video });
+      const out = [...im.items.slice(0, 12), ...vi.items.slice(0, 6)].map(pick); step('media', 'done', `${im.items.slice(0, 12).length} images, ${vi.items.slice(0, 6).length} videos (openly licensed)`); return out; } catch (e) { step('media', 'fail', e.message); return []; } })(),
+    (async () => { try { const s = await (await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&srlimit=1&format=json&origin=*`)).json(); const t = s.query?.search?.[0]?.title; if (!t) return null;
+      const j = await (await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, '_'))}`)).json(); return j.extract ? { title: j.title, extract: j.extract.slice(0, 1200), url: j.content_urls?.desktop?.page || '' } : null; } catch { return null; } })(),
   ]);
-  return { posts, studies, trials };
+  return { posts, studies, trials, media, background };
 }
 
 // ---- 2. choose and shape records -------------------------------------------------------------------------------------
@@ -74,6 +105,10 @@ function picks(refs) {
   const spread = []; if (dated.length) { spread.push(...dated.slice(0, 8)); const rest = dated.slice(8); for (let i = 0; i < 14 && rest.length; i++) spread.push(rest[Math.floor(i * rest.length / 14)]); }
   const uniq = a => [...new Set(a)].slice(0, 24);
   return {
+    systems: [], responses: [], nutrition: [], lifestyle: [], mind: [], gems: [],
+    practice: uniq([...take(st.filter(r => isProt(r.design)), 4), ...take(newest(st.filter(r => isRCT(r.design))), 8)]),
+    perspectives: uniq([...take(newest(st.filter(r => isRev(r.design) || isSR(r.design))), 10)]),
+    learn: uniq([...take(newest(st.filter(r => isSR(r.design) || /Guideline/.test(r.design))), 8), ...take(newest(st.filter(r => isRev(r.design))), 6)]),
     overview: uniq([...take(newest(st.filter(r => isSR(r.design) || isRev(r.design))), 14), ...take(st, 8)]),
     history: uniq(spread.map(r => r.n)),
     evidence: uniq([...take(newest(st.filter(r => isSR(r.design))), 8), ...take(newest(st.filter(r => isRCT(r.design))), 12), ...take(st.filter(r => /Cohort/.test(r.design)), 4)]),
@@ -86,7 +121,7 @@ function picks(refs) {
 }
 
 // ---- the build ---------------------------------------------------------------------------------------------------------
-export async function buildTopic({ topic, engine, onStep, onSet }) {
+export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet }) {
   const { api } = await import('./backend.js');
   const step = (k, state, note = '') => onStep(k, state, note);
   const raw = await gather(topic, step);
@@ -103,16 +138,16 @@ export async function buildTopic({ topic, engine, onStep, onSet }) {
   }
   step('import', 'done', `${total} records indexed for meaning search${skipped ? `; ${skipped} skipped by the identifier screen` : ''}`);
   const refs = Object.assign(Object.values(idx), { idx });
-  const stats = statsOf(refs, raw); stats.topic = topic; stats.engine = engine;
+  const stats = statsOf(refs, raw); stats.topic = topic; stats.engine = engine; stats.depth = depth; stats.media = raw.media; stats.background = raw.background;
   await api(`/records/sets/${set.id}/meta`, { method: 'PUT', body: { stats } });
   const pk = picks(idx);
-  for (const sec of BUILD_ORDER) {
-    const label = SECTIONS.find(s => s[0] === sec)[1];
-    if (sec === 'evidara' && !pk.evidara.length) { step('s:' + sec, 'done', 'No Evidara posts on this topic yet'); continue; }
-    step('s:' + sec, 'run', label);
-    try { await api(`/records/sets/${set.id}/notes`, { method: 'POST', body: { section: sec, engine, pick: pk[sec] } }); step('s:' + sec, 'done', label); }
-    catch (e) { step('s:' + sec, 'fail', `${label}: ${e.message}`); if (/429|limit|budget/i.test(e.message)) break; }
-  }
+  const order = (depth === 'core' ? CORE : FULL).filter(sec => { if (sec === 'evidara' && !pk.evidara.length) { step('s:' + sec, 'done', 'On Evidara: no Evidara posts on this topic yet'); return false; } return true; });
+  const last = order.pop(); let stop = false;            // takeaways is written last, after the rest
+  const one = async sec => { if (stop) return; const label = SECTIONS.find(s => s[0] === sec)[1]; step('s:' + sec, 'run', label);
+    try { await api(`/records/sets/${set.id}/notes`, { method: 'POST', body: { section: sec, engine, pick: pk[sec] || [] } }); step('s:' + sec, 'done', label); }
+    catch (e) { step('s:' + sec, 'fail', `${label}: ${e.message}`); if (/429|limit|budget/i.test(e.message)) stop = true; } };
+  const queue = [...order]; await Promise.all([0, 1, 2].map(async () => { while (queue.length) await one(queue.shift()); }));  // three sections at a time
+  await one(last);
   return set;
 }
 export async function rebuildSection(setId, sec, engine, stats) {
@@ -122,52 +157,146 @@ export async function rebuildSection(setId, sec, engine, stats) {
 
 // ---- the dossier view ----------------------------------------------------------------------------------------------------
 const svgBox = svg => { const d = h('div', { class: 'tl-svg' }); d.innerHTML = svg; return d; };
-export async function renderDossier(meta, { setId, engine, renderWithTables, onRebuilt }) {
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Pull the machine-readable blocks (loops, quiz) out of a section, leaving the prose.
+function splitBlocks(text) {
+  const blocks = {}; const prose = String(text || '').replace(/```(loops|quiz)\s*\n([\s\S]*?)```/g, (_, k, body) => { blocks[k] = body.trim(); return ''; });
+  return { prose, blocks };
+}
+function parseLoops(body) {
+  const edges = [];
+  for (const line of String(body || '').split('\n')) {
+    const m = line.match(/^\s*[-*]?\s*(.+?)\s*->\s*(.+?)\s*:\s*(increases|decreases|modulates|reduces|raises|improves|worsens)\b\s*(.*)$/i); if (!m) continue;
+    const eff = /decreas|reduc|worsen/i.test(m[3]) ? 'decreases' : /modulat/i.test(m[3]) ? 'modulates' : 'increases';
+    edges.push({ a: m[1].replace(/\*\*/g, '').slice(0, 40), b: m[2].replace(/\*\*/g, '').slice(0, 40), eff, cite: (m[4].match(/\[[\d,\s–-]+\]/g) || []).join(' ') });
+  }
+  return edges.slice(0, 20);
+}
+// Interactive cause-and-effect network: click a node to light up what it drives and what drives it; loops are listed.
+function loopNetwork(edges, onCite) {
+  const nodes = [...new Set(edges.flatMap(e => [e.a, e.b]))]; if (nodes.length < 2) return null;
+  const W = 640, H = 460, cx = W / 2, cy = H / 2 + 6, R = Math.min(W, H) / 2 - 70;
+  const pos = Object.fromEntries(nodes.map((n, i) => { const t = -Math.PI / 2 + (i * 2 * Math.PI) / nodes.length; return [n, [cx + R * Math.cos(t), cy + R * Math.sin(t)]]; }));
+  const col = { increases: '#2e8b57', decreases: '#d33', modulates: '#7b8494' };
+  const parts = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cause and effect network" font-family="Segoe UI, Arial, sans-serif"><rect width="${W}" height="${H}" fill="#fff"/>`,
+    '<defs>' + Object.entries(col).map(([k, c]) => `<marker id="tl-ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('') + '</defs>'];
+  edges.forEach((e, i) => { const [x1, y1] = pos[e.a], [x2, y2] = pos[e.b]; const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const mx = (x1 + x2) / 2 - uy * 26, my = (y1 + y2) / 2 + ux * 26;   // curved, so A->B and B->A don't overlap
+    parts.push(`<path class="tl-e" data-i="${i}" data-a="${esc(e.a)}" data-b="${esc(e.b)}" d="M${x1 + ux * 34},${y1 + uy * 20} Q${mx},${my} ${x2 - ux * 40},${y2 - uy * 24}" fill="none" stroke="${col[e.eff]}" stroke-width="2.2" marker-end="url(#tl-ar-${e.eff})"><title>${esc(`${e.a} ${e.eff} ${e.b} ${e.cite}`)}</title></path>`); });
+  nodes.forEach(n => { const [x, y] = pos[n]; const lines = n.match(/.{1,16}(\s|$)/g) || [n];
+    parts.push(`<g class="tl-n" data-n="${esc(n)}" tabindex="0" role="button" aria-label="${esc(n)}"><rect x="${x - 62}" y="${y - 22}" width="124" height="44" rx="12" fill="#1d2433"/>${lines.slice(0, 2).map((l, i) => `<text x="${x}" y="${y + (lines.length > 1 ? -4 + i * 15 : 5)}" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">${esc(l.trim())}</text>`).join('')}</g>`); });
+  parts.push('</svg>');
+  const box = svgBox(parts.join('')); box.classList.add('tl-net');
+  const info = h('div', { class: 'tl-netinfo meta' }, 'Click a box to see what it drives and what drives it.');
+  const show = n => { box.querySelectorAll('.tl-e').forEach(p => p.classList.toggle('dim', n && p.dataset.a !== n && p.dataset.b !== n)); box.querySelectorAll('.tl-n').forEach(g => g.classList.toggle('on', g.dataset.n === n));
+    if (!n) return; const out = edges.filter(e => e.a === n), inn = edges.filter(e => e.b === n);
+    info.replaceChildren(h('b', {}, n), h('div', {}, 'Drives: ', out.length ? out.map(e => `${e.b} (${e.eff}) ${e.cite}`).join('; ') : 'nothing listed'), h('div', {}, 'Driven by: ', inn.length ? inn.map(e => `${e.a} (${e.eff}) ${e.cite}`).join('; ') : 'nothing listed')); };
+  box.addEventListener('click', e => { const g = e.target.closest('.tl-n'); show(g ? g.dataset.n : null); });
+  box.addEventListener('keydown', e => { const g = e.target.closest('.tl-n'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(g.dataset.n); } });
+  // Feedback loops: cycles in the graph (short ones first)
+  const adj = {}; edges.forEach(e => (adj[e.a] ||= []).push(e)); const loops = [], seen = new Set();
+  const dfs = (start, cur, path, effs) => { if (path.length > 6) return; for (const e of adj[cur] || []) { if (e.b === start && path.length > 1) { const key = [...path].sort().join('|'); if (!seen.has(key)) { seen.add(key); loops.push({ path: [...path, start], effs: [...effs, e.eff] }); } } else if (!path.includes(e.b)) dfs(start, e.b, [...path, e.b], [...effs, e.eff]); } };
+  nodes.forEach(n => dfs(n, n, [n], []));
+  const neg = l => l.effs.filter(x => x === 'decreases').length % 2 === 1;
+  return h('div', { class: 'card tl-chart' }, h('h3', {}, 'Cause-and-effect map'), box, info,
+    h('p', { class: 'tl-legend meta' }, h('span', { class: 'k inc' }), ' increases ', h('span', { class: 'k dec' }), ' decreases ', h('span', { class: 'k mod' }), ' modulates. Links come from the section above and carry its citations.'),
+    loops.length ? h('div', {}, h('h4', {}, `Feedback loops found (${loops.length})`), h('ul', {}, ...loops.slice(0, 8).map(l => h('li', {}, l.path.join(' → '), h('span', { class: 'meta' }, neg(l) ? ' · balancing loop (tends to settle)' : ' · reinforcing loop (tends to amplify)'))))) : h('p', { class: 'meta' }, 'No closed loops among these links.'));
+}
+function parseQuiz(body) {
+  return String(body || '').split(/\n(?=\s*Q:)/).map(b => { const q = b.match(/Q:\s*(.+)/)?.[1]; const opts = [...b.matchAll(/^\s*([A-E])\)\s*(.+)$/gm)].map(m => [m[1], m[2]]); const ans = b.match(/Answer:\s*([A-E])\s*\|?\s*(.*)/);
+    return q && opts.length >= 2 && ans ? { q, opts, a: ans[1], why: ans[2] } : null; }).filter(Boolean).slice(0, 8);
+}
+function quizCard(items) {
+  if (!items.length) return null; let score = 0, done = 0;
+  const tally = h('p', { class: 'meta' }, `0 of ${items.length} answered`);
+  return h('div', { class: 'card tl-quiz' }, h('h3', {}, 'Self-check quiz'), ...items.map((it, i) => { const fb = h('p', { class: 'tl-fb', 'aria-live': 'polite' });
+    const btns = it.opts.map(([k, t]) => h('button', { class: 'tl-opt', type: 'button', onclick: () => { if (btns.some(b => b.disabled)) return; btns.forEach(b => { b.disabled = true; if (b.dataset.k === it.a) b.classList.add('right'); }); const ok = k === it.a; if (!ok) btns.find(b => b.dataset.k === k).classList.add('wrong'); score += ok; done++; fb.textContent = (ok ? 'Correct. ' : `Not quite: the answer is ${it.a}. `) + it.why; tally.textContent = `${done} of ${items.length} answered · ${score} correct`; }, 'data-k': k }, `${k}) ${t}`));
+    return h('div', { class: 'tl-q' }, h('p', {}, h('b', {}, `${i + 1}. ${it.q}`)), h('div', { class: 'tl-opts' }, ...btns), fb); }), tally);
+}
+// Body systems discussed together in the same records (counts, not correlations); click a cell to ask about the link.
+function systemMap(pairs, onAsk, topic) {
+  if (!pairs?.length) return null;
+  const labs = [...new Set(pairs.flatMap(p => [p.la, p.lb]))].slice(0, 10); const max = Math.max(...pairs.map(p => p.n));
+  const val = (a, b) => pairs.find(p => (p.la === a && p.lb === b) || (p.la === b && p.lb === a))?.n || 0;
+  const t = h('table', { class: 'tl-heat' }); t.append(h('thead', {}, h('tr', {}, h('th', {}), ...labs.map(l => h('th', { scope: 'col' }, h('span', {}, l))))),
+    h('tbody', {}, ...labs.map(a => h('tr', {}, h('th', { scope: 'row' }, a), ...labs.map(b => { const v = a === b ? 0 : val(a, b);
+      return h('td', {}, a === b ? '' : h('button', { type: 'button', style: `--v:${v / max}`, title: `${a} and ${b}: discussed together in ${v} records. Click to ask how they interact.`, disabled: !v, onclick: () => onAsk?.(`How do the ${a.toLowerCase()} and ${b.toLowerCase()} systems interact in ${topic}, and what are the benefits and harms of that interaction?`) }, v || '')); })))));
+  return h('div', { class: 'card tl-chart' }, h('h3', {}, 'How body systems connect in this topic'), h('div', { class: 'rl-tablewrap' }, t),
+    h('p', { class: 'meta' }, 'Each number counts the records that discuss both systems together: a sign of connection, not a measured correlation. Click a number to ask how the two systems interact; the answer appears in the chat below.'));
+}
+
+export async function renderDossier(meta, { setId, engine, renderWithTables, onRebuilt, onAsk, profile }) {
   const C = await import('./charts.js');
   const S = meta.stats || {}, notes = meta.notes || {}, refs = S.refs || {}, n = S.counts || {};
   const wrap = h('div', { class: 'tl-dossier' });
   const pair = (rows, k = 10) => ({ cats: rows.slice(0, k).map(r => r[0]), values: rows.slice(0, k).map(r => r[1]) });
   const chart = (title, type, rows, k) => { if (!rows?.length) return null; const p = pair(rows, k); return h('div', { class: 'card tl-chart' }, svgBox(C.chartSVG({ title, type, cats: p.cats, series: [{ name: title, values: p.values }] }, { width: 640, height: 360 }))); };
+  const go = id => e => { e.preventDefault(); wrap.querySelector('#' + id)?.scrollIntoView({ behavior: 'smooth' }); };
+  const groups = [...new Set(SECTIONS.map(s => s[2]))];
+  const relCount = {}; for (const r of Object.values(refs)) { const [k] = reliability(r); relCount[k] = (relCount[k] || 0) + 1; }
+  const REL = { high: 'High', mod: 'Moderate', lowmod: 'Low to moderate', low: 'Low', plan: 'Plans and protocols', community: 'Community' };
 
   wrap.append(h('div', { class: 'card tl-head' },
-    h('p', { class: 'meta' }, 'Topic dossier'), h('h2', {}, meta.topic),
-    h('div', { class: 'tl-kpis' }, ...[[n.studies, 'studies read'], [n.trials, 'registered trials'], [n.evidara, 'Evidara posts'], [S.firstYear && S.lastYear ? `${S.firstYear}–${S.lastYear}` : '—', 'years covered']].map(([v, l]) => h('div', { class: 'tl-kpi' }, h('b', {}, String(v ?? 0)), h('span', {}, l)))),
-    h('p', { class: 'meta' }, `Built automatically from database searches (Europe PMC, PubMed, OpenAlex, reviews, preprints, ClinicalTrials.gov, Evidara) on ${new Date(meta.statsAt || meta.at).toLocaleString()}. ${n.found || 0} unique studies and ${n.trialsFound || 0} trials were found; the most relevant were read. Records were not appraised or graded: check each citation before relying on it.`),
-    h('nav', { class: 'tl-toc' }, ...SECTIONS.filter(([k]) => notes[k]).map(([k, l]) => h('a', { href: '#', onclick: e => { e.preventDefault(); wrap.querySelector('#tl-' + k)?.scrollIntoView({ behavior: 'smooth' }); } }, l)),
-      h('a', { href: '#', onclick: e => { e.preventDefault(); wrap.querySelector('#tl-charts')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Charts and diagrams'),
-      h('a', { href: '#', onclick: e => { e.preventDefault(); wrap.querySelector('#tl-tables')?.scrollIntoView({ behavior: 'smooth' }); } }, 'Study and trial tables')),
-    h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`${meta.topic.replace(/[^\w]+/g, '-').slice(0, 60)}-evidara-dossier.md`, toMarkdown(meta), 'text/markdown') }, 'Download notes (Markdown)'),
+    h('p', { class: 'meta' }, 'Topic class'), h('h2', {}, meta.topic),
+    h('div', { class: 'tl-kpis' }, ...[[n.studies, 'studies read'], [n.trials, 'registered trials'], [n.evidara, 'Evidara posts'], [S.firstYear && S.lastYear ? `${S.firstYear}–${S.lastYear}` : '—', 'years covered'], [Object.keys(notes).length, 'sections written'], [(S.media || []).length, 'images and videos']].map(([v, l]) => h('div', { class: 'tl-kpi' }, h('b', {}, String(v ?? 0)), h('span', {}, l)))),
+    h('div', { class: 'tl-rel' }, h('span', { class: 'meta' }, 'Reliability of the records, by design: '), ...Object.entries(REL).filter(([k]) => relCount[k]).map(([k, l]) => h('span', { class: 'tl-badge rel-' + k }, `${l} ${relCount[k]}`))),
+    h('p', { class: 'meta' }, `Built automatically from database searches (Europe PMC, PubMed, OpenAlex, reviews, preprints, ClinicalTrials.gov, Evidara, Wikimedia Commons) on ${new Date(meta.statsAt || meta.at).toLocaleString()}. ${n.found || 0} unique studies and ${n.trialsFound || 0} trials were found; the most relevant were read. Reliability is judged from study design only; records were not appraised. Check each citation before relying on it.`),
+    h('nav', { class: 'tl-toc', 'aria-label': 'Contents' }, ...groups.map(g => { const items = SECTIONS.filter(s => s[2] === g && notes[s[0]]); return items.length ? h('div', {}, h('b', {}, g), ...items.map(([k, l]) => h('a', { href: '#', onclick: go('tl-' + k) }, l))) : null; }),
+      h('div', {}, h('b', {}, 'Explore'), h('a', { href: '#', onclick: go('tl-charts') }, 'Charts, maps and diagrams'), (S.media || []).length ? h('a', { href: '#', onclick: go('tl-media') }, 'Images and videos') : null, h('a', { href: '#', onclick: go('tl-tables') }, 'Study and trial tables'))),
+    h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`${meta.topic.replace(/[^\w]+/g, '-').slice(0, 60)}-evidara-class.md`, toMarkdown(meta), 'text/markdown') }, 'Download notes (Markdown)'),
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => window.print() }, 'Print / save as PDF'))));
 
-  // Sections
+  if (S.background) wrap.append(h('div', { class: 'card tl-bg' }, h('h3', {}, 'Background'), h('p', {}, S.background.extract),
+    h('p', { class: 'meta' }, 'From ', h('a', { href: S.background.url, target: '_blank', rel: 'noopener noreferrer' }, `Wikipedia: ${S.background.title}`), ' (CC BY-SA 4.0). An encyclopedia summary for orientation, not evidence; the cited notes below are built from the studies.')));
+
   const refList = (recs, id) => h('details', { class: 'tl-src' }, h('summary', {}, `Records this section read (${recs.length})`),
-    h('ol', {}, ...recs.map((rn, i) => { const r = refs[rn] || {}; return h('li', { id: `${id}-r${i + 1}` }, r.url ? h('a', { href: r.url, target: r.url.startsWith('#') ? null : '_blank', rel: 'noopener noreferrer' }, r.title || `Record #${rn}`) : (r.title || `Record #${rn}`),
-      h('span', { class: 'meta' }, ` · ${[r.year, r.kind === 'trial' ? `${r.id || 'trial'} (${r.status || 'status not stated'})` : r.design].filter(Boolean).join(' · ')}`)); })));
-  for (const [k, label] of SECTIONS) {
+    h('ol', {}, ...recs.map((rn, i) => { const r = refs[rn] || {}; const [rk, rl] = reliability(r); return h('li', { id: `${id}-r${i + 1}` }, r.url ? h('a', { href: r.url, target: r.url.startsWith('#') ? null : '_blank', rel: 'noopener noreferrer' }, r.title || `Record #${rn}`) : (r.title || `Record #${rn}`),
+      h('span', { class: 'meta' }, ` · ${[r.year, r.kind === 'trial' ? `${r.id || 'trial'} (${r.status || 'status not stated'})` : r.design].filter(Boolean).join(' · ')} `), h('span', { class: 'tl-badge rel-' + rk, title: rl }, REL[rk])); })));
+  let groupShown = '';
+  for (const [k, label, group] of SECTIONS) {
     const s = notes[k]; if (!s) continue;
+    if (group !== groupShown) { wrap.append(h('h2', { class: 'tl-group' }, group)); groupShown = group; }
     const recs = s.recs || [], id = 'tl-' + k;
     const fake = recs.map(rn => ({ n: rn, text: refs[rn]?.title || '' }));
     const src = refList(recs, id);
-    const body = await renderWithTables(s.answer, fake, i => { src.open = true; const li = src.querySelector(`#${id}-r${i}`); if (li) { li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1400); } });
+    const cite = i => { src.open = true; const li = src.querySelector(`#${id}-r${i}`); if (li) { li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1400); } };
+    const { prose, blocks } = splitBlocks(s.answer);
+    const body = await renderWithTables(prose, fake, cite);
     const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { again.disabled = true; again.textContent = 'Rewriting…'; try { await rebuildSection(setId, k, engine, S); onRebuilt(); } catch (e) { toast(e.message); again.disabled = false; again.textContent = 'Rewrite this section'; } } }, 'Rewrite this section');
-    wrap.append(h('section', { class: 'card tl-sec', id }, h('h2', {}, label), body, src, h('p', { class: 'meta' }, `${s.engine || 'Evidara AI'} · ${new Date(s.at).toLocaleString()} · `, again)));
-    if (k === 'takeaways') wrap.append(chartsBlock());
+    wrap.append(h('section', { class: 'card tl-sec', id }, h('h2', {}, label), body,
+      blocks.loops ? loopNetwork(parseLoops(blocks.loops), cite) : null, blocks.quiz ? quizCard(parseQuiz(blocks.quiz)) : null,
+      k === 'systems' ? systemMap(profile?.pairs, onAsk, meta.topic) : null,
+      src, h('p', { class: 'meta' }, `${s.engine || 'Evidara AI'} · ${new Date(s.at).toLocaleString()} · `, again)));
   }
-  if (!notes.takeaways) wrap.append(chartsBlock());
+  const missing = (S.depth === 'core' ? [] : SECTIONS.filter(([k]) => !notes[k] && k !== 'evidara'));
+  if (missing.length) wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Add more to this class'), h('p', { class: 'meta' }, 'These sections are not written yet. Each takes about a minute.'),
+    h('div', { class: 'chips' }, ...missing.map(([k, l]) => { const b = h('button', { class: 'chip pick', type: 'button', onclick: async () => { b.disabled = true; b.textContent = `Writing ${l}…`; try { await rebuildSection(setId, k, engine, S); onRebuilt(); } catch (e) { toast(e.message); b.disabled = false; b.textContent = '+ ' + l; } } }, '+ ' + l); return b; }))));
 
-  function chartsBlock() {
-    const decadeSteps = (S.decades || []).map(([d, c]) => `${d}: ${c} stud${c === 1 ? 'y' : 'ies'}`);
-    const groups = { 'Reviews & guidelines': 0, 'Trials (RCTs)': 0, 'Observational': 0, 'Other designs': 0 };
-    for (const [d, c] of S.designs || []) groups[isSR(d) || isRev(d) ? 'Reviews & guidelines' : isRCT(d) ? 'Trials (RCTs)' : /Cohort|Case|Cross|Observational/.test(d) ? 'Observational' : 'Other designs'] += c;
-    const ongoing = (S.status || []).filter(([s]) => ONGOING.test(s)).reduce((a, [, c]) => a + c, 0);
-    return h('div', { id: 'tl-charts' }, h('h2', { class: 'tl-h' }, 'Charts and diagrams'),
-      h('div', { class: 'tl-grid' },
-        chart('Studies per year', 'column', S.years, 40), chart('Study designs', 'bar', S.designs, 10), chart('Registered trials by status', 'doughnut', S.status, 8),
-        chart('Trial phases', 'column', S.phases, 8), chart('Countries in registered trials', 'bar', S.countries, 10), chart('Where the studies were found', 'bar', S.dbs, 8)),
-      h('div', { class: 'tl-grid' },
-        decadeSteps.length ? h('div', { class: 'card tl-chart' }, svgBox(C.diagramSVG({ kind: 'process', title: 'Research timeline by decade', items: decadeSteps }, { width: 640 }))) : null,
-        h('div', { class: 'card tl-chart' }, svgBox(C.diagramSVG({ kind: 'hierarchy', title: 'Evidence map', items: [{ text: meta.topic.slice(0, 60), level: 0 }, ...Object.entries(groups).filter(([, c]) => c).map(([g, c]) => ({ text: `${g}: ${c}`, level: 1 })), { text: `Registered trials: ${n.trials || 0} (${ongoing} ongoing or planned)`, level: 1 }, n.evidara ? { text: `Evidara posts: ${n.evidara}`, level: 1 } : null].filter(Boolean) }, { width: 640 })))));
-  }
+  // Charts, maps and diagrams (counts only, no AI)
+  const decadeSteps = (S.decades || []).map(([d, c]) => `${d}: ${c} stud${c === 1 ? 'y' : 'ies'}`);
+  const dg = { 'Reviews & guidelines': 0, 'Trials (RCTs)': 0, 'Observational': 0, 'Other designs': 0 };
+  for (const [d, c] of S.designs || []) dg[isSR(d) || isRev(d) ? 'Reviews & guidelines' : isRCT(d) ? 'Trials (RCTs)' : /Cohort|Case|Cross|Observational/.test(d) ? 'Observational' : 'Other designs'] += c;
+  const ongoing = (S.status || []).filter(([s]) => ONGOING.test(s)).reduce((a, [, c]) => a + c, 0);
+  wrap.append(h('div', { id: 'tl-charts' }, h('h2', { class: 'tl-group' }, 'Charts, maps and diagrams'),
+    h('div', { class: 'tl-grid' },
+      chart('Studies per year', 'column', S.years, 40), chart('Study designs', 'bar', S.designs, 10),
+      chart('Reliability of the records (by design)', 'doughnut', Object.entries(REL).filter(([k]) => relCount[k]).map(([k, l]) => [l, relCount[k]]), 6),
+      chart('Registered trials by status', 'doughnut', S.status, 8), chart('Trial phases', 'column', S.phases, 8), chart('Countries in registered trials', 'bar', S.countries, 10),
+      profile?.systems?.length ? chart('Body systems in the records', 'bar', profile.systems.map(x => [x.label, x.n]), 12) : null, chart('Where the studies were found', 'bar', S.dbs, 8)),
+    h('div', { class: 'tl-grid' },
+      notes.systems ? null : systemMap(profile?.pairs, onAsk, meta.topic),
+      decadeSteps.length ? h('div', { class: 'card tl-chart' }, svgBox(C.diagramSVG({ kind: 'process', title: 'Research timeline by decade', items: decadeSteps }, { width: 640 }))) : null,
+      h('div', { class: 'card tl-chart' }, svgBox(C.diagramSVG({ kind: 'hierarchy', title: 'Evidence map', items: [{ text: meta.topic.slice(0, 60), level: 0 }, ...Object.entries(dg).filter(([, c]) => c).map(([g, c]) => ({ text: `${g}: ${c}`, level: 1 })), { text: `Registered trials: ${n.trials || 0} (${ongoing} ongoing or planned)`, level: 1 }, n.evidara ? { text: `Evidara posts: ${n.evidara}`, level: 1 } : null].filter(Boolean) }, { width: 640 }))),
+      h('div', { class: 'card tl-chart' }, svgBox(C.diagramSVG({ kind: 'hierarchy', title: 'From micro to macro', items: [{ text: meta.topic.slice(0, 60), level: 0 }, ...['Molecules and cells', 'Tissues and organs', 'Body systems', 'The whole person', 'Family and community'].map(t => ({ text: t, level: 1 }))] }, { width: 640 })),
+        h('p', { class: 'meta' }, notes.systems ? 'Each level is explained, with citations, in "Body systems and how they interact".' : 'Write "Body systems and how they interact" to fill in each level.')))));
+
+  // Images and videos (Wikimedia Commons, openly licensed)
+  const media = S.media || [];
+  if (media.length) wrap.append(h('div', { id: 'tl-media' }, h('h2', { class: 'tl-group' }, 'Images and videos'),
+    h('p', { class: 'meta' }, 'Openly licensed media from Wikimedia Commons, matched to the topic by search. They illustrate; they are not evidence. Credits under each item.'),
+    h('div', { class: 'tl-media' }, ...media.map(m => h('figure', { class: 'card' },
+      m.video ? h('video', { src: m.play, poster: m.thumb, controls: true, preload: 'none' }) : h('a', { href: m.page, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: m.thumb, alt: m.desc || m.title, loading: 'lazy' })),
+      h('figcaption', {}, h('b', {}, m.title), h('span', { class: 'meta' }, ` ${m.author ? 'by ' + m.author + ' · ' : ''}`, m.licenceUrl ? h('a', { href: m.licenceUrl, target: '_blank', rel: 'noopener noreferrer' }, m.licence) : m.licence, ' · ', h('a', { href: m.page, target: '_blank', rel: 'noopener noreferrer' }, 'Commons'))))))));
 
   // Tables
   const all = Object.entries(refs).map(([k, r]) => ({ n: Number(k), ...r }));
@@ -177,9 +306,9 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
   const link = r => r.url ? h('a', { href: r.url, target: r.url.startsWith('#') ? null : '_blank', rel: 'noopener noreferrer' }, r.title) : r.title;
   const designFilter = h('select', { 'aria-label': 'Filter studies by design' }, h('option', { value: '' }, 'All designs'), ...(S.designs || []).map(([d, c]) => h('option', { value: d }, `${d} (${c})`)));
   const stBox = h('div');
-  const drawSt = () => stBox.replaceChildren(table(['Year', 'Study', 'Design', 'Journal'], studies.filter(r => !designFilter.value || r.design === designFilter.value).slice(0, 200).map(r => h('tr', {}, h('td', {}, r.year || '—'), h('td', {}, link(r)), h('td', {}, r.design || ''), h('td', {}, r.journal || '')))));
+  const drawSt = () => stBox.replaceChildren(table(['Year', 'Study', 'Design', 'Reliability', 'Journal'], studies.filter(r => !designFilter.value || r.design === designFilter.value).slice(0, 200).map(r => { const [rk, rl] = reliability(r); return h('tr', {}, h('td', {}, r.year || '—'), h('td', {}, link(r)), h('td', {}, r.design || ''), h('td', {}, h('span', { class: 'tl-badge rel-' + rk, title: rl }, REL[rk])), h('td', {}, r.journal || '')); })));
   designFilter.onchange = drawSt; drawSt();
-  wrap.append(h('div', { id: 'tl-tables' }, h('h2', { class: 'tl-h' }, 'Study and trial tables'),
+  wrap.append(h('div', { id: 'tl-tables' }, h('h2', { class: 'tl-group' }, 'Study and trial tables'),
     h('details', { class: 'card', open: true }, h('summary', {}, h('b', {}, `Studies read (${studies.length})`)), h('div', { class: 'row' }, designFilter), stBox),
     trials.length ? h('details', { class: 'card' }, h('summary', {}, h('b', {}, `Registered trials (${trials.length})`)),
       table(['Trial', 'Title', 'Status', 'Phase', 'Start'], trials.map(r => h('tr', { class: ONGOING.test(r.status || '') ? 'tl-live' : '' }, h('td', {}, r.id || ''), h('td', {}, link(r)), h('td', {}, r.status || ''), h('td', {}, r.phase || ''), h('td', {}, r.year || ''))))) : null));
@@ -188,7 +317,7 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
 
 export function toMarkdown(meta) {
   const S = meta.stats || {}, refs = S.refs || {}, notes = meta.notes || {};
-  const out = [`# ${meta.topic}`, '', `Evidara topic dossier, built ${new Date(meta.statsAt || meta.at).toISOString().slice(0, 10)}. Found automatically by database searches; not appraised or graded.`, ''];
+  const out = [`# ${meta.topic}`, '', `Evidara topic class, built ${new Date(meta.statsAt || meta.at).toISOString().slice(0, 10)}. Found automatically by database searches; not appraised or graded.`, ''];
   for (const [k, label] of SECTIONS) {
     const s = notes[k]; if (!s) continue;
     out.push(`## ${label}`, '', s.answer, '', '**Records cited in this section**', '');
