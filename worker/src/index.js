@@ -70,7 +70,8 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
     const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens: cap ? Math.min(max_tokens, cap) : max_tokens, temperature, ...more }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${label}: ${r.status} ${String(j?.error?.message || '').slice(0, 160)}`);
-    const text = j?.choices?.[0]?.message?.content || '';
+    let text = j?.choices?.[0]?.message?.content || '';
+    if (j?.choices?.[0]?.finish_reason === 'length' && text.includes('\n')) text = text.slice(0, text.lastIndexOf('\n')).trimEnd();   // cut off: drop the unfinished line
     if (!text) throw new Error(`${label}: empty answer`);
     return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
   };
@@ -81,7 +82,7 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
     return { response: text, usage: out?.usage, _label: label };
   };
   const groq = (model, label) => async () => { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label, {}, Number(env.GROQ_MAX_TOKENS || 1800)); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`); return r; };
-  const cerCap = Math.min(max_tokens, Number(env.CEREBRAS_MAX_TOKENS || 4000));
+  const cerCap = Math.min(max_tokens + 2500, Number(env.CEREBRAS_MAX_TOKENS || 6000));
   const E = [];   // [cooldown key, run]
   const big = env.AI && ['cf:120', cf('@cf/openai/gpt-oss-120b', 'OpenAI gpt-oss-120B (open-weight Apache-2.0, via Cloudflare Workers AI, free)')];
   const small = env.AI && ['cf:20', cf('@cf/openai/gpt-oss-20b', 'OpenAI gpt-oss-20B (open-weight Apache-2.0, via Cloudflare Workers AI, free)')];
@@ -107,7 +108,7 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
       r.response = String(r.response).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
       if (r.response) return r;
     } catch (e) {
-      last = e;
+      last = e; console.log('engine fail', k, String(e?.message || e).slice(0, 200));
       if (ALLOWANCE(e)) for (const c of ['cf:120', 'cf:20', 'cf:gemma']) cool[c] = Date.now() + 30 * 60e3;   // one shared daily allowance on Cloudflare
       else if (BUSY(e)) cool[k] = Date.now() + Number(env.ENGINE_COOL_SECONDS || 60) * 1000;
     }
@@ -3838,8 +3839,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
       const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: 12, words: 0, citations: true };
       const day = now().slice(0, 10); let answer = '', engine = ''; const drafts = [];
-      const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
-      const gptoss = () => runLlama(env, { messages: msgs, max_tokens: maxTok, temperature: 0.2 }).then(o => o.response);
+      const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name: fn.via || name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
+      const gptoss = () => runLlama(env, { messages: msgs, max_tokens: maxTok, temperature: 0.2 }).then(o => { const L = String(o._label || ''), v = L.match(/via ([^,)]+)/); gptoss.via = L ? L.replace(/\s*\(.*$/, '').replace(/^OpenAI /, '') + (v ? ' via ' + v[1] : '') : 'gpt-oss'; return o.response; });
       const gemma = () => env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: msgs, max_tokens: maxTok + 400, temperature: 0.2 }).then(cfText);
       if (!best) await draft('gpt-oss', gptoss);
       else {
