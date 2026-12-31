@@ -147,6 +147,26 @@ export async function siteControlPanel(box) {
     try { const r = await api('/admin/premium', { method: 'POST', body: { who: v, on: true } }); who.value = ''; drawPrem(r.members); toast('Premium given'); } catch (e) { toast(e.message); } addBtn.disabled = false; } }, 'Give premium');
   who.addEventListener('keydown', e => { if (e.key === 'Enter') addBtn.click(); });
 
+  // Claude for Evidara credits: members spend the credits they earned on Claude-written Records lab sections and answers,
+  // paid from the owner's Anthropic account up to a monthly cap. Cost is counted from the tokens each reply used.
+  const ac = h('div', {}, h('p', { class: 'meta' }, 'Loading…'));
+  const drawAc = async () => {
+    let c; try { c = await api('/admin/ai-credits'); } catch (e) { ac.replaceChildren(h('p', { class: 'meta' }, e.message)); return; }
+    const on = h('input', { type: 'checkbox', checked: !!c.on }), num = (v, step, min, max, label) => h('label', { class: 'f' }, label, h('input', { type: 'number', value: v, step, min, max }));
+    const usd = num(c.monthlyUsd, 1, 0, 5000, 'Monthly cap (US$)'), ps = num(c.perSection, 1, 1, 500, 'Credits per topic section'), pa = num(c.perAnswer, 1, 1, 500, 'Credits per chat answer'), pd = num(c.perDay, 1, 0, 200, 'Claude writes per member per day');
+    const val = l => Number(l.querySelector('input').value);
+    const pct = c.monthlyUsd ? Math.min(100, Math.round(c.used.usd / c.monthlyUsd * 100)) : 0;
+    const save = h('button', { class: 'btn small', type: 'button', onclick: async () => { save.disabled = true; try { await api('/admin/ai-credits', { method: 'PUT', body: { on: on.checked, monthlyUsd: val(usd), perSection: val(ps), perAnswer: val(pa), perDay: val(pd) } }); toast(on.checked ? 'Claude credits are on' : 'Claude credits are off'); drawAc(); } catch (e) { toast(e.message); save.disabled = false; } } }, 'Save');
+    ac.replaceChildren(
+      !c.key ? h('p', { class: 'warn' }, 'No Anthropic API key is set on the server, so Claude cannot run.') : !c.claude ? h('p', { class: 'warn' }, 'Claude is unavailable right now' + (c.claudeNote ? ': ' + c.claudeNote : '') + '. Members are not charged while it is down.') : null,
+      h('label', { class: 'row', style: 'gap:8px;align-items:center' }, on, h('b', {}, 'Let members spend credits on Claude')),
+      h('div', { class: 'grid two' }, usd, ps, pa, pd), h('div', { class: 'row' }, save),
+      h('p', {}, h('b', {}, `This month (${c.month}): US$${c.used.usd.toFixed(2)} of US$${Number(c.monthlyUsd).toFixed(2)}`), ` · ${c.used.writes} Claude writes by ${c.used.people} member${c.used.people === 1 ? '' : 's'} · ${c.used.credits} credits spent`),
+      h('div', { class: 'rl-sim', style: 'height:8px' }, h('i', { style: `width:${Math.max(2, pct)}%` })),
+      h('p', { class: 'meta' }, 'Members use Claude Sonnet (the open models draft first, Claude checks every claim against the records). Cost is worked out from the tokens each reply used at Anthropic\u2019s list prices, so it can differ slightly from your Anthropic invoice. When the cap is reached, Claude stops for members until the 1st; the free engine keeps working. Credits are refunded whenever Claude does not write the reply. Your Anthropic account must have credit for any of this to run.'));
+  };
+  drawAc();
+
   box.replaceChildren(
     h('div', { class: 'rhead' }, h('h2', {}, 'Site control')),
     h('div', { class: 'card' }, h('h3', {}, 'Pages'),
@@ -155,6 +175,7 @@ export async function siteControlPanel(box) {
       table, h('label', { class: 'f' }, 'Note for visitors', msg), h('div', { class: 'row' }, saveBtn),
       h('p', { class: 'meta' }, 'This controls what the site shows. The open research data behind a page is not secret, so do not rely on hiding a page to protect private information.')),
     h('div', { class: 'card' }, h('h3', {}, 'Premium members'), h('p', { class: 'meta' }, 'Premium members can open premium-only pages. They see a ⭐ next to those pages in the menu.'),
-      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, who, addBtn), pmList));
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, who, addBtn), pmList),
+    h('div', { class: 'card' }, h('h3', {}, 'Claude for Evidara credits'), h('p', { class: 'meta' }, 'Members can spend the credits they earned on Claude-written Records lab sections and chat answers. You pay Anthropic for it, up to the monthly cap you set here. Members who prefer can also use their own AI key, which costs you nothing.'), ac));
   draw();
 }

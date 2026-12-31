@@ -6,6 +6,7 @@
 // Nothing here is advice for an individual patient: records must be de-identified and are refused if they look otherwise.
 import { h, toast } from './util.js';
 import { barList } from './analytics.js';
+import { byokCard, getByok, callByok, splitFollowups as splitFU, PROVIDERS } from './byok.js';
 
 const OUTC = { improved: 'ok', unchanged: 'warn', worsened: 'bad', unknown: '' };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,7 +56,15 @@ export async function recordsPage(rest = []) {
     h('p', { class: 'meta' }, 'Records stay inside Evidara and are private to you. Any record that looks like it holds patient identifiers (IDs, dates of birth, phone numbers) is refused. Findings describe associations in your records, not advice for an individual.'));
   // ---- topic dossier builder
   const tInput = h('input', { type: 'text', maxlength: 200, placeholder: 'A topic, e.g. ACL injury prevention in female athletes', 'aria-label': 'Topic' });
-  const tEng = h('select', { 'aria-label': 'Engine for the notes' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
+  // Engines: free open models; Claude paid from the member's Evidara credits (when the owner switches the pool on); the member's
+  // own AI key (byok.js); and for admins the combined "Best". The choice is remembered in this browser.
+  const ENG_KEY = 'evd:recEngine';
+  const engOpts = () => [h('option', { value: 'free' }, 'Evidara AI (open models, free)'), h('option', { value: 'credits', hidden: true }, 'Claude, with your Evidara credits'),
+    h('option', { value: 'own' }, getByok() ? `Your own AI key (${getByok().model})` : 'Your own AI key (set up below)'), meta.best ? h('option', { value: 'best' }, 'Best: Claude + all models (admin)') : null];
+  const tEng = h('select', { 'aria-label': 'Engine for the notes' }, ...engOpts());
+  const keepEng = sel => { const v = localStorage.getItem(ENG_KEY) || (meta.best ? 'best' : 'free'); if ([...sel.options].some(o => o.value === v && !o.hidden)) sel.value = v; sel.addEventListener('change', () => { localStorage.setItem(ENG_KEY, sel.value); if (sel.value === 'own' && !getByok()) { keyCard.open = true; keyCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }); };
+  keepEng(tEng);
+  let credInfo = null;   // from /records/quota: the member's credits and the pool's state
   const tDepth = h('select', { 'aria-label': 'How much to build' }, h('option', { value: 'full', selected: true }, 'Full class: 17 sections (5 to 10 min)'), h('option', { value: 'core' }, 'Core notes: 8 sections (2 to 4 min)'));
   const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
   const tQuota = h('p', { class: 'meta tl-quota' });
@@ -82,12 +91,18 @@ export async function recordsPage(rest = []) {
   const topicCard = h('div', { class: 'card tl-build' }, tTitle,
     h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and builds a cited class on it: classification, timeline, what has been done and what is ongoing, body systems and how they interact from cells to community, responses to factors and conditions, nutrition and markers, daily habits with pros and cons, psychology and community, viewpoints and parallel angles, idea-to-practice roadmap, hidden gems, gaps, a learning path and quiz, with charts, interactive maps, diagrams, images and videos. Then you can chat with the topic.'),
     h('div', { class: 'row' }, tInput, tDepth, tEng, tGo, tCancel), tSteps,
-    tQuota, h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab. Sections are written one after another; if an AI engine is busy, the build waits and retries, and a stopped build can be continued from the topic page.'));
-  async function showQuota() { try { const q = await api('/records/quota'); tQuota.textContent = `Topic builds left today: ${q.left} of ${q.builds} (rescans count as builds; resets 05:30 IST).${q.sections != null ? ` Sections you can still write today: ${Math.min(q.sections, 999)}${q.pool < 60 ? ` (Evidara\u2019s shared allowance is running low: ${q.pool} left for everyone)` : ''}.` : ''}${meta.best && !q.claude ? ' Claude is unavailable' + (q.claudeNote ? ': ' + q.claudeNote : '') + '; builds use the free engine.' : ''}`; } catch {} }
+    tQuota, h('p', { class: 'meta tl-cred', hidden: true }), h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab. Sections are written one after another; if an AI engine is busy, the build waits and retries, and a stopped build can be continued from the topic page.'));
+  const keyCard = byokCard(() => { for (const sel of box.querySelectorAll('select[data-eng]')) { const o = [...sel.options].find(x => x.value === 'own'); if (o) o.textContent = getByok() ? `Your own AI key (${getByok().model})` : 'Your own AI key (set up below)'; } showQuota(); });
+  tEng.dataset.eng = '1';
+  async function showQuota() { try { const q = await api('/records/quota'); credInfo = q.credits || null;
+    const c = credInfo, line = topicCard.querySelector('.tl-cred');
+    for (const sel of box.querySelectorAll('select[data-eng]')) { const o = [...sel.options].find(x => x.value === 'credits'); if (o) { o.hidden = !c?.on; o.textContent = c?.on ? `Claude, with your Evidara credits (${c.perSection} a section, ${c.perAnswer} an answer)` : o.textContent; } if (sel.value === 'credits' && !c?.on) sel.value = 'free'; const v = localStorage.getItem(ENG_KEY); if (v === 'credits' && c?.on && sel.value !== 'credits') sel.value = 'credits'; }
+    if (line) { line.hidden = !c?.on; if (c?.on) line.textContent = `Your Evidara credits: ${c.available} available (${c.earned} earned, ${c.spent} spent on Claude). ${c.leftToday} Claude writes left today.${!c.claude ? ' Claude is unavailable right now; no credits are used while it is down.' : !c.poolOpen ? ' This month\u2019s Claude pool is used up; it refills on the 1st.' : ''}`; }
+    tQuota.textContent = `Topic builds left today: ${q.left} of ${q.builds} (rescans count as builds; resets 05:30 IST).${q.sections != null ? ` Sections you can still write today: ${Math.min(q.sections, 999)}${q.pool < 60 ? ` (Evidara\u2019s shared allowance is running low: ${q.pool} left for everyone)` : ''}.` : ''}${meta.best && !q.claude ? ' Claude is unavailable' + (q.claudeNote ? ': ' + q.claudeNote : '') + '; builds use the free engine.' : ''}`; } catch {} }
   showQuota();
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
-  box.append(hero, topicCard, setsBar, main);
+  box.append(hero, topicCard, keyCard, setsBar, main);
 
   const drawSets = () => setsBar.replaceChildren(
     ...meta.sets.map(s => h('button', { class: 'chip pick' + (s.id === cur ? ' on' : ''), type: 'button', 'aria-pressed': String(s.id === cur), onclick: () => { cur = s.id; history.replaceState(null, '', '#records/' + s.id); drawSets(); drawSet(); } }, `${s.kind === 'topic' ? 'Topic: ' : ''}${s.name} (${s.n})`)),
@@ -124,7 +139,8 @@ export async function recordsPage(rest = []) {
     const q = h('textarea', { rows: 2, maxlength: 800, placeholder: isTopic ? 'Chat with this topic, e.g. Which interventions have the strongest evidence, and what are the trials testing now?' : 'Ask about your records, e.g. Which rehab protocols were followed by return to sport, and what measures differed?' });
     const sys = h('select', { 'aria-label': 'Physiological system' }, h('option', { value: '' }, 'All systems'), ...meta.systems.map(x => h('option', { value: x.key }, x.label)));
     const k = h('select', { 'aria-label': 'Records to retrieve' }, ...[6, 12, 18, 24].map(n => h('option', { value: n, selected: n === 12 }, `${n} records`)));
-    const eng = h('select', { 'aria-label': 'Engine' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), h('option', { value: 'device' }, 'On this device (private)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
+    const eng = h('select', { 'aria-label': 'Engine', 'data-eng': '1' }, ...engOpts(), h('option', { value: 'device' }, 'On this device (private)'));
+    keepEng(eng); { const o = [...eng.options].find(x => x.value === 'credits'); if (o && credInfo?.on) { o.hidden = false; o.textContent = `Claude, with your Evidara credits (${credInfo.perSection} a section, ${credInfo.perAnswer} an answer)`; const v = localStorage.getItem(ENG_KEY); if (v === 'credits') eng.value = 'credits'; } }
     const out = h('div', { class: 'rl-out', 'aria-live': 'polite' });
     const go = h('button', { class: 'btn', type: 'button', onclick: () => ask() }, 'Ask');
     q.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(); });
@@ -132,7 +148,7 @@ export async function recordsPage(rest = []) {
     async function ask(text) {
       const question = (text || q.value).trim(); if (question.length < 8) { toast('Ask a full question'); return; }
       if (!set.n) { toast('Add records to this set first'); return; }
-      q.value = question; go.disabled = true; out.replaceChildren(h('p', { class: 'meta' }, eng.value === 'best' ? 'Retrieving records, drafting with the open models, then Claude checks every claim… this can take a minute.' : 'Retrieving the closest records and writing a cited answer…'));
+      q.value = question; go.disabled = true; out.replaceChildren(h('p', { class: 'meta' }, eng.value === 'own' ? `Retrieving records, then ${getByok() ? getByok().model : 'your model'} writes the answer with your own key…` : eng.value === 'credits' ? 'Retrieving records, drafting with the open models, then Claude checks every claim… this can take a minute.' : eng.value === 'best' ? 'Retrieving records, drafting with the open models, then Claude checks every claim… this can take a minute.' : 'Retrieving the closest records and writing a cited answer…'));
       try {
         let r;
         if (eng.value === 'device') {
@@ -140,7 +156,17 @@ export async function recordsPage(rest = []) {
           const L = await import('./localai.js');
           const a = await L.ask({ question, sources: s.records.map(x => ({ title: `Record #${x.n}`, text: x.text })), mode: 'answer', level: 'advanced', onProgress: m => { out.firstChild && (out.firstChild.textContent = m); } });
           r = { answer: a.answer, followups: a.followups || [], records: s.records, profile: s.profile, engineLabel: a.model };
-        } else r = await api('/records/ask', { method: 'POST', body: { set: cur, question, system: sys.value, k: Number(k.value), engine: eng.value } });
+        } else if (eng.value === 'own') {
+          const cfg = getByok(); if (!cfg) { keyCard.open = true; keyCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); throw new Error('Set up your own AI key first (the card “Your own AI key” is now open).'); }
+          const s = await api('/records/ask', { method: 'POST', body: { set: cur, question, system: sys.value, k: Number(k.value), byok: 'prepare' } });
+          let n = 0; const text = await callByok(s.prompt, { maxTokens: 6000, onText: t => { n += t.length; if (out.firstChild) out.firstChild.textContent = `${cfg.model} is writing… about ${Math.round(n / 6)} words`; } });
+          const sp = splitFU(text); r = { answer: sp.answer, followups: sp.followups, records: s.records, profile: s.profile, engineLabel: `Your key · ${PROVIDERS[cfg.provider].label} · ${cfg.model}` };
+        } else {
+          const body = { set: cur, question, system: sys.value, k: Number(k.value), engine: eng.value };
+          try { r = await api('/records/ask', { method: 'POST', body }); }
+          catch (e) { if (eng.value !== 'credits' || !/credits and you have|enough credits|Claude is unavailable|pool is used up|switched off|Claude writes/i.test(e.message)) throw e;
+            r = await api('/records/ask', { method: 'POST', body: { ...body, engine: 'free' } }); r.note = e.message.split('. ')[0] + '. The free engine answered instead.'; }
+          if (r.note) toast(r.note); if (eng.value === 'credits') showQuota(); }
         const list = h('div', { class: 'rl-recs' }, ...r.records.map((x, i) => h('div', { class: 'rl-rec', id: 'rl-r' + (i + 1) },
           h('div', { class: 'row' }, h('b', {}, `[${i + 1}] Record #${x.n}`), h('span', { class: 'chip' }, meta.systems.find(s => s.key === x.system)?.label || 'Other'), x.outcome !== 'unknown' ? h('span', { class: 'chip ' + OUTC[x.outcome] }, x.outcome) : null,
             h('span', { class: 'meta' }, 'match ' + Math.round(x.score * 100) + '%'), h('span', { class: 'rl-sim' }, h('i', { style: `width:${Math.max(4, Math.round(x.score * 100))}%` }))),
@@ -190,7 +216,7 @@ export async function recordsPage(rest = []) {
 
     if (isTopic) {
       const T = await import('./topiclab.js');
-      const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: meta.best ? 'best' : 'free', renderWithTables, onRebuilt: () => drawSet(), profile: prof.profile, onAsk: text => { q.value = text; q.closest('.rl-ask')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); ask(text); } })
+      const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: () => tEng.value, renderWithTables, onRebuilt: () => drawSet(), profile: prof.profile, onAsk: text => { q.value = text; q.closest('.rl-ask')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); ask(text); } })
         : h('div', { class: 'empty' }, 'This topic is still being built, or the build stopped early. Build it again from the box above.');
       main.replaceChildren(toolbar, dossier, h('div', { class: 'card rl-ask' }, h('h3', {}, 'Chat with this topic'), q, h('div', { class: 'row' }, k, eng, go), h('p', { class: 'meta' }, `Answers come only from the ${set.n} studies, trials and posts in this topic, with citations. Ctrl+Enter to ask.`)), out, manage);
       return;

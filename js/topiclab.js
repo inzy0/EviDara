@@ -126,7 +126,14 @@ export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet,
   const { api } = await import('./backend.js');
   const step = (k, state, note = '') => onStep(k, state, note);
   const quota = await api('/records/quota').catch(() => null);
-  if (quota && quota.sections === 0) throw new Error(quota.mine === 0 ? 'You have written today\u2019s topic sections. They refresh at 05:30 IST; your build count was not used.' : 'Evidara\u2019s shared AI allowance for topic notes is used up for today, so a build could not write anything. It refreshes at 05:30 IST; your build count was not used.');
+  const own = engine === 'own', cr = quota?.credits;
+  if (own) { const B = await import('./byok.js'); if (!B.getByok()) throw new Error('Set up your own AI key first: open “Your own AI key” below the topic builder.'); }
+  if (engine === 'credits' && cr) {
+    if (!cr.on || !cr.claude || !cr.poolOpen) { step('claude', 'fail', !cr.on ? 'Claude for Evidara credits is switched off. Writing with the free engine instead.' : !cr.claude ? 'Claude is unavailable right now. Writing with the free engine instead; no credits are used.' : 'This month\u2019s Claude pool is used up. Writing with the free engine instead.'); engine = 'free'; }
+    else if (cr.available < cr.perSection) throw new Error(`Claude sections cost ${cr.perSection} credits each and you have ${cr.available}. Pick the free engine or your own key; your build count was not used.`);
+    else { const can = Math.min(Math.floor(cr.available / cr.perSection), cr.leftToday); step('claude', 'run', `Claude writes up to ${can} section${can === 1 ? '' : 's'} today with your credits (${cr.perSection} each, ${cr.available} available). The rest wait for Continue building.`); }
+  }
+  if (quota && quota.sections === 0 && !own) throw new Error(quota.mine === 0 ? 'You have written today\u2019s topic sections. They refresh at 05:30 IST; your build count was not used.' : 'Evidara\u2019s shared AI allowance for topic notes is used up for today, so a build could not write anything. It refreshes at 05:30 IST; your build count was not used.');
   if (quota && !quota.left) throw new Error(`You have used today's ${quota.builds} topic builds. They refresh at 05:30 IST; you can still finish missing sections and chat with your topics.`);
   if (engine === 'best' && quota && !quota.claude) { step('claude', 'fail', `Claude is unavailable${quota.claudeNote ? ': ' + quota.claudeNote : ''}. Writing with the free engine instead.`); engine = 'free'; }
   const raw = await gather(topic, step);
@@ -150,7 +157,7 @@ export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet,
   const stats = statsOf(refs, raw); stats.topic = topic; stats.engine = engine; stats.depth = depth; stats.media = raw.media; stats.background = raw.background;
   await api(`/records/sets/${set.id}/meta`, { method: 'PUT', body: { stats } });
   const pk = picks(idx);
-  if (quota?.sections != null && quota.sections < (depth === 'core' ? CORE : FULL).length) step('cap', 'run', `Only about ${quota.sections} sections can be written today (Evidara shares its free AI allowance between everyone). The rest can be written after 05:30 IST with Continue building.`);
+  if (!own && quota?.sections != null && quota.sections < (depth === 'core' ? CORE : FULL).length) step('cap', 'run', `Only about ${quota.sections} sections can be written today (Evidara shares its free AI allowance between everyone). The rest can be written after 05:30 IST with Continue building.`);
   const order = (depth === 'core' ? CORE : FULL).filter(sec => { if (sec === 'evidara' && !pk.evidara.length) { step('s:' + sec, 'done', 'On Evidara: no Evidara posts on this topic yet'); return false; } return true; });
   const res = await writeSections(set.id, order, engine, pk, step);    // takeaways is last in the order, so it can draw on the rest
   return Object.assign(set, { written: res.done, missing: res.failed + Math.max(0, order.length - res.done - res.failed), stopped: res.stopped });
@@ -164,14 +171,30 @@ export function busy(on) {
   window.__evdBusy = Math.max(0, (window.__evdBusy || 0) + (on ? 1 : -1));
   if (on) addEventListener('beforeunload', warnLeave); else if (!window.__evdBusy) { removeEventListener('beforeunload', warnLeave); if (window.__evdReloadPending) setTimeout(() => location.reload(), 4000); }
 }
+// One section with the chosen engine. "own" = the member's own AI key: Evidara prepares the prompt and records, the browser
+// sends them to the member's provider, and the section that comes back is saved (see byok.js; the key never leaves the browser).
+export const CRED_FALLBACK = /credits and you have|enough credits|Claude is unavailable|pool is used up|switched off|Claude writes/i;
+async function writeOne(setId, sec, engine, pick, fresh = false, onText) {
+  const { api } = await import('./backend.js'), url = `/records/sets/${setId}/notes`;
+  if (engine === 'credits') {   // Claude with credits; when Claude is down, the pool is used up or credits run out, the free engine writes it
+    try { return await api(url, { method: 'POST', body: { section: sec, engine, pick, fresh } }); }
+    catch (e) { if (!CRED_FALLBACK.test(e.message)) throw e; const r = await api(url, { method: 'POST', body: { section: sec, engine: 'free', pick, fresh } }); r.note = 'written with the free engine (' + e.message.split('. ')[0].replace(/\.$/, '') + ')'; return r; }
+  }
+  if (engine !== 'own') return api(url, { method: 'POST', body: { section: sec, engine, pick, fresh } });
+  const B = await import('./byok.js'), cfg = B.getByok(); if (!cfg) throw new Error('Set up your own AI key first (your key): open “Your own AI key” below the topic builder.');
+  const prep = await api(url, { method: 'POST', body: { section: sec, engine: 'free', pick, byok: 'prepare' } });
+  const answer = await B.callByok(prep.prompt, { onText });
+  return api(url, { method: 'POST', body: { section: sec, engine: 'free', pick, byok: 'save', answer, model: cfg.model } });
+}
 export async function writeSections(setId, secs, engine, pk, step) {
-  const { api } = await import('./backend.js'); let done = 0, failed = 0, inARow = 0;
+  let done = 0, failed = 0, inARow = 0;
   for (const sec of secs) {
     const label = SECTIONS.find(s => s[0] === sec)[1]; step('s:' + sec, 'run', label);
     for (let attempt = 0; ; attempt++) {
-      try { await api(`/records/sets/${setId}/notes`, { method: 'POST', body: { section: sec, engine, pick: pk[sec] || [] } }); step('s:' + sec, 'done', label); done++; inARow = 0; break; }
+      try { let n = 0; const r = await writeOne(setId, sec, engine, pk[sec] || [], false, engine === 'own' ? t => { n += t.length; if (n % 400 < t.length) step('s:' + sec, 'run', `${label}: about ${Math.round(n / 6)} words so far`); } : undefined);
+        step('s:' + sec, 'done', label + (r?.note && !/credits used/.test(r.note) ? ': ' + r.note : '')); done++; inARow = 0; break; }
       catch (e) {
-        if (/today|refresh(es)? at|allowance|budget/i.test(e.message)) { step('s:' + sec, 'fail', `${label}: ${e.message}`); return { done, failed: failed + 1, stopped: e.message }; }
+        if (/today|refresh(es)? at|allowance|budget|credits|pool is used|your key|switched off/i.test(e.message)) { step('s:' + sec, 'fail', `${label}: ${e.message}`); return { done, failed: failed + 1, stopped: e.message }; }
         const busy = /busy|rate limit|429|too large|try again/i.test(e.message);
         if (!busy || attempt >= 3) { step('s:' + sec, 'fail', `${label}: ${e.message}`); failed++; inARow++; break; }
         const wait = [30, 60, 120][attempt] + Math.floor(Math.random() * 20);   // spread out, so many builders do not all retry at once
@@ -183,8 +206,7 @@ export async function writeSections(setId, secs, engine, pk, step) {
   return { done, failed };
 }
 export async function rebuildSection(setId, sec, engine, stats, fresh = false) {
-  const { api } = await import('./backend.js');
-  return api(`/records/sets/${setId}/notes`, { method: 'POST', body: { section: sec, engine, pick: picks(stats.refs || {})[sec] || [], fresh } });
+  return writeOne(setId, sec, engine, picks(stats.refs || {})[sec] || [], fresh);
 }
 
 // ---- the dossier view ----------------------------------------------------------------------------------------------------
@@ -257,7 +279,8 @@ function systemMap(pairs, onAsk, topic) {
     h('p', { class: 'meta' }, 'Each number counts the records that discuss both systems together: a sign of connection, not a measured correlation. Click a number to ask how the two systems interact; the answer appears in the chat below.'));
 }
 
-export async function renderDossier(meta, { setId, engine, renderWithTables, onRebuilt, onAsk, profile }) {
+export async function renderDossier(meta, { setId, engine: engineOpt, renderWithTables, onRebuilt, onAsk, profile }) {
+  const eng = () => typeof engineOpt === 'function' ? engineOpt() : engineOpt;
   const C = await import('./charts.js');
   const S = meta.stats || {}, notes = meta.notes || {}, refs = S.refs || {}, n = S.counts || {};
   const wrap = h('div', { class: 'tl-dossier' });
@@ -294,7 +317,7 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
     const cite = i => { src.open = true; const li = src.querySelector(`#${id}-r${i}`); if (li) { li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1400); } };
     const { prose, blocks } = splitBlocks(s.answer);
     const body = await renderWithTables(prose, fake, cite);
-    const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { again.disabled = true; again.textContent = 'Rewriting…'; try { await rebuildSection(setId, k, engine, S, true); onRebuilt(); } catch (e) { toast(e.message); again.disabled = false; again.textContent = 'Rewrite this section'; } } }, 'Rewrite this section');
+    const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { again.disabled = true; again.textContent = 'Rewriting…'; try { await rebuildSection(setId, k, eng(), S, true); onRebuilt(); } catch (e) { toast(e.message); again.disabled = false; again.textContent = 'Rewrite this section'; } } }, 'Rewrite this section');
     wrap.append(h('section', { class: 'card tl-sec', id }, h('h2', {}, label), body,
       blocks.loops ? loopNetwork(parseLoops(blocks.loops), cite) : null, blocks.quiz ? quizCard(parseQuiz(blocks.quiz)) : null,
       k === 'systems' ? systemMap(profile?.pairs, onAsk, meta.topic) : null,
@@ -306,9 +329,9 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
     cont.disabled = true; busy(true); const log = h('ol', { class: 'tl-steps', 'aria-live': 'polite' }); cont.after(log); const rows = {};
     const step = (k, state, note) => { const row = rows[k] ||= log.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('span', {}))); row.className = 'tl-' + state; row.children[1].textContent = note; };
     const order = [...planned.map(([k]) => k).filter(k => k !== 'takeaways'), ...planned.some(([k]) => k === 'takeaways') ? ['takeaways'] : []];
-    const r = await writeSections(setId, order, engine, picks(refs), step).finally(() => busy(false)); toast(`Wrote ${r.done} section${r.done === 1 ? '' : 's'}${r.failed ? `; ${r.failed} still missing` : ''}`); onRebuilt(); } }, `Continue building: write the ${planned.length} missing section${planned.length === 1 ? '' : 's'}`);
+    const r = await writeSections(setId, order, eng(), picks(refs), step).finally(() => busy(false)); toast(`Wrote ${r.done} section${r.done === 1 ? '' : 's'}${r.failed ? `; ${r.failed} still missing` : ''}`); onRebuilt(); } }, `Continue building: write the ${planned.length} missing section${planned.length === 1 ? '' : 's'}`);
   if (missing.length) wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Add more to this class'), h('p', { class: 'meta' }, 'These sections are not written yet. Continue the build to write them one after another (busy AI engines are waited out automatically), or pick one.'), planned.length ? cont : null,
-    h('div', { class: 'chips' }, ...missing.map(([k, l]) => { const b = h('button', { class: 'chip pick', type: 'button', onclick: async () => { b.disabled = true; b.textContent = `Writing ${l}…`; try { await rebuildSection(setId, k, engine, S); onRebuilt(); } catch (e) { toast(e.message); b.disabled = false; b.textContent = '+ ' + l; } } }, '+ ' + l); return b; }))));
+    h('div', { class: 'chips' }, ...missing.map(([k, l]) => { const b = h('button', { class: 'chip pick', type: 'button', onclick: async () => { b.disabled = true; b.textContent = `Writing ${l}…`; try { await rebuildSection(setId, k, eng(), S); onRebuilt(); } catch (e) { toast(e.message); b.disabled = false; b.textContent = '+ ' + l; } } }, '+ ' + l); return b; }))));
 
   // Charts, maps and diagrams (counts only, no AI)
   const decadeSteps = (S.decades || []).map(([d, c]) => `${d}: ${c} stud${c === 1 ? 'y' : 'ies'}`);

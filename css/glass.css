@@ -761,3 +761,13 @@ html .records .btn.ghost.danger:hover { background: color-mix(in srgb, #e5534b 1
   .pdash .pcoverwrap:not(.has-cover) { padding-top: 44px; }
 }
 @media print { .pcover, .pcover-edit { display: none; } }
+
+/* Records lab: your own AI key */
+.byok > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.byok > summary::-webkit-details-marker { display: none; }
+.byok > summary::before { content: '▸'; margin-right: 6px; transition: transform .2s; }
+.byok[open] > summary::before { transform: rotate(90deg); }
+.byok .row { gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.byok .row input[type=password], .byok .row input[type=text] { flex: 1 1 240px; min-width: 0; }
+.byok .row select { max-width: 100%; }
+@media (prefers-reduced-motion: reduce) { .byok > summary::before { transition: none; } }
