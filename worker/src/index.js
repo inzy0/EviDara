@@ -2254,7 +2254,7 @@ async function route(req, env, url, u, ctx) {
       await env.DB.prepare('DELETE FROM admin_grants WHERE email = ?1').bind(t.email).run();
       let filesRemoved = 0;
       try {
-        for (const pfx of [`reflect/${id}/`, `walk/${id}/`, `pub/avatars/${id}-`, `pub/mposts/up/${id}/`, `pub/gls/${id}/`,
+        for (const pfx of [`reflect/${id}/`, `walk/${id}/`, `priv/rec/${id}/`, `pub/avatars/${id}-`, `pub/mposts/up/${id}/`, `pub/gls/${id}/`,
           ...mpIds.map(x => `pub/mposts/${x}/`), ...vfIds.map(x => `priv/verif/${x}/`), ...msgIds.map(x => `msg/${x}/`)]) filesRemoved += await r2Purge(env, pfx);
         filesRemoved += await r2Purge(env, `pub/greylit/${id}/`, k => keepFiles.includes(k));
         if (env.FILES && vidKeys.length) { await env.FILES.delete(vidKeys.slice(0, 1000)); filesRemoved += Math.min(1000, vidKeys.length); }
@@ -3960,6 +3960,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (seg[1] === 'sets' && seg[2] && !seg[3] && M === 'DELETE') {
       const set = await own(seg[2]);
       await env.DB.batch([env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1').bind(set.id), env.DB.prepare('DELETE FROM rec_sets WHERE id = ?1').bind(set.id)]);
+      try { await r2Purge(env, `priv/rec/${u.id}/${set.id}/`); } catch { /* files are swept with the account */ }
       return { ok: true };
     }
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && M === 'POST') {
@@ -4032,6 +4033,38 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const fresh = metaOf(await own(set.id)); (fresh.notes ||= {})[b.section] = { answer: out.answer, followups: out.followups, recs: hits.map(h => h.n), at: now(), engine: out.engine || out.model };
       await saveMeta(set.id, fresh);
       return { ...out, records: hits };
+    }
+    // Saved copies of a topic class: a snapshot of the notes (Markdown) kept in private file storage, which the owner can
+    // download in any format later, update to the current notes, or delete. Up to 12 per topic, 3 MB each.
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'saved') {
+      const set = await own(seg[2]); if (!env.FILES) fail(503, 'Saved copies are not available right now');
+      const meta = metaOf(set); const list = Array.isArray(meta.saved) ? meta.saved : [];
+      const key = sid => `priv/rec/${u.id}/${set.id}/${sid}.md`;
+      const put = async (sid, md) => { const bin = new TextEncoder().encode(md); const old = await env.FILES.head(key(sid)); await env.FILES.put(key(sid), bin, { httpMetadata: { contentType: 'text/markdown; charset=utf-8' } }); await r2Add(env, bin.length - (old?.size || 0)); return bin.length; };
+      const clean = b => { const md = String(b.md || ''); if (md.length < 20) fail(400, 'Nothing to save'); if (md.length > 3e6) fail(413, 'This copy is too large to save'); if (screenText(md)) fail(400, 'This copy looks like it contains patient-identifying details (an ID number, phone number, date of birth or similar), so it was not saved.'); return md; };
+      const info = b => ({ label: String(b.label || '').slice(0, 120), sections: Math.max(0, Math.min(40, Number(b.sections) || 0)) });
+      if (!seg[4] && M === 'GET') return { saved: list };
+      if (!seg[4] && M === 'POST') {
+        if (list.length >= 12) fail(400, 'You can keep up to 12 saved copies of a topic. Update or delete an older one.');
+        const b = await body(3.2e6); const md = clean(b); const sid = uid();
+        const item = { id: sid, at: now(), ...info(b), bytes: await put(sid, md) };
+        const fresh = metaOf(await own(set.id)); fresh.saved = [item, ...(fresh.saved || [])]; await saveMeta(set.id, fresh);
+        return { saved: fresh.saved, item };
+      }
+      const it = list.find(x => x.id === seg[4]); if (!it) fail(404, 'Saved copy not found');
+      if (M === 'GET') { const o = await env.FILES.get(key(it.id)); if (!o) fail(404, 'Saved copy not found'); return { item: it, md: await o.text() }; }
+      if (M === 'PUT') {
+        const b = await body(3.2e6); const md = clean(b);
+        const fresh = metaOf(await own(set.id)); const x = (fresh.saved || []).find(y => y.id === it.id); if (!x) fail(404, 'Saved copy not found');
+        Object.assign(x, info({ label: b.label ?? x.label, sections: b.sections }), { bytes: await put(it.id, md), updatedAt: now() });
+        await saveMeta(set.id, fresh); return { saved: fresh.saved, item: x };
+      }
+      if (M === 'DELETE') {
+        const o = await env.FILES.head(key(it.id)); await env.FILES.delete(key(it.id)); if (o) await r2Add(env, -o.size);
+        const fresh = metaOf(await own(set.id)); fresh.saved = (fresh.saved || []).filter(y => y.id !== it.id); await saveMeta(set.id, fresh);
+        return { saved: fresh.saved };
+      }
+      fail(405, 'Method not allowed');
     }
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'meta' && M === 'PUT') { // the dossier's counts and charts data, computed by the client from what it found
       allowed(u, 'post'); const b = await body(400_000); const set = await own(seg[2]); if (set.kind !== 'topic') fail(400, 'Only topic sets keep a dossier');
