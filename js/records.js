@@ -11,7 +11,7 @@ const OUTC = { improved: 'ok', unchanged: 'warn', worsened: 'bad', unknown: '' }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Answer with markdown tables: table blocks become real tables, everything else goes through Evidara's answer renderer.
-async function renderWithTables(text, records, onCite) {
+export async function renderWithTables(text, records, onCite) {
   const { renderAnswer } = await import('./hub.js');
   const srcs = records.map(r => ({ title: `Record #${r.n}: ${r.text.slice(0, 120)}`, url: '#' }));
   const box = h('div', { class: 'rl-answer aianswer' }); let buf = [], tbl = [];
@@ -53,12 +53,33 @@ export async function recordsPage(rest = []) {
   const hero = h('div', { class: 'card rl-hero' }, h('h2', {}, 'Records lab'),
     h('p', {}, 'Bring your own de-identified records: case notes, retrospective data, outcome tables. Evidara turns each record into a searchable vector, groups it by physiological system and measured findings, and answers questions only from the records it retrieves, citing each one.'),
     h('p', { class: 'meta' }, 'Records stay inside Evidara and are private to you. Any record that looks like it holds patient identifiers (IDs, dates of birth, phone numbers) is refused. Findings describe associations in your records, not advice for an individual.'));
+  // ---- topic dossier builder
+  const tInput = h('input', { type: 'text', maxlength: 200, placeholder: 'A topic, e.g. ACL injury prevention in female athletes', 'aria-label': 'Topic' });
+  const tEng = h('select', { 'aria-label': 'Engine for the notes' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
+  const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
+  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', import: 'Turning studies into records (vectors + tags)' };
+  const tGo = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    const topic = tInput.value.trim(); if (topic.length < 3) { toast('Type a topic'); return; }
+    tGo.disabled = true; tGo.textContent = 'Building…'; tSteps.replaceChildren(); const rows = {}; const t0 = Date.now();
+    const timer = h('p', { class: 'meta' }); const tick = setInterval(() => { timer.textContent = `${Math.round((Date.now() - t0) / 1000)} s · keep this tab open; it usually takes 2 to 5 minutes`; }, 1000); tSteps.after(timer);
+    const onStep = (k, state, note) => { const label = STEP_LABELS[k] || (k.startsWith('s:') ? 'Writing: ' : '') + (note && k.startsWith('s:') ? note.replace(/:.*/, '') : '');
+      const row = rows[k] ||= tSteps.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('b', {}), h('span', { class: 'meta' })));
+      row.className = 'tl-' + state; row.children[1].textContent = label || k; row.children[2].textContent = note && !k.startsWith('s:') ? ' · ' + note : state === 'fail' ? ' · ' + note : ''; };
+    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
+      history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast('Topic notes ready'); drawSets(); drawSet(); }
+    catch (e) { toast(e.message); } finally { clearInterval(tick); timer.remove(); tGo.disabled = false; tGo.textContent = 'Build notes'; }
+  } }, 'Build notes');
+  tInput.addEventListener('keydown', e => { if (e.key === 'Enter') tGo.click(); });
+  const topicCard = h('div', { class: 'card tl-build' }, h('h3', {}, 'Build notes on a topic'),
+    h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and writes detailed cited notes: classification, timeline, what has been done, what is ongoing and planned, views and debates, gaps and key takeaways, with charts, tables and diagrams. Then you can chat with the topic.'),
+    h('div', { class: 'row' }, tInput, tEng, tGo), tSteps,
+    h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab.'));
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
-  box.append(hero, setsBar, main);
+  box.append(hero, topicCard, setsBar, main);
 
   const drawSets = () => setsBar.replaceChildren(
-    ...meta.sets.map(s => h('button', { class: 'chip pick' + (s.id === cur ? ' on' : ''), type: 'button', 'aria-pressed': String(s.id === cur), onclick: () => { cur = s.id; history.replaceState(null, '', '#records/' + s.id); drawSets(); drawSet(); } }, `${s.name} (${s.n})`)),
+    ...meta.sets.map(s => h('button', { class: 'chip pick' + (s.id === cur ? ' on' : ''), type: 'button', 'aria-pressed': String(s.id === cur), onclick: () => { cur = s.id; history.replaceState(null, '', '#records/' + s.id); drawSets(); drawSet(); } }, `${s.kind === 'topic' ? 'Topic: ' : ''}${s.name} (${s.n})`)),
     h('button', { class: 'btn small ghost', type: 'button', onclick: async () => { const name = prompt('Name the new record set (no patient details):', 'My records'); if (name === null) return; try { const r = await api('/records/sets', { method: 'POST', body: { name } }); meta.sets.unshift({ id: r.id, name: r.name, n: 0 }); cur = r.id; drawSets(); drawSet(); } catch (e) { toast(e.message); } } }, '+ New set'));
 
   async function drawSet() {
@@ -66,7 +87,7 @@ export async function recordsPage(rest = []) {
     const set = meta.sets.find(s => s.id === cur);
     main.replaceChildren(h('p', { class: 'meta' }, 'Loading the set…'));
     let prof; try { prof = await api(`/records/sets/${cur}/profile`); } catch (e) { main.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
-    set.n = prof.set.n;
+    if (set.n !== prof.set.n) { set.n = prof.set.n; drawSets(); } const isTopic = prof.set.kind === 'topic';
 
     // ---- import
     const ta = h('textarea', { rows: 6, placeholder: 'Paste records: a CSV with a header row, a JSON array, or one record per paragraph.\nExample CSV:\ncase,age_group,system,intervention,measures,outcome\n1,40-49,knee,ACL rehab 12 wk,ROM 120; pain score 2,returned to sport' });
@@ -89,7 +110,7 @@ export async function recordsPage(rest = []) {
       h('div', { class: 'grid two' }, chartCard('Outcomes', P.outcomes), chartCard('Measured parameters', P.params, { empty: 'No measured values found yet' }))) : null;
 
     // ---- ask
-    const q = h('textarea', { rows: 2, maxlength: 800, placeholder: 'Ask about your records, e.g. Which rehab protocols were followed by return to sport, and what measures differed?' });
+    const q = h('textarea', { rows: 2, maxlength: 800, placeholder: isTopic ? 'Chat with this topic, e.g. Which interventions have the strongest evidence, and what are the trials testing now?' : 'Ask about your records, e.g. Which rehab protocols were followed by return to sport, and what measures differed?' });
     const sys = h('select', { 'aria-label': 'Physiological system' }, h('option', { value: '' }, 'All systems'), ...meta.systems.map(x => h('option', { value: x.key }, x.label)));
     const k = h('select', { 'aria-label': 'Records to retrieve' }, ...[6, 12, 18, 24].map(n => h('option', { value: n, selected: n === 12 }, `${n} records`)));
     const eng = h('select', { 'aria-label': 'Engine' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), h('option', { value: 'device' }, 'On this device (private)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
@@ -112,19 +133,27 @@ export async function recordsPage(rest = []) {
         const list = h('div', { class: 'rl-recs' }, ...r.records.map((x, i) => h('div', { class: 'rl-rec', id: 'rl-r' + (i + 1) },
           h('div', { class: 'row' }, h('b', {}, `[${i + 1}] Record #${x.n}`), h('span', { class: 'chip' }, meta.systems.find(s => s.key === x.system)?.label || 'Other'), x.outcome !== 'unknown' ? h('span', { class: 'chip ' + OUTC[x.outcome] }, x.outcome) : null,
             h('span', { class: 'meta' }, 'match ' + Math.round(x.score * 100) + '%'), h('span', { class: 'rl-sim' }, h('i', { style: `width:${Math.max(4, Math.round(x.score * 100))}%` }))),
-          h('p', {}, x.text), x.params.length ? h('p', { class: 'meta' }, 'Measures: ' + x.params.join(' · ')) : null)));
+          x.fields?.url ? h('p', {}, h('a', { href: x.fields.url, target: x.fields.url.startsWith('#') ? null : '_blank', rel: 'noopener noreferrer' }, x.fields.title || 'Open')) : null,
+          h('p', {}, isTopic ? x.text.slice(0, 600) + (x.text.length > 600 ? '…' : '') : x.text), x.params.length ? h('p', { class: 'meta' }, 'Measures: ' + x.params.join(' · ')) : null)));
         const answerEl = await renderWithTables(r.answer, r.records, n => { const el = list.querySelector('#rl-r' + n); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); } });
         out.replaceChildren(
           h('div', { class: 'card' }, h('h3', {}, 'Answer'), answerEl,
-            h('p', { class: 'meta' }, [r.engineLabel || r.model || (r.engine ? 'Engine: ' + r.engine : 'Evidara AI'), r.quality ? `quality ${r.quality.score}/100${r.quality.drafts?.length ? ' · drafts ' + r.quality.drafts.map(d => `${d.name} ${d.score}`).join(', ') : ''} (admins only)` : '', 'Retrospective, de-identified data: associations, not causes. Check each citation against the record.'].filter(Boolean).join(' · ')),
+            h('p', { class: 'meta' }, [r.engineLabel || r.model || (r.engine ? 'Engine: ' + r.engine : 'Evidara AI'), r.quality ? `quality ${r.quality.score}/100${r.quality.drafts?.length ? ' · drafts ' + r.quality.drafts.map(d => `${d.name} ${d.score}`).join(', ') : ''} (admins only)` : '', isTopic ? 'Found automatically, not appraised: check each citation.' : 'Retrospective, de-identified data: associations, not causes. Check each citation against the record.'].filter(Boolean).join(' · ')),
             r.followups?.length ? h('div', { class: 'chips followups' }, h('span', { class: 'meta' }, 'Ask next:'), ...r.followups.map(f => h('button', { type: 'button', class: 'chip pick', onclick: () => ask(f) }, f))) : null),
-          h('div', { class: 'grid two' }, chartCard('Retrieved records by system', r.profile.systems.map(x => ({ label: x.label, n: x.n }))), h('div', { class: 'card acard' }, h('h3', {}, 'Outcomes in retrieved records'), outcomeBars(r.profile.outcomeBySystem))),
+          isTopic ? null : h('div', { class: 'grid two' }, chartCard('Retrieved records by system', r.profile.systems.map(x => ({ label: x.label, n: x.n }))), h('div', { class: 'card acard' }, h('h3', {}, 'Outcomes in retrieved records'), outcomeBars(r.profile.outcomeBySystem))),
           h('div', { class: 'card' }, h('h3', {}, `Records used (${r.records.length})`), list));
       } catch (e) { out.replaceChildren(h('div', { class: 'empty' }, e.message)); }
       finally { go.disabled = false; }
     }
 
     const del = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm(`Delete the set “${set.name}” and its ${set.n} records? This cannot be undone.`)) return; try { await api(`/records/sets/${cur}`, { method: 'DELETE' }); meta.sets = meta.sets.filter(s => s.id !== cur); cur = meta.sets[0]?.id || null; drawSets(); drawSet(); } catch (e) { toast(e.message); } } }, 'Delete this set');
+    if (isTopic) {
+      const T = await import('./topiclab.js');
+      const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: meta.best ? 'best' : 'free', renderWithTables, onRebuilt: () => drawSet() })
+        : h('div', { class: 'empty' }, 'This topic is still being built, or the build stopped early. Build it again from the box above.');
+      main.replaceChildren(dossier, h('div', { class: 'card rl-ask' }, h('h3', {}, 'Chat with this topic'), q, h('div', { class: 'row' }, k, eng, go), h('p', { class: 'meta' }, `Answers come only from the ${set.n} studies, trials and posts in this topic, with citations. Ctrl+Enter to ask.`)), out, h('p', { class: 'meta' }, del));
+      return;
+    }
     main.replaceChildren(importCard,
       set.n ? h('div', { class: 'card rl-ask' }, h('h3', {}, 'Ask your records'), q, h('div', { class: 'row' }, sys, k, eng, go), h('p', { class: 'meta' }, 'Ctrl+Enter to ask. The closest records are found by meaning, not just words, then the AI answers only from them.')) : null,
       out, charts, h('p', { class: 'meta' }, del));
