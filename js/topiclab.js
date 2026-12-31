@@ -124,6 +124,9 @@ function picks(refs) {
 export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet, setId }) {
   const { api } = await import('./backend.js');
   const step = (k, state, note = '') => onStep(k, state, note);
+  const quota = await api('/records/quota').catch(() => null);
+  if (quota && !quota.left) throw new Error(`You have used today's ${quota.builds} topic builds. They refresh at 05:30 IST; you can still finish missing sections and chat with your topics.`);
+  if (engine === 'best' && quota && !quota.claude) { step('claude', 'fail', `Claude is unavailable${quota.claudeNote ? ': ' + quota.claudeNote : ''}. Writing with the free engine instead.`); engine = 'free'; }
   const raw = await gather(topic, step);
   const recs = shape(raw);
   if (recs.length < 3) throw new Error('Too little was found for this topic. Try broader or different words (for example the condition name rather than a full question).');
@@ -131,7 +134,7 @@ export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet,
   let set;
   if (setId) { // rescan: same set, fresh records and notes (the server clears the old ones)
     await api(`/records/sets/${setId}`, { method: 'PATCH', body: { topic } });
-    await api(`/records/sets/${setId}/items`, { method: 'DELETE' }); set = { id: setId, name: topic };
+    await api(`/records/sets/${setId}/items?rescan=1`, { method: 'DELETE' }); set = { id: setId, name: topic };
   } else { set = await api('/records/sets', { method: 'POST', body: { name: topic.slice(0, 120), kind: 'topic', topic } }); onSet?.(set); }
   const idx = {}; let total = 0, skipped = 0;
   for (let i = 0; i < recs.length; i += 60) {
@@ -146,13 +149,35 @@ export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet,
   await api(`/records/sets/${set.id}/meta`, { method: 'PUT', body: { stats } });
   const pk = picks(idx);
   const order = (depth === 'core' ? CORE : FULL).filter(sec => { if (sec === 'evidara' && !pk.evidara.length) { step('s:' + sec, 'done', 'On Evidara: no Evidara posts on this topic yet'); return false; } return true; });
-  const last = order.pop(); let stop = false;            // takeaways is written last, after the rest
-  const one = async sec => { if (stop) return; const label = SECTIONS.find(s => s[0] === sec)[1]; step('s:' + sec, 'run', label);
-    try { await api(`/records/sets/${set.id}/notes`, { method: 'POST', body: { section: sec, engine, pick: pk[sec] || [] } }); step('s:' + sec, 'done', label); }
-    catch (e) { step('s:' + sec, 'fail', `${label}: ${e.message}`); if (/429|limit|budget/i.test(e.message)) stop = true; } };
-  const queue = [...order]; await Promise.all([0, 1, 2].map(async () => { while (queue.length) await one(queue.shift()); }));  // three sections at a time
-  await one(last);
-  return set;
+  const res = await writeSections(set.id, order, engine, pk, step);    // takeaways is last in the order, so it can draw on the rest
+  return Object.assign(set, { written: res.done, missing: res.failed + Math.max(0, order.length - res.done - res.failed), stopped: res.stopped });
+}
+// Write sections one at a time (the free engines limit tokens per minute). A busy engine is waited out and retried
+// (30 s, 60 s, 120 s); a daily cap stops the run. Whatever is written is saved, so a stopped build can be continued later.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// While a build runs, keep the tab from being reloaded (a new site version waits until it ends) or closed by mistake.
+const warnLeave = e => { e.preventDefault(); e.returnValue = ''; };
+export function busy(on) {
+  window.__evdBusy = Math.max(0, (window.__evdBusy || 0) + (on ? 1 : -1));
+  if (on) addEventListener('beforeunload', warnLeave); else if (!window.__evdBusy) { removeEventListener('beforeunload', warnLeave); if (window.__evdReloadPending) setTimeout(() => location.reload(), 4000); }
+}
+export async function writeSections(setId, secs, engine, pk, step) {
+  const { api } = await import('./backend.js'); let done = 0, failed = 0, inARow = 0;
+  for (const sec of secs) {
+    const label = SECTIONS.find(s => s[0] === sec)[1]; step('s:' + sec, 'run', label);
+    for (let attempt = 0; ; attempt++) {
+      try { await api(`/records/sets/${setId}/notes`, { method: 'POST', body: { section: sec, engine, pick: pk[sec] || [] } }); step('s:' + sec, 'done', label); done++; inARow = 0; break; }
+      catch (e) {
+        if (/today|refresh at/i.test(e.message)) { step('s:' + sec, 'fail', `${label}: ${e.message}`); return { done, failed: failed + 1, stopped: e.message }; }
+        const busy = /busy|rate limit|429|too large|try again/i.test(e.message);
+        if (!busy || attempt >= 3) { step('s:' + sec, 'fail', `${label}: ${e.message}`); failed++; inARow++; break; }
+        const wait = [30, 60, 120][attempt];
+        for (let t = wait; t > 0; t--) { step('s:' + sec, 'run', `${label}: the AI engine is busy, retrying in ${t} s`); await sleep(1000); }
+      }
+    }
+    if (inARow >= 2) { const msg = 'The AI engines are not answering right now. The build stopped here; open the topic later and press "Continue building" to write the rest.'; step('stop', 'fail', msg); return { done, failed, stopped: msg }; }
+  }
+  return { done, failed };
 }
 export async function rebuildSection(setId, sec, engine, stats) {
   const { api } = await import('./backend.js');
@@ -272,8 +297,14 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
       k === 'systems' ? systemMap(profile?.pairs, onAsk, meta.topic) : null,
       src, h('p', { class: 'meta' }, `${s.engine || 'Evidara AI'} · ${new Date(s.at).toLocaleString()} · `, again)));
   }
-  const missing = (S.depth === 'core' ? [] : SECTIONS.filter(([k]) => !notes[k] && k !== 'evidara'));
-  if (missing.length) wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Add more to this class'), h('p', { class: 'meta' }, 'These sections are not written yet. Each takes about a minute.'),
+  const missing = SECTIONS.filter(([k]) => !notes[k] && k !== 'evidara');
+  const planned = missing.filter(([k]) => (S.depth === 'core' ? CORE : FULL).includes(k));   // what this build was meant to write
+  const cont = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    cont.disabled = true; busy(true); const log = h('ol', { class: 'tl-steps', 'aria-live': 'polite' }); cont.after(log); const rows = {};
+    const step = (k, state, note) => { const row = rows[k] ||= log.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('span', {}))); row.className = 'tl-' + state; row.children[1].textContent = note; };
+    const order = [...planned.map(([k]) => k).filter(k => k !== 'takeaways'), ...planned.some(([k]) => k === 'takeaways') ? ['takeaways'] : []];
+    const r = await writeSections(setId, order, engine, picks(refs), step).finally(() => busy(false)); toast(`Wrote ${r.done} section${r.done === 1 ? '' : 's'}${r.failed ? `; ${r.failed} still missing` : ''}`); onRebuilt(); } }, `Continue building: write the ${planned.length} missing section${planned.length === 1 ? '' : 's'}`);
+  if (missing.length) wrap.append(h('div', { class: 'card' }, h('h3', {}, 'Add more to this class'), h('p', { class: 'meta' }, 'These sections are not written yet. Continue the build to write them one after another (busy AI engines are waited out automatically), or pick one.'), planned.length ? cont : null,
     h('div', { class: 'chips' }, ...missing.map(([k, l]) => { const b = h('button', { class: 'chip pick', type: 'button', onclick: async () => { b.disabled = true; b.textContent = `Writing ${l}…`; try { await rebuildSection(setId, k, engine, S); onRebuilt(); } catch (e) { toast(e.message); b.disabled = false; b.textContent = '+ ' + l; } } }, '+ ' + l); return b; }))));
 
   // Charts, maps and diagrams (counts only, no AI)

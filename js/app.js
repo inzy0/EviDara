@@ -212,7 +212,7 @@ window.__evdBooted?.();   // boot-home.js: the app has started, so Explore can n
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || !hadController) return; reloaded = true; if (window.__evdBusy) window.__evdReloadPending = true; else location.reload(); });
   // updateViaCache:'none' forces the browser to fetch sw.js from the network on every update check instead of its
   // ~10-minute HTTP cache, so a fresh deploy is detected on the very next reload (the HTTP-cached worker script was
   // why a plain reload kept the old worker, which kept serving old hub.js — the Advanced banner missing is exactly

@@ -58,7 +58,8 @@ export async function recordsPage(rest = []) {
   const tEng = h('select', { 'aria-label': 'Engine for the notes' }, h('option', { value: 'free' }, 'Evidara AI (open models)'), meta.best ? h('option', { value: 'best', selected: true }, 'Best: Claude + all models (admin)') : null);
   const tDepth = h('select', { 'aria-label': 'How much to build' }, h('option', { value: 'full', selected: true }, 'Full class: 17 sections (5 to 10 min)'), h('option', { value: 'core' }, 'Core notes: 8 sections (2 to 4 min)'));
   const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
-  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', import: 'Turning studies into records (vectors + tags)' };
+  const tQuota = h('p', { class: 'meta tl-quota' });
+  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', claude: 'Claude', stop: 'Build paused', import: 'Turning studies into records (vectors + tags)' };
   let rescanId = null;
   const tCancel = h('button', { class: 'linkbtn', type: 'button', hidden: true, onclick: () => setRescan(null) }, 'Cancel rescan');
   const tTitle = h('h3', {}, 'Build notes on a topic');
@@ -71,16 +72,19 @@ export async function recordsPage(rest = []) {
     const onStep = (k, state, note) => { const sec = k.startsWith('s:'); const label = STEP_LABELS[k] || (sec ? (state === 'run' ? 'Writing: ' : state === 'done' ? 'Written: ' : 'Could not write: ') + String(note).replace(/:.*/, '') : '');
       const row = rows[k] ||= tSteps.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('b', {}), h('span', { class: 'meta' })));
       row.className = 'tl-' + state; row.children[1].textContent = label || k; row.children[2].textContent = note && !sec ? ' · ' + note : sec && note.includes(':') ? ' · ' + note.replace(/^[^:]*:\s*/, '') : ''; };
-    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, depth: tDepth.value, setId: rescanId || undefined, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
+    const TL = await import('./topiclab.js'); TL.busy(true);
+    try { const { buildTopic } = TL; const set = await buildTopic({ topic, engine: tEng.value, depth: tDepth.value, setId: rescanId || undefined, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
       const was = meta.sets.find(x => x.id === set.id); if (was) was.name = topic.slice(0, 120); if (rescanId) await api(`/records/sets/${set.id}`, { method: 'PATCH', body: { name: topic.slice(0, 120) } }).catch(() => {});
-      history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast(rescanId ? 'Topic rescanned' : 'Topic notes ready'); setRescan(null); drawSets(); drawSet(); }
-    catch (e) { toast(e.message); } finally { clearInterval(tick); timer.remove(); tGo.disabled = false; tGo.textContent = rescanId ? 'Rescan now' : 'Build notes'; }
+      history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast(set.missing ? `${set.written} section${set.written === 1 ? '' : 's'} written, ${set.missing} still missing: open the topic later and press Continue building` : rescanId ? 'Topic rescanned' : 'Topic notes ready'); setRescan(null); drawSets(); drawSet(); }
+    catch (e) { toast(e.message); } finally { TL.busy(false); clearInterval(tick); timer.remove(); showQuota(); tGo.disabled = false; tGo.textContent = rescanId ? 'Rescan now' : 'Build notes'; }
   } }, 'Build notes');
   tInput.addEventListener('keydown', e => { if (e.key === 'Enter') tGo.click(); });
   const topicCard = h('div', { class: 'card tl-build' }, tTitle,
     h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and builds a cited class on it: classification, timeline, what has been done and what is ongoing, body systems and how they interact from cells to community, responses to factors and conditions, nutrition and markers, daily habits with pros and cons, psychology and community, viewpoints and parallel angles, idea-to-practice roadmap, hidden gems, gaps, a learning path and quiz, with charts, interactive maps, diagrams, images and videos. Then you can chat with the topic.'),
     h('div', { class: 'row' }, tInput, tDepth, tEng, tGo, tCancel), tSteps,
-    h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab.'));
+    tQuota, h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab. Sections are written one after another; if an AI engine is busy, the build waits and retries, and a stopped build can be continued from the topic page.'));
+  async function showQuota() { try { const q = await api('/records/quota'); tQuota.textContent = `Topic builds left today: ${q.left} of ${q.builds} (rescans count as builds; resets 05:30 IST).${meta.best && !q.claude ? ' Claude is unavailable' + (q.claudeNote ? ': ' + q.claudeNote : '') + '; builds use the free engine.' : ''}`; } catch {} }
+  showQuota();
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
   box.append(hero, topicCard, setsBar, main);
