@@ -73,14 +73,20 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
       } catch (e) { last = e; if (ALLOWANCE(e)) break; }           // one shared daily allowance: next CF model won't help
     }
   }
-  const openai = async (url, key, model, label, extra = {}, cap = 0) => {
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens: cap ? Math.min(max_tokens, cap) : max_tokens, temperature }) });
+  const openai = async (url, key, model, label, extra = {}, cap = 0, more = {}) => {
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens: cap ? Math.min(max_tokens, cap) : max_tokens, temperature, ...more }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${label}: ${r.status} ${String(j?.error?.message || '').slice(0, 160)}`);
     const text = j?.choices?.[0]?.message?.content || '';
     if (!text) throw new Error(`${label}: empty answer`);
     return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
   };
+  if (env.CEREBRAS_API_KEY) {
+    // Cerebras serves the same gpt-oss-120b. It reserves input + max_completion_tokens against the per-minute quota
+    // up front, so the output cap is kept close to a section's real length.
+    const cap = Math.min(max_tokens, Number(env.CEREBRAS_MAX_TOKENS || 4000));
+    try { const r = await openai('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_API_KEY, env.CEREBRAS_MODEL || 'gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Cerebras, free tier)', {}, cap, { max_tokens: undefined, max_completion_tokens: cap, reasoning_effort: 'medium' }); r.response = String(r.response).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); return r; } catch (e) { last = e; }
+  }
   if (env.GROQ_API_KEY) {
     // Groq open-weight models (all Apache-2.0): gpt-oss-120b first, then Qwen3 27B as a backup.
     for (const [model, label] of [['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)'], [env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3 27B (Alibaba, open-weight Apache-2.0, via Groq, free tier)']]) {
@@ -107,7 +113,7 @@ async function r2Purge(env, prefix, keep = () => false) {
 }
 async function creditTotal(env, userId) { return (await env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1').bind(userId).first()).n; }
 async function rateContribution(env, text, topic) {
-  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return 1;   // AI off: give the minimum for a genuine try
+  if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) return 1;   // AI off: give the minimum for a genuine try
   try {
     const sys = 'You award learning credits on a research platform for healthcare and sports-science professionals. Judge ONLY whether the contribution below is a genuine, on-topic, substantive engagement with research — a real question, insight, synthesis, critique, explanation or discussion — not empty, generic, off-topic, test text or spam. Reply with ONLY compact JSON like {"score":2}. Scale: 0 = rubbish/empty/off-topic/spam; 1 = minimal but genuine; 2 = solid, specific and on-topic; 3 = rich, insightful and well-reasoned. Be strict and default low unless it clearly shows understanding.';
     const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: (topic ? `Topic: ${topic}\n\n` : '') + 'Contribution:\n' + String(text).slice(0, 4000) }], max_tokens: 24, temperature: 0, light: true });
@@ -601,7 +607,7 @@ async function route(req, env, url, u, ctx) {
   if (p === '/atlas/links' && M === 'GET') return atlasLinks(env, url.searchParams.get('id'));
   // a manual step of the same job, for the first fill; needs the ATLAS_KEY secret (wrangler secret put ATLAS_KEY)
   if (p === '/atlas/tick' && M === 'POST') { if (!env.ATLAS_KEY || req.headers.get('X-Atlas-Key') !== env.ATLAS_KEY) fail(404, 'Not found'); return atlasTick(env, 36); }
-  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
+  if (p === '/health') return { ok: true, time: now(), ai: !!env.AI || env.MOCK_AI === '1', google: !!env.GOOGLE_CLIENT_ID, files: env.FILES ? 'r2' : 'd1', r2UsedGB: env.FILES ? Math.round((await r2Used(env)) / 1e8) / 10 : null, r2CapGB: env.FILES ? Math.round(Number(env.R2_CAP_BYTES || 9.3e9) / 1e8) / 10 : null, videos: !!env.FILES, openalex: !!env.OPENALEX_KEY, aiFree: !!env.AI, groq: !!env.GROQ_API_KEY, cerebras: !!env.CEREBRAS_API_KEY, openrouter: !!env.OPENROUTER_API_KEY, claude: !!env.ANTHROPIC_API_KEY && env.USE_CLAUDE === '1', claudeModel: env.ANTHROPIC_API_KEY ? { standard: env.CLAUDE_MODEL || 'claude-sonnet-5-5', deep: env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5' } : null };
 
   // Admin custom covers: a server-wide cover image for a paper (by its key), shown in feeds, reels and the header.
   // Public read (small map, cached by the client). Writes need the 'moderate' admin permission.
@@ -2631,7 +2637,7 @@ async function route(req, env, url, u, ctx) {
   // number, result or claim — the author gets the corrected text plus a change log (and keeps the original).
   if (p === '/greylit/review' && M === 'POST') {
     need(u, 'verified'); allowed(u, 'post');
-    if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
+    if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
     await rate(env, 'glreview:' + u.id, 30);
     const b = await body(500000);
     const art = b.article || {};
@@ -3485,7 +3491,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // Credits are conserved: cached system prompt, answer cache (repeat question = free), daily caps.
   if (p === '/ai/ask' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.CEREBRAS_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
     const b = await body(200000);
     const question = clip(b.question, 800).trim();
     if (question.length < 8) fail(400, 'Ask a full question');
@@ -3593,7 +3599,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       } catch (e) { globalThis.__freeLastError = String(e?.message || e); }
     }
     // 2) Free engine: open-weight gpt-oss on Cloudflare Workers AI
-    if (!answer && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
+    if (!answer && (env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
         const out = await runLlama(env, {
           messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
@@ -3606,7 +3612,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     // The repair draws from the same shared daily budget, and is skipped when that is spent. The better draft is kept.
     const qctx = { question, intent: qfi, mode, nSources: srcs.length, words, citations: mode !== 'study' };
     let qs = QF.score(answer, qctx); const qs0 = qs.score; let retried = false;
-    if (!qfOwn && qfc.on && qfc.retry && qs.score < qfc.threshold && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) !== null) {
+    if (!qfOwn && qfc.on && qfc.retry && qs.score < qfc.threshold && (env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY) && await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) !== null) {
       try {
         const out = await runLlama(env, { messages: [{ role: 'system', content: system + '\n\n' + sourcesBlock }, ...convo, { role: 'assistant', content: answer }, { role: 'user', content: QF.repairPrompt(qs) }], max_tokens: deep ? 1800 : 1200, temperature: 0.2 });
         const fixed = String(out?.response || '').trim(); retried = true;
@@ -3626,7 +3632,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // and says so (basis: 'text'). Images are fetched only from the PMC open-access bucket. Answers are cached.
   if (p === '/ai/figure' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.CEREBRAS_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Evidara AI is not switched on yet.');
     const b = await body(200000);
     const task = b.task === 'synthesis' ? 'synthesis' : 'item';
     const label = clip(b.label, 80).trim() || 'Figure', kind = b.kind === 'table' ? 'table' : 'figure';
@@ -3701,7 +3707,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // never bills the owner. Three actions: /builder/variations, /builder/section (regenerate one block), /builder/picos.
   if (p.startsWith('/builder/') && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
+    if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) fail(503, 'Evidara AI is not switched on yet.');
     const b = await body(200000);
     const seed = clip(String(b.seed || '').trim(), 1200);
     if (seed.length < 8) fail(400, 'Give the idea or question to build from');
@@ -4019,7 +4025,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   }
   if (p === '/ai/nb' && M === 'POST') {
     need(u); allowed(u, 'post');
-    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Notebook AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.CEREBRAS_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Notebook AI is not switched on yet.');
     const b = await body(260000);
     const task = String(b.task || '');
     const prm = b.params && typeof b.params === 'object' ? b.params : {};
@@ -4113,7 +4119,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
       }
     }
-    if (!text && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) {
+    if (!text && (env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) {
       try {
         const out = await runLlama(env, { messages: [{ role: 'system', content: T.sys + '\n\n' + sourcesBlock }, ...convo], max_tokens: T.max, temperature: task === 'dialogue' || task === 'join' ? 0.55 : 0.2 });
         text = String(out?.response || '').trim(); model = out?._label || 'Workers AI (open-weight, free)'; engine = 'workers-ai';
@@ -4131,7 +4137,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // voice direction, music prompt, caption, hashtags. Grounded in the source text the member sends (a paper's verbatim
   // sentences, their notes); numbers must be copied from it. Claude first when switched on, else the free Workers AI model.
   if (p === '/ai/studio' && M === 'POST') {
-    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Studio AI is not switched on yet.');
+    if (!env.ANTHROPIC_API_KEY && !env.AI && !env.GROQ_API_KEY && !env.CEREBRAS_API_KEY && !env.OPENROUTER_API_KEY) fail(503, 'Studio AI is not switched on yet.');
     const b = await body(60000);
     const brief = b.brief && typeof b.brief === 'object' ? b.brief : {};
     const s = k => clip(String(brief[k] ?? ''), 600).trim();
@@ -4155,7 +4161,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         'Remove overclaiming words (cure, miracle, guaranteed, breakthrough, proven, secret, instant, detox). Keep the meaning, length and spoken tone. Output ONLY JSON: {"scenes":[{"n":number,"narration":string,"on_screen":string}]} for the same scene numbers.';
       const fuser = `SCENES TO FIX:\n${JSON.stringify(items)}${source ? `\n\nSOURCE:\n${source}` : ''}`;
       let fixed = null;
-      for (let i = 0; !fixed && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
+      for (let i = 0; !fixed && (env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
         try { const out = await runLlama(env, { messages: [{ role: 'system', content: fsys }, { role: 'user', content: fuser }], max_tokens: 1800, temperature: 0.2 });
           const m = String(out?.response || '').match(/\{[\s\S]*\}/); const j = m ? JSON.parse(m[0]) : null; if (Array.isArray(j?.scenes)) fixed = j.scenes; } catch (e) { if (ALLOWANCE(e)) allowanceFail(); }
       }
@@ -4195,7 +4201,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         if (r.stop_reason !== 'refusal') { plan = parse(r.content.filter(c => c.type === 'text').map(c => c.text).join('')); model = r.model || claudeModel; }
       } catch (e) { globalThis.__claudeLastError = String(e?.message || e); }
     }
-    for (let i = 0; !plan && (env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
+    for (let i = 0; !plan && (env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY) && i < 2; i++) {
       try {
         const out = await runLlama(env, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user + (i ? '\nReturn valid JSON only.' : '') }], max_tokens: 3500, temperature: 0.6 });
         plan = parse(out?.response); model = out?._label || 'Workers AI (open-weight, free)';
@@ -4774,7 +4780,7 @@ async function briefPickPapers(topic, dayInBlock) {
 // Labelled editorial reflection from a free open-weight AI, grounded ONLY in the
 // quoted findings. Best-effort: null on any failure or empty answer.
 async function briefTake(env, topic, papers) {
-  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return null;
+  if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) return null;
   const evidence = papers.map((p, i) => `[${i + 1}] ${p.title} (${p.authors}, ${p.year}). Finding: ${p.finding}`).join('\n');
   try {
     const { response } = await runLlama(env, {
@@ -4799,7 +4805,7 @@ async function briefTake(env, topic, papers) {
 // hypothesis the quoted findings point to next — strictly grounded in them, never a claim of
 // fact. Made the same way as the take (free open-weight AI, best-effort, null on any failure).
 async function briefIdea(env, topic, papers) {
-  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return null;
+  if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) return null;
   const evidence = papers.map((p, i) => `[${i + 1}] ${p.title} (${p.authors}, ${p.year}). Finding: ${p.finding}`).join('\n');
   try {
     const { response } = await runLlama(env, {
@@ -4949,7 +4955,7 @@ async function generateExploration(env, dateStr, force) {
   await ensureExplorations(env);
   const existing = await getExploration(env, dateStr);
   if (existing && !force) return { ...existing, reused: true };
-  if (!(env.AI || env.GROQ_API_KEY || env.OPENROUTER_API_KEY)) return { error: 'No AI binding for explorations', date: dateStr };
+  if (!(env.AI || env.GROQ_API_KEY || env.CEREBRAS_API_KEY || env.OPENROUTER_API_KEY)) return { error: 'No AI binding for explorations', date: dateStr };
   const { topic, cross } = explorationPlan(dateStr);
   // One real study as the factual anchor for the GROUND beat (its finding is quoted, nothing added). Best-effort.
   let anchor = null;
