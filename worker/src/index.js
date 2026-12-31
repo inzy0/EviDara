@@ -3879,12 +3879,49 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     }
     if (p === '/records/sets' && M === 'POST') {
       allowed(u, 'post'); const b = await body();
-      const name = clip(String(b.name || '').trim(), 120) || 'My records'; if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
+      const name = clip(String(b.name || '').trim(), 120) || clip(String(b.topic || '').replace(/\s+/g, ' ').trim(), 120) || 'My records'; if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
       if (((await env.DB.prepare('SELECT COUNT(*) n FROM rec_sets WHERE user_id = ?1').bind(u.id).first())?.n || 0) >= 20) fail(400, 'You can keep up to 20 record sets');
       const topic = b.kind === 'topic' ? clip(String(b.topic || '').replace(/\s+/g, ' ').trim(), 200) : '';
       if (b.kind === 'topic' && topic.length < 3) fail(400, 'Type a topic'); if (screenText(topic)) fail(400, 'Remove patient-identifying details from the topic');
       const id = uid(); await env.DB.prepare('INSERT INTO rec_sets (id, user_id, name, created_at, n, kind, meta) VALUES (?1,?2,?3,?4,0,?5,?6)').bind(id, u.id, name, now(), topic ? 'topic' : 'records', topic ? JSON.stringify({ topic, at: now(), notes: {} }) : null).run();
       return { id, name, kind: topic ? 'topic' : 'records' };
+    }
+    // Edit a set: rename it, or change a topic set's topic (the next rescan uses it).
+    if (seg[1] === 'sets' && seg[2] && !seg[3] && M === 'PATCH') {
+      allowed(u, 'post'); const b = await body(); const set = await own(seg[2]);
+      const name = b.name !== undefined ? clip(String(b.name).replace(/\s+/g, ' ').trim(), 120) : set.name; if (!name) fail(400, 'Give the set a name'); if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
+      let meta = set.meta;
+      if (b.topic !== undefined) { if (set.kind !== 'topic') fail(400, 'Only topic sets have a topic'); const topic = clip(String(b.topic).replace(/\s+/g, ' ').trim(), 200); if (topic.length < 3) fail(400, 'Type a topic'); if (screenText(topic)) fail(400, 'Remove patient-identifying details from the topic'); const m = metaOf(set); m.topic = topic; meta = JSON.stringify(m); }
+      await env.DB.prepare('UPDATE rec_sets SET name = ?1, meta = ?2 WHERE id = ?3').bind(name, meta ?? null, set.id).run();
+      return { ok: true, name };
+    }
+    // Browse a set's records (newest numbers last), optionally filtered by words.
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && !seg[4] && M === 'GET') {
+      const set = await own(seg[2]); const q = clip(url.searchParams.get('q') || '', 100).trim().toLowerCase();
+      const off = Math.max(0, Number(url.searchParams.get('offset')) || 0), lim = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 25));
+      const where = 'WHERE set_id = ?1' + (q ? ' AND LOWER(text) LIKE ?2' : ''); const bind = q ? [set.id, '%' + q.replace(/[%_]/g, '') + '%'] : [set.id];
+      const total = (await env.DB.prepare(`SELECT COUNT(*) n FROM rec_items ${where}`).bind(...bind).first())?.n || 0;
+      const items = ((await env.DB.prepare(`SELECT idx, text, system, outcome, params, emb IS NOT NULL AS vec FROM rec_items ${where} ORDER BY idx LIMIT ${lim} OFFSET ${off}`).bind(...bind).all()).results || []).map(r => ({ n: r.idx, text: r.text, system: r.system, outcome: r.outcome, params: JSON.parse(r.params || '[]'), indexed: !!r.vec }));
+      return { total, items };
+    }
+    // Edit one record: screened again, re-tagged and re-embedded.
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && seg[4] && M === 'PUT') {
+      allowed(u, 'post'); const b = await body(); const set = await own(seg[2]); const n = Number(seg[4]);
+      const text = clip(String(b.text || '').replace(/\s+/g, ' ').trim(), 4000); if (text.length < 8) fail(400, 'A record needs at least a few words');
+      if (screenText(text)) fail(400, 'That record looks like it holds patient identifiers (IDs, dates of birth, phone numbers). Remove them and save again.');
+      const row = await env.DB.prepare('SELECT id FROM rec_items WHERE set_id = ?1 AND idx = ?2').bind(set.id, n).first(); if (!row) fail(404, 'Record not found');
+      const t = REC.tagRecord(text); const [v] = await embed([text]);
+      await env.DB.prepare('UPDATE rec_items SET text = ?1, fields = ?2, system = ?3, systems = ?4, params = ?5, outcome = ?6, emb = ?7 WHERE id = ?8').bind(text, '{}', t.system, JSON.stringify(t.systems), JSON.stringify(t.params), t.outcome, v || null, row.id).run();
+      return { ok: true, record: { n, text, system: t.system, outcome: t.outcome, params: t.params, indexed: !!v } };
+    }
+    // Delete one record, or (no number) every record in the set. Clearing a topic set also clears its notes, ready for a rescan.
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && M === 'DELETE') {
+      allowed(u, 'post'); const set = await own(seg[2]);
+      if (seg[4]) { const r = await env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1 AND idx = ?2').bind(set.id, Number(seg[4])).run(); if (!r.meta?.changes) fail(404, 'Record not found'); await env.DB.prepare('UPDATE rec_sets SET n = MAX(0, n - 1) WHERE id = ?1').bind(set.id).run(); return { ok: true }; }
+      await env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1').bind(set.id).run();
+      const meta = set.kind === 'topic' ? JSON.stringify({ topic: metaOf(set).topic || set.name, at: now(), notes: {} }) : set.meta;
+      await env.DB.prepare('UPDATE rec_sets SET n = 0, meta = ?1 WHERE id = ?2').bind(meta ?? null, set.id).run();
+      return { ok: true };
     }
     if (seg[1] === 'sets' && seg[2] && !seg[3] && M === 'DELETE') {
       const set = await own(seg[2]);
@@ -3903,12 +3940,13 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const day = now().slice(0, 10);
       for (let i = 0; i < keep.length; i += 100) if (await bump(env.DB, day, 'rec:emb:' + u.id, Number(env.REC_PER_DAY || 60)) === null) fail(429, 'You have reached today\u2019s import limit. It refreshes at 05:30 IST.');
       const vecs = await embed(keep.map(x => x.text));
+      const base = Number((await env.DB.prepare('SELECT MAX(idx) m FROM rec_items WHERE set_id = ?1').bind(set.id).first())?.m || 0);
       const stmts = keep.map((x, i) => { const t = REC.tagRecord(x.text + ' ' + Object.values(x.fields || {}).join(' ')); return env.DB.prepare('INSERT INTO rec_items (id, set_id, user_id, idx, text, fields, system, systems, params, outcome, emb, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)')
-        .bind(uid(), set.id, u.id, set.n + i + 1, x.text, JSON.stringify(x.fields || {}), t.system, JSON.stringify(t.systems), JSON.stringify(t.params), t.outcome, vecs[i] || null, now()); });
+        .bind(uid(), set.id, u.id, base + i + 1, x.text, JSON.stringify(x.fields || {}), t.system, JSON.stringify(t.systems), JSON.stringify(t.params), t.outcome, vecs[i] || null, now()); });
       for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
       await env.DB.prepare('UPDATE rec_sets SET n = n + ?1 WHERE id = ?2').bind(keep.length, set.id).run();
       const unindexed = vecs.filter(v => !v).length; if (!unindexed) ctx?.waitUntil?.(reindex(set.id).catch(() => {}));
-      return { ok: true, added: keep.length, skipped: flagged, total: set.n + keep.length, unindexed };
+      return { ok: true, added: keep.length, skipped: flagged, total: set.n + keep.length, first: base + 1, unindexed };
     }
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'profile' && M === 'GET') {
       const set = await own(seg[2]); const all = await rows(set.id);
