@@ -3819,7 +3819,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       if (!globalThis.__recCols) { for (const c of ['kind TEXT', 'meta TEXT']) { try { await env.DB.prepare('ALTER TABLE rec_sets ADD COLUMN ' + c).run(); } catch {} } globalThis.__recCols = 1; } };
     const metaOf = set => { try { return JSON.parse(set.meta || '{}') || {}; } catch { return {}; } };
     const topicCtx = hits => 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; ${r.fields?.kind === 'trial' ? 'registered trial' : r.fields?.kind === 'evidara' ? 'Evidara community post' : 'published study'})\n${r.text}`).join('\n\n');
-    const synth = async ({ system, ctxBlock, question, best, maxTok = 2200 }) => {
+    const synth = async ({ system, ctxBlock, question, best, maxTok = 2200, deep = true }) => {
       const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
       const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: 12, words: 0, citations: true };
       const day = now().slice(0, 10); let answer = '', engine = ''; const drafts = [];
@@ -3837,7 +3837,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         if (capOk) {
           try {
             const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
-            const model = env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5';
+            // Topic sections use Sonnet to make the credit last; the takeaways (which draw on every section) and chat use Opus.
+            const model = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_SECTION_MODEL || 'claude-sonnet-5-6');
             const draftsText = drafts.length ? drafts.map((d, i) => `--- Draft ${i + 1} (${d.name}, rule score ${d.score}/100) ---\n${d.text}`).join('\n\n') : '(no drafts were produced)';
             const response = await client.beta.messages.create({
               model, max_tokens: 16000,
@@ -3846,10 +3847,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
               system: [{ type: 'text', text: system }, { type: 'text', text: ctxBlock, cache_control: { type: 'ephemeral' } }],
               messages: [{ role: 'user', content: `${question}\n\nOther models drafted answers from the same records. Use them only as leads: check every claim against the records, keep what is supported, correct or drop what is not, add what they missed, and write the single best answer in the required format.\n\n${draftsText}` }],
             });
-            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = 'claude+' + drafts.map(d => d.name).join('+'); }
+            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = model + '+' + drafts.map(d => d.name).join('+'); }
           } catch (e) {
             const credit = /credit balance/i.test(String(e?.message || ''));
-            if (credit || e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + (credit ? 6 * 3600e3 : 10 * 60e3);
+            if (credit || e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + (credit ? 3600e3 : 10 * 60e3);
             globalThis.__claudeLastError = credit ? 'the Anthropic API account is out of credit (add credits in the Anthropic Console, Plans & Billing)' : e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
           }
         }
@@ -4011,7 +4012,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       if (hits.length < 14) { const more = await search(set, topic + ' ' + sec.q, '', 24); const have = new Set(hits.map(h => h.n)); for (const m of more) if (hits.length < 24 && !have.has(m.n)) hits.push(m); }
       if (!hits.length) fail(400, 'This set has no records yet');
       const question = `Topic: ${topic}. ${sec.ask}`;
-      const out = await synth({ system: topicSystem(topic) + ' ' + sec.ask, ctxBlock: topicCtx(hits), question, best, hits, maxTok: 3200 });
+      const out = await synth({ system: topicSystem(topic) + ' ' + sec.ask, ctxBlock: topicCtx(hits), question, best, hits, maxTok: 3200, deep: b.section === 'takeaways' });
       const fresh = metaOf(await own(set.id)); (fresh.notes ||= {})[b.section] = { answer: out.answer, followups: out.followups, recs: hits.map(h => h.n), at: now(), engine: out.engine || out.model };
       await saveMeta(set.id, fresh);
       return { ...out, records: hits };
