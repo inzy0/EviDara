@@ -503,6 +503,22 @@ async function ensureCommentCols(env) {
 const CMT_KINDS = ['comment', 'suggestion', 'doubt', 'question', 'insight', 'issue', 'gap'];
 
 // ---------- handlers ----------
+// Records lab topic dossiers: one shared rule set + a fixed brief per section.
+const topicSystem = topic => `You are Evidara\u2019s research librarian and evidence synthesist, writing for healthcare and sports-science professionals about the topic "${String(topic).replace(/"/g, "'")}". ` +
+  'You write ONLY from the numbered records below: published studies, registered trials (ClinicalTrials.gov) and Evidara community posts, found automatically by database searches. They were not appraised or graded. ' +
+  'Cite every statement with its record numbers in square brackets, like [3] or [2, 5]. Never invent studies, numbers, dates, results or trial statuses; if the records do not cover something, say so plainly. ' +
+  'Keep three kinds of evidence apart: completed published research, ongoing or planned registered trials (use their status as written), and community opinion. Name study designs and years when you use them; weigh systematic reviews and randomised trials above smaller or observational studies, and say when evidence is thin, old or conflicting. ' +
+  'Use markdown: ## headings, short paragraphs, bullet points and markdown tables. No advice for individual patients.';
+const TOPIC_SECTIONS = {
+  overview: { q: 'definition classification types subtypes mechanisms physiology review', ask: 'Write the section "Overview and classification" with: ## What it is (definition, scope, who it affects); ## Classification (a markdown table: Category or type | What defines it | Records); ## Physiology and mechanisms (body systems involved and proposed mechanisms).' },
+  history: { q: 'history first early development landmark', ask: 'Write the section "Research timeline: past to present" with: ## How the field developed (chronological, by era or decade, naming the earliest records and turning points with year and citation); ## Timeline (a markdown table: Year | What was done or found | Design | Records); ## How thinking has changed.' },
+  evidence: { q: 'randomised trial systematic review meta-analysis effect outcome intervention', ask: 'Write the section "What has been done: approaches and findings" with: ## Approaches studied (grouped by intervention, exposure or method); ## Key findings (a markdown table: Approach | Design and size as stated | Main finding as written | Records); ## Strength of the evidence (where results agree, conflict or are thin).' },
+  ongoing: { q: 'registered trial recruiting active not yet recruiting protocol planned', ask: 'Write the section "What is ongoing and planned" using only the registered trials and protocols among the records: ## Active and recruiting (what they test, phase, enrolment, sponsor, countries as written); ## Planned or not yet recruiting; ## Trials (a markdown table: Trial | Status | Phase | What it tests | Records); ## What these trials could change. If there are none, say so.' },
+  views: { q: 'guideline consensus position statement review debate controversy', ask: 'Write the section "Views, debates and consensus" with: ## Where researchers agree (guidelines, consensus statements, reviews); ## Open debates and conflicting results (each side with citations); ## Implications the authors themselves draw (not your own advice).' },
+  gaps: { q: 'limitations future research gap unknown protocol', ask: 'Write the section "Gaps and future directions" with: ## What is still unknown; ## Weaknesses seen across the records (designs, samples, outcomes, follow-up); ## Questions worth studying next (a numbered list, each tied to the gap and records it comes from); ## Planned work that addresses these gaps.' },
+  evidara: { q: 'Evidara community post grey literature', ask: 'Write the section "On Evidara" summarising what the Evidara community posts among the records say about the topic and how that compares with the published research, with citations. If none of the records are Evidara community posts, say there are none yet and stop.' },
+  takeaways: { q: 'systematic review meta-analysis guideline randomised trial', ask: 'Write the section "Key takeaways" with: ## In brief (6 to 10 cited bullet points); ## Evidence at a glance (a markdown table: Question | What the records show | Confidence: high, moderate, low or very low, judged by design and consistency | Records); ## Bottom line (3 to 4 sentences).' },
+};
 async function route(req, env, url, u, ctx) {
   const p = url.pathname, M = req.method;
   const pubBase = (env.PUBLIC_URL || url.origin).replace(/\/$/, '');
@@ -3784,7 +3800,50 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const ensure = async () => { await env.DB.batch([
       env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_sets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT, created_at TEXT, n INTEGER DEFAULT 0)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_items (id TEXT PRIMARY KEY, set_id TEXT NOT NULL, user_id TEXT NOT NULL, idx INTEGER, text TEXT, fields TEXT, system TEXT, systems TEXT, params TEXT, outcome TEXT, emb TEXT, created_at TEXT)'),
-      env.DB.prepare('CREATE INDEX IF NOT EXISTS rec_items_set ON rec_items (set_id, idx)')]); };
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS rec_items_set ON rec_items (set_id, idx)')]);
+      if (!globalThis.__recCols) { for (const c of ['kind TEXT', 'meta TEXT']) { try { await env.DB.prepare('ALTER TABLE rec_sets ADD COLUMN ' + c).run(); } catch {} } globalThis.__recCols = 1; } };
+    const metaOf = set => { try { return JSON.parse(set.meta || '{}') || {}; } catch { return {}; } };
+    const topicCtx = hits => 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; ${r.fields?.kind === 'trial' ? 'registered trial' : r.fields?.kind === 'evidara' ? 'Evidara community post' : 'published study'})\n${r.text}`).join('\n\n');
+    const synth = async ({ system, ctxBlock, question, best, maxTok = 2200 }) => {
+      const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
+      const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: 12, words: 0, citations: true };
+      const day = now().slice(0, 10); let answer = '', engine = ''; const drafts = [];
+      const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
+      const gptoss = () => runLlama(env, { messages: msgs, max_tokens: maxTok, temperature: 0.2 }).then(o => o.response);
+      const gemma = () => env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: msgs, max_tokens: maxTok + 400, temperature: 0.2 }).then(cfText);
+      if (!best) await draft('gpt-oss', gptoss);
+      else {
+        // Combined engine (admins): the free open models draft in parallel, then Claude reads every record and every
+        // draft, checks each claim against the records, and writes one answer. Capped per day; falls back to the best draft.
+        await Promise.all([draft('gpt-oss-120b', gptoss), env.AI ? draft('gemma-4', gemma) : null]);
+        const capOk = await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
+        if (capOk && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+          try {
+            const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
+            const model = env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5';
+            const draftsText = drafts.length ? drafts.map((d, i) => `--- Draft ${i + 1} (${d.name}, rule score ${d.score}/100) ---\n${d.text}`).join('\n\n') : '(no drafts were produced)';
+            const response = await client.beta.messages.create({
+              model, max_tokens: 16000,
+              betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+              thinking: { type: 'adaptive' }, output_config: { effort: 'high' },
+              system: [{ type: 'text', text: system }, { type: 'text', text: ctxBlock, cache_control: { type: 'ephemeral' } }],
+              messages: [{ role: 'user', content: `${question}\n\nOther models drafted answers from the same records. Use them only as leads: check every claim against the records, keep what is supported, correct or drop what is not, add what they missed, and write the single best answer in the required format.\n\n${draftsText}` }],
+            });
+            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = 'claude+' + drafts.map(d => d.name).join('+'); }
+          } catch (e) {
+            if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
+            globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
+          }
+        }
+      }
+      if (!answer && drafts.length) { const top = drafts.sort((a, b2) => b2.score - a.score)[0]; answer = top.text; engine = top.name + (best ? ' (best draft; Claude unavailable)' : ''); }
+      if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
+      const qs = QF.score(answer, qctx);
+      qfLater(ctx, qfLog(env, { route: 'records', mode: best ? 'best' : 'free', intent: qctx.intent, engine, score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question }));
+      const sp = splitFollowups(answer);
+      return { answer: sp.answer, followups: sp.followups, engine: u.admin ? engine : undefined, model: AI_PUBLIC, quality: u.admin ? { score: qs.score, failed: qs.failed, drafts: drafts.map(d => ({ name: d.name, score: d.score })) } : undefined };
+    };
+    const saveMeta = (id, m) => env.DB.prepare('UPDATE rec_sets SET meta = ?1 WHERE id = ?2').bind(JSON.stringify(m), id).run();
     await ensure();
     const own = async id => { const r = await env.DB.prepare('SELECT * FROM rec_sets WHERE id = ?1 AND user_id = ?2').bind(String(id || ''), u.id).first(); if (!r) fail(404, 'Record set not found'); return r; };
     const embed = async texts => {
@@ -3803,18 +3862,20 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const all = await rows(set.id, system); if (!all.length) return [];
       const [qv] = await embed([question]); const q = qv ? REC.unpackVec(qv) : null; const qt = REC.terms(question);
       // Hybrid: meaning (vectors) 75% + exact terms 25%; keywords alone when a vector is missing on either side
-      return all.map(r => { const kw = REC.kwScore(qt, r.text + ' ' + r.params.join(' ')); return { r, s: q && r.emb ? 0.75 * Math.max(0, REC.sim(q, REC.unpackVec(r.emb))) + 0.25 * kw : kw }; }).sort((a, b) => b.s - a.s).slice(0, k).map(({ r, s }) => ({ id: r.id, n: r.idx, text: r.text, system: r.system, systems: r.systems, params: r.params, outcome: r.outcome, score: Math.round(s * 1000) / 1000 }));
+      return all.map(r => { const kw = REC.kwScore(qt, r.text + ' ' + r.params.join(' ')); return { r, s: q && r.emb ? 0.75 * Math.max(0, REC.sim(q, REC.unpackVec(r.emb))) + 0.25 * kw : kw }; }).sort((a, b) => b.s - a.s).slice(0, k).map(({ r, s }) => ({ id: r.id, n: r.idx, text: r.text, system: r.system, systems: r.systems, params: r.params, outcome: r.outcome, fields: r.fields, score: Math.round(s * 1000) / 1000 }));
     };
 
     if (p === '/records/sets' && M === 'GET') {
-      return { sets: (await env.DB.prepare('SELECT id, name, created_at AS createdAt, n FROM rec_sets WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results || [], systems: Object.entries(REC.SYSTEMS).map(([key, [label]]) => ({ key, label })), best: !!(u.admin && env.ANTHROPIC_API_KEY) };
+      return { sets: (await env.DB.prepare('SELECT id, name, created_at AS createdAt, n, kind FROM rec_sets WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results || [], systems: Object.entries(REC.SYSTEMS).map(([key, [label]]) => ({ key, label })), best: !!(u.admin && env.ANTHROPIC_API_KEY) };
     }
     if (p === '/records/sets' && M === 'POST') {
       allowed(u, 'post'); const b = await body();
       const name = clip(String(b.name || '').trim(), 120) || 'My records'; if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
       if (((await env.DB.prepare('SELECT COUNT(*) n FROM rec_sets WHERE user_id = ?1').bind(u.id).first())?.n || 0) >= 20) fail(400, 'You can keep up to 20 record sets');
-      const id = uid(); await env.DB.prepare('INSERT INTO rec_sets (id, user_id, name, created_at, n) VALUES (?1,?2,?3,?4,0)').bind(id, u.id, name, now()).run();
-      return { id, name };
+      const topic = b.kind === 'topic' ? clip(String(b.topic || '').replace(/\s+/g, ' ').trim(), 200) : '';
+      if (b.kind === 'topic' && topic.length < 3) fail(400, 'Type a topic'); if (screenText(topic)) fail(400, 'Remove patient-identifying details from the topic');
+      const id = uid(); await env.DB.prepare('INSERT INTO rec_sets (id, user_id, name, created_at, n, kind, meta) VALUES (?1,?2,?3,?4,0,?5,?6)').bind(id, u.id, name, now(), topic ? 'topic' : 'records', topic ? JSON.stringify({ topic, at: now(), notes: {} }) : null).run();
+      return { id, name, kind: topic ? 'topic' : 'records' };
     }
     if (seg[1] === 'sets' && seg[2] && !seg[3] && M === 'DELETE') {
       const set = await own(seg[2]);
@@ -3842,7 +3903,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     }
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'profile' && M === 'GET') {
       const set = await own(seg[2]); const all = await rows(set.id);
-      return { set: { id: set.id, name: set.name, n: set.n }, profile: REC.profile(all), sample: all.slice(0, 50).map(r => ({ n: r.idx, text: r.text.slice(0, 300), system: r.system, outcome: r.outcome, params: r.params })) };
+      return { set: { id: set.id, name: set.name, n: set.n, kind: set.kind || 'records', meta: set.kind === 'topic' ? metaOf(set) : undefined }, profile: REC.profile(all), sample: all.slice(0, 50).map(r => ({ n: r.idx, text: r.text.slice(0, 300), system: r.system, outcome: r.outcome, params: r.params })) };
     }
     if (p === '/records/search' && M === 'POST') {
       const b = await body(); const set = await own(b.set); const q = clip(String(b.question || ''), 800).trim(); if (q.length < 3) fail(400, 'Type a question');
@@ -3861,50 +3922,40 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const hits = await search(set, question, REC.SYSTEMS[b.system] ? b.system : '', Math.max(3, Math.min(24, Number(b.k) || 12)));
       if (!hits.length) fail(400, 'This set has no records yet');
       const label = k => REC.SYSTEMS[k]?.[0] || 'Other';
-      const ctxBlock = 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; system: ${label(r.system)}; outcome: ${r.outcome}${r.params.length ? '; measures: ' + r.params.join(', ') : ''})\n${r.text}`).join('\n\n');
-      const system = 'You are Evidara\u2019s records analyst for healthcare and sports-science professionals. You answer ONLY from the numbered de-identified records below, retrieved by similarity search from the member\u2019s own set. ' +
+      const isTopic = set.kind === 'topic';
+      const ctxBlock = isTopic ? topicCtx(hits) : 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; system: ${label(r.system)}; outcome: ${r.outcome}${r.params.length ? '; measures: ' + r.params.join(', ') : ''})\n${r.text}`).join('\n\n');
+      const system = isTopic ? topicSystem(metaOf(set).topic || set.name) + ' Answer the member\u2019s question about the topic from these records, with headings and a table where useful. End with a line "Next questions:" followed by exactly three short follow-up questions, one per line starting with "- ".' : 'You are Evidara\u2019s records analyst for healthcare and sports-science professionals. You answer ONLY from the numbered de-identified records below, retrieved by similarity search from the member\u2019s own set. ' +
         'Cite every finding with its record number in square brackets, like [3] or [2, 5], quoting values exactly as written. Never invent records, values or patients; if the records do not answer the question, say so and say what data would. ' +
         'Reason in physiological terms: group findings by body system, connect measures to mechanisms, and point out patterns in treatment outcomes (what improved, what did not, and in whom). This is retrospective, de-identified data: describe associations, not causes, and give no advice for an individual patient. ' +
         'Use these headings: Summary; Findings by physiological system; Patterns in outcomes (include a markdown table with columns: Group or intervention | Records | Improved | Unchanged | Worsened | Notes); Notable records; Limitations of these records; Questions to explore next. ' +
         'End with a line "Next questions:" followed by exactly three short follow-up questions, one per line starting with "- ".';
-      const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
-      const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: hits.length, words: 0, citations: true };
-      let answer = '', engine = '', drafts = [];
-      const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
-      const gptoss = () => runLlama(env, { messages: msgs, max_tokens: 2200, temperature: 0.2 }).then(o => o.response);
-      const gemma = () => env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: msgs, max_tokens: 2600, temperature: 0.2 }).then(cfText);
-      if (!best) { await draft('gpt-oss', gptoss); }
-      else {
-        // Combined engine (admins): the free open models draft in parallel, then Claude reads every record and every
-        // draft, checks each claim against the records, and writes one answer. Capped per day; falls back to the best draft.
-        await Promise.all([draft('gpt-oss-120b', gptoss), env.AI ? draft('gemma-4', gemma) : null]);
-        const capOk = await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
-        if (capOk && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
-          try {
-            const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
-            const model = env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5';
-            const draftsText = drafts.length ? drafts.map((d, i) => `--- Draft ${i + 1} (${d.name}, rule score ${d.score}/100) ---\n${d.text}`).join('\n\n') : '(no drafts were produced)';
-            const response = await client.beta.messages.create({
-              model, max_tokens: 16000,
-              betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-              thinking: { type: 'adaptive' }, output_config: { effort: 'high' },
-              system: [{ type: 'text', text: system }, { type: 'text', text: ctxBlock, cache_control: { type: 'ephemeral' } }],
-              messages: [{ role: 'user', content: `Question: ${question}\n\nOther models drafted answers from the same records. Use them only as leads: check every claim against the records, keep what is supported, correct or drop what is not, add what they missed, and write the single best answer in the required format.\n\n${draftsText}` }],
-            });
-            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = 'claude+' + drafts.map(d => d.name).join('+'); }
-          } catch (e) {
-            if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
-            globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
-          }
-        }
-      }
-      if (!answer && drafts.length) { const top = drafts.sort((a, b2) => b2.score - a.score)[0]; answer = top.text; engine = top.name + (best ? ' (best draft; Claude unavailable)' : ''); }
-      if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
-      const qs = QF.score(answer, qctx);
-      qfLater(ctx, qfLog(env, { route: 'records', mode: best ? 'best' : 'free', intent: qctx.intent, engine, score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question }));
-      const sp = splitFollowups(answer);
-      return { answer: sp.answer, followups: sp.followups, engine: u.admin ? engine : undefined, model: AI_PUBLIC, records: hits, profile: REC.profile(hits),
-        quality: u.admin ? { score: qs.score, failed: qs.failed, drafts: drafts.map(d => ({ name: d.name, score: d.score })) } : undefined };
+      const out = await synth({ system, ctxBlock, question, best, hits });
+      return { ...out, records: hits, profile: REC.profile(hits) };
+    }
+    // Topic dossier sections: fixed prompts per section (the client picks a section, never the prompt). Records come from
+    // the client's pick (record numbers it chose: earliest, trials, reviews…) topped up by similarity search.
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'notes' && M === 'POST') {
+      allowed(u, 'post'); const b = await body(); const set = await own(seg[2]); if (set.kind !== 'topic') fail(400, 'Notes are for topic sets');
+      const sec = TOPIC_SECTIONS[b.section]; if (!sec) fail(400, 'Unknown section');
+      const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
+      const day = now().slice(0, 10), meta = metaOf(set), topic = meta.topic || set.name;
+      if (!u.admin && await bump(env.DB, day, 'rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 24)) === null) fail(429, 'You have built today\u2019s topic notes. They refresh at 05:30 IST.');
+      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+      const pick = [...new Set((Array.isArray(b.pick) ? b.pick : []).map(Number).filter(n => n > 0))].slice(0, 26);
+      let hits = [];
+      if (pick.length) { const all = await rows(set.id); const by = new Map(all.map(r => [r.idx, r])); hits = pick.map(n => by.get(n)).filter(Boolean).map(r => ({ id: r.id, n: r.idx, text: r.text, system: r.system, systems: r.systems, params: r.params, outcome: r.outcome, fields: r.fields, score: 1 })); }
+      if (hits.length < 14) { const more = await search(set, topic + ' ' + sec.q, '', 24); const have = new Set(hits.map(h => h.n)); for (const m of more) if (hits.length < 24 && !have.has(m.n)) hits.push(m); }
+      if (!hits.length) fail(400, 'This set has no records yet');
+      const question = `Topic: ${topic}. ${sec.ask}`;
+      const out = await synth({ system: topicSystem(topic) + ' ' + sec.ask, ctxBlock: topicCtx(hits), question, best, hits, maxTok: 3200 });
+      const fresh = metaOf(await own(set.id)); (fresh.notes ||= {})[b.section] = { answer: out.answer, followups: out.followups, recs: hits.map(h => h.n), at: now(), engine: out.engine || out.model };
+      await saveMeta(set.id, fresh);
+      return { ...out, records: hits };
+    }
+    if (seg[1] === 'sets' && seg[2] && seg[3] === 'meta' && M === 'PUT') { // the dossier's counts and charts data, computed by the client from what it found
+      allowed(u, 'post'); const b = await body(400_000); const set = await own(seg[2]); if (set.kind !== 'topic') fail(400, 'Only topic sets keep a dossier');
+      const stats = b.stats && typeof b.stats === 'object' ? b.stats : {}; if (JSON.stringify(stats).length > 300_000) fail(413, 'Too much data');
+      const m = metaOf(set); m.stats = stats; m.statsAt = now(); await saveMeta(set.id, m); return { ok: true };
     }
     fail(404, 'Not found');
   }
