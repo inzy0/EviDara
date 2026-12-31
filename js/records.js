@@ -59,7 +59,7 @@ export async function recordsPage(rest = []) {
   const tDepth = h('select', { 'aria-label': 'How much to build' }, h('option', { value: 'full', selected: true }, 'Full class: 17 sections (5 to 10 min)'), h('option', { value: 'core' }, 'Core notes: 8 sections (2 to 4 min)'));
   const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
   const tQuota = h('p', { class: 'meta tl-quota' });
-  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', claude: 'Claude', stop: 'Build paused', import: 'Turning studies into records (vectors + tags)' };
+  const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', claude: 'Claude', cap: 'Today\u2019s AI allowance', stop: 'Build paused', import: 'Turning studies into records (vectors + tags)' };
   let rescanId = null;
   const tCancel = h('button', { class: 'linkbtn', type: 'button', hidden: true, onclick: () => setRescan(null) }, 'Cancel rescan');
   const tTitle = h('h3', {}, 'Build notes on a topic');
@@ -83,7 +83,7 @@ export async function recordsPage(rest = []) {
     h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and builds a cited class on it: classification, timeline, what has been done and what is ongoing, body systems and how they interact from cells to community, responses to factors and conditions, nutrition and markers, daily habits with pros and cons, psychology and community, viewpoints and parallel angles, idea-to-practice roadmap, hidden gems, gaps, a learning path and quiz, with charts, interactive maps, diagrams, images and videos. Then you can chat with the topic.'),
     h('div', { class: 'row' }, tInput, tDepth, tEng, tGo, tCancel), tSteps,
     tQuota, h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab. Sections are written one after another; if an AI engine is busy, the build waits and retries, and a stopped build can be continued from the topic page.'));
-  async function showQuota() { try { const q = await api('/records/quota'); tQuota.textContent = `Topic builds left today: ${q.left} of ${q.builds} (rescans count as builds; resets 05:30 IST).${meta.best && !q.claude ? ' Claude is unavailable' + (q.claudeNote ? ': ' + q.claudeNote : '') + '; builds use the free engine.' : ''}`; } catch {} }
+  async function showQuota() { try { const q = await api('/records/quota'); tQuota.textContent = `Topic builds left today: ${q.left} of ${q.builds} (rescans count as builds; resets 05:30 IST).${q.sections != null ? ` Sections you can still write today: ${Math.min(q.sections, 999)}${q.pool < 60 ? ` (Evidara\u2019s shared allowance is running low: ${q.pool} left for everyone)` : ''}.` : ''}${meta.best && !q.claude ? ' Claude is unavailable' + (q.claudeNote ? ': ' + q.claudeNote : '') + '; builds use the free engine.' : ''}`; } catch {} }
   showQuota();
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
