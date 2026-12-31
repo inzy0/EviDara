@@ -73,8 +73,8 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
       } catch (e) { last = e; if (ALLOWANCE(e)) break; }           // one shared daily allowance: next CF model won't help
     }
   }
-  const openai = async (url, key, model, label, extra = {}) => {
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens, temperature }) });
+  const openai = async (url, key, model, label, extra = {}, cap = 0) => {
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens: cap ? Math.min(max_tokens, cap) : max_tokens, temperature }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${label}: ${r.status} ${String(j?.error?.message || '').slice(0, 160)}`);
     const text = j?.choices?.[0]?.message?.content || '';
@@ -84,7 +84,7 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
   if (env.GROQ_API_KEY) {
     // Groq open-weight models (all Apache-2.0): gpt-oss-120b first, then Qwen3 27B as a backup.
     for (const [model, label] of [['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)'], [env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3 27B (Alibaba, open-weight Apache-2.0, via Groq, free tier)']]) {
-      try { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`).replace(/<think>[\s\S]*?<\/think>\s*/g, ''); return r; } catch (e) { last = e; }
+      try { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label, {}, Number(env.GROQ_MAX_TOKENS || 1800)); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`).replace(/<think>[\s\S]*?<\/think>\s*/g, ''); return r; } catch (e) { last = e; }
     }
   }
   if (env.OPENROUTER_API_KEY) {
@@ -3824,9 +3824,11 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       else {
         // Combined engine (admins): the free open models draft in parallel, then Claude reads every record and every
         // draft, checks each claim against the records, and writes one answer. Capped per day; falls back to the best draft.
-        await Promise.all([draft('gpt-oss-120b', gptoss), env.AI ? draft('gemma-4', gemma) : null]);
-        const capOk = await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
-        if (capOk && env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now())) {
+        const claudeUp = !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now());
+        // A second (Gemma) draft only helps when Claude will compare the drafts; otherwise it just spends the free allowance.
+        await Promise.all([draft('gpt-oss-120b', gptoss), claudeUp && env.AI ? draft('gemma-4', gemma) : null]);
+        const capOk = claudeUp && await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
+        if (capOk) {
           try {
             const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
             const model = env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5';
@@ -3840,12 +3842,14 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
             });
             if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = 'claude+' + drafts.map(d => d.name).join('+'); }
           } catch (e) {
-            if (e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + 10 * 60e3;
-            globalThis.__claudeLastError = e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
+            const credit = /credit balance/i.test(String(e?.message || ''));
+            if (credit || e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + (credit ? 6 * 3600e3 : 10 * 60e3);
+            globalThis.__claudeLastError = credit ? 'the Anthropic API account is out of credit (add credits in the Anthropic Console, Plans & Billing)' : e instanceof Anthropic.APIError ? `${e.status}: ${e.message}` : String(e?.message || e);
           }
         }
       }
-      if (!answer && drafts.length) { const top = drafts.sort((a, b2) => b2.score - a.score)[0]; answer = top.text; engine = top.name + (best ? ' (best draft; Claude unavailable)' : ''); }
+      if (!answer && drafts.length) { const top = drafts.sort((a, b2) => b2.score - a.score)[0]; answer = top.text; engine = top.name + (best ? ` (best draft; Claude unavailable${globalThis.__claudeDownUntil > Date.now() ? ': ' + (globalThis.__claudeLastError || '') : ''})` : ''); }
+      if (!answer && /429|rate limit|too large|per minute|4006|daily free allocation|capacity|overloaded/i.test(String(globalThis.__freeLastError || ''))) fail(429, 'The free AI engines are busy right now (rate limit). Waiting a minute and trying again usually works.');
       if (!answer) fail(503, u.admin ? `No AI engine answered. Claude: ${globalThis.__claudeLastError || 'not tried'}. Free engine: ${globalThis.__freeLastError || 'not tried'}.` : 'Evidara AI is unavailable right now. Please try again in a few minutes.');
       const qs = QF.score(answer, qctx);
       qfLater(ctx, qfLog(env, { route: 'records', mode: best ? 'best' : 'free', intent: qctx.intent, engine, score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question }));
@@ -3877,12 +3881,18 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (p === '/records/sets' && M === 'GET') {
       return { sets: (await env.DB.prepare('SELECT id, name, created_at AS createdAt, n, kind FROM rec_sets WHERE user_id = ?1 ORDER BY created_at DESC').bind(u.id).all()).results || [], systems: Object.entries(REC.SYSTEMS).map(([key, [label]]) => ({ key, label })), best: !!(u.admin && env.ANTHROPIC_API_KEY) };
     }
+    const BUILDS = Number(env.REC_BUILDS_PER_DAY || 3);
+    if (p === '/records/quota' && M === 'GET') {
+      const day = now().slice(0, 10); const used = (await env.DB.prepare('SELECT n FROM quota WHERE day = ?1 AND who = ?2').bind(day, 'rec:build:' + u.id).first().catch(() => null))?.n || 0;
+      return { builds: BUILDS, used, left: Math.max(0, BUILDS - used), claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '' };
+    }
     if (p === '/records/sets' && M === 'POST') {
       allowed(u, 'post'); const b = await body();
       const name = clip(String(b.name || '').trim(), 120) || clip(String(b.topic || '').replace(/\s+/g, ' ').trim(), 120) || 'My records'; if (screenText(name)) fail(400, 'Remove patient-identifying details from the name');
       if (((await env.DB.prepare('SELECT COUNT(*) n FROM rec_sets WHERE user_id = ?1').bind(u.id).first())?.n || 0) >= 20) fail(400, 'You can keep up to 20 record sets');
       const topic = b.kind === 'topic' ? clip(String(b.topic || '').replace(/\s+/g, ' ').trim(), 200) : '';
       if (b.kind === 'topic' && topic.length < 3) fail(400, 'Type a topic'); if (screenText(topic)) fail(400, 'Remove patient-identifying details from the topic');
+      if (b.kind === 'topic' && await bump(env.DB, now().slice(0, 10), 'rec:build:' + u.id, BUILDS) === null) fail(429, `You have used today's ${BUILDS} topic builds. They refresh at 05:30 IST; you can still write missing sections and chat with existing topics.`);
       const id = uid(); await env.DB.prepare('INSERT INTO rec_sets (id, user_id, name, created_at, n, kind, meta) VALUES (?1,?2,?3,?4,0,?5,?6)').bind(id, u.id, name, now(), topic ? 'topic' : 'records', topic ? JSON.stringify({ topic, at: now(), notes: {} }) : null).run();
       return { id, name, kind: topic ? 'topic' : 'records' };
     }
@@ -3916,8 +3926,9 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     }
     // Delete one record, or (no number) every record in the set. Clearing a topic set also clears its notes, ready for a rescan.
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'items' && M === 'DELETE') {
-      allowed(u, 'post'); const set = await own(seg[2]);
+      allowed(u, 'post'); const set = await own(seg[2]); const b4rescan = url.searchParams.get('rescan') === '1';
       if (seg[4]) { const r = await env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1 AND idx = ?2').bind(set.id, Number(seg[4])).run(); if (!r.meta?.changes) fail(404, 'Record not found'); await env.DB.prepare('UPDATE rec_sets SET n = MAX(0, n - 1) WHERE id = ?1').bind(set.id).run(); return { ok: true }; }
+      if (set.kind === 'topic' && b4rescan && await bump(env.DB, now().slice(0, 10), 'rec:build:' + u.id, BUILDS) === null) fail(429, `You have used today's ${BUILDS} topic builds. They refresh at 05:30 IST.`);
       await env.DB.prepare('DELETE FROM rec_items WHERE set_id = ?1').bind(set.id).run();
       const meta = set.kind === 'topic' ? JSON.stringify({ topic: metaOf(set).topic || set.name, at: now(), notes: {} }) : set.meta;
       await env.DB.prepare('UPDATE rec_sets SET n = 0, meta = ?1 WHERE id = ?2').bind(meta ?? null, set.id).run();
@@ -3986,7 +3997,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const sec = TOPIC_SECTIONS[b.section]; if (!sec) fail(400, 'Unknown section');
       const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
       const day = now().slice(0, 10), meta = metaOf(set), topic = meta.topic || set.name;
-      if (!u.admin && await bump(env.DB, day, 'rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 40)) === null) fail(429, 'You have built today\u2019s topic notes. They refresh at 05:30 IST.');
+      if (!u.admin && await bump(env.DB, day, 'rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 60)) === null) fail(429, 'You have built today\u2019s topic notes. They refresh at 05:30 IST.');
       if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
       const pick = [...new Set((Array.isArray(b.pick) ? b.pick : []).map(Number).filter(n => n > 0))].slice(0, 26);
       let hits = [];
