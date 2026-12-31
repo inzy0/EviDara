@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 -- Profile dashboard, member posts, EV marks, change history, message attachments
 CREATE TABLE IF NOT EXISTS profile_ext (
-  user_id TEXT PRIMARY KEY, avatar TEXT, headline TEXT, website TEXT, niche TEXT, highlights TEXT, updated_at TEXT
+  user_id TEXT PRIMARY KEY, avatar TEXT, headline TEXT, website TEXT, niche TEXT, highlights TEXT, updated_at TEXT, cover TEXT
 );
 CREATE TABLE IF NOT EXISTS profile_history (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, changes TEXT NOT NULL, at TEXT NOT NULL

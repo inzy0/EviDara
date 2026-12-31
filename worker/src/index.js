@@ -3387,6 +3387,21 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     return { ok: true };
   }
 
+  // Profile cover: an image or a short video (uploaded first through /mupload) shown behind the profile header, with
+  // how it fits (fill = crop to cover, fit = whole picture over a blurred fill), the focus point and a darkening layer.
+  const coverCol = async () => { if (globalThis.__coverCol) return; try { await env.DB.prepare('ALTER TABLE profile_ext ADD COLUMN cover TEXT').run(); } catch { /* exists */ } globalThis.__coverCol = 1; };
+  if (p === '/me/cover' && M === 'PUT') {
+    need(u); allowed(u, 'profile'); await coverCol(); const b = await body(4000);
+    let cover = null;
+    if (b.cover) {
+      const c = b.cover, src = String(c.src || ''), mine = `${pubBase}/files/pub/mposts/up/${u.id}/`;
+      if (!src.startsWith(mine) || src.length > 400) fail(400, 'Upload the cover through Evidara first');
+      const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
+      cover = { src, kind: c.kind === 'video' ? 'video' : 'image', fit: c.fit === 'contain' ? 'contain' : 'cover', x: num(c.x, 0, 100, 50), y: num(c.y, 0, 100, 50), dim: num(c.dim, 0, 85, 45), at: now() };
+    }
+    await env.DB.prepare('INSERT INTO profile_ext (user_id, cover, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET cover = ?2, updated_at = ?3').bind(u.id, cover ? JSON.stringify(cover) : null, now()).run();
+    return { cover };
+  }
   if (p === '/me/ext' && M === 'GET') { need(u); return { ext: await env.DB.prepare('SELECT * FROM profile_ext WHERE user_id = ?1').bind(u.id).first() || {} }; }
   if (p === '/me/ext' && M === 'PUT') {
     need(u); allowed(u, 'profile'); const b = await body(2.5e6);
@@ -3418,7 +3433,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const ev = await evSet([...posts.map(r => 'mp:' + r.id), ...pubs.map(r => 'post:' + r.id)]);
     return {
       profile: { id: mid, name: prof.name || t.name, role: t.admin && !prof.role_title ? 'Evidara admin' : prof.role_title, institution: prof.institution, domain: prof.domain, orcid: prof.orcid, bio: prof.bio,
-        verified: !!prof.verified, admin: !!t.admin, avatar: ext.avatar || null, headline: ext.headline || '', website: ext.website || '', niche: JSON.parse(ext.niche || '[]'), highlights: JSON.parse(ext.highlights || '[]') },
+        verified: !!prof.verified, admin: !!t.admin, avatar: ext.avatar || null, cover: (() => { try { return ext.cover ? JSON.parse(ext.cover) : null; } catch { return null; } })(), headline: ext.headline || '', website: ext.website || '', niche: JSON.parse(ext.niche || '[]'), highlights: JSON.parse(ext.highlights || '[]') },
       stats: { posts: Object.values(kinds).reduce((a, b) => a + b, 0), kinds, publications: pubs.length, followers: await n('SELECT COUNT(*) n FROM follows WHERE target = ?1', 'm:' + mid),
         following: await n('SELECT COUNT(*) n FROM follows WHERE user_id = ?1', t.id), evStars: ev.size, credits: await n('SELECT COALESCE(SUM(points),0) n FROM credits WHERE user_id = ?1', t.id) },
       viewer: { me: !!u && u.id === t.id, following: u ? !!(await env.DB.prepare('SELECT 1 FROM follows WHERE user_id = ?1 AND target = ?2').bind(u.id, 'm:' + mid).first()) : false },
