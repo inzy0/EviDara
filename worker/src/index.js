@@ -61,18 +61,11 @@ function cfText(out) {
 // ever see one unbranded label (AI_PUBLIC); the real engine name below is kept for the owner's own analytics.
 // Returns { response (string), usage, _label }. Throws the last error when every engine fails.
 async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, light = false }) {
-  let last = null;
-  if (env.AI) {
-    const big = ['@cf/openai/gpt-oss-120b', 'OpenAI gpt-oss-120B (open-weight Apache-2.0, via Cloudflare Workers AI, free)'];
-    const small = ['@cf/openai/gpt-oss-20b', 'OpenAI gpt-oss-20B (open-weight Apache-2.0, via Cloudflare Workers AI, free)'];
-    for (const [model, label] of (light ? [small] : [big, small])) {
-      try {
-        const out = await env.AI.run(model, { messages, max_tokens, temperature });
-        const text = cfText(out).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
-        if (text) return { response: text, usage: out?.usage, _label: label };
-      } catch (e) { last = e; if (ALLOWANCE(e)) break; }           // one shared daily allowance: next CF model won't help
-    }
-  }
+  // Every free engine, best first: the same gpt-oss-120b on each provider, then smaller or different open models as a
+  // last resort. An engine that was busy (rate limit, capacity, daily allowance) is skipped for a while, so the next
+  // free one answers at once instead of everyone waiting on the busy one. If every engine is cooling down, all are tried.
+  const cool = globalThis.__engineCool ||= {};
+  const BUSY = e => /\b429\b|rate.?limit|too many|capacity|overload|busy|too large|per minute|quota|\b503\b|\b529\b/i.test(String(e?.message || e));
   const openai = async (url, key, model, label, extra = {}, cap = 0, more = {}) => {
     const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify({ model, messages, max_tokens: cap ? Math.min(max_tokens, cap) : max_tokens, temperature, ...more }) });
     const j = await r.json().catch(() => ({}));
@@ -81,21 +74,43 @@ async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, l
     if (!text) throw new Error(`${label}: empty answer`);
     return { response: text, usage: { prompt_tokens: j.usage?.prompt_tokens || 0, completion_tokens: j.usage?.completion_tokens || 0 }, _label: label };
   };
-  if (env.CEREBRAS_API_KEY) {
-    // Cerebras serves the same gpt-oss-120b. It reserves input + max_completion_tokens against the per-minute quota
-    // up front, so the output cap is kept close to a section's real length.
-    const cap = Math.min(max_tokens, Number(env.CEREBRAS_MAX_TOKENS || 4000));
-    try { const r = await openai('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_API_KEY, env.CEREBRAS_MODEL || 'gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Cerebras, free tier)', {}, cap, { max_tokens: undefined, max_completion_tokens: cap, reasoning_effort: 'medium' }); r.response = String(r.response).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); return r; } catch (e) { last = e; }
-  }
-  if (env.GROQ_API_KEY) {
-    // Groq open-weight models (all Apache-2.0): gpt-oss-120b first, then Qwen3 27B as a backup.
-    for (const [model, label] of [['openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)'], [env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3 27B (Alibaba, open-weight Apache-2.0, via Groq, free tier)']]) {
-      try { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label, {}, Number(env.GROQ_MAX_TOKENS || 1800)); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`).replace(/<think>[\s\S]*?<\/think>\s*/g, ''); return r; } catch (e) { last = e; }
+  const cf = (model, label) => async () => {
+    const out = await env.AI.run(model, { messages, max_tokens, temperature });
+    const text = cfText(out);
+    if (!text) throw new Error(label + ': empty answer');
+    return { response: text, usage: out?.usage, _label: label };
+  };
+  const groq = (model, label) => async () => { const r = await openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, model, label, {}, Number(env.GROQ_MAX_TOKENS || 1800)); r.response = String(r.response).replace(/【([^】]*)】/g, (_, x) => `[${x.replace(/[^\w ,\-–]/g, '').trim()}]`); return r; };
+  const cerCap = Math.min(max_tokens, Number(env.CEREBRAS_MAX_TOKENS || 4000));
+  const E = [];   // [cooldown key, run]
+  const big = env.AI && ['cf:120', cf('@cf/openai/gpt-oss-120b', 'OpenAI gpt-oss-120B (open-weight Apache-2.0, via Cloudflare Workers AI, free)')];
+  const small = env.AI && ['cf:20', cf('@cf/openai/gpt-oss-20b', 'OpenAI gpt-oss-20B (open-weight Apache-2.0, via Cloudflare Workers AI, free)')];
+  if (light && small) E.push(small);   // trivial calls: the light model first, to spare the shared daily allowance
+  if (big) E.push(big);
+  // Cerebras serves the same gpt-oss-120b. It reserves input + max_completion_tokens against its per-minute quota up front,
+  // so the output cap is kept close to a section's real length.
+  if (env.CEREBRAS_API_KEY) E.push(['cerebras', () => openai('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_API_KEY, env.CEREBRAS_MODEL || 'gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Cerebras, free tier)', {}, cerCap, { max_tokens: undefined, max_completion_tokens: cerCap, reasoning_effort: 'medium' })]);
+  if (env.GROQ_API_KEY) E.push(['groq:oss', groq('openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via Groq, free tier)')]);
+  // Default to an Apache-2.0 open-weight model so the unbranded UI carries no model-attribution obligation; overridable.
+  if (env.OPENROUTER_API_KEY) E.push(['openrouter', () => openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via OpenRouter, free)', { 'X-Title': 'Evidara' })]);
+  // Last resorts: smaller or different free open models.
+  if (!light && small) E.push(small);
+  if (env.GROQ_API_KEY) E.push(['groq:qwen', groq(env.GROQ_MODEL || 'qwen/qwen3.8-27b', 'Qwen3 27B (Alibaba, open-weight Apache-2.0, via Groq, free tier)')]);
+  if (env.AI && !light) E.push(['cf:gemma', cf('@cf/google/gemma-4-26b-a4b-it', 'Gemma 4 26B (Google, open-weight, via Cloudflare Workers AI, free)')]);
+  const ready = E.filter(([k]) => !(cool[k] > Date.now()));
+  let last = null;
+  // Engines that are free first; then the cooling ones get one more try (they may have recovered).
+  const order = [...ready, ...E.filter(x => !ready.includes(x))];
+  for (const [k, run] of order) {
+    try {
+      const r = await run();
+      r.response = String(r.response).replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+      if (r.response) return r;
+    } catch (e) {
+      last = e;
+      if (ALLOWANCE(e)) for (const c of ['cf:120', 'cf:20', 'cf:gemma']) cool[c] = Date.now() + 30 * 60e3;   // one shared daily allowance on Cloudflare
+      else if (BUSY(e)) cool[k] = Date.now() + Number(env.ENGINE_COOL_SECONDS || 60) * 1000;
     }
-  }
-  if (env.OPENROUTER_API_KEY) {
-    // Default to an Apache-2.0 open-weight model so the unbranded UI carries no model-attribution obligation; overridable.
-    try { return await openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL || 'openai/gpt-oss-120b', 'gpt-oss-120b (OpenAI, open-weight Apache-2.0, via OpenRouter, free)', { 'X-Title': 'Evidara' }); } catch (e) { last = e; }
   }
   throw last || new Error('No open-source AI engine is configured');
 }
