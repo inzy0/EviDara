@@ -10,6 +10,7 @@ import { driveReady, uploadToDrive, driveImage, driveVideoEmbed, driveOpen, prew
 import { toggleLike, refreshLikeCounts } from './feed.js';
 import { studyRow, refList, angleCallout, opinionPanel } from './briefs.js';
 import { captionEl, formatCaption, mdToolbar } from './richtext.js';
+import { coverLayer, openCoverEditor } from './profilecover.js';
 
 const view = document.getElementById('view');
 const initials = n => String(n || '?').split(/[\s@]+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
@@ -100,6 +101,11 @@ export async function dashboard(memberId) {
           h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(`${location.origin}${location.pathname}#u/${encodeURIComponent(p.id)}`) }, 'Share profile'),
           !me && p.id !== 'admin' ? h('a', { class: 'btn ghost', href: `#member/${encodeURIComponent(p.id)}` }, 'Contact') : null))),
     hl, tabs, grid));
+  // Cover: the header and highlights sit on a cover layer (image or video) the owner can set from the header itself.
+  const coverWrap = h('div', { class: 'pcoverwrap' + (p.cover?.src ? ' has-cover' : '') }, coverLayer(p.cover));
+  const coverBtn = me ? h('button', { class: 'pcover-edit', type: 'button', 'aria-label': p.cover?.src ? 'Change the profile cover' : 'Add a profile cover image or video', onclick: () => openCoverEditor(p.cover, coverWrap, sheet, c => { p.cover = c; coverBtn.lastChild.textContent = c ? 'Change cover' : 'Add cover'; }) }, icon('studio', 15), h('span', {}, p.cover?.src ? 'Change cover' : 'Add cover')) : null;
+  const hero = view.querySelector('.pdash > .phero');
+  hero.before(coverWrap); coverWrap.append(...[hero, hl, coverBtn].filter(Boolean));
   drawTabs(); drawGrid();
 }
 
