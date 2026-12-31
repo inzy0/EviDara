@@ -234,6 +234,33 @@ async function appSetting(env, k, d) {
   try { await env.DB.prepare('CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, data TEXT, updated_at TEXT)').run();
     const r = await env.DB.prepare('SELECT data, updated_at FROM app_settings WHERE k = ?1').bind(k).first(); return r ? { ...JSON.parse(r.data), updatedAt: r.updated_at } : d; } catch { return d; }
 }
+// Claude for Evidara credits: members spend the credits they earned on Claude-written sections and answers, from a pool
+// the owner pays for. Spending is a separate ledger, so a profile's credits keep showing what was earned. Admins set it up.
+const CRED_DEF = { on: false, monthlyUsd: 10, perSection: 4, perAnswer: 2, perDay: 12 };
+async function ensureSpend(env) { if (globalThis.__spendEnsured) return; await env.DB.batch([env.DB.prepare('CREATE TABLE IF NOT EXISTS credit_spend (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, points INTEGER NOT NULL, what TEXT, usd REAL DEFAULT 0, at TEXT)'), env.DB.prepare('CREATE INDEX IF NOT EXISTS credit_spend_user ON credit_spend (user_id)'), env.DB.prepare('CREATE INDEX IF NOT EXISTS credit_spend_at ON credit_spend (at)')]); globalThis.__spendEnsured = 1; }
+async function credSettings(env) { const s = { ...CRED_DEF, ...(await appSetting(env, 'aiCredits', {})) }; for (const k of ['monthlyUsd', 'perSection', 'perAnswer', 'perDay']) s[k] = Math.max(0, Number(s[k]) || 0); return s; }
+async function credState(env, u) {
+  await ensureSpend(env); const s = await credSettings(env), month = now().slice(0, 7), day = now().slice(0, 10);
+  const [earned, spent, usd, today] = await Promise.all([creditTotal(env, u.id), env.DB.prepare('SELECT COALESCE(SUM(points),0) n FROM credit_spend WHERE user_id = ?1').bind(u.id).first().then(r => r.n),
+    env.DB.prepare('SELECT COALESCE(SUM(usd),0) n FROM credit_spend WHERE at >= ?1').bind(month).first().then(r => r.n), env.DB.prepare('SELECT n FROM quota WHERE day = ?1 AND who = ?2').bind(day, 'claude:cred:' + u.id).first().then(r => r?.n || 0).catch(() => 0)]);
+  const claude = !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now());
+  return { on: !!s.on, claude, earned, spent, available: Math.max(0, earned - spent), perSection: s.perSection, perAnswer: s.perAnswer, perDay: s.perDay, leftToday: Math.max(0, s.perDay - today), monthUsd: Math.round(usd * 100) / 100, monthlyUsd: s.monthlyUsd, poolOpen: usd < s.monthlyUsd };
+}
+// Reserve credits before a Claude call: returns { settle(usd), refund() }. The insert only succeeds when the balance covers it.
+async function credReserve(env, u, what) {
+  const st = await credState(env, u);
+  if (!st.on) fail(403, 'Claude for Evidara credits is switched off. The free engine still works.');
+  if (!st.claude) fail(503, 'Claude is unavailable right now. No credits were used; the free engine still works.');
+  if (!st.poolOpen) fail(429, 'This month\u2019s Claude pool is used up. It refills on the 1st of next month; the free engine still works.');
+  const cost = what === 'section' ? st.perSection : st.perAnswer, day = now().slice(0, 10), id = uid();
+  if (st.available < cost) fail(402, `This needs ${cost} credits and you have ${st.available}. You earn credits by contributing to Evidara; the free engine still works.`);
+  if (await bump(env.DB, day, 'claude:cred:' + u.id, st.perDay) === null) fail(429, `You have used today\u2019s ${st.perDay} Claude writes. They refresh at 05:30 IST.`);
+  const r = await env.DB.prepare('INSERT INTO credit_spend (id, user_id, points, what, usd, at) SELECT ?1, ?2, ?3, ?4, 0, ?5 WHERE (SELECT COALESCE(SUM(points),0) FROM credits WHERE user_id = ?2) - (SELECT COALESCE(SUM(points),0) FROM credit_spend WHERE user_id = ?2) >= ?3').bind(id, u.id, cost, what, now()).run();
+  const unday = () => env.DB.prepare('UPDATE quota SET n = MAX(0, n - 1) WHERE day = ?1 AND who = ?2').bind(day, 'claude:cred:' + u.id).run().catch(() => {});
+  if (!r.meta?.changes) { await unday(); fail(402, 'You do not have enough credits for this.'); }
+  return { cost, settle: usd => env.DB.prepare('UPDATE credit_spend SET usd = ?1 WHERE id = ?2').bind(Math.round((Number(usd) || 0) * 1e6) / 1e6, id).run().catch(() => {}),
+    refund: () => Promise.all([env.DB.prepare('DELETE FROM credit_spend WHERE id = ?1').bind(id).run().catch(() => {}), unday()]) };
+}
 const putSetting = (env, k, v) => env.DB.prepare('INSERT INTO app_settings (k, data, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET data = ?2, updated_at = ?3').bind(k, JSON.stringify(v), now()).run();
 // Answer-quality filter (worker/src/qfilter.js): settings, and one log row per scored answer for the admin's AI quality tab.
 const qfLater = (ctx, pr) => (ctx && ctx.waitUntil ? ctx.waitUntil(pr) : pr);
@@ -2167,6 +2194,20 @@ async function route(req, env, url, u, ctx) {
       await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'pages', 'site', JSON.stringify(v).slice(0, 900), now()).run().catch(() => {});
       return { ok: true, ...v };
     }
+    if (p === '/admin/ai-credits' && M === 'GET') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      await ensureSpend(env); const s = await credSettings(env), month = now().slice(0, 7);
+      const m = await env.DB.prepare('SELECT COUNT(*) n, COALESCE(SUM(points),0) pts, COALESCE(SUM(usd),0) usd, COUNT(DISTINCT user_id) people FROM credit_spend WHERE at >= ?1').bind(month).first();
+      return { ...s, month, used: { writes: m.n, credits: m.pts, usd: Math.round(m.usd * 100) / 100, people: m.people }, claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '', key: !!env.ANTHROPIC_API_KEY };
+    }
+    if (p === '/admin/ai-credits' && M === 'PUT') {
+      if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
+      const b = await body(); const n = (v, lo, hi, d) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x * 100) / 100)) : d; };
+      const v = { on: !!b.on, monthlyUsd: n(b.monthlyUsd, 0, 5000, CRED_DEF.monthlyUsd), perSection: n(b.perSection, 1, 500, CRED_DEF.perSection), perAnswer: n(b.perAnswer, 1, 500, CRED_DEF.perAnswer), perDay: n(b.perDay, 0, 200, CRED_DEF.perDay) };
+      await putSetting(env, 'aiCredits', v);
+      await env.DB.prepare('INSERT INTO mod_log (id, admin_email, action, target, detail, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(uid(), u.email, 'ai-credits', 'site', JSON.stringify(v), now()).run().catch(() => {});
+      return { ok: true, ...v };
+    }
     if (p === '/admin/premium' && M === 'GET') {
       if (!can(u, 'admins')) fail(403, 'You need the Admins & roles permission');
       const pr = await appSetting(env, 'premium', { members: [] }); return { members: pr.members || [] };
@@ -2241,7 +2282,7 @@ async function route(req, env, url, u, ctx) {
       // Tables created on demand may not exist yet, so each is cleared on its own.
       for (const q of ['DELETE FROM reflections WHERE user_id = ?1', 'DELETE FROM annotations WHERE user_id = ?1', 'DELETE FROM walkthroughs WHERE user_id = ?1',
         'DELETE FROM study_review_votes WHERE user_id = ?1', 'DELETE FROM study_reviews WHERE user_id = ?1', 'DELETE FROM greylit_reviews WHERE user_id = ?1',
-        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM ai_quality WHERE user_id = ?1', 'DELETE FROM rec_items WHERE user_id = ?1', 'DELETE FROM rec_sets WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
+        'DELETE FROM quiz_sets WHERE user_id = ?1', 'DELETE FROM ai_cache WHERE user_id = ?1', 'DELETE FROM ai_quality WHERE user_id = ?1', 'DELETE FROM rec_items WHERE user_id = ?1', 'DELETE FROM rec_sets WHERE user_id = ?1', 'DELETE FROM credit_spend WHERE user_id = ?1', 'DELETE FROM reports WHERE reporter = ?1'])
         { try { await env.DB.prepare(q).bind(id).run(); } catch { /* table not created yet */ } }
       const stmts = [
         'DELETE FROM sessions WHERE user_id = ?1', 'DELETE FROM profiles WHERE user_id = ?1', 'DELETE FROM profile_ext WHERE user_id = ?1', 'DELETE FROM profile_cv WHERE user_id = ?1',
@@ -3856,10 +3897,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const charge = async (day, list) => { const done = []; for (const [who, limit, msg] of list) { if (await bump(env.DB, day, who, limit) === null) { for (const w of done) await unbump(day, w); fail(429, msg); } done.push(who); } return () => Promise.all(done.map(w => unbump(day, w))); };
     const metaOf = set => { try { return JSON.parse(set.meta || '{}') || {}; } catch { return {}; } };
     const topicCtx = hits => 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; ${r.fields?.kind === 'trial' ? 'registered trial' : r.fields?.kind === 'evidara' ? 'Evidara community post' : 'published study'})\n${r.text}`).join('\n\n');
-    const synth = async ({ system, ctxBlock, question, best, maxTok = 2200, deep = true }) => {
+    const synth = async ({ system, ctxBlock, question, best, maxTok = 2200, deep = true, premium = false }) => {
       const msgs = [{ role: 'system', content: system + '\n\n' + ctxBlock }, { role: 'user', content: question }];
       const qctx = { question, intent: QF.classify(question, null), mode: 'review', nSources: 12, words: 0, citations: true };
-      const day = now().slice(0, 10); let answer = '', engine = ''; const drafts = [];
+      const day = now().slice(0, 10); let answer = '', engine = '', byClaude = false, usd = 0; const drafts = [];
       const draft = async (name, fn) => { try { const t = String(await fn() || '').replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim(); if (t) drafts.push({ name: fn.via || name, text: t, score: QF.score(t, qctx).score }); } catch (e) { globalThis.__freeLastError = String(e?.message || e); } };
       const gptoss = () => runLlama(env, { messages: msgs, max_tokens: maxTok, temperature: 0.2 }).then(o => { const L = String(o._label || ''), v = L.match(/via ([^,)]+)/); gptoss.via = L ? L.replace(/\s*\(.*$/, '').replace(/^OpenAI /, '') + (v ? ' via ' + v[1] : '') : 'gpt-oss'; return o.response; });
       const gemma = () => env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: msgs, max_tokens: maxTok + 400, temperature: 0.2 }).then(cfText);
@@ -3870,12 +3911,13 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         const claudeUp = !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now());
         // A second (Gemma) draft only helps when Claude will compare the drafts; otherwise it just spends the free allowance.
         await Promise.all([draft('gpt-oss-120b', gptoss), claudeUp && env.AI ? draft('gemma-4', gemma) : null]);
-        const capOk = claudeUp && await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null;
+        const capOk = claudeUp && (premium || await bump(env.DB, day, 'claude:admin-best', Number(env.ADMIN_BEST_PER_DAY || 40)) !== null);
         if (capOk) {
           try {
             const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1 });
             // Topic sections use Sonnet to make the credit last; the takeaways (which draw on every section) and chat use Opus.
-            const model = deep ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_SECTION_MODEL || 'claude-sonnet-5-6');
+            // Members spending credits always get the section model (Sonnet), so a credit buys the same work for everyone.
+            const model = deep && !premium ? (env.CLAUDE_DEEP_MODEL || 'claude-opus-5-5') : (env.CLAUDE_SECTION_MODEL || 'claude-sonnet-5-6');
             const draftsText = drafts.length ? drafts.map((d, i) => `--- Draft ${i + 1} (${d.name}, rule score ${d.score}/100) ---\n${d.text}`).join('\n\n') : '(no drafts were produced)';
             const response = await client.beta.messages.create({
               model, max_tokens: 16000,
@@ -3884,7 +3926,9 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
               system: [{ type: 'text', text: system }, { type: 'text', text: ctxBlock, cache_control: { type: 'ephemeral' } }],
               messages: [{ role: 'user', content: `${question}\n\nOther models drafted answers from the same records. Use them only as leads: check every claim against the records, keep what is supported, correct or drop what is not, add what they missed, and write the single best answer in the required format.\n\n${draftsText}` }],
             });
-            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) engine = model + '+' + drafts.map(d => d.name).join('+'); }
+            if (response.stop_reason !== 'refusal') { answer = response.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (answer) { engine = model + '+' + drafts.map(d => d.name).join('+'); byClaude = true; } }
+            { const us = response.usage || {}, pr = /opus/.test(String(response.model || model)) ? [4, 20] : /haiku/.test(String(response.model || model)) ? [0.1, 0.5] : [2, 10];
+              usd = ((us.input_tokens || 0) + 1.25 * (us.cache_creation_input_tokens || 0) + 0.1 * (us.cache_read_input_tokens || 0)) * pr[0] / 1e6 + (us.output_tokens || 0) * pr[1] / 1e6; }
           } catch (e) {
             const credit = /credit balance/i.test(String(e?.message || ''));
             if (credit || e instanceof Anthropic.BadRequestError || e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) globalThis.__claudeDownUntil = Date.now() + (credit ? 3600e3 : 10 * 60e3);
@@ -3898,7 +3942,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const qs = QF.score(answer, qctx);
       qfLater(ctx, qfLog(env, { route: 'records', mode: best ? 'best' : 'free', intent: qctx.intent, engine, score: qs.score, failed: qs.failed, words: qs.words, user: u.id, question }));
       const sp = splitFollowups(answer);
-      return { answer: sp.answer, followups: sp.followups, engine: u.admin ? engine : undefined, model: AI_PUBLIC, quality: u.admin ? { score: qs.score, failed: qs.failed, drafts: drafts.map(d => ({ name: d.name, score: d.score })) } : undefined };
+      return { answer: sp.answer, followups: sp.followups, engine: u.admin ? engine : premium && byClaude ? 'Claude (Evidara credits)' : undefined, byClaude, usd, model: AI_PUBLIC, quality: u.admin ? { score: qs.score, failed: qs.failed, drafts: drafts.map(d => ({ name: d.name, score: d.score })) } : undefined };
     };
     const saveMeta = (id, m) => env.DB.prepare('UPDATE rec_sets SET meta = ?1 WHERE id = ?2').bind(JSON.stringify(m), id).run();
     await ensure();
@@ -3931,7 +3975,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const q = Object.fromEntries(((await env.DB.prepare("SELECT who, n FROM quota WHERE day = ?1 AND who IN ('rec:global', 'claude:global', ?2)").bind(day, 'rec:notes:' + u.id).all().catch(() => ({}))).results || []).map(r => [r.who, r.n]));
       const pool = Math.max(0, Math.min(Number(env.REC_GLOBAL || 250) - (q['rec:global'] || 0), Number(env.AI_GLOBAL || 400) - (q['claude:global'] || 0)));
       const mine = u.admin ? 999 : Math.max(0, Number(env.REC_NOTES_PER_DAY || 60) - (q['rec:notes:' + u.id] || 0));
-      return { builds: BUILDS, used, left: Math.max(0, BUILDS - used), sections: Math.min(pool, mine), pool, mine, claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '' };
+      return { builds: BUILDS, used, left: Math.max(0, BUILDS - used), sections: Math.min(pool, mine), pool, mine, claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '', credits: await credState(env, u).catch(() => null) };
     }
     if (p === '/records/sets' && M === 'POST') {
       allowed(u, 'post'); const b = await body();
@@ -4021,9 +4065,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       allowed(u, 'post'); const b = await body(); const set = await own(b.set);
       const question = clip(String(b.question || ''), 800).trim(); if (question.length < 8) fail(400, 'Ask a full question');
       if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
-      const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
-      const day = now().slice(0, 10);
-      const refund = await charge(day, [...u.admin ? [] : [['claude:u:' + u.id, Number(env.AI_PER_USER || 15), `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`]], ['claude:global', Number(env.AI_GLOBAL || 400), "Evidara AI has used today's budget. It refreshes at 05:30 IST."]]);
+      const best = b.engine === 'best', prem = b.engine === 'credits'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
+      const day = now().slice(0, 10), prep = b.byok === 'prepare';
+      if (prep && await bump(env.DB, day, 'rec:prep:' + u.id, 400) === null) fail(429, 'Too many requests today. Try again tomorrow.');
+      const refund = prep ? async () => {} : await charge(day, [...u.admin ? [] : [['claude:u:' + u.id, Number(env.AI_PER_USER || 15), `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`]], ['claude:global', Number(env.AI_GLOBAL || 400), "Evidara AI has used today's budget. It refreshes at 05:30 IST."]]);
       try {
       const hits = await search(set, question, REC.SYSTEMS[b.system] ? b.system : '', Math.max(3, Math.min(24, Number(b.k) || 12)));
       if (!hits.length) fail(400, 'This set has no records yet');
@@ -4035,8 +4080,13 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         'Reason in physiological terms: group findings by body system, connect measures to mechanisms, and point out patterns in treatment outcomes (what improved, what did not, and in whom). This is retrospective, de-identified data: describe associations, not causes, and give no advice for an individual patient. ' +
         'Use these headings: Summary; Findings by physiological system; Patterns in outcomes (include a markdown table with columns: Group or intervention | Records | Improved | Unchanged | Worsened | Notes); Notable records; Limitations of these records; Questions to explore next. ' +
         'End with a line "Next questions:" followed by exactly three short follow-up questions, one per line starting with "- ".';
-      const out = await synth({ system, ctxBlock, question, best, hits });
-      return { ...out, records: hits, profile: REC.profile(hits) };
+      if (prep) return { prompt: { system, context: ctxBlock, question }, records: hits, profile: REC.profile(hits) };
+      const cred = prem ? await credReserve(env, u, 'answer') : null;
+      let out; try { out = await synth({ system, ctxBlock, question, best: best || prem, premium: prem, hits }); } catch (e) { if (cred) await cred.refund(); throw e; }
+      let note = '';
+      if (cred) { if (out.byClaude) { await cred.settle(out.usd); note = `Claude wrote this answer: ${cred.cost} credits used.`; } else { await cred.refund(); note = 'Claude was unavailable, so the free engine answered. No credits were used.'; } }
+      const { byClaude, usd, ...pub } = out;
+      return { ...pub, note, records: hits, profile: REC.profile(hits) };
       } catch (e) { await refund(); throw e; }
     }
     // Topic dossier sections: fixed prompts per section (the client picks a section, never the prompt). Records come from
@@ -4044,7 +4094,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (seg[1] === 'sets' && seg[2] && seg[3] === 'notes' && M === 'POST') {
       allowed(u, 'post'); const b = await body(); const set = await own(seg[2]); if (set.kind !== 'topic') fail(400, 'Notes are for topic sets');
       const sec = TOPIC_SECTIONS[b.section]; if (!sec) fail(400, 'Unknown section');
-      const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
+      const best = b.engine === 'best', prem = b.engine === 'credits'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
+      // Your own key ("byok"): 'prepare' returns the exact prompt and records so the member's browser can call their own AI
+      // provider (the key never reaches Evidara); 'save' stores the section that came back. Neither uses Evidara's AI allowance.
+      const byok = b.byok === 'prepare' || b.byok === 'save' ? b.byok : '';
       const day = now().slice(0, 10), meta = metaOf(set), topic = meta.topic || set.name;
       const pick = [...new Set((Array.isArray(b.pick) ? b.pick : []).map(Number).filter(n => n > 0))].slice(0, 26);
       let hits = [];
@@ -4052,24 +4105,32 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       if (hits.length < 14) { const more = await search(set, topic + ' ' + sec.q, '', 24); const have = new Set(hits.map(h => h.n)); for (const m of more) if (hits.length < 24 && !have.has(m.n)) hits.push(m); }
       if (!hits.length) fail(400, 'This set has no records yet');
       const question = `Topic: ${topic}. ${sec.ask}`, system = topicSystem(topic) + ' ' + sec.ask, ctxBlock = topicCtx(hits);
+      if (byok === 'prepare') { if (await bump(env.DB, day, 'rec:prep:' + u.id, 400) === null) fail(429, 'Too many requests today. Try again tomorrow.'); return { prompt: { system, context: ctxBlock, question }, records: hits }; }
       // Shared cache: two people who build the same topic from the same studies get the same section without a second AI
       // call. The key covers every input (engine tier, prompt, records), so a cached answer is only reused for identical input.
       // "Rewrite this section" sends fresh: true and always writes anew.
-      const ckey = 'sec:' + await sha256([best ? 'best' : 'free', system, ctxBlock, question].join('\n\u0000'));
-      let out = null;
-      if (!b.fresh) { try { const c = await env.DB.prepare('SELECT v, at FROM rec_cache WHERE k = ?1').bind(ckey).first(); if (c && Date.now() - Date.parse(c.at) < 14 * 864e5) out = { ...JSON.parse(c.v), cached: true }; } catch { /* no cache */ } }
+      const ckey = 'sec:' + await sha256([best || prem ? 'best' : 'free', system, ctxBlock, question].join('\n\u0000'));
+      let out = null, note = '';
+      if (byok === 'save') {
+        const ans = clip(String(b.answer || ''), 60000).trim(); if (ans.length < 40) fail(400, 'The AI answer was empty, so nothing was saved.');
+        if (screenText(ans)) fail(400, 'The answer seems to contain patient-identifying details, so it was not saved.');
+        const sp = splitFollowups(ans); out = { answer: sp.answer, followups: sp.followups, engine: 'Your key \u00b7 ' + (clip(String(b.model || ''), 60).replace(/[^\w .:\/@-]/g, '') || 'own model') };
+      }
+      if (!out && !b.fresh) { try { const c = await env.DB.prepare('SELECT v, at FROM rec_cache WHERE k = ?1').bind(ckey).first(); if (c && Date.now() - Date.parse(c.at) < 14 * 864e5) out = { ...JSON.parse(c.v), cached: true }; } catch { /* no cache */ } }
       if (!out) {
         const refund = await charge(day, [...u.admin ? [] : [['rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 60), 'You have written today\u2019s topic sections. They refresh at 05:30 IST.']],
           ['rec:global', Number(env.REC_GLOBAL || 250), "Today's shared allowance for topic notes on Evidara is used up. It refreshes at 05:30 IST; your topic is saved and can be continued then."],
           ['claude:global', Number(env.AI_GLOBAL || 400), "Evidara AI has used today's budget. It refreshes at 05:30 IST."]]);
-        try { out = await synth({ system, ctxBlock, question, best, hits, maxTok: 3200, deep: b.section === 'takeaways' }); if (!out?.answer) throw new HttpError(503, 'No AI engine wrote this section. Try again in a minute.'); }
-        catch (e) { await refund(); throw e; }
-        ctx?.waitUntil?.(env.DB.batch([env.DB.prepare('INSERT INTO rec_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind(ckey, JSON.stringify({ answer: out.answer, followups: out.followups, engine: out.engine || out.model }), now()),
+        const cred = prem ? await credReserve(env, u, 'section').catch(async e => { await refund(); throw e; }) : null;
+        try { out = await synth({ system, ctxBlock, question, best: best || prem, premium: prem, hits, maxTok: 3200, deep: b.section === 'takeaways' }); if (!out?.answer) throw new HttpError(503, 'No AI engine wrote this section. Try again in a minute.'); }
+        catch (e) { await refund(); if (cred) await cred.refund(); throw e; }
+        if (cred) { if (out.byClaude) { await cred.settle(out.usd); note = `Claude wrote this section: ${cred.cost} credits used.`; } else { await cred.refund(); note = 'Claude was unavailable, so the free engine wrote this section. No credits were used.'; } }
+        if (!(prem && !out.byClaude)) ctx?.waitUntil?.(env.DB.batch([env.DB.prepare('INSERT INTO rec_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind(ckey, JSON.stringify({ answer: out.answer, followups: out.followups, engine: out.engine || out.model }), now()),
           ...Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM rec_cache WHERE at < ?1').bind(new Date(Date.now() - 14 * 864e5).toISOString())] : []]).catch(() => {}));
       }
       const fresh = metaOf(await own(set.id)); (fresh.notes ||= {})[b.section] = { answer: out.answer, followups: out.followups, recs: hits.map(h => h.n), at: now(), engine: out.engine || out.model };
       await saveMeta(set.id, fresh);
-      return { ...out, records: hits };
+      return { answer: out.answer, followups: out.followups, engine: out.engine, model: out.model, quality: out.quality, cached: out.cached, note, records: hits };
     }
     // Saved copies of a topic class: a snapshot of the notes (Markdown) kept in private file storage, which the owner can
     // download in any format later, update to the current notes, or delete. Up to 12 per topic, 3 MB each.

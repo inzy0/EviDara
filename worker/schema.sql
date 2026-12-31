@@ -222,3 +222,10 @@ CREATE TABLE IF NOT EXISTS walkthroughs (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS walkthroughs_study ON walkthroughs(study_key, hidden, created_at);
+
+-- Claude for Evidara credits: what members spent (credits earned stay in "credits"; available = earned - spent).
+CREATE TABLE IF NOT EXISTS credit_spend (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, points INTEGER NOT NULL, what TEXT, usd REAL DEFAULT 0, at TEXT
+);
+CREATE INDEX IF NOT EXISTS credit_spend_user ON credit_spend (user_id);
+CREATE INDEX IF NOT EXISTS credit_spend_at ON credit_spend (at);
