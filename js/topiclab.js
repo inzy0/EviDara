@@ -121,19 +121,23 @@ function picks(refs) {
 }
 
 // ---- the build ---------------------------------------------------------------------------------------------------------
-export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet }) {
+export async function buildTopic({ topic, engine, depth = 'full', onStep, onSet, setId }) {
   const { api } = await import('./backend.js');
   const step = (k, state, note = '') => onStep(k, state, note);
   const raw = await gather(topic, step);
   const recs = shape(raw);
   if (recs.length < 3) throw new Error('Too little was found for this topic. Try broader or different words (for example the condition name rather than a full question).');
   step('import', 'run', `${recs.length} records to index`);
-  const set = await api('/records/sets', { method: 'POST', body: { name: topic.slice(0, 120), kind: 'topic', topic } }); onSet?.(set);
+  let set;
+  if (setId) { // rescan: same set, fresh records and notes (the server clears the old ones)
+    await api(`/records/sets/${setId}`, { method: 'PATCH', body: { topic } });
+    await api(`/records/sets/${setId}/items`, { method: 'DELETE' }); set = { id: setId, name: topic };
+  } else { set = await api('/records/sets', { method: 'POST', body: { name: topic.slice(0, 120), kind: 'topic', topic } }); onSet?.(set); }
   const idx = {}; let total = 0, skipped = 0;
   for (let i = 0; i < recs.length; i += 60) {
     const chunk = recs.slice(i, i + 60);
     const r = await api(`/records/sets/${set.id}/items`, { method: 'POST', body: { raw: JSON.stringify(chunk.map(c => c.rec)), format: 'json' } });
-    const sk = new Set(r.skipped); chunk.forEach((c, j) => { if (sk.has(j + 1)) { skipped++; return; } idx[++total] = c.ref; });
+    const sk = new Set(r.skipped); let next = r.first || total + 1; chunk.forEach((c, j) => { if (sk.has(j + 1)) { skipped++; return; } idx[next++] = c.ref; total++; });
     step('import', 'run', `${total} of ${recs.length} indexed`);
   }
   step('import', 'done', `${total} records indexed for meaning search${skipped ? `; ${skipped} skipped by the identifier screen` : ''}`);

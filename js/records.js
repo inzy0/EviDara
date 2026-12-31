@@ -59,21 +59,27 @@ export async function recordsPage(rest = []) {
   const tDepth = h('select', { 'aria-label': 'How much to build' }, h('option', { value: 'full', selected: true }, 'Full class: 17 sections (5 to 10 min)'), h('option', { value: 'core' }, 'Core notes: 8 sections (2 to 4 min)'));
   const tSteps = h('ol', { class: 'tl-steps', 'aria-live': 'polite' });
   const STEP_LABELS = { evidara: 'Searching Evidara posts', lit: 'Searching the literature (Europe PMC, PubMed, OpenAlex, reviews, preprints)', trials: 'Searching registered trials (ClinicalTrials.gov)', media: 'Finding openly licensed images and videos (Wikimedia Commons)', import: 'Turning studies into records (vectors + tags)' };
+  let rescanId = null;
+  const tCancel = h('button', { class: 'linkbtn', type: 'button', hidden: true, onclick: () => setRescan(null) }, 'Cancel rescan');
+  const tTitle = h('h3', {}, 'Build notes on a topic');
+  function setRescan(id, topic) { rescanId = id; tTitle.textContent = id ? 'Rescan this topic' : 'Build notes on a topic'; tGo.textContent = id ? 'Rescan now' : 'Build notes'; tCancel.hidden = !id; if (id) { tInput.value = topic || ''; topicCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); tInput.focus(); } }
   const tGo = h('button', { class: 'btn', type: 'button', onclick: async () => {
     const topic = tInput.value.trim(); if (topic.length < 3) { toast('Type a topic'); return; }
+    if (rescanId && !confirm('Rescan replaces this topic\u2019s records and notes with a fresh search and new notes. Continue?')) return;
     tGo.disabled = true; tGo.textContent = 'Building…'; tSteps.replaceChildren(); const rows = {}; const t0 = Date.now();
     const timer = h('p', { class: 'meta' }); const tick = setInterval(() => { timer.textContent = `${Math.round((Date.now() - t0) / 1000)} s · keep this tab open; it usually takes 2 to 10 minutes`; }, 1000); tSteps.after(timer);
     const onStep = (k, state, note) => { const sec = k.startsWith('s:'); const label = STEP_LABELS[k] || (sec ? (state === 'run' ? 'Writing: ' : state === 'done' ? 'Written: ' : 'Could not write: ') + String(note).replace(/:.*/, '') : '');
       const row = rows[k] ||= tSteps.appendChild(h('li', {}, h('span', { class: 'tl-dot' }), h('b', {}), h('span', { class: 'meta' })));
       row.className = 'tl-' + state; row.children[1].textContent = label || k; row.children[2].textContent = note && !sec ? ' · ' + note : sec && note.includes(':') ? ' · ' + note.replace(/^[^:]*:\s*/, '') : ''; };
-    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, depth: tDepth.value, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
-      history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast('Topic notes ready'); drawSets(); drawSet(); }
-    catch (e) { toast(e.message); } finally { clearInterval(tick); timer.remove(); tGo.disabled = false; tGo.textContent = 'Build notes'; }
+    try { const { buildTopic } = await import('./topiclab.js'); const set = await buildTopic({ topic, engine: tEng.value, depth: tDepth.value, setId: rescanId || undefined, onStep, onSet: st => { meta.sets.unshift({ id: st.id, name: st.name, n: 0, kind: 'topic' }); cur = st.id; drawSets(); } });
+      const was = meta.sets.find(x => x.id === set.id); if (was) was.name = topic.slice(0, 120); if (rescanId) await api(`/records/sets/${set.id}`, { method: 'PATCH', body: { name: topic.slice(0, 120) } }).catch(() => {});
+      history.replaceState(null, '', '#records/' + set.id); cur = set.id; toast(rescanId ? 'Topic rescanned' : 'Topic notes ready'); setRescan(null); drawSets(); drawSet(); }
+    catch (e) { toast(e.message); } finally { clearInterval(tick); timer.remove(); tGo.disabled = false; tGo.textContent = rescanId ? 'Rescan now' : 'Build notes'; }
   } }, 'Build notes');
   tInput.addEventListener('keydown', e => { if (e.key === 'Enter') tGo.click(); });
-  const topicCard = h('div', { class: 'card tl-build' }, h('h3', {}, 'Build notes on a topic'),
+  const topicCard = h('div', { class: 'card tl-build' }, tTitle,
     h('p', {}, 'Evidara searches its own posts, the research databases and ClinicalTrials.gov, reads the most relevant studies from the earliest to the latest, and builds a cited class on it: classification, timeline, what has been done and what is ongoing, body systems and how they interact from cells to community, responses to factors and conditions, nutrition and markers, daily habits with pros and cons, psychology and community, viewpoints and parallel angles, idea-to-practice roadmap, hidden gems, gaps, a learning path and quiz, with charts, interactive maps, diagrams, images and videos. Then you can chat with the topic.'),
-    h('div', { class: 'row' }, tInput, tDepth, tEng, tGo), tSteps,
+    h('div', { class: 'row' }, tInput, tDepth, tEng, tGo, tCancel), tSteps,
     h('p', { class: 'meta' }, 'Everything is found automatically and labelled as such: studies are not appraised or graded. The notes stay in your Records lab.'));
   const setsBar = h('div', { class: 'row rl-sets' });
   const main = h('div', { class: 'rl-main' });
@@ -100,7 +106,7 @@ export async function recordsPage(rest = []) {
       try { const r = await api(`/records/sets/${cur}/items`, { method: 'POST', body: { raw: ta.value, format: fmt.value } }); toast(`Added ${r.added} record${r.added === 1 ? '' : 's'}${r.skipped.length ? `; skipped ${r.skipped.length} that looked identifying (rows ${r.skipped.slice(0, 8).join(', ')})` : ''}${r.unindexed ? `. ${r.unindexed} are searchable by keywords for now; meaning search fills in on your next import` : ''}`); ta.value = ''; drawSet(); drawSets(); }
       catch (e) { toast(e.message); } finally { add.disabled = false; add.textContent = 'Add to set'; }
     } }, 'Add to set');
-    const importCard = h('details', { class: 'card rl-import', open: !set.n }, h('summary', {}, h('b', {}, 'Add records'), h('span', { class: 'meta' }, ` · ${set.n} in this set (up to 3000)`)),
+    const importCard = h('details', { class: 'card rl-import', open: !set.n }, h('summary', {}, h('b', {}, 'Add records'), h('span', { class: 'meta' }, ' · ', h('span', { class: 'rl-count' }, String(set.n)), ' in this set (up to 3000)')),
       ta, h('div', { class: 'row' }, fmt, file, add),
       h('p', { class: 'meta' }, 'Each record is screened, tagged by physiological system, measured parameters (BP, HbA1c, VO2max, pain score…) and outcome (improved, unchanged, worsened), and indexed for similarity search.'));
 
@@ -147,17 +153,47 @@ export async function recordsPage(rest = []) {
       finally { go.disabled = false; }
     }
 
-    const del = h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm(`Delete the set “${set.name}” and its ${set.n} records? This cannot be undone.`)) return; try { await api(`/records/sets/${cur}`, { method: 'DELETE' }); meta.sets = meta.sets.filter(s => s.id !== cur); cur = meta.sets[0]?.id || null; drawSets(); drawSet(); } catch (e) { toast(e.message); } } }, 'Delete this set');
+    const del = h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => { if (!confirm(`Delete the set “${set.name}” and its ${set.n} records? This cannot be undone.`)) return; try { await api(`/records/sets/${cur}`, { method: 'DELETE' }); meta.sets = meta.sets.filter(s => s.id !== cur); cur = meta.sets[0]?.id || null; drawSets(); drawSet(); } catch (e) { toast(e.message); } } }, 'Delete set');
+    // ---- set toolbar: rename, rescan (topics), manage records, delete
+    const rename = h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+      const name = prompt('Rename this set (no patient details):', set.name); if (name === null || !name.trim() || name.trim() === set.name) return;
+      try { const r = await api(`/records/sets/${cur}`, { method: 'PATCH', body: { name: name.trim() } }); set.name = r.name; drawSets(); drawSet(); toast('Renamed'); } catch (e) { toast(e.message); } } }, 'Rename');
+    const rescan = isTopic ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => setRescan(cur, prof.set.meta?.topic || set.name) }, 'Edit topic and rescan') : null;
+    const recBox = h('div');
+    const manage = h('details', { class: 'card rl-manage' }, h('summary', {}, h('b', {}, isTopic ? 'Browse the records in this topic' : 'Manage records'), h('span', { class: 'meta' }, ' · ', h('span', { class: 'rl-count' }, String(set.n)), ' records')), recBox);
+    manage.addEventListener('toggle', () => { if (manage.open && !recBox.childNodes.length) drawRecords(); });
+    let rOff = 0, rQ = '';
+    async function drawRecords() {
+      recBox.replaceChildren(h('p', { class: 'meta' }, 'Loading…'));
+      let r; try { r = await api(`/records/sets/${cur}/items?offset=${rOff}&limit=25&q=${encodeURIComponent(rQ)}`); } catch (e) { recBox.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
+      const search = h('input', { type: 'search', value: rQ, placeholder: 'Find records by words', 'aria-label': 'Find records' }); search.addEventListener('keydown', e => { if (e.key === 'Enter') { rQ = search.value.trim(); rOff = 0; drawRecords(); } });
+      const clearAll = h('button', { class: 'btn small ghost danger', type: 'button', onclick: async () => { if (!confirm(`Remove all ${set.n} records from “${set.name}”?${isTopic ? ' Its notes are cleared too.' : ''} The set itself stays.`)) return; try { await api(`/records/sets/${cur}/items`, { method: 'DELETE' }); toast('All records removed'); drawSet(); drawSets(); } catch (e) { toast(e.message); } } }, 'Remove all records');
+      const rows = r.items.map(it => {
+        const view = h('p', {}, it.text.length > 400 ? it.text.slice(0, 400) + '…' : it.text);
+        const row = h('div', { class: 'rl-rec' }, h('div', { class: 'row' }, h('b', {}, `Record #${it.n}`), h('span', { class: 'chip' }, meta.systems.find(x => x.key === it.system)?.label || 'Other'), it.outcome !== 'unknown' ? h('span', { class: 'chip ' + OUTC[it.outcome] }, it.outcome) : null, it.indexed ? null : h('span', { class: 'meta' }, 'keywords only'),
+          isTopic ? null : h('button', { class: 'linkbtn', type: 'button', onclick: () => edit() }, 'Edit'),
+          h('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!confirm(`Delete record #${it.n}?`)) return; try { await api(`/records/sets/${cur}/items/${it.n}`, { method: 'DELETE' }); set.n--; row.remove(); toast('Record deleted'); drawSets(); main.querySelectorAll('.rl-count').forEach(x => { x.textContent = String(set.n); }); } catch (e) { toast(e.message); } } }, 'Delete')), view);
+        function edit() { const ta = h('textarea', { rows: 4 }, it.text); ta.value = it.text;
+          const save = h('button', { class: 'btn small', type: 'button', onclick: async () => { save.disabled = true; try { const res = await api(`/records/sets/${cur}/items/${it.n}`, { method: 'PUT', body: { text: ta.value } }); Object.assign(it, res.record); toast('Saved and re-indexed'); drawRecords(); } catch (e) { toast(e.message); save.disabled = false; } } }, 'Save');
+          view.replaceWith(h('div', { class: 'rl-edit' }, ta, h('div', { class: 'row' }, save, h('button', { class: 'linkbtn', type: 'button', onclick: () => drawRecords() }, 'Cancel')), h('p', { class: 'meta' }, 'Saving screens the record again, re-tags it and rebuilds its vector.'))); }
+        return row; });
+      const pager = h('div', { class: 'row' }, h('span', { class: 'meta' }, r.total ? `${rOff + 1}–${Math.min(rOff + 25, r.total)} of ${r.total}` : 'No records match'),
+        rOff > 0 ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { rOff = Math.max(0, rOff - 25); drawRecords(); } }, 'Previous') : null,
+        rOff + 25 < r.total ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { rOff += 25; drawRecords(); } }, 'Next') : null);
+      recBox.replaceChildren(h('div', { class: 'row' }, search, h('button', { class: 'btn small ghost', type: 'button', onclick: () => { rQ = search.value.trim(); rOff = 0; drawRecords(); } }, 'Find'), set.n ? clearAll : null), h('div', { class: 'rl-recs' }, ...rows), pager);
+    }
+    const toolbar = h('div', { class: 'card rl-toolbar' }, h('div', {}, h('p', { class: 'meta' }, isTopic ? 'Topic set' : 'Record set'), h('h3', {}, set.name)), h('div', { class: 'row' }, rename, rescan, del));
+
     if (isTopic) {
       const T = await import('./topiclab.js');
       const dossier = prof.set.meta?.stats ? await T.renderDossier(prof.set.meta, { setId: cur, engine: meta.best ? 'best' : 'free', renderWithTables, onRebuilt: () => drawSet(), profile: prof.profile, onAsk: text => { q.value = text; q.closest('.rl-ask')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); ask(text); } })
         : h('div', { class: 'empty' }, 'This topic is still being built, or the build stopped early. Build it again from the box above.');
-      main.replaceChildren(dossier, h('div', { class: 'card rl-ask' }, h('h3', {}, 'Chat with this topic'), q, h('div', { class: 'row' }, k, eng, go), h('p', { class: 'meta' }, `Answers come only from the ${set.n} studies, trials and posts in this topic, with citations. Ctrl+Enter to ask.`)), out, h('p', { class: 'meta' }, del));
+      main.replaceChildren(toolbar, dossier, h('div', { class: 'card rl-ask' }, h('h3', {}, 'Chat with this topic'), q, h('div', { class: 'row' }, k, eng, go), h('p', { class: 'meta' }, `Answers come only from the ${set.n} studies, trials and posts in this topic, with citations. Ctrl+Enter to ask.`)), out, manage);
       return;
     }
-    main.replaceChildren(importCard,
+    main.replaceChildren(toolbar, importCard, set.n ? manage : null,
       set.n ? h('div', { class: 'card rl-ask' }, h('h3', {}, 'Ask your records'), q, h('div', { class: 'row' }, sys, k, eng, go), h('p', { class: 'meta' }, 'Ctrl+Enter to ask. The closest records are found by meaning, not just words, then the AI answers only from them.')) : null,
-      out, charts, h('p', { class: 'meta' }, del));
+      out, charts);
   }
   drawSets(); drawSet();
 }

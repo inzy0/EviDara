@@ -717,3 +717,10 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 .tl-media figcaption { font-size: 12px; margin-top: 6px; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .tl-bg p { line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) { .tl-net .tl-e { transition: none; } }
+/* Records lab: set toolbar and record manager */
+.rl-toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.rl-toolbar h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; } .rl-toolbar p { margin: 0; } .rl-toolbar .row { flex-wrap: wrap; gap: 8px; }
+.rl-manage summary { cursor: pointer; } .rl-manage .row { flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; } .rl-manage input[type=search] { flex: 1 1 220px; min-width: 0; }
+.rl-edit textarea { width: 100%; box-sizing: border-box; margin-top: 6px; }
+html .records .btn.ghost.danger { background: transparent; color: #e5534b; border: 1px solid color-mix(in srgb, #e5534b 60%, transparent); box-shadow: none; }
+html .records .btn.ghost.danger:hover { background: color-mix(in srgb, #e5534b 14%, transparent); }
