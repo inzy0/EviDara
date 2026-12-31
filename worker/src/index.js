@@ -61,6 +61,7 @@ function cfText(out) {
 // ever see one unbranded label (AI_PUBLIC); the real engine name below is kept for the owner's own analytics.
 // Returns { response (string), usage, _label }. Throws the last error when every engine fails.
 async function runLlama(env, { messages, max_tokens = 1500, temperature = 0.3, light = false }) {
+  if (env.MOCK_AI === '1') { if (globalThis.__mockFail) throw new Error('429 rate limit (mock)'); return { response: 'Mock section text [1].', usage: {}, _label: 'mock engine (local test)' }; }   // local tests only
   // Every free engine, best first: the same gpt-oss-120b on each provider, then smaller or different open models as a
   // last resort. An engine that was busy (rate limit, capacity, daily allowance) is skipped for a while, so the next
   // free one answers at once instead of everyone waiting on the busy one. If every engine is cooling down, all are tried.
@@ -3828,11 +3829,16 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
   // has any. Sets are private to their owner. Vectors: bge-base-en-v1.5 (MIT), int8 in D1, compared by dot product.
   if (seg[0] === 'records') {
     need(u);
-    const ensure = async () => { await env.DB.batch([
+    const ensure = async () => { if (globalThis.__recEnsured) return; await env.DB.batch([
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_cache (k TEXT PRIMARY KEY, v TEXT, at TEXT)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_sets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT, created_at TEXT, n INTEGER DEFAULT 0)'),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS rec_items (id TEXT PRIMARY KEY, set_id TEXT NOT NULL, user_id TEXT NOT NULL, idx INTEGER, text TEXT, fields TEXT, system TEXT, systems TEXT, params TEXT, outcome TEXT, emb TEXT, created_at TEXT)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS rec_items_set ON rec_items (set_id, idx)')]);
-      if (!globalThis.__recCols) { for (const c of ['kind TEXT', 'meta TEXT']) { try { await env.DB.prepare('ALTER TABLE rec_sets ADD COLUMN ' + c).run(); } catch {} } globalThis.__recCols = 1; } };
+      if (!globalThis.__recCols) { for (const c of ['kind TEXT', 'meta TEXT']) { try { await env.DB.prepare('ALTER TABLE rec_sets ADD COLUMN ' + c).run(); } catch {} } globalThis.__recCols = 1; } globalThis.__recEnsured = 1; };
+    // Usage counters are charged before an AI call and refunded if it produces nothing, so busy engines and retries never
+    // use up anyone's allowance (or the site-wide budget) without a result.
+    const unbump = (day, who) => env.DB.prepare('UPDATE quota SET n = MAX(0, n - 1) WHERE day = ?1 AND who = ?2').bind(day, who).run().catch(() => {});
+    const charge = async (day, list) => { const done = []; for (const [who, limit, msg] of list) { if (await bump(env.DB, day, who, limit) === null) { for (const w of done) await unbump(day, w); fail(429, msg); } done.push(who); } return () => Promise.all(done.map(w => unbump(day, w))); };
     const metaOf = set => { try { return JSON.parse(set.meta || '{}') || {}; } catch { return {}; } };
     const topicCtx = hits => 'Records (numbered; cite them as [1], [2]):\n\n' + hits.map((r, i) => `[${i + 1}] (record #${r.n}; ${r.fields?.kind === 'trial' ? 'registered trial' : r.fields?.kind === 'evidara' ? 'Evidara community post' : 'published study'})\n${r.text}`).join('\n\n');
     const synth = async ({ system, ctxBlock, question, best, maxTok = 2200, deep = true }) => {
@@ -3907,7 +3913,10 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     const BUILDS = Number(env.REC_BUILDS_PER_DAY || 3);
     if (p === '/records/quota' && M === 'GET') {
       const day = now().slice(0, 10); const used = (await env.DB.prepare('SELECT n FROM quota WHERE day = ?1 AND who = ?2').bind(day, 'rec:build:' + u.id).first().catch(() => null))?.n || 0;
-      return { builds: BUILDS, used, left: Math.max(0, BUILDS - used), claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '' };
+      const q = Object.fromEntries(((await env.DB.prepare("SELECT who, n FROM quota WHERE day = ?1 AND who IN ('rec:global', 'claude:global', ?2)").bind(day, 'rec:notes:' + u.id).all().catch(() => ({}))).results || []).map(r => [r.who, r.n]));
+      const pool = Math.max(0, Math.min(Number(env.REC_GLOBAL || 250) - (q['rec:global'] || 0), Number(env.AI_GLOBAL || 400) - (q['claude:global'] || 0)));
+      const mine = u.admin ? 999 : Math.max(0, Number(env.REC_NOTES_PER_DAY || 60) - (q['rec:notes:' + u.id] || 0));
+      return { builds: BUILDS, used, left: Math.max(0, BUILDS - used), sections: Math.min(pool, mine), pool, mine, claude: !!env.ANTHROPIC_API_KEY && !(globalThis.__claudeDownUntil > Date.now()), claudeNote: globalThis.__claudeDownUntil > Date.now() ? globalThis.__claudeLastError || '' : '' };
     }
     if (p === '/records/sets' && M === 'POST') {
       allowed(u, 'post'); const b = await body();
@@ -3999,8 +4008,8 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       if (screenText(question)) fail(400, 'Remove patient-identifying details from your question');
       const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
       const day = now().slice(0, 10);
-      if (!u.admin && await bump(env.DB, day, 'claude:u:' + u.id, Number(env.AI_PER_USER || 15)) === null) fail(429, `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`);
-      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
+      const refund = await charge(day, [...u.admin ? [] : [['claude:u:' + u.id, Number(env.AI_PER_USER || 15), `You have used today's ${env.AI_PER_USER || 15} Evidara AI questions. They refresh at 05:30 IST.`]], ['claude:global', Number(env.AI_GLOBAL || 400), "Evidara AI has used today's budget. It refreshes at 05:30 IST."]]);
+      try {
       const hits = await search(set, question, REC.SYSTEMS[b.system] ? b.system : '', Math.max(3, Math.min(24, Number(b.k) || 12)));
       if (!hits.length) fail(400, 'This set has no records yet');
       const label = k => REC.SYSTEMS[k]?.[0] || 'Other';
@@ -4013,6 +4022,7 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
         'End with a line "Next questions:" followed by exactly three short follow-up questions, one per line starting with "- ".';
       const out = await synth({ system, ctxBlock, question, best, hits });
       return { ...out, records: hits, profile: REC.profile(hits) };
+      } catch (e) { await refund(); throw e; }
     }
     // Topic dossier sections: fixed prompts per section (the client picks a section, never the prompt). Records come from
     // the client's pick (record numbers it chose: earliest, trials, reviews…) topped up by similarity search.
@@ -4021,15 +4031,27 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
       const sec = TOPIC_SECTIONS[b.section]; if (!sec) fail(400, 'Unknown section');
       const best = b.engine === 'best'; if (best && !u.admin) fail(403, 'The combined engine is for admins');
       const day = now().slice(0, 10), meta = metaOf(set), topic = meta.topic || set.name;
-      if (!u.admin && await bump(env.DB, day, 'rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 60)) === null) fail(429, 'You have built today\u2019s topic notes. They refresh at 05:30 IST.');
-      if (await bump(env.DB, day, 'claude:global', Number(env.AI_GLOBAL || 400)) === null) fail(429, "Evidara AI has used today's budget. It refreshes at 05:30 IST.");
       const pick = [...new Set((Array.isArray(b.pick) ? b.pick : []).map(Number).filter(n => n > 0))].slice(0, 26);
       let hits = [];
       if (pick.length) { const all = await rows(set.id); const by = new Map(all.map(r => [r.idx, r])); hits = pick.map(n => by.get(n)).filter(Boolean).map(r => ({ id: r.id, n: r.idx, text: r.text, system: r.system, systems: r.systems, params: r.params, outcome: r.outcome, fields: r.fields, score: 1 })); }
       if (hits.length < 14) { const more = await search(set, topic + ' ' + sec.q, '', 24); const have = new Set(hits.map(h => h.n)); for (const m of more) if (hits.length < 24 && !have.has(m.n)) hits.push(m); }
       if (!hits.length) fail(400, 'This set has no records yet');
-      const question = `Topic: ${topic}. ${sec.ask}`;
-      const out = await synth({ system: topicSystem(topic) + ' ' + sec.ask, ctxBlock: topicCtx(hits), question, best, hits, maxTok: 3200, deep: b.section === 'takeaways' });
+      const question = `Topic: ${topic}. ${sec.ask}`, system = topicSystem(topic) + ' ' + sec.ask, ctxBlock = topicCtx(hits);
+      // Shared cache: two people who build the same topic from the same studies get the same section without a second AI
+      // call. The key covers every input (engine tier, prompt, records), so a cached answer is only reused for identical input.
+      // "Rewrite this section" sends fresh: true and always writes anew.
+      const ckey = 'sec:' + await sha256([best ? 'best' : 'free', system, ctxBlock, question].join('\n\u0000'));
+      let out = null;
+      if (!b.fresh) { try { const c = await env.DB.prepare('SELECT v, at FROM rec_cache WHERE k = ?1').bind(ckey).first(); if (c && Date.now() - Date.parse(c.at) < 14 * 864e5) out = { ...JSON.parse(c.v), cached: true }; } catch { /* no cache */ } }
+      if (!out) {
+        const refund = await charge(day, [...u.admin ? [] : [['rec:notes:' + u.id, Number(env.REC_NOTES_PER_DAY || 60), 'You have written today\u2019s topic sections. They refresh at 05:30 IST.']],
+          ['rec:global', Number(env.REC_GLOBAL || 250), "Today's shared allowance for topic notes on Evidara is used up. It refreshes at 05:30 IST; your topic is saved and can be continued then."],
+          ['claude:global', Number(env.AI_GLOBAL || 400), "Evidara AI has used today's budget. It refreshes at 05:30 IST."]]);
+        try { out = await synth({ system, ctxBlock, question, best, hits, maxTok: 3200, deep: b.section === 'takeaways' }); if (!out?.answer) throw new HttpError(503, 'No AI engine wrote this section. Try again in a minute.'); }
+        catch (e) { await refund(); throw e; }
+        ctx?.waitUntil?.(env.DB.batch([env.DB.prepare('INSERT INTO rec_cache (k, v, at) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = ?2, at = ?3').bind(ckey, JSON.stringify({ answer: out.answer, followups: out.followups, engine: out.engine || out.model }), now()),
+          ...Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM rec_cache WHERE at < ?1').bind(new Date(Date.now() - 14 * 864e5).toISOString())] : []]).catch(() => {}));
+      }
       const fresh = metaOf(await own(set.id)); (fresh.notes ||= {})[b.section] = { answer: out.answer, followups: out.followups, recs: hits.map(h => h.n), at: now(), engine: out.engine || out.model };
       await saveMeta(set.id, fresh);
       return { ...out, records: hits };
