@@ -80,9 +80,10 @@ export function sim(a, b) { let d = 0, x = 0, y = 0; for (let i = 0; i < a.lengt
 
 // Plain counts over a set of tagged records, for the charts.
 export function profile(items) {
-  const bySys = {}, byOut = {}, sysOut = {}, params = {};
+  const bySys = {}, byOut = {}, sysOut = {}, params = {}, pairs = {};
   for (const r of items) {
     for (const s of (r.systems?.length ? r.systems : [r.system || 'other'])) bySys[s] = (bySys[s] || 0) + 1;
+    const ss = [...new Set(r.systems || [])].sort(); for (let i = 0; i < ss.length; i++) for (let j = i + 1; j < ss.length; j++) { const k = ss[i] + '|' + ss[j]; pairs[k] = (pairs[k] || 0) + 1; }
     byOut[r.outcome || 'unknown'] = (byOut[r.outcome || 'unknown'] || 0) + 1;
     const k = r.system || 'other'; (sysOut[k] ||= {}); sysOut[k][r.outcome || 'unknown'] = (sysOut[k][r.outcome || 'unknown'] || 0) + 1;
     for (const p of r.params || []) { const name = (p.match(/^(?:6-minute walk|pain score|vitamin D|VO2 ?max|[A-Za-z][A-Za-z0-9]*(?:-\d+)?)/i)?.[0] || p).toUpperCase().replace(/\s+/g, ' '); params[name] = (params[name] || 0) + 1; }
@@ -93,6 +94,8 @@ export function profile(items) {
     outcomes: Object.entries(byOut).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ label: k, n })),
     outcomeBySystem: Object.entries(sysOut).map(([k, o]) => ({ key: k, label: lab(k), ...o, n: Object.values(o).reduce((a, b) => a + b, 0) })).sort((a, b) => b.n - a.n),
     params: Object.entries(params).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([label, n]) => ({ label, n })),
+    // Records that mention two body systems together: a co-mention count, not a statistical correlation.
+    pairs: Object.entries(pairs).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => { const [a, b] = k.split('|'); return { a, b, la: lab(a), lb: lab(b), n }; }),
   };
 }
 
