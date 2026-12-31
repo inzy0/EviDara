@@ -3,7 +3,8 @@
 // section by section: overview and classification, timeline, what has been done, what is ongoing and planned, views and
 // debates, gaps, what Evidara members say, and key takeaways. Charts, tables and diagrams come straight from the counts
 // (no AI), the prose from the records only. Everything is found automatically and labelled so: nothing here is appraised.
-import { h, toast, download } from './util.js';
+import { h, toast } from './util.js';
+import { exportCard } from './topicexport.js';
 
 const SOURCES = ['epmc', 'pubmed', 'openalex', 'oaall', 'reviews', 'preprints'];
 // [key, title, group]. Groups make the class: the evidence first, then the body, daily life, mind and society, angles, learning.
@@ -272,8 +273,8 @@ export async function renderDossier(meta, { setId, engine, renderWithTables, onR
     h('p', { class: 'meta' }, `Built automatically from database searches (Europe PMC, PubMed, OpenAlex, reviews, preprints, ClinicalTrials.gov, Evidara, Wikimedia Commons) on ${new Date(meta.statsAt || meta.at).toLocaleString()}. ${n.found || 0} unique studies and ${n.trialsFound || 0} trials were found; the most relevant were read. Reliability is judged from study design only; records were not appraised. Check each citation before relying on it.`),
     h('nav', { class: 'tl-toc', 'aria-label': 'Contents' }, ...groups.map(g => { const items = SECTIONS.filter(s => s[2] === g && notes[s[0]]); return items.length ? h('div', {}, h('b', {}, g), ...items.map(([k, l]) => h('a', { href: '#', onclick: go('tl-' + k) }, l))) : null; }),
       h('div', {}, h('b', {}, 'Explore'), h('a', { href: '#', onclick: go('tl-charts') }, 'Charts, maps and diagrams'), (S.media || []).length ? h('a', { href: '#', onclick: go('tl-media') }, 'Images and videos') : null, h('a', { href: '#', onclick: go('tl-tables') }, 'Study and trial tables'))),
-    h('div', { class: 'row' }, h('button', { class: 'btn small ghost', type: 'button', onclick: () => download(`${meta.topic.replace(/[^\w]+/g, '-').slice(0, 60)}-evidara-class.md`, toMarkdown(meta), 'text/markdown') }, 'Download notes (Markdown)'),
-      h('button', { class: 'btn small ghost', type: 'button', onclick: () => window.print() }, 'Print / save as PDF'))));
+    exportCard({ setId, topic: meta.topic, md: () => toMarkdown(meta), data: () => ({ topic: meta.topic, builtAt: meta.statsAt || meta.at, notes: meta.notes, stats: meta.stats }),
+      sections: Object.keys(notes).length, notesAt: Object.values(notes).map(s => s.at || '').sort().pop() || '' })));
 
   if (S.background) wrap.append(h('div', { class: 'card tl-bg' }, h('h3', {}, 'Background'), h('p', {}, S.background.extract),
     h('p', { class: 'meta' }, 'From ', h('a', { href: S.background.url, target: '_blank', rel: 'noopener noreferrer' }, `Wikipedia: ${S.background.title}`), ' (CC BY-SA 4.0). An encyclopedia summary for orientation, not evidence; the cited notes below are built from the studies.')));
@@ -355,7 +356,11 @@ export function toMarkdown(meta) {
   const out = [`# ${meta.topic}`, '', `Evidara topic class, built ${new Date(meta.statsAt || meta.at).toISOString().slice(0, 10)}. Found automatically by database searches; not appraised or graded.`, ''];
   for (const [k, label] of SECTIONS) {
     const s = notes[k]; if (!s) continue;
-    out.push(`## ${label}`, '', s.answer, '', '**Records cited in this section**', '');
+    const { prose, blocks } = splitBlocks(s.answer);
+    out.push(`## ${label}`, '', prose.trim(), '');
+    const loops = parseLoops(blocks.loops); if (loops.length) out.push('**How the factors drive each other**', '', ...loops.map(e => `- ${e.a} ${e.eff} ${e.b}${e.cite ? ' ' + e.cite : ''}`), '');
+    const quiz = parseQuiz(blocks.quiz); if (quiz.length) out.push('**Self-check quiz**', '', ...quiz.flatMap((q, i) => [`${i + 1}. ${q.q}`, ...q.opts.map(([k, t]) => `   - ${k}) ${t}`), `   - Answer: ${q.a}${q.why ? '. ' + q.why : ''}`]), '');
+    out.push(`*${s.engine || 'Evidara AI'}, ${new Date(s.at).toISOString().slice(0, 10)}*`, '', '**Records cited in this section**', '');
     (s.recs || []).forEach((rn, i) => { const r = refs[rn] || {}; out.push(`${i + 1}. ${r.title || 'Record #' + rn}${r.year ? ` (${r.year})` : ''}${r.design ? `. ${r.design}` : ''}${r.url && !r.url.startsWith('#') ? `. ${r.url}` : ''}`); });
     out.push('');
   }

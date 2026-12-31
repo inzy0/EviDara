@@ -724,3 +724,14 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 .rl-edit textarea { width: 100%; box-sizing: border-box; margin-top: 6px; }
 html .records .btn.ghost.danger { background: transparent; color: #e5534b; border: 1px solid color-mix(in srgb, #e5534b 60%, transparent); box-shadow: none; }
 html .records .btn.ghost.danger:hover { background: color-mix(in srgb, #e5534b 14%, transparent); }
+
+/* Topic class: download, save and update */
+.tl-export { margin-top: .6rem; }
+.tl-export > summary { cursor: pointer; font-weight: 600; padding: .35rem 0; }
+.tl-export .row { align-items: center; gap: .5rem; flex-wrap: wrap; margin: .4rem 0; }
+.tl-export h4 { margin: .9rem 0 .3rem; }
+.tl-saved { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
+.tl-saved li { display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: center; padding: .45rem .6rem; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 10px; }
+.tl-saved .tl-saved-acts { margin-left: auto; }
+.tl-saved .linkbtn.danger { color: #e56b6b; }
+@media print { .tl-export { display: none; } }
