@@ -122,8 +122,11 @@ export async function loadMembers() {
 }
 
 export async function researcher([id]) {
+  if (!id) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('p', {}, 'No researcher was chosen. Find one by name in People.'), h('div', { class: 'row', style: 'justify-content:center' }, h('a', { class: 'btn small', href: '#people' }, 'Go to People'))))); return; }
   view.append(spinner('Loading profile'));
-  const r = await getResearcher(id);
+  let r;
+  try { r = await getResearcher(id); }
+  catch (e) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('p', {}, e.message || 'This researcher profile could not be loaded.'), h('div', { class: 'row', style: 'justify-content:center' }, h('a', { class: 'btn small', href: '#people' }, 'Search in People'))))); return; }
   const maxC = Math.max(1, ...r.perYear.map(y => y.cites));
   const bars = h('div', { style: 'display:flex;gap:4px;align-items:flex-end;height:120px;margin-top:10px' },
     ...r.perYear.map(y => h('div', { title: `${y.year}: ${y.cites} citations, ${y.works} works`, style: `flex:1;background:var(--accent);opacity:.85;border-radius:4px 4px 0 0;height:${Math.max(2, (y.cites / maxC) * 100)}%` })));

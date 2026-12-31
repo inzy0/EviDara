@@ -52,6 +52,7 @@ async function openFromOpenAlex(key) {
 }
 
 export async function paper([key, tabArg]) {
+  if (!key) { view.replaceChildren(h('section', { class: 'section narrow' }, h('div', { class: 'empty' }, h('p', {}, 'No paper was chosen. Open one from a search or the feed.'), h('div', { class: 'row', style: 'justify-content:center' }, h('a', { class: 'btn small', href: '#feed' }, 'Explore papers'))))); return; }
   const loadEl = spinner('Loading paper');
   view.replaceChildren(loadEl);
   // Sweet spot: show the paper fast. Europe PMC can be slow (up to ~90 s on a cold record), so we race it against a

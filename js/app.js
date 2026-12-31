@@ -139,7 +139,7 @@ function route() {
     evidenceSwitch(name in routes ? name : '');
     Promise.resolve(css).then(() => fn(rest.map(s => { try { return decodeURIComponent(s); } catch { return s; } })))
       .then(() => { if (g === navGen) drawnGen = g; else if (drawnGen === navGen) { drawnGen = 0; route(); } }, e => { if (g !== navGen) { if (drawnGen === navGen) { drawnGen = 0; route(); } return; } throw e; })
-      .catch(err => view.replaceChildren(h('div', { class: 'empty' }, `Something went wrong: ${err.message}. `, h('button', { class: 'btn small', type: 'button', onclick: route }, 'Retry'))));
+      .catch(err => view.replaceChildren(h('div', { class: 'empty' }, `Something went wrong: ${String(err.message || 'unknown error').replace(/\.+$/, '')}. `, h('button', { class: 'btn small', type: 'button', onclick: route }, 'Retry'))));
     updateQuotaLine();
     if (name !== 'paper' || !rest[1]) window.scrollTo(0, 0);
   };
