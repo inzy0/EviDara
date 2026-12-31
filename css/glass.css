@@ -592,7 +592,7 @@ html { scroll-padding-top: calc(var(--ovp-h) + 12px); }
 .pdash .phl { width: fit-content; max-width: 100%; margin-inline: auto; }
 
 /* Admin page rules: hidden pages leave the menus; premium pages carry a star */
-.nav-off { display: none !important; }
+.nav-off, .page-link-off { display: none !important; }
 .nav-premium .lbl::after, a.nav-premium[data-ovp]::after { content: " ⭐"; font-size: .8em; }
 .gate-card { text-align: center; display: grid; gap: 10px; justify-items: center; padding: 34px 24px; }
 .gate-ico { font-size: 54px; line-height: 1; }

@@ -88,14 +88,36 @@ function pageGate(name) {
   if ((PAGES.premium || []).includes(name) && !u?.premium) return 'premium';
   return '';
 }
+// A hidden page leaves every menu and every link to it (menus, overview strip, dashboard cards, buttons), for admins too,
+// so an admin sees what members see. Admins can still open it by its address, and can choose to keep hidden pages in
+// their own menu (Admin > Site control, stored as evd:seeHidden on this device).
+function navHidden(k) {
+  if (!k || PAGE_LOCKED.has(k) || !(PAGES.hidden || []).includes(k)) return false;
+  return !(user()?.admin && localStorage.getItem('evd:seeHidden') === '1');
+}
+const pageOfHref = href => { const m = /^#([a-z0-9-]+)(?:[/?]|$)/.exec(href || ''); return m ? m[1] : ''; };
 function paintNavRules() {
   const prem = new Set(PAGES.premium || []);
   document.querySelectorAll('[data-nav], [data-ovp]').forEach(a => {
-    const k = a.dataset.nav || a.dataset.ovp; const g = pageGate(k);
-    a.classList.toggle('nav-off', g === 'hidden'); a.classList.toggle('nav-premium', prem.has(k));   // a class, so a member's own hidden menu items stay hidden
+    const k = a.dataset.nav || a.dataset.ovp;
+    a.classList.toggle('nav-off', navHidden(k)); a.classList.toggle('nav-premium', prem.has(k));   // a class, so a member's own hidden menu items stay hidden
     if (prem.has(k)) a.setAttribute('title', 'Premium page'); else if (a.getAttribute('title') === 'Premium page') a.removeAttribute('title');
   });
+  paintLinks(document);
 }
+// Links to hidden pages anywhere on the page; a link that is the whole of a card or tile takes the tile with it.
+function paintLinks(root) {
+  const any = (PAGES.hidden || []).length || root.querySelector?.('.page-link-off');
+  if (!any) return;
+  root.querySelectorAll('a[href^="#"]').forEach(a => {
+    if (a.closest('[data-nav], [data-ovp], .gate-page, [data-keep-links]')) return;
+    const off = navHidden(pageOfHref(a.getAttribute('href')));
+    a.classList.toggle('page-link-off', off);
+    const tile = a.parentElement; if (tile && tile !== document.body && tile.children.length === 1 && /\b(card|tile|item|cell)\b/.test(tile.className)) tile.classList.toggle('page-link-off', off);
+  });
+}
+{ let queued = false; new MutationObserver(() => { if (queued || !(PAGES.hidden || []).length) return; queued = true; requestAnimationFrame(() => { queued = false; paintLinks(document); }); })
+    .observe(document.body, { childList: true, subtree: true }); }
 function gatedPage(kind) {
   return async () => {
     const u = user();
@@ -121,7 +143,7 @@ async function loadPageRules() {
     if (changed) { const n = (location.hash.slice(1).split('?')[0] || 'feed').split('/')[0]; if (pageGate(n) || document.querySelector('.gate-page')) route(); }
   } catch { /* keep the cached rules */ }
 }
-window.addEventListener('evd:pages', e => { if (e.detail) { PAGES = e.detail; try { localStorage.setItem('evd:pages', JSON.stringify(e.detail)); } catch {} paintNavRules(); } });
+window.addEventListener('evd:pages', e => { if (e.detail) { PAGES = { ...PAGES, ...e.detail }; try { localStorage.setItem('evd:pages', JSON.stringify(PAGES)); } catch {} } paintNavRules(); });
 
 function route() {
   const [name, ...rest] = (location.hash.slice(1).split('?')[0] || 'feed').split('/');

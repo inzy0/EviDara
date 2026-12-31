@@ -167,12 +167,15 @@ export async function siteControlPanel(box) {
   };
   drawAc();
 
+  box.dataset.keepLinks = '1';   // page links in this panel stay visible even when a page is hidden
   box.replaceChildren(
     h('div', { class: 'rhead' }, h('h2', {}, 'Site control')),
     h('div', { class: 'card' }, h('h3', {}, 'Pages'),
-      h('p', { class: 'meta' }, 'Choose who can open each page. Hidden pages leave the menus and show “not available”; premium pages are open to premium members and admins only. Admins always see everything. Explore, Admin, Help, Profile and the legal pages are always on, so nobody is locked out.'),
+      h('p', { class: 'meta' }, 'Choose who can open each page. Hidden pages leave every menu, the overview strip and every link or card that points to them, for admins too, and show “not available” to members who open them by address; premium pages are open to premium members and admins only. Explore, Admin, Help, Profile and the legal pages are always on, so nobody is locked out.'),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center' }, q, bulk('on', 'All visible'), counts),
       table, h('label', { class: 'f' }, 'Note for visitors', msg), h('div', { class: 'row' }, saveBtn),
+      h('label', { class: 'row', style: 'gap:8px;align-items:center' }, h('input', { type: 'checkbox', checked: localStorage.getItem('evd:seeHidden') === '1', onchange: e => { if (e.target.checked) localStorage.setItem('evd:seeHidden', '1'); else localStorage.removeItem('evd:seeHidden'); window.dispatchEvent(new CustomEvent('evd:pages')); } }),
+        h('span', {}, 'Keep hidden pages in my own menu (admin preview). Off: you see the menus exactly as members do; you can still open a hidden page by its address.')),
       h('p', { class: 'meta' }, 'This controls what the site shows. The open research data behind a page is not secret, so do not rely on hiding a page to protect private information.')),
     h('div', { class: 'card' }, h('h3', {}, 'Premium members'), h('p', { class: 'meta' }, 'Premium members can open premium-only pages. They see a ⭐ next to those pages in the menu.'),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, who, addBtn), pmList),
