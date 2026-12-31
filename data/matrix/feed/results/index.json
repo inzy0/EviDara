@@ -1,5 +1,5 @@
 {
- "built": "2026-12-30T20:41:50.389Z",
+ "built": "2026-12-31T08:26:47.559Z",
  "source": "results",
  "lenses": [
   {
@@ -264,37 +264,37 @@
   {
    "lens": "rehab",
    "of": 20,
-   "have": 4,
-   "total": 4907,
-   "withAny": 4
+   "have": 20,
+   "total": 6428,
+   "withAny": 19
   },
   {
    "lens": "sexual",
    "of": 18,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 18,
+   "total": 4059,
+   "withAny": 18
   },
   {
    "lens": "skin",
    "of": 35,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 35,
+   "total": 4669,
+   "withAny": 34
   },
   {
    "lens": "sleep",
    "of": 17,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 17,
+   "total": 1040,
+   "withAny": 17
   },
   {
    "lens": "sports",
    "of": 312,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 164,
+   "total": 598,
+   "withAny": 84
   },
   {
    "lens": "surg",

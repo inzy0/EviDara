@@ -1,1 +1,1 @@
-{"lens":"menmh","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"paracetamol","kind":"sub","reports":688986,"serious":490974,"nodes":["mn_para"]},{"drug":"testosterone","kind":"sub","reports":53558,"serious":28800,"nodes":["tx_testo"]}],"built":"2026-12-30"}
+{"lens":"menmh","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"paracetamol","kind":"sub","reports":688986,"serious":490974,"nodes":["mn_para"]},{"drug":"testosterone","kind":"sub","reports":53558,"serious":28800,"nodes":["tx_testo"]}],"built":"2026-12-31"}

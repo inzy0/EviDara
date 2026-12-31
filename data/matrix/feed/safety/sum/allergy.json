@@ -1,1 +1,1 @@
-{"lens":"allergy","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"omalizumab","kind":"sub","reports":87165,"serious":46251,"nodes":["tx_oma"]},{"drug":"penicillin","kind":"sub","reports":1445,"serious":517,"nodes":["dg_pen"]}],"built":"2026-12-30"}
+{"lens":"allergy","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"omalizumab","kind":"sub","reports":87165,"serious":46251,"nodes":["tx_oma"]},{"drug":"penicillin","kind":"sub","reports":1445,"serious":517,"nodes":["dg_pen"]}],"built":"2026-12-31"}

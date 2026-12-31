@@ -1,1 +1,1 @@
-{"lens":"genetic","sum":{"withTrend":0},"rising":[],"built":"2026-12-30"}
+{"lens":"genetic","sum":{"withTrend":16},"rising":[{"node":"o_risk","g":280},{"node":"gt_exa","g":150},{"node":"o_cris","g":126},{"node":"rk_prs","g":47},{"node":"o_dx","g":27},{"node":"o_canc","g":16},{"node":"nw_100k","g":12},{"node":"cn_brca","g":8}],"built":"2026-12-31"}

@@ -1,5 +1,5 @@
 {
- "built": "2026-12-30T20:35:31.013Z",
+ "built": "2026-12-31T08:18:27.706Z",
  "source": "trend",
  "lenses": [
   {
@@ -89,38 +89,38 @@
   {
    "lens": "fert",
    "of": 21,
-   "have": 20,
-   "withTrend": 20
+   "have": 21,
+   "withTrend": 21
   },
   {
    "lens": "finance",
    "of": 12,
-   "have": 0,
-   "withTrend": 0
+   "have": 12,
+   "withTrend": 12
   },
   {
    "lens": "food",
    "of": 16,
-   "have": 0,
-   "withTrend": 0
+   "have": 16,
+   "withTrend": 16
   },
   {
    "lens": "genetic",
    "of": 16,
-   "have": 0,
-   "withTrend": 0
+   "have": 16,
+   "withTrend": 16
   },
   {
    "lens": "gut",
    "of": 41,
-   "have": 0,
-   "withTrend": 0
+   "have": 41,
+   "withTrend": 41
   },
   {
    "lens": "health",
    "of": 245,
-   "have": 0,
-   "withTrend": 0
+   "have": 4,
+   "withTrend": 4
   },
   {
    "lens": "hum",

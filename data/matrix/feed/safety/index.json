@@ -1,5 +1,5 @@
 {
- "built": "2026-12-30T20:33:49.877Z",
+ "built": "2026-12-31T08:16:35.224Z",
  "source": "safety",
  "lenses": [
   {
@@ -47,9 +47,9 @@
   {
    "lens": "cardio",
    "of": 67,
-   "have": 66,
-   "withDrug": 14,
-   "drugs": 13
+   "have": 67,
+   "withDrug": 15,
+   "drugs": 14
   },
   {
    "lens": "care",
@@ -166,9 +166,9 @@
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 43,
-   "withDrug": 9,
-   "drugs": 9
+   "have": 45,
+   "withDrug": 11,
+   "drugs": 10
   },
   {
    "lens": "lgbtq",
@@ -201,9 +201,9 @@
   {
    "lens": "neuro",
    "of": 42,
-   "have": 41,
-   "withDrug": 5,
-   "drugs": 5
+   "have": 42,
+   "withDrug": 6,
+   "drugs": 6
   },
   {
    "lens": "neurodev",

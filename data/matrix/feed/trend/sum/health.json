@@ -1,1 +1,1 @@
-{"lens":"health","sum":{"withTrend":0},"rising":[],"built":"2026-12-30"}
+{"lens":"health","sum":{"withTrend":4},"rising":[{"node":"fnd_aims","g":63},{"node":"fnd_phc","g":52},{"node":"fnd_uhc","g":41},{"node":"fnd_blocks","g":5}],"built":"2026-12-31"}

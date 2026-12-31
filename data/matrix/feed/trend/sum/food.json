@@ -1,1 +1,1 @@
-{"lens":"food","sum":{"withTrend":0},"rising":[],"built":"2026-12-30"}
+{"lens":"food","sum":{"withTrend":16},"rising":[{"node":"fd_upf","g":68},{"node":"dt_tre","g":55},{"node":"pl_salt","g":30},{"node":"bu_ob","g":27},{"node":"o_bp","g":25},{"node":"bu_diet","g":23},{"node":"o_wt","g":17},{"node":"o_buy","g":17}],"built":"2026-12-31"}
