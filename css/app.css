@@ -6232,3 +6232,9 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
 .rail .bignum { font-size: clamp(28px, 2.6vw, 52px); overflow-wrap: anywhere; line-height: 1.05; }
 .rail .rfoot { overflow-wrap: anywhere; }
 @media (min-width: 1101px) { .rail { grid-template-columns: minmax(0, 1fr); } }
+
+/* MATRIX growing areas: full-width panel, areas in responsive columns, each opens in place. */
+.mx-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; align-items: start; margin-top: 8px; }
+.mx-area { border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.mx-area > summary { cursor: pointer; list-style-position: inside; }
+.mx-area > div { margin-top: 6px; overflow-wrap: anywhere; }

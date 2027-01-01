@@ -990,6 +990,30 @@ function build(root, D, deep, crumbs = []) {
       h('div', { class: 'mx-foot' }, h('b', {}, 'Hub topics '), h('span', { class: 'mx-dim' }, '· the subtopics shared by the most parameters; click one to open each parameter it ties together')),
       h('div', { class: 'mx-scroll' }, ...(M.hubs || []).map(hb => h('div', { class: 'mx-li' }, h('b', {}, hb.label), h('span', { class: 'mx-dim' }, ` · ${hb.nodes.length} parameters `), h('div', {}, ...hb.nodes.map(id => byId[id] ? h('button', { type: 'button', class: 'mx-chip', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusNode(byId[id]); } }, byId[id].label) : ''))))));
   }));
+  // 2c' growing areas (tools/matrix-grow.mjs): index terms that keep recurring in this lens's newest reviews and
+  // trials become areas of their own, searched twice a day, tied to this lens's parameters and to other lenses.
+  const growStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading growing areas…'), growBody = h('div', {});
+  const growIdxOnce = () => fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/grow/index.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status))).catch(() => fetch('data/matrix/feed/grow/index.json').then(x => x.ok ? x.json() : null)).catch(() => null);
+  if (real && !D.metric) whenNear(growStat, () => Promise.all([srcOnce('grow'), growIdxOnce()]).then(([G, I]) => {
+    if (!G || !(G.areas || []).length) { growStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' No growing areas yet for this lens: a term becomes an area once two sweeps in a row keep finding it.'); return; }
+    const ago = G.built ? Math.round((Date.now() - Date.parse(G.built)) / 36e5) : null;
+    growStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${G.areas.length} growing areas · ${Object.keys(G.watch || {}).length} terms being watched`,
+      h('small', {}, ago == null ? '' : ` · updated ${ago < 24 ? ago + ' h' : Math.round(ago / 24) + ' d'} ago · twice a day`));
+    const newest = G.areas.map(a => a.added).sort().pop();
+    const row = a => h('details', { class: 'mx-li mx-area' },
+      h('summary', {}, h('b', {}, a.label), a.added === newest ? h('small', { class: 'mx-kind' }, ' new') : '',
+        h('small', { class: 'mx-dim' }, ` · ${a.n == null ? 'searching…' : fmtN(a.n) + ' reviews & trials (5 y)'}${a.week > 0 ? ' · +' + fmtN(a.week) + ' this week' : ''}`)),
+      (a.nodes || []).length ? h('div', {}, h('small', { class: 'mx-dim' }, 'Ties to '), ...a.nodes.slice(0, 6).map(x => focusChip(x.node))) : '',
+      (a.lenses || []).length ? h('div', {}, h('small', { class: 'mx-dim' }, 'Also reaches '), ...[...new Map(a.lenses.map(x => [x.lens, x])).values()].slice(0, 6).map(x => h('button', { type: 'button', class: 'mx-chip', title: 'Open the ' + lensName(x.lens) + ' lens', onclick: () => openLens(x.lens, x.node) }, lensName(x.lens)))) : '',
+      ...(a.top || []).slice(0, 4).map(it => h('div', { class: 'mx-dim' }, h('a', { href: paperHref(it) }, it.title), ` · ${it.design} · ${it.year}`)),
+      h('a', { class: 'mx-dim', href: '#hub?q=' + encodeURIComponent(a.term) }, 'Search this area in the Research hub →'));
+    const mine = (I?.bridges || []).filter(b => b.a === D.lens || b.b === D.lens).slice(0, 8);
+    growBody.replaceChildren(h('div', { class: 'mx-areas' }, ...G.areas.map(row)),
+      mine.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Bridges '), h('span', { class: 'mx-dim' }, '· lenses this one connects to through the areas they share'),
+        h('div', {}, ...mine.map(b => { const o = b.a === D.lens ? b.b : b.a; return h('button', { type: 'button', class: 'mx-chip', title: [b.terms.length ? 'Shared areas: ' + b.terms.join(', ') : '', b.studies ? b.studies + ' shared studies' : ''].filter(Boolean).join(' · '), onclick: () => openLens(o) }, lensName(o), b.terms[0] ? h('small', {}, ' · ' + b.terms[0]) : ''); }))) : '',
+      h('p', { class: 'mx-foot mx-dim' }, 'Found automatically from the open literature, not reviewed or graded. The hand-built parameters above keep their grades.'));
+  }));
   // 2d trials and trends across the lens
   // This week (tools/matrix-digest.mjs): what is new for this lens in the last 7 days, and the
   // parameters you follow. Across lenses: genes and approved drugs this lens shares with others.
@@ -1113,6 +1137,7 @@ function build(root, D, deep, crumbs = []) {
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
+    (() => { const p = pn('Growing areas', 'new areas from the literature · connected · twice a day', growStat, growBody); p.classList.add('mx-wide'); return p; })(),
     pn('Trials & trends', 'trials · funding · guidelines · drug safety · preprints · auto-updating', inStat, inBody),
     pn('This week', 'new in the last 7 days · parameters you follow', wkStat, wkFol, wkBody),
     pn('Across lenses', 'genes and drugs shared with other lenses', xStat, xBody),

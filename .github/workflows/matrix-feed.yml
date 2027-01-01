@@ -15,6 +15,7 @@ on:
       - 'tools/matrix-deep.mjs'
       - 'tools/matrix-intake.mjs'
       - 'tools/matrix-digest.mjs'
+      - 'tools/matrix-grow.mjs'
       - '.github/workflows/matrix-feed.yml'
   workflow_dispatch: {}
 permissions:
@@ -33,6 +34,10 @@ jobs:
           node-version: '20'
       - name: Sweep Europe PMC
         run: node tools/matrix-feed.mjs
+      - name: Grow new areas and connect them (every run)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: node tools/matrix-grow.mjs
       - name: Grow the depth maps
         if: github.event_name != 'schedule' || github.event.schedule == '17 1 * * *'   # once a day: keeps history small
         continue-on-error: true
