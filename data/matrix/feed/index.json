@@ -1,25 +1,25 @@
 {
- "built": "2027-01-01T16:13:26.560Z",
+ "built": "2027-01-01T21:08:54.841Z",
  "lenses": [
   {
    "lens": "addict",
-   "built": "2027-01-01T16:04:50.160Z",
-   "studies": 92,
-   "newToday": 0,
+   "built": "2027-01-01T21:00:03.174Z",
+   "studies": 93,
+   "newToday": 1,
    "matching": 1843,
    "suggest": 14
   },
   {
    "lens": "ageing",
-   "built": "2027-01-01T16:04:58.361Z",
-   "studies": 200,
-   "newToday": 0,
+   "built": "2027-01-01T21:00:15.323Z",
+   "studies": 201,
+   "newToday": 1,
    "matching": 8389,
    "suggest": 14
   },
   {
    "lens": "allergy",
-   "built": "2027-01-01T16:05:00.987Z",
+   "built": "2027-01-01T21:00:18.414Z",
    "studies": 32,
    "newToday": 0,
    "matching": 500,
@@ -27,7 +27,7 @@
   },
   {
    "lens": "blood",
-   "built": "2027-01-01T16:05:06.413Z",
+   "built": "2027-01-01T21:00:26.054Z",
    "studies": 113,
    "newToday": 0,
    "matching": 2135,
@@ -35,7 +35,7 @@
   },
   {
    "lens": "bones",
-   "built": "2027-01-01T16:05:12.384Z",
+   "built": "2027-01-01T21:00:36.088Z",
    "studies": 125,
    "newToday": 0,
    "matching": 9945,
@@ -43,7 +43,7 @@
   },
   {
    "lens": "cancer",
-   "built": "2027-01-01T16:05:21.587Z",
+   "built": "2027-01-01T21:00:48.761Z",
    "studies": 212,
    "newToday": 0,
    "matching": 19927,
@@ -51,7 +51,7 @@
   },
   {
    "lens": "cardio",
-   "built": "2027-01-01T16:05:33.812Z",
+   "built": "2027-01-01T21:01:04.927Z",
    "studies": 271,
    "newToday": 0,
    "matching": 43924,
@@ -59,31 +59,31 @@
   },
   {
    "lens": "care",
-   "built": "2027-01-01T16:05:45.185Z",
+   "built": "2027-01-01T21:01:20.126Z",
    "studies": 293,
-   "newToday": 1,
+   "newToday": 0,
    "matching": 14503,
    "suggest": 14
   },
   {
    "lens": "child",
-   "built": "2027-01-01T16:05:53.183Z",
-   "studies": 204,
-   "newToday": 0,
+   "built": "2027-01-01T21:01:30.258Z",
+   "studies": 205,
+   "newToday": 1,
    "matching": 2924,
    "suggest": 14
   },
   {
    "lens": "conditions",
-   "built": "2027-01-01T16:07:03.651Z",
-   "studies": 1377,
-   "newToday": 0,
+   "built": "2027-01-01T21:02:47.185Z",
+   "studies": 1380,
+   "newToday": 3,
    "matching": 89133,
    "suggest": 14
   },
   {
    "lens": "emerg",
-   "built": "2027-01-01T16:07:09.138Z",
+   "built": "2027-01-01T21:02:54.287Z",
    "studies": 101,
    "newToday": 0,
    "matching": 5632,
@@ -91,15 +91,15 @@
   },
   {
    "lens": "endo",
-   "built": "2027-01-01T16:07:12.909Z",
+   "built": "2027-01-01T21:02:58.284Z",
    "studies": 70,
-   "newToday": 1,
+   "newToday": 0,
    "matching": 1478,
    "suggest": 14
   },
   {
    "lens": "ent",
-   "built": "2027-01-01T16:07:19.589Z",
+   "built": "2027-01-01T21:03:04.182Z",
    "studies": 112,
    "newToday": 0,
    "matching": 1209,
@@ -107,7 +107,7 @@
   },
   {
    "lens": "env",
-   "built": "2027-01-01T16:07:23.722Z",
+   "built": "2027-01-01T21:03:09.365Z",
    "studies": 75,
    "newToday": 0,
    "matching": 3282,
@@ -115,7 +115,7 @@
   },
   {
    "lens": "eyes",
-   "built": "2027-01-01T16:07:29.624Z",
+   "built": "2027-01-01T21:03:17.128Z",
    "studies": 115,
    "newToday": 0,
    "matching": 3084,
@@ -123,7 +123,7 @@
   },
   {
    "lens": "fert",
-   "built": "2027-01-01T16:07:34.590Z",
+   "built": "2027-01-01T21:03:21.334Z",
    "studies": 61,
    "newToday": 0,
    "matching": 291,
@@ -131,7 +131,7 @@
   },
   {
    "lens": "finance",
-   "built": "2027-01-01T16:07:36.785Z",
+   "built": "2027-01-01T21:03:23.556Z",
    "studies": 19,
    "newToday": 0,
    "matching": 23,
@@ -139,7 +139,7 @@
   },
   {
    "lens": "food",
-   "built": "2027-01-01T16:07:39.413Z",
+   "built": "2027-01-01T21:03:26.488Z",
    "studies": 65,
    "newToday": 0,
    "matching": 650,
@@ -147,7 +147,7 @@
   },
   {
    "lens": "genetic",
-   "built": "2027-01-01T16:07:42.254Z",
+   "built": "2027-01-01T21:03:29.194Z",
    "studies": 24,
    "newToday": 0,
    "matching": 72,
@@ -155,7 +155,7 @@
   },
   {
    "lens": "gut",
-   "built": "2027-01-01T16:07:50.517Z",
+   "built": "2027-01-01T21:03:37.123Z",
    "studies": 176,
    "newToday": 0,
    "matching": 4883,
@@ -163,15 +163,15 @@
   },
   {
    "lens": "health",
-   "built": "2027-01-01T16:08:41.160Z",
-   "studies": 958,
-   "newToday": 0,
+   "built": "2027-01-01T21:04:26.618Z",
+   "studies": 961,
+   "newToday": 3,
    "matching": 146449,
    "suggest": 14
   },
   {
    "lens": "hum",
-   "built": "2027-01-01T16:08:43.555Z",
+   "built": "2027-01-01T21:04:29.231Z",
    "studies": 24,
    "newToday": 0,
    "matching": 55,
@@ -179,7 +179,7 @@
   },
   {
    "lens": "infect",
-   "built": "2027-01-01T16:08:55.122Z",
+   "built": "2027-01-01T21:04:42.133Z",
    "studies": 245,
    "newToday": 0,
    "matching": 12437,
@@ -187,7 +187,7 @@
   },
   {
    "lens": "injury",
-   "built": "2027-01-01T16:08:57.010Z",
+   "built": "2027-01-01T21:04:44.638Z",
    "studies": 5,
    "newToday": 0,
    "matching": 5,
@@ -195,7 +195,7 @@
   },
   {
    "lens": "kidliv",
-   "built": "2027-01-01T16:09:05.523Z",
+   "built": "2027-01-01T21:04:55.747Z",
    "studies": 184,
    "newToday": 0,
    "matching": 6208,
@@ -203,7 +203,7 @@
   },
   {
    "lens": "lgbtq",
-   "built": "2027-01-01T16:09:07.958Z",
+   "built": "2027-01-01T21:04:58.718Z",
    "studies": 20,
    "newToday": 0,
    "matching": 39,
@@ -211,7 +211,7 @@
   },
   {
    "lens": "lungs",
-   "built": "2027-01-01T16:09:17.042Z",
+   "built": "2027-01-01T21:05:09.356Z",
    "studies": 205,
    "newToday": 0,
    "matching": 6431,
@@ -219,7 +219,7 @@
   },
   {
    "lens": "meds",
-   "built": "2027-01-01T16:09:20.894Z",
+   "built": "2027-01-01T21:05:13.516Z",
    "studies": 84,
    "newToday": 0,
    "matching": 771,
@@ -227,7 +227,7 @@
   },
   {
    "lens": "menmh",
-   "built": "2027-01-01T16:09:23.859Z",
+   "built": "2027-01-01T21:05:16.163Z",
    "studies": 23,
    "newToday": 0,
    "matching": 48,
@@ -235,23 +235,23 @@
   },
   {
    "lens": "neuro",
-   "built": "2027-01-01T16:09:32.146Z",
-   "studies": 182,
-   "newToday": 0,
+   "built": "2027-01-01T21:05:24.492Z",
+   "studies": 185,
+   "newToday": 3,
    "matching": 15654,
    "suggest": 14
   },
   {
    "lens": "neurodev",
-   "built": "2027-01-01T16:09:36.902Z",
-   "studies": 47,
-   "newToday": 0,
+   "built": "2027-01-01T21:05:28.213Z",
+   "studies": 48,
+   "newToday": 1,
    "matching": 1902,
    "suggest": 11
   },
   {
    "lens": "nutrition",
-   "built": "2027-01-01T16:09:54.036Z",
+   "built": "2027-01-01T21:05:42.905Z",
    "studies": 272,
    "newToday": 0,
    "matching": 5744,
@@ -259,7 +259,7 @@
   },
   {
    "lens": "oa",
-   "built": "2027-01-01T16:10:49.487Z",
+   "built": "2027-01-01T21:06:26.622Z",
    "studies": 376,
    "newToday": 0,
    "matching": 7831,
@@ -267,7 +267,7 @@
   },
   {
    "lens": "occ",
-   "built": "2027-01-01T16:10:53.593Z",
+   "built": "2027-01-01T21:06:31.044Z",
    "studies": 67,
    "newToday": 0,
    "matching": 204,
@@ -275,7 +275,7 @@
   },
   {
    "lens": "pain",
-   "built": "2027-01-01T16:10:57.352Z",
+   "built": "2027-01-01T21:06:34.328Z",
    "studies": 21,
    "newToday": 0,
    "matching": 446,
@@ -283,7 +283,7 @@
   },
   {
    "lens": "palliat",
-   "built": "2027-01-01T16:11:01.668Z",
+   "built": "2027-01-01T21:06:38.789Z",
    "studies": 32,
    "newToday": 0,
    "matching": 456,
@@ -291,7 +291,7 @@
   },
   {
    "lens": "pgx",
-   "built": "2027-01-01T16:11:06.538Z",
+   "built": "2027-01-01T21:06:41.955Z",
    "studies": 12,
    "newToday": 0,
    "matching": 14,
@@ -299,15 +299,15 @@
   },
   {
    "lens": "psychiatry",
-   "built": "2027-01-01T16:11:25.902Z",
-   "studies": 387,
-   "newToday": 0,
+   "built": "2027-01-01T21:07:01.026Z",
+   "studies": 388,
+   "newToday": 1,
    "matching": 17706,
    "suggest": 14
   },
   {
    "lens": "rehab",
-   "built": "2027-01-01T16:11:29.539Z",
+   "built": "2027-01-01T21:07:04.530Z",
    "studies": 74,
    "newToday": 0,
    "matching": 3160,
@@ -315,7 +315,7 @@
   },
   {
    "lens": "sexual",
-   "built": "2027-01-01T16:11:32.494Z",
+   "built": "2027-01-01T21:07:09.154Z",
    "studies": 61,
    "newToday": 0,
    "matching": 711,
@@ -323,7 +323,7 @@
   },
   {
    "lens": "skin",
-   "built": "2027-01-01T16:11:40.441Z",
+   "built": "2027-01-01T21:07:15.802Z",
    "studies": 147,
    "newToday": 0,
    "matching": 3725,
@@ -331,23 +331,23 @@
   },
   {
    "lens": "sleep",
-   "built": "2027-01-01T16:11:43.629Z",
-   "studies": 83,
-   "newToday": 0,
+   "built": "2027-01-01T21:07:18.781Z",
+   "studies": 85,
+   "newToday": 2,
    "matching": 2107,
    "suggest": 14
   },
   {
    "lens": "sports",
-   "built": "2027-01-01T16:12:43.822Z",
-   "studies": 828,
-   "newToday": 0,
+   "built": "2027-01-01T21:08:16.560Z",
+   "studies": 829,
+   "newToday": 1,
    "matching": 17245,
    "suggest": 14
   },
   {
    "lens": "surg",
-   "built": "2027-01-01T16:12:47.372Z",
+   "built": "2027-01-01T21:08:20.169Z",
    "studies": 49,
    "newToday": 0,
    "matching": 870,
@@ -355,7 +355,7 @@
   },
   {
    "lens": "tech",
-   "built": "2027-01-01T16:12:52.056Z",
+   "built": "2027-01-01T21:08:24.249Z",
    "studies": 89,
    "newToday": 0,
    "matching": 1865,
@@ -363,15 +363,15 @@
   },
   {
    "lens": "teeth",
-   "built": "2027-01-01T16:12:57.753Z",
-   "studies": 116,
-   "newToday": 0,
+   "built": "2027-01-01T21:08:30.120Z",
+   "studies": 117,
+   "newToday": 1,
    "matching": 1904,
    "suggest": 14
   },
   {
    "lens": "transp",
-   "built": "2027-01-01T16:13:00.376Z",
+   "built": "2027-01-01T21:08:32.530Z",
    "studies": 37,
    "newToday": 0,
    "matching": 147,
@@ -379,7 +379,7 @@
   },
   {
    "lens": "uro",
-   "built": "2027-01-01T16:13:06.180Z",
+   "built": "2027-01-01T21:08:37.847Z",
    "studies": 94,
    "newToday": 0,
    "matching": 3113,
@@ -387,7 +387,7 @@
   },
   {
    "lens": "vacc",
-   "built": "2027-01-01T16:13:09.363Z",
+   "built": "2027-01-01T21:08:40.515Z",
    "studies": 46,
    "newToday": 0,
    "matching": 292,
@@ -395,7 +395,7 @@
   },
   {
    "lens": "violence",
-   "built": "2027-01-01T16:13:13.878Z",
+   "built": "2027-01-01T21:08:43.130Z",
    "studies": 31,
    "newToday": 0,
    "matching": 338,
@@ -403,7 +403,7 @@
   },
   {
    "lens": "women",
-   "built": "2027-01-01T16:13:26.511Z",
+   "built": "2027-01-01T21:08:54.805Z",
    "studies": 235,
    "newToday": 0,
    "matching": 8143,

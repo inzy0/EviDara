@@ -1,5 +1,5 @@
 {
- "built": "2027-01-01T16:25:59.390Z",
+ "built": "2027-01-01T21:13:42.871Z",
  "source": "trend",
  "lenses": [
   {
@@ -131,20 +131,20 @@
   {
    "lens": "infect",
    "of": 55,
-   "have": 12,
-   "withTrend": 12
+   "have": 55,
+   "withTrend": 55
   },
   {
    "lens": "injury",
    "of": 12,
-   "have": 0,
-   "withTrend": 0
+   "have": 12,
+   "withTrend": 12
   },
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 0,
-   "withTrend": 0
+   "have": 35,
+   "withTrend": 35
   },
   {
    "lens": "lgbtq",
