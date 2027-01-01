@@ -1,1 +1,1 @@
-{"lens":"emerg","sum":{"withTargets":5},"shared":[{"sym":"SERPINC1","id":"ENSG00000117601","nodes":["o_death","o_vte"],"diseases":["mortality","venous thromboembolism"]}],"built":"2026-12-31"}
+{"lens":"emerg","sum":{"withTargets":5},"shared":[{"sym":"SERPINC1","id":"ENSG00000117601","nodes":["o_death","o_vte"],"diseases":["mortality","venous thromboembolism"]}],"built":"2027-01-01"}

@@ -1,5 +1,5 @@
 {
- "built": "2026-12-31T20:58:32.642Z",
+ "built": "2027-01-01T08:50:08.371Z",
  "source": "results",
  "lenses": [
   {
@@ -327,30 +327,30 @@
   {
    "lens": "uro",
    "of": 24,
-   "have": 17,
-   "total": 2547,
-   "withAny": 17
+   "have": 24,
+   "total": 2688,
+   "withAny": 23
   },
   {
    "lens": "vacc",
    "of": 15,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 15,
+   "total": 367,
+   "withAny": 15
   },
   {
    "lens": "violence",
    "of": 15,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 15,
+   "total": 121,
+   "withAny": 13
   },
   {
    "lens": "women",
    "of": 58,
-   "have": 0,
-   "total": 0,
-   "withAny": 0
+   "have": 58,
+   "total": 6844,
+   "withAny": 55
   }
  ]
 }

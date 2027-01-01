@@ -1,1 +1,1 @@
-{"lens":"gut","sum":{"withTrend":41},"rising":[{"node":"o_symp","g":97},{"node":"hp_erad","g":68},{"node":"bl_txa","g":61},{"node":"hp_fam","g":57},{"node":"id_wash","g":54},{"node":"ib_fodmap","g":43},{"node":"sy_bloat","g":41},{"node":"dx_hpt","g":39}],"built":"2026-12-31"}
+{"lens":"gut","sum":{"withTrend":41},"rising":[{"node":"id_wash","g":108},{"node":"o_symp","g":94},{"node":"dx_hpt","g":91},{"node":"ib_fodmap","g":67},{"node":"bl_txa","g":53},{"node":"sy_bloat","g":41},{"node":"hp_fam","g":37},{"node":"rk_abx","g":33}],"built":"2027-01-01"}

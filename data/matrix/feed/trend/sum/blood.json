@@ -1,1 +1,1 @@
-{"lens":"blood","sum":{"withTrend":29},"rising":[{"node":"ds_pcos","g":41},{"node":"o_symp","g":36},{"node":"o_bw","g":32},{"node":"o_trans","g":30},{"node":"sc_hu","g":26},{"node":"sy_crisis","g":25},{"node":"o_crisis","g":25},{"node":"o_birth","g":21}],"built":"2026-12-31"}
+{"lens":"blood","sum":{"withTrend":29},"rising":[{"node":"sc_gene","g":62},{"node":"ds_pcos","g":58},{"node":"o_bw","g":46},{"node":"dx_hb","g":45},{"node":"o_trans","g":44},{"node":"o_hb","g":43},{"node":"an_iv","g":41},{"node":"sc_hu","g":40}],"built":"2027-01-01"}

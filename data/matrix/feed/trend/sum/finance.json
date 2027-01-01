@@ -1,1 +1,1 @@
-{"lens":"finance","sum":{"withTrend":12},"rising":[{"node":"id_pmjay","g":87},{"node":"o_fin","g":57},{"node":"bu_cat","g":24},{"node":"o_health","g":15},{"node":"o_use","g":13},{"node":"dm_cct","g":11},{"node":"cv_pool","g":3}],"built":"2026-12-31"}
+{"lens":"finance","sum":{"withTrend":12},"rising":[{"node":"id_pmjay","g":231},{"node":"cv_pool","g":200},{"node":"o_fin","g":193},{"node":"bu_cat","g":105},{"node":"dm_cct","g":84},{"node":"o_use","g":46},{"node":"cv_exp","g":40},{"node":"o_health","g":34}],"built":"2027-01-01"}

@@ -1,1 +1,1 @@
-{"lens":"eyes","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"bevacizumab","kind":"sub","reports":130947,"serious":116596,"nodes":["rt_beva"]},{"drug":"atropine","kind":"sub","reports":25433,"serious":19263,"nodes":["my_atro"]}],"built":"2026-12-31"}
+{"lens":"eyes","sum":{"withDrug":2,"drugs":2},"drugs":[{"drug":"bevacizumab","kind":"sub","reports":130947,"serious":116596,"nodes":["rt_beva"]},{"drug":"atropine","kind":"sub","reports":25433,"serious":19263,"nodes":["my_atro"]}],"built":"2027-01-01"}
