@@ -1,1 +1,1 @@
-{"lens":"infect","sum":{"withTrend":0},"rising":[],"built":"2027-01-01"}
+{"lens":"infect","sum":{"withTrend":12},"rising":[{"node":"bur_wash","g":249},{"node":"hiv_art","g":103},{"node":"bur_amr","g":91},{"node":"bur_vec","g":88},{"node":"bur_under","g":80},{"node":"hbv_birth","g":59},{"node":"hiv_prep","g":47},{"node":"bur_sepsis","g":46}],"built":"2027-01-01"}

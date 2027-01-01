@@ -1,1 +1,1 @@
-{"lens":"hum","sum":{"withTrend":0},"rising":[],"built":"2027-01-01"}
+{"lens":"hum","sum":{"withTrend":15},"rising":[{"node":"o_waste","g":177},{"node":"o_know","g":123},{"node":"o_mh","g":110},{"node":"sy_evid","g":100},{"node":"sy_mig","g":86},{"node":"o_chol","g":80},{"node":"bu_mort","g":58},{"node":"bu_mh","g":49}],"built":"2027-01-01"}
