@@ -995,7 +995,11 @@ function build(root, D, deep, crumbs = []) {
   const growStat = h('div', { class: 'mx-loop' }, h('span', { class: 'mx-pulse off' }), ' loading growing areas…'), growBody = h('div', {});
   const growIdxOnce = () => fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/grow/index.json', { cache: 'no-cache' })
     .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status))).catch(() => fetch('data/matrix/feed/grow/index.json').then(x => x.ok ? x.json() : null)).catch(() => null);
-  if (real && !D.metric) whenNear(growStat, () => Promise.all([srcOnce('grow'), growIdxOnce()]).then(([G, I]) => {
+  const growLens = D.lens === 'conditions_all' ? 'conditions' : D.lens;
+  const growOnce = () => fetch('https://raw.githubusercontent.com/inzy0/EviDara/main/data/matrix/feed/grow/' + encodeURIComponent(growLens) + '.json', { cache: 'no-cache' })
+    .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status))).catch(() => fetch('data/matrix/feed/grow/' + encodeURIComponent(growLens) + '.json').then(x => x.ok ? x.json() : null)).catch(() => null);
+  const growPanel = () => { const p = pn('Growing areas', 'new areas from the literature · connected · twice a day', growStat, growBody); p.classList.add('mx-wide'); return p; };
+  if (real) whenNear(growStat, () => Promise.all([growOnce(), growIdxOnce()]).then(([G, I]) => {
     if (!G || !(G.areas || []).length) { growStat.replaceChildren(h('span', { class: 'mx-pulse off' }), ' No growing areas yet for this lens: a term becomes an area once two sweeps in a row keep finding it.'); return; }
     const ago = G.built ? Math.round((Date.now() - Date.parse(G.built)) / 36e5) : null;
     growStat.replaceChildren(h('span', { class: 'mx-pulse' }), ` ${G.areas.length} growing areas · ${Object.keys(G.watch || {}).length} terms being watched`,
@@ -1008,10 +1012,10 @@ function build(root, D, deep, crumbs = []) {
       (a.lenses || []).length ? h('div', {}, h('small', { class: 'mx-dim' }, 'Also reaches '), ...[...new Map(a.lenses.map(x => [x.lens, x])).values()].slice(0, 6).map(x => h('button', { type: 'button', class: 'mx-chip', title: 'Open the ' + lensName(x.lens) + ' lens', onclick: () => openLens(x.lens, x.node) }, lensName(x.lens)))) : '',
       ...(a.top || []).slice(0, 4).map(it => h('div', { class: 'mx-dim' }, h('a', { href: paperHref(it) }, it.title), ` · ${it.design} · ${it.year}`)),
       h('a', { class: 'mx-dim', href: '#hub?q=' + encodeURIComponent(a.term) }, 'Search this area in the Research hub →'));
-    const mine = (I?.bridges || []).filter(b => b.a === D.lens || b.b === D.lens).slice(0, 8);
+    const mine = (I?.bridges || []).filter(b => b.a === growLens || b.b === growLens).slice(0, 8);
     growBody.replaceChildren(h('div', { class: 'mx-areas' }, ...G.areas.map(row)),
       mine.length ? h('div', { class: 'mx-foot' }, h('b', {}, 'Bridges '), h('span', { class: 'mx-dim' }, '· lenses this one connects to through the areas they share'),
-        h('div', {}, ...mine.map(b => { const o = b.a === D.lens ? b.b : b.a; return h('button', { type: 'button', class: 'mx-chip', title: [b.terms.length ? 'Shared areas: ' + b.terms.join(', ') : '', b.studies ? b.studies + ' shared studies' : ''].filter(Boolean).join(' · '), onclick: () => openLens(o) }, lensName(o), b.terms[0] ? h('small', {}, ' · ' + b.terms[0]) : ''); }))) : '',
+        h('div', {}, ...mine.map(b => { const o = b.a === growLens ? b.b : b.a; return h('button', { type: 'button', class: 'mx-chip', title: [b.terms.length ? 'Shared areas: ' + b.terms.join(', ') : '', b.studies ? b.studies + ' shared studies' : ''].filter(Boolean).join(' · '), onclick: () => openLens(o) }, lensName(o), b.terms[0] ? h('small', {}, ' · ' + b.terms[0]) : ''); }))) : '',
       h('p', { class: 'mx-foot mx-dim' }, 'Found automatically from the open literature, not reviewed or graded. The hand-built parameters above keep their grades.'));
   }));
   // 2d trials and trends across the lens
@@ -1123,6 +1127,7 @@ function build(root, D, deep, crumbs = []) {
       pn('Investigation feed', 'graded links · click to trace', feed),
       pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
       pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
+      growPanel(),
       pn('Where India leads', 'India-affiliated share of papers', h('div', { class: 'mx-scroll' }, ...leads.map(focusBtn)), h('div', { class: 'mx-foot' }, 'Conditions with ≥300 papers, 2016–26')),
       pn('Biggest India gaps', 'high global attention, low India share', h('div', { class: 'mx-scroll' }, ...gaps.map(focusBtn)), h('div', { class: 'mx-foot' }, 'From the 60 most-researched conditions worldwide')),
       pn('Body systems', 'research volume · India share', h('div', { class: 'mx-scroll' }, ...dv.map(d => h('button', { type: 'button', class: 'mx-dom', onclick: () => { stage.scrollIntoView({ behavior: 'smooth', block: 'center' }); focusDom(d.c); } }, h('span', {}, d.nm), h('i', { style: `width:${(100 * d.g / gmax).toFixed(1)}%;background:${shareCol(d.s)}` }), h('em', {}, `${fmtN(d.g)} · India ${(d.s * 100).toFixed(1)}%`))))),
@@ -1137,7 +1142,7 @@ function build(root, D, deep, crumbs = []) {
     pn('Research loop', 'network · auto-updating', liveStat, liveList, h('button', { type: 'button', class: 'mx-b', onclick: () => pullLive() }, 'Refresh now')),
     pn('Blend', 'all lenses · auto-updating', blendStat, blendList, blendMore),
     pn('Depth map', 'topics → subtopics → deeper · auto-growing', depthStat, depthHubs),
-    (() => { const p = pn('Growing areas', 'new areas from the literature · connected · twice a day', growStat, growBody); p.classList.add('mx-wide'); return p; })(),
+    growPanel(),
     pn('Trials & trends', 'trials · funding · guidelines · drug safety · preprints · auto-updating', inStat, inBody),
     pn('This week', 'new in the last 7 days · parameters you follow', wkStat, wkFol, wkBody),
     pn('Across lenses', 'genes and drugs shared with other lenses', xStat, xBody),
