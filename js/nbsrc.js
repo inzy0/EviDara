@@ -273,6 +273,41 @@ export async function readUrl(url) {
   return { kind: 'Web page', ...readPlain(text), url: final };
 }
 
+// ---------- Open full text for any DOI: the server finds the legal open copy (OpenAlex locations, the DOI landing page
+// and the PDF it links) and checks it is the article. Works signed out too. Returns null when no open copy exists,
+// with the reason, so the page can say so honestly.
+const ftMemo = new Map();
+export function readOpen(doi, title = '') {
+  doi = String(doi || '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '');
+  if (!/^10\./.test(doi)) return Promise.reject(new Error('no DOI'));
+  if (!ftMemo.has(doi)) { const pr = openCopy(doi, title); ftMemo.set(doi, pr); pr.catch(() => ftMemo.delete(doi)); }
+  return ftMemo.get(doi);
+}
+const titleMatch = (title, secs) => {
+  const n = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ');
+  const tw = [...new Set(n(title).split(' ').filter(x => x.length > 3))]; if (tw.length < 2) return true;
+  const t = ' ' + n(secs.slice(0, 6).map(s => (s.title || '') + ' ' + (s.paras || []).join(' ')).join(' ').slice(0, 30000)) + ' ';
+  return tw.filter(x => t.includes(' ' + x + ' ')).length / tw.length >= 0.5;
+};
+async function openCopy(doi, title) {
+  if (!CONFIG.apiUrl) throw new Error('reading open copies needs the Evidara server');
+  const { api } = await import('./backend.js');
+  const r = await api('/fulltext?doi=' + encodeURIComponent(doi) + (title ? '&t=' + encodeURIComponent(String(title).slice(0, 300)) : ''));
+  if (!(r instanceof Response)) return { found: false, ...r };
+  const kind = r.headers.get('x-fulltext-kind'), url = r.headers.get('x-final-url') || '';
+  const info = { found: true, url, licence: r.headers.get('x-licence') || '', oaStatus: r.headers.get('x-oa-status') || '', via: decodeURIComponent(r.headers.get('x-fulltext-via') || '') };
+  let out;
+  if (kind === 'pdf') {
+    const blob = await r.blob();
+    const f = new File([blob], (doi.split('/').pop() || 'paper').replace(/[^\w.-]+/g, '_') + '.pdf', { type: 'application/pdf' });
+    out = { kind: 'PDF', ...(await readPdf(f)), file: f };
+  } else out = { kind: 'Web page', ...readHtml(await r.text(), url) };
+  const sections = (out.sections || []).filter(s => (s.paras || []).some(x => x.length > 40));
+  const total = sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + words(p), 0), 0);
+  if (total < 500) return { found: false, ...info, reason: 'the open copy has too little readable text (it may be a scanned image)' };
+  return { ...info, kind: out.kind, sections, pages: out.pages || 0, file: out.file || null, words: total, sameTitle: titleMatch(title, sections) };
+}
+
 // ---------- Papers: Europe PMC full text when open, else OpenAlex abstract (+ the open-access copy if signed in) ----------
 export async function readPaper(id) {
   id = String(id).trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '');
@@ -307,15 +342,11 @@ export async function readPaper(id) {
     }
   }
   if (!sections.length && w?.abstract) sections = [{ title: 'Abstract', paras: [w.abstract] }];
-  // Not in Europe PMC full text: try the legal open-access copy (signed-in members; the server fetches it).
-  if (basis === 'abstract' && w && (w.pdfUrl || w.landingUrl) && CONFIG.apiUrl) {
+  // Not in Europe PMC full text: the legal open copy the server finds and checks (works signed out too).
+  if (basis === 'abstract' && doi && CONFIG.apiUrl) {
     try {
-      const { token } = await import('./backend.js');
-      if (token()) {
-        const r = await readUrl(w.pdfUrl || w.landingUrl);
-        const words0 = r.sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + words(p), 0), 0);
-        if (words0 > 800) { sections = [...sections.filter(s => /abstract/i.test(s.title)), ...r.sections]; basis = 'open-access copy'; meta.url = r.url; }
-      }
+      const r = await readOpen(doi, a?.title || w?.title || '');
+      if (r.found && r.sameTitle && r.words > 800) { sections = [...sections.filter(s => /abstract/i.test(s.title)), ...r.sections]; basis = 'open-access copy'; meta.url = r.url; if (r.licence && !meta.licence) meta.licence = r.licence; }
     } catch { /* abstract only */ }
   }
   if (!sections.length) throw new Error('no abstract or open text is available for this paper');

@@ -36,7 +36,9 @@ export function enlarge(svgOrEl, title = 'Chart') {
   addEventListener('keydown', esc2); document.body.append(m);
 }
 
-export async function articlePage([id]) {
+export async function articlePage(parts) {
+  // A shared link may carry the DOI with its slashes unencoded (#article/doi:10.1/abc): join the parts back.
+  let id = (parts || []).join('/');
   const view = document.getElementById('view');
   const A = await import('./api.js');
   let it = recall(id);
@@ -147,7 +149,8 @@ export async function articlePage([id]) {
   const q = s => h('blockquote', { class: 'quote' }, `“${s}”`);
   const sec = (title, ...kids) => h('div', { class: 'artsec' }, h('h3', {}, title), ...kids.filter(Boolean));
   let readModes = null;
-  function draw() { drawInner(); body.prepend(abstractBlock(), fullBlock()); readModes?.repaint?.(); }
+  let tab = 'overview';
+  function draw() { drawInner(); body.prepend(abstractBlock(), fullBlock()); readModes?.repaint?.(); if (tab === 'read' && readEl) readEl.replaceChildren(readView()); }
   // The abstract itself, always visible, exactly as the record gives it.
   const absFrom = meta.abstract_inverted_index && !recall(id)?.abstract ? 'OpenAlex' : ((it.dbs || [])[0] || 'the record');
   const abstractBlock = () => it.abstract
@@ -155,35 +158,76 @@ export async function articlePage([id]) {
         ...String(it.abstract).split(/\n+|(?=\b(?:Background|Objectives?|Purpose|Aims?|Methods?|Design|Results?|Findings|Conclusions?|Interpretation)\s*:)/).map(x => x.trim()).filter(Boolean).map(x => h('p', {}, x)),
         h('p', { class: 'meta' }, `Abstract as published (via ${absFrom}). © the authors / publisher${oaLic ? ' · licence ' + oaLic.toUpperCase() : ''}.`))
     : h('div', { class: 'note' }, 'This record has no abstract in any open database Evidara checked (Europe PMC, OpenAlex, Crossref).');
-  // Open-access full text inside Evidara: Europe PMC when it holds the paper, otherwise the publisher's open copy
-  // (only when its licence is open: CC or public domain), read paragraph by paragraph through the Evidara reader.
+  // Full text inside Evidara, for every paper that has a legal open copy: Europe PMC when it holds the paper, otherwise
+  // the open copy the server finds (every OpenAlex location, then the DOI's current landing page and the PDF it links),
+  // checked to be this article. Loads on its own, signed in or not, and is read paragraph by paragraph.
   const oaLic = String((meta.best_oa_location || {}).license || '').toLowerCase();
-  const openLicence = /^(cc|public-domain|pd)/.test(oaLic);
+  const openLicence = lic => /^(cc|public-domain|pd)/.test(String(lic || '').toLowerCase());
   const oaSrc = (meta.best_oa_location || {}).pdf_url || (meta.best_oa_location || {}).landing_page_url || '';
-  let OAFT = null, oaState = !it.pmcid && openLicence && oaSrc ? 'available' : 'none', oaErr = '';
+  let OAFT = null, oaState = 'none', oaErr = '', oaMiss = null;
   async function loadOpenFull() {
+    if (!it.doi || oaState === 'loading' || oaState === 'ok') return;
     oaState = 'loading'; draw();
     try {
       const N = await import('./nbsrc.js');
-      const r = await N.readUrl(oaSrc);
-      const secs = (r.sections || []).filter(s => (s.paras || []).some(x => x.length > 40));
-      if (!secs.length) throw new Error('the open copy has no readable text');
-      OAFT = { sections: secs, kind: r.kind, url: r.url || oaSrc };
-      FT = FT || { sections: secs, tables: [], figures: [] }; DR = deepRead(it.abstract, { sections: secs }); fullState = DR.fromFull ? 'ok' : fullState;
-      oaState = 'ok';
+      const r = await N.readOpen(it.doi, it.title);
+      if (!r.found) { oaState = 'miss'; oaMiss = r; }
+      else {
+        OAFT = r;
+        const secs = r.sections.map(s => ({ title: s.title, paras: s.paras, subs: [], text: s.paras.join(' ') }));
+        if (!FT) { FT = { sections: secs, tables: [], figures: [] }; DR = deepRead(it.abstract, FT); fullState = DR.fromFull ? 'ok' : fullState; }
+        oaState = 'ok';
+      }
     } catch (e) { oaState = 'fail'; oaErr = e.message; }
     draw();
   }
+  const paperState = () => it.pmcid && fullState === 'loading' ? 'loading' : it.pmcid && fullState === 'ok' ? 'pmc' : oaState === 'ok' ? 'oa' : (oaState === 'loading' || (it.pmcid && fullState === 'loading')) ? 'loading' : oaState === 'miss' ? 'miss' : oaState === 'fail' ? 'fail' : 'none';
   const fullBlock = () => {
-    if (it.pmcid) return h('div', { class: 'note' }, 'The full text of this study is open in Europe PMC: ', h('a', { href: `#paper/${it.pmcid}` }, 'read the full paper in Evidara →'));
-    if (oaState === 'none') return h('div', { class: 'note' }, extUrl ? ['No open full text Evidara may show here. ', h('a', { href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open it at the publisher ↗'), (meta.open_access?.is_oa ? '' : ' (may need a subscription).')] : 'No open full text found for this record.');
-    if (oaState === 'available') return h('div', { class: 'note fullnote' }, `This study is open access (${oaLic.toUpperCase()}), so Evidara can show the full text here. `,
-      h('button', { class: 'btn small', type: 'button', onclick: async () => { const B = await import('./backend.js'); if (!B.online()) { window.open(oaSrc, '_blank', 'noopener'); return; } if (!B.user()) { B.openSignIn(); return; } loadOpenFull(); } }, 'Read the full text here'));
-    if (oaState === 'loading') return h('div', { class: 'note' }, h('span', { class: 'spinner' }), ' Reading the open full text paragraph by paragraph…');
-    if (oaState === 'fail') return h('div', { class: 'note' }, `Could not read the open copy here (${oaErr}). `, h('a', { href: oaSrc, target: '_blank', rel: 'noopener noreferrer' }, 'Open it at the publisher ↗'));
-    return h('details', { class: 'artsec fullread', open: true }, h('summary', {}, h('h3', {}, `Full text · ${OAFT.sections.length} sections`)),
-      h('p', { class: 'meta' }, `Read from the publisher's open-access copy (${OAFT.kind}), licence ${oaLic.toUpperCase()}. © the authors. `, h('a', { href: OAFT.url, target: '_blank', rel: 'noopener noreferrer' }, 'Original ↗')),
-      ...OAFT.sections.map(s => h('details', { class: 'ftsec', open: /abstract|introduc/i.test(s.title || '') }, h('summary', {}, s.title || 'Text'), ...(s.paras || []).map(x => h('p', {}, x)))));
+    const st = paperState();
+    const go = h('button', { class: 'btn small', type: 'button', onclick: () => showTab('read') }, 'Read the full paper');
+    if (st === 'pmc' || st === 'oa') return h('div', { class: 'note fullnote' }, `The full paper is open${st === 'pmc' ? ' in Europe PMC' : ''}, so you can read all of it here. `, go);
+    if (st === 'loading') return h('div', { class: 'note' }, h('span', { class: 'spinner' }), ' Looking for the open full text of this paper…');
+    return h('div', { class: 'note' }, 'No open full text could be found for this paper. ', h('button', { class: 'btn small ghost', type: 'button', onclick: () => showTab('read') }, 'Why, and how to read it'));
+  };
+  const secTree = (sections, openRe = /abstract|introduc|background/i) => sections.map(s => h('details', { class: 'ftsec', open: openRe.test(s.title || '') },
+    h('summary', {}, s.title || 'Text'), ...(s.paras || []).map(x => h('p', {}, x)),
+    ...(s.subs || []).filter(ss => (ss.paras || []).length).map(ss => h('div', { class: 'ftsub' }, ss.title ? h('h4', {}, ss.title) : null, ...ss.paras.map(x => h('p', {}, x))))));
+  let readEl = null;
+  const readView = () => {
+    const st = paperState();
+    const legal = h('div', { class: 'note' }, h('b', {}, 'Legal ways to read it free: '), 'check "Read next" for an author copy; ask the corresponding author (most share a PDF on request); use your institution or hospital library, or an interlibrary loan. Evidara never shows or links unlicensed copies.');
+    const pub = extUrl ? h('a', { class: 'btn small ghost', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open it at the publisher ↗') : null;
+    if (st === 'loading') return h('div', { class: 'empty' }, h('span', { class: 'spinner' }), ' Finding the open full text: Europe PMC, every open copy OpenAlex lists, then the publisher page the DOI points to…');
+    if (st === 'pmc') return h('div', { class: 'fullread' },
+      h('div', { class: 'rhead' }, h('h2', {}, 'Full paper'), h('a', { class: 'btn small', href: `#paper/${it.pmcid}` }, 'Open in the full reader')),
+      h('p', { class: 'meta' }, `From Europe PMC (${it.pmcid}), as published. © the authors. The full reader adds figures, tables, highlights and the PDF.`),
+      secTree(FT.sections || []));
+    if (st === 'oa') {
+      const lic = OAFT.licence || oaLic, open = openLicence(lic);
+      const pdfHref = OAFT.file ? URL.createObjectURL(OAFT.file) : null;
+      return h('div', { class: 'fullread' },
+        h('div', { class: 'rhead' }, h('h2', {}, `Full paper · ${OAFT.sections.length} sections`),
+          h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, pdfHref && open ? h('a', { class: 'btn small ghost', href: pdfHref, download: OAFT.file.name }, 'Download PDF') : null,
+            h('a', { class: 'btn small ghost', href: OAFT.url, target: '_blank', rel: 'noopener noreferrer' }, 'Original ↗'))),
+        h('p', { class: 'meta' }, `Read from the ${OAFT.oaStatus ? OAFT.oaStatus + ' ' : ''}open-access copy (${OAFT.kind === 'PDF' ? 'PDF' + (OAFT.pages ? ', ' + OAFT.pages + ' pages' : '') : 'web page'}, ${OAFT.words.toLocaleString()} words) at ${(() => { try { return new URL(OAFT.url).hostname; } catch { return 'the publisher'; } })()}. `,
+          open ? `Licence ${lic.toUpperCase()}. © the authors.` : 'Free to read at the publisher; no reuse licence is stated, so it is shown for reading only. © the authors / publisher.'),
+        OAFT.sameTitle ? null : h('div', { class: 'note paywall' }, 'Check this is the right paper: the title was not found in the first pages of the copy.'),
+        OAFT.kind === 'PDF' ? h('p', { class: 'meta' }, 'Text taken from the PDF, so headings and tables may be split. The original PDF has the exact layout.') : null,
+        secTree(OAFT.sections));
+    }
+    if (st === 'miss') {
+      const m = oaMiss || {};
+      return h('div', {},
+        h('h2', {}, m.isOa === false ? 'This paper is behind a subscription' : 'No open full text found'),
+        h('p', {}, m.isOa === false ? 'No legal open copy of the full paper exists in the open databases Evidara checks. The title and abstract are public; the full text is not.'
+          : m.reason ? `An open copy exists, but ${m.reason}.` : 'The databases list this paper as open, but no copy Evidara could reach is the full paper. The publisher may block automated reading; your own browser can still open it.'),
+        h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, pub),
+        (m.tried || []).length ? h('details', { class: 'artsec' }, h('summary', {}, `What Evidara tried (${m.tried.length})`),
+          h('ol', {}, ...m.tried.map(t => h('li', { class: 'meta' }, `${t.why}: ${t.result} — `, h('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, (() => { try { return new URL(t.url).hostname; } catch { return 'link'; } })()))))) : null,
+        legal);
+    }
+    if (st === 'fail') return h('div', {}, h('p', {}, `Could not read the open copy here (${oaErr}).`), h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small', type: 'button', onclick: () => { oaState = 'none'; loadOpenFull(); } }, 'Try again'), pub));
+    return h('div', {}, h('p', {}, it.doi ? 'The full text has not been looked up yet.' : 'This record has no DOI, so there is no publisher copy to look up.'), it.doi ? h('button', { class: 'btn small', type: 'button', onclick: loadOpenFull }, 'Find the full text') : pub, legal);
   };
   // Two-host AI discussion of this study (and the studies around it), written by the open-source model from the
   // study's own text, checked line by line in the browser, played with natural voices.
@@ -199,7 +243,7 @@ export async function articlePage([id]) {
       if (!doc || !(doc.sections || []).some(s => (s.paras || []).length > 2)) {
         const secs = [{ title: 'Abstract', paras: String(it.abstract || '').split(/\n+/).filter(Boolean) }, ...((OAFT && OAFT.sections) || [])];
         doc = N.makeDoc({ kind: 'Paper', title: it.title, sections: secs }, { name: it.title });
-        doc.meta = { doi: it.doi, journal: it.journal, year: it.year, oa: openLicence };
+        doc.meta = { doi: it.doi, journal: it.journal, year: it.year, oa: openLicence(oaLic) };
       }
       let docs = [doc];
       const ctx = { included: () => docs.filter(d => d.on !== false), docs: () => docs, addDocs: async more => { docs = docs.concat(more); }, persist: async () => {}, save: async () => {}, title: () => it.title, bookId: () => 'art', openRef: () => {} };
@@ -210,12 +254,11 @@ export async function articlePage([id]) {
     btn.disabled = false;
   }
   // Signed-in readers get the open full text automatically.
-  import('./backend.js').then(B => { if (oaState === 'available' && B.online() && B.user()) loadOpenFull(); }).catch(() => {});
   // The full paper (Europe PMC) feeds the deeper levels; loaded once in the background, quoted as written.
   let DR = deepRead(it.abstract, null), FT = null, fullState = it.pmcid ? 'loading' : 'none';
   const hasVis = () => !!FT && ((FT.tables || []).some(t => t.rows?.length || t.head?.length || t.href) || (FT.figures || []).some(f => f.href));
-  if (it.pmcid) A.getFullText(it.pmcid).then(f => { FT = f; DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (level !== 'easy' || hasVis()) draw(); })
-    .catch(() => { fullState = 'fail'; if (level !== 'easy') draw(); });
+  if (it.pmcid) A.getFullText(it.pmcid).then(f => { FT = f; DR = deepRead(it.abstract, f); fullState = DR.fromFull ? 'ok' : 'fail'; if (fullState === 'fail' && it.doi) loadOpenFull(); draw(); })
+    .catch(() => { fullState = 'fail'; if (it.doi) loadOpenFull(); else if (level !== 'easy') draw(); });
   // Tables, charts and figures from the paper (or a plain note saying where they are).
   const visuals = (max, open = true, title) => hasVis() ? (setPaper(it.id, { title: it.title, journal: it.journal, year: it.year, doi: it.doi, pmcid: it.pmcid, abstract: it.abstract, sections: FT.sections || [] }), V.visualSection(FT, { pmcid: it.pmcid, key: it.id, max, open, title }))
     : h('details', { class: 'artsec xsec', open }, h('summary', {}, h('h3', {}, title || 'Tables, charts and figures')),
@@ -368,8 +411,8 @@ export async function articlePage([id]) {
     extUrl ? h('a', { class: 'act', href: extUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 16), h('span', {}, it.trial ? 'Full trial record' : 'Full article')) : null);
 
   // ---- tabbed body (same shell as #paper) ----
-  const TABS = [['overview', 'Overview'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['reflect', 'Reflect & earn'], ['next', 'Read next']];
-  let tab = 'overview', analysisEl = null, reflectEl = null, commentsEl = null;
+  const TABS = [['overview', 'Overview'], ['read', 'Read paper'], ['talk', 'Talk to this study'], ['analysis', 'Analysis'], ['figures', 'Figures'], ['reflect', 'Reflect & earn'], ['next', 'Read next']];
+  let analysisEl = null, reflectEl = null, commentsEl = null;
   const tabBody = h('div', { class: 'ptab' });
   const overviewHead = h('div', {},
     h('div', { class: 'rhead levelhead' }, h('h2', {}, 'Understand this study'), levelSeg),
@@ -382,6 +425,7 @@ export async function articlePage([id]) {
       if (!commentsEl) commentsEl = commentSection({ a: it }, { heading: 'Comments', intro: 'Suggestions, learning thoughts and doubts from the community — reply to others, @mention a member, and mark the reply that answers a question.' });
       tabBody.replaceChildren(overviewHead, readModes || '', body, commentsEl);
     }
+    else if (t === 'read') { if (!readEl) readEl = h('div', { class: 'readpane' }); readEl.replaceChildren(readView()); tabBody.replaceChildren(readEl); if (paperState() === 'none' && it.doi) loadOpenFull(); }
     else if (t === 'talk') tabBody.replaceChildren(talk);
     else if (t === 'analysis') {
       if (!analysisEl) { analysisEl = h('div', {}, h('div', { class: 'meta' }, h('span', { class: 'spinner' }), ' Building the workbench…'));
@@ -435,6 +479,7 @@ export async function articlePage([id]) {
     body.append(finishReadingCard({ key: it.id, title: it.title, design: it.design, href: location.hash.split('?')[0],
       getSentences: () => splitSentences([it.abstract, ...(((typeof FT !== 'undefined' && FT) ? FT.sections : []) || []).map(x => x.text)].filter(Boolean).join(' ')) }));
   } catch {}
-  showTab('overview');
+  showTab(/[?&]read=1/.test(location.hash) ? 'read' : 'overview');
   draw();
+  if (it.doi && !it.pmcid) loadOpenFull();
 }

@@ -956,7 +956,9 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   // stops paging and KEEPS what it gathered — previously a timed-out database lost every record it had fetched.
   const timeout = perWant === Infinity ? 1800000 : Math.min(1800000, 30000 + perWant * 30);
   const map = new Map();
-  const test = relevanceTest(q), excluded = exclusionTest(q);
+  // Plain queries are matched by concept, with MeSH synonyms (meshq.js); boolean queries exactly as written.
+  let X = null; try { X = await (await import('./meshq.js')).expand(q); } catch { X = null; }
+  const test = X ? X.test : relevanceTest(q), excluded = exclusionTest(q);
   // A record with a usable abstract must match the query in its title/abstract. A record with NO abstract can't be
   // checked, so it is kept on the database's own match (still honouring every NOT term against its title), flagged
   // `unchecked`, and ranked below confirmed matches.
@@ -966,17 +968,18 @@ export async function searchAll(query, { sources = ALL_SOURCES.map(s => s[0]), o
   const ranked = () => {
     const merged = [...new Set(map.values())];
     const uniq = merged.filter(keep);
-    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`, it.dbs.join(' '), it.title); it.score = (test(it.title) ? 4 : 0) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0) - (it.unchecked ? 10 : 0); }
+    for (const it of uniq) { it.design ||= designOf(`${it.title} ${it.abstract.slice(0, 600)}`, it.dbs.join(' '), it.title); it.score = (X ? X.score(it) : (test(it.title) ? 4 : 0)) + Math.min(3, it.dbs.length - 1) + (it.abstract ? 1 : 0) - (it.unchecked ? 10 : 0); }
     const out = uniq.sort((a, b) => b.score - a.score || (b.year || '').localeCompare(a.year || ''));
     // Counts for the hub's search record (PRISMA-style flow): unique records after merging duplicates, and how many
     // of those were dropped because their title/abstract did not match the query.
     out.flow = { merged: merged.length, offTopic: merged.length - uniq.length };
+    if (X) out.concepts = { explain: X.explain(), dbQuery: X.dbQuery };
     return out;
   };
   await Promise.all(sources.map(async id => {
     try {
       const got = []; const deadline = Date.now() + timeout;
-      const items = await Promise.race([fetchSource(id, q, { page, want: perWant, onPage: n => onSource?.(id, n, null), into: got, deadline }),
+      const items = await Promise.race([fetchSource(id, X && NATIVE_BOOL.has(id) ? X.dbQuery : q, { page, want: perWant, onPage: n => onSource?.(id, n, null), into: got, deadline }),
         new Promise((res, rej) => setTimeout(() => got.length ? res(got.slice()) : rej(new Error('took too long')), timeout + 60000))]);
       for (const it of items) {
         if (it.open === undefined) it.open = true;

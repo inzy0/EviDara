@@ -4460,6 +4460,120 @@ ${sections.map(s => `[${s.i}] ${s.heading}\n${s.text.slice(0, 2600)}`).join('\n\
     if (buf.byteLength > 25 * 1048576) fail(413, 'The page is larger than 25 MB');
     return new Response(buf, { headers: { 'Content-Type': r.headers.get('content-type') || 'text/html', 'X-Final-URL': r.url || target.href, 'Access-Control-Expose-Headers': 'X-Final-URL', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   }
+  // Open full text for any paper with a DOI. Finds the legal open copy the way a reader would: every open location
+  // OpenAlex lists, then the DOI's own landing page (publishers move sites; the DOI always points at the current one),
+  // following citation_pdf_url, meta refresh and the page's own PDF / full-text links. Each hit is checked to be the
+  // article itself (a real PDF, or an article page with the paper's sections and title), never a "site moved" page or
+  // an abstract-only landing. Public http(s) only, every redirect hop re-checked, size and time capped, edge-cached.
+  if (p === '/fulltext' && M === 'GET') {
+    const doi = String(url.searchParams.get('doi') || '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').toLowerCase();
+    if (!/^10\.\d{4,9}\/\S{1,300}$/.test(doi)) fail(400, 'Not a DOI');
+    const cache = caches.default, ckey = new Request('https://evidara-cache.invalid/fulltext/v2/' + encodeURIComponent(doi));
+    const hit = await cache.match(ckey);
+    if (hit) { const r = new Response(hit.body, hit); r.headers.set('X-Evidara-Cache', 'hit'); return r; }
+    const ip = req.headers.get('CF-Connecting-IP') || 'local', day = now().slice(0, 10);
+    if (!u?.admin) {
+      if (u) await rate(env, 'ft:' + u.id, Number(env.FULLTEXT_PER_USER || 400));
+      else if (await bump(env.DB, day, 'ft:ip:' + ip, Number(env.FULLTEXT_PER_IP || 150)) === null) fail(429, 'Daily full-text limit reached for this network. Sign in for more.');
+    }
+    const UA = 'Mozilla/5.0 (compatible; EvidaraReader/1.0; +https://inzy0.github.io/EviDara/)';
+    const MAX = 25 * 1048576, deadline = Date.now() + 26000;
+    const pubHost = hn => !!hn && !/^(localhost|.*\.local|.*\.internal|.*\.lan|.*\.invalid)$/.test(hn) && !/^\d+(\.\d+){3}$/.test(hn) && !hn.includes(':') && !/workers\.dev$/.test(hn) && hn.includes('.');
+    let w = null;
+    try { const r = await fetch(`https://api.openalex.org/works/doi:${encodeURIComponent(doi)}?select=display_name,open_access,best_oa_location,locations,ids`, { headers: { 'User-Agent': 'Evidara (https://inzy0.github.io/EviDara/)' }, signal: AbortSignal.timeout(8000) }); if (r.ok) w = await r.json(); } catch { /* DOI landing still works */ }
+    const title = String(w?.display_name || url.searchParams.get('t') || '').slice(0, 400);
+    const norm = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ');
+    const tWords = [...new Set(norm(title).split(' ').filter(x => x.length > 3))];
+    const titleIn = text => { if (tWords.length < 2) return true; const t = ' ' + norm(text.slice(0, 400000)) + ' '; return tWords.filter(x => t.includes(' ' + x + ' ')).length / tWords.length >= 0.6; };
+    const best = w?.best_oa_location || {};
+    const locs = [best, ...((w?.locations || []).filter(l => l && l !== best))].filter(l => l && (l.is_oa !== false));
+    const licence = String(best.license || (locs.find(l => l.license) || {}).license || '').toLowerCase();
+    const queue = [], seen = new Set(), tried = [];
+    const add = (href, why, front = false) => { if (!href) return; let t; try { t = new URL(href); } catch { return; } t.hash = ''; const k = t.href; if (seen.has(k)) return; seen.add(k); front ? queue.unshift({ href: k, why }) : queue.push({ href: k, why }); };
+    for (const l of locs) add(l.pdf_url, 'open PDF listed by OpenAlex');
+    for (const l of locs) add(l.landing_page_url, 'open copy listed by OpenAlex');
+    add(w?.open_access?.oa_url, 'open copy listed by OpenAlex');
+    add('https://doi.org/' + doi, "the DOI's current landing page");
+    const baseOf = hn => hn.split('.').slice(-2).join('.');
+    const okBases = new Set(); for (const q of queue) { try { okBases.add(baseOf(new URL(q.href).hostname)); } catch { } }
+    async function grab(href) {
+      let cur = href, jar = {};
+      for (let hop = 0; hop < 7; hop++) {
+        let t; try { t = new URL(cur); } catch { return { err: 'bad address' }; }
+        if (!/^https?:$/.test(t.protocol) || t.username || t.password || (t.port && !['80', '443'].includes(t.port)) || !pubHost(t.hostname.toLowerCase())) return { err: 'not a public website' };
+        const left = deadline - Date.now(); if (left < 2000) return { err: 'out of time' };
+        const cookie = Object.entries(jar).map(([k, v]) => k + '=' + v).join('; ');
+        let r; try { r = await fetch(t.href, { redirect: 'manual', headers: { 'User-Agent': UA, 'Accept': 'application/pdf,text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', 'Accept-Language': 'en', ...(cookie ? { Cookie: cookie } : {}) }, signal: AbortSignal.timeout(Math.min(14000, left)) }); }
+        catch (e) { return { err: e?.name === 'TimeoutError' ? 'no answer in time' : 'could not be reached' }; }
+        const sc = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : (r.headers.get('set-cookie') ? [r.headers.get('set-cookie')] : []);
+        for (const c of sc) { const m = /^\s*([^=;\s]+)=([^;]*)/.exec(c); if (m && Object.keys(jar).length < 20) jar[m[1]] = m[2]; }
+        if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { try { cur = new URL(r.headers.get('location'), t.href).href; } catch { return { err: 'bad redirect' }; } continue; }
+        if (!r.ok) return { err: 'HTTP ' + r.status, url: t.href };
+        if (Number(r.headers.get('content-length') || 0) > MAX) return { err: 'larger than 25 MB', url: t.href };
+        const buf = await r.arrayBuffer();
+        if (buf.byteLength > MAX) return { err: 'larger than 25 MB', url: t.href };
+        return { url: t.href, type: (r.headers.get('content-type') || '').toLowerCase(), buf };
+      }
+      return { err: 'too many redirects' };
+    }
+    const IMRAD = /\b(introduction|background|methods?|materials and methods|methodology|results|findings|discussion|conclusions?|references)\b/i;
+    let found = null, fetches = 0;
+    while (queue.length && !found && fetches < 9 && Date.now() < deadline - 2000) {
+      const c = queue.shift(); fetches++;
+      const g = await grab(c.href);
+      if (g.err) { tried.push({ url: c.href, why: c.why, result: g.err }); continue; }
+      const head = new Uint8Array(g.buf, 0, Math.min(1024, g.buf.byteLength));
+      const isPdf = /%PDF-/.test(String.fromCharCode.apply(null, head));
+      if (isPdf) {
+        if (g.buf.byteLength < 12000) { tried.push({ url: g.url, why: c.why, result: 'PDF too small to be the paper' }); continue; }
+        found = { kind: 'pdf', url: g.url, buf: g.buf, why: c.why }; break;
+      }
+      if (!/html|xml/.test(g.type)) { tried.push({ url: g.url, why: c.why, result: 'not a PDF or web page (' + (g.type.split(';')[0] || 'unknown') + ')' }); continue; }
+      const html = new TextDecoder('utf-8', { fatal: false }).decode(g.buf);
+      const metaC = n => { const m = new RegExp(`<meta[^>]+(?:name|property)=["']${n}["'][^>]*>`, 'i').exec(html); return m ? ((/content=["']([^"']*)["']/i.exec(m[0]) || [])[1] || '') : ''; };
+      const page = new URL(g.url);
+      const pdfMeta = metaC('citation_pdf_url'), ftMeta = metaC('citation_fulltext_html_url');
+      const refresh = (/<meta[^>]+http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"'>\s]+)/i.exec(html) || [])[1];
+      const plain = html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ');
+      const paraWords = (plain.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || []).reduce((n, p2) => n + (p2.replace(/<[^>]+>/g, ' ').match(/[A-Za-z]{2,}/g) || []).length, 0);
+      const heads = new Set((plain.match(/<h[1-4]\b[^>]*>[\s\S]*?<\/h[1-4]>/gi) || []).map(x => (IMRAD.exec(x.replace(/<[^>]+>/g, ' ')) || [])[1]).filter(Boolean).map(x => x.toLowerCase().replace(/s$/, '')));
+      const text = plain.replace(/<[^>]+>/g, ' ');
+      const same = titleIn(text);
+      if (paraWords > 1800 && heads.size >= 3 && same) { found = { kind: 'html', url: g.url, buf: g.buf, why: c.why }; break; }
+      // follow the page's own way to the paper: meta tags first, then links that say PDF / full text / download
+      const abs = x => { try { return new URL(x.replace(/&amp;/g, '&'), page).href; } catch { return null; } };
+      if (same || c.why.startsWith('the DOI')) {
+        if (refresh) add(abs(refresh), 'the page forwards here', true);
+        if (ftMeta) add(abs(ftMeta), 'full text named by the page', true);
+        if (pdfMeta) add(abs(pdfMeta), 'PDF named by the page', true);
+        const links = [];
+        for (const m of html.matchAll(/<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]{0,400}?)<\/a>/gi)) {
+          const href = abs(m[1]); if (!href || !/^https?:/.test(href)) continue;
+          let hn; try { hn = new URL(href).hostname.toLowerCase(); } catch { continue; }
+          if (!(baseOf(hn) === baseOf(page.hostname.toLowerCase()) || okBases.has(baseOf(hn)))) continue;
+          const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          if (/supplement|appendix|figure|table s\d|citation|\.ris|bibtex|endnote|license|instructions|template/i.test(href + ' ' + label)) continue;
+          let s = 0;
+          if (/\.pdf(\?|$)/i.test(href)) s += 3; if (/\/(pdf|pdfdirect|epdf|download)(\/|$|\?)/i.test(href)) s += 2; if (/viewcontent\.cgi|\/article\/download\//i.test(href)) s += 2;
+          if (/\bpdf\b/i.test(label)) s += 2; if (/full[\s-]?text|download( article)?|read (the )?article/i.test(label)) s += 1;
+          const idn = (page.pathname.match(/\d{3,}/g) || []); if (idn.some(n => href.includes(n))) s += 2;
+          if (s >= 3) links.push([s, href]);
+        }
+        links.sort((a, b) => b[0] - a[0]);
+        for (const [, href] of links.slice(0, 3).reverse()) add(href, 'link on the article page', true);
+      }
+      tried.push({ url: g.url, why: c.why, result: !same ? 'a different page (the title does not match)' : paraWords < 400 ? 'no article text (a moved or landing page)' : 'the abstract page, not the full paper' });
+    }
+    const oaInfo = { isOa: w?.open_access?.is_oa ?? null, status: w?.open_access?.oa_status || '', licence };
+    if (!found) {
+      const out = new Response(JSON.stringify({ found: false, title, ...oaInfo, tried: tried.slice(0, 12), landing: 'https://doi.org/' + doi }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+      try { ctx?.waitUntil?.(cache.put(ckey, new Response(out.clone().body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=43200' } }))); } catch { }
+      return out;
+    }
+    const hdr = { 'Content-Type': found.kind === 'pdf' ? 'application/pdf' : 'text/html; charset=utf-8', 'X-Final-URL': found.url, 'X-Fulltext-Kind': found.kind, 'X-Fulltext-Via': encodeURIComponent(found.why), 'X-Licence': licence, 'X-OA-Status': oaInfo.status, 'Access-Control-Expose-Headers': 'X-Final-URL, X-Fulltext-Kind, X-Fulltext-Via, X-Licence, X-OA-Status, X-Evidara-Cache', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'public, max-age=3600' };
+    try { ctx?.waitUntil?.(cache.put(ckey, new Response(found.buf.slice(0), { headers: { ...hdr, 'Cache-Control': 'public, max-age=604800' } }))); } catch { }
+    return new Response(found.buf, { headers: hdr });
+  }
   // Figure image proxy for the validator's image-integrity screen. The PMC Open Access S3 archive serves figures for
   // display but sends no CORS headers, so the browser cannot read their pixels (forensics need pixel access). This
   // fetches the bytes server-side and returns them same-origin. Strict allow-list to the PMC OA bucket + image paths

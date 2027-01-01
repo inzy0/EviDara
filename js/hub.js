@@ -607,7 +607,15 @@ export async function hubPage() {
     if (v && BQ.hasOperators(v)) boolRead.replaceChildren(h('span', { class: 'bq-lab' }, 'Reads as'), h('code', {}, BQ.explain(v)),
       BQ.usesNor(v) ? h('span', { class: 'bq-note' }, 'NOR is read as NOT: leave those out') : null);
     else boolRead.replaceChildren(h('span', { class: 'bq-tip' }, 'Combine words with AND, OR, NOT, brackets and "quoted phrases", e.g. hamstring AND (sprint OR football) NOT surgery'));
+    // Plain searches: show how each concept was matched to MeSH, with the synonyms that will also be found.
+    clearTimeout(meshT); const my = ++meshSeq;
+    if (v && !BQ.hasOperators(v) && v.split(/\s+/).length >= 2) meshT = setTimeout(async () => {
+      try { const M = await import('./meshq.js'); const x = await M.expand(v); if (my !== meshSeq || !x) return;
+        boolRead.replaceChildren(h('span', { class: 'bq-lab' }, 'Matched as'), h('code', {}, x.explain()), h('span', { class: 'bq-note' }, 'Each concept must appear (in any of its MeSH forms); extra words rank results higher.'));
+      } catch { /* MeSH unreachable: plain matching */ }
+    }, 700);
   };
+  let meshT = 0, meshSeq = 0;
   const insertOp = op => {
     const a = q.selectionStart ?? q.value.length, b = q.selectionEnd ?? a, sel = q.value.slice(a, b);
     const ins = op === '()' ? `(${sel})` : op === '""' ? `"${sel}"` : ` ${op} `;

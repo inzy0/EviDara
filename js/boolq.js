@@ -83,9 +83,9 @@ export function positive(n) {
 }
 export const positiveQuery = src => toQuery(positive(parse(src)));
 
-const words = v => String(v).toLowerCase().split(/[^a-z0-9'-]+/).filter(w => w.length > 2 && !STOP.has(w)).map(stem);
+export const words = v => String(v).toLowerCase().split(/[^a-z0-9'-]+/).filter(w => w.length > 2 && !STOP.has(w)).map(stem);
 // Light stemming so word families match: surgery/surgical -> surg, sprinting/sprints -> sprint, injury/injuries -> injur.
-function stem(w) { const c = w.replace(/(ically|ical|ings|ing|ery|ies|ied|ed|al|es|s|y)$/, ''); return c.length >= 4 ? c : w.replace(/(ies|es|s|y)$/, '') || w; }
+export function stem(w) { const c = w.replace(/(ically|ical|ings|ing|ery|ies|ied|ed|al|es|s|y)$/, ''); return c.length >= 4 ? c : w.replace(/(ies|es|s|y)$/, '') || w; }
 // Does a text (title + abstract) satisfy the whole query? A term matches when all its main words appear.
 export function matcher(src) {
   const ast = parse(src);
