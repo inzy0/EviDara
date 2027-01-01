@@ -71,7 +71,7 @@ export function followCard() {
   const draw = list => {
     box.replaceChildren(h('div', { class: 'rhead' }, h('b', {}, 'Topics you follow'), h('a', { href: '#history/following' }, 'Manage')),
       list.length ? h('div', { class: 'follows' }, ...list.slice(0, 8).map(f => h('a', { class: 'follow', href: `#feed?q=${encodeURIComponent(f.q)}`, onclick: () => markSeen(f.q) },
-        h('span', {}, f.q), f.newCount ? h('b', { class: 'newbadge', title: `New open-access papers since ${f.since}` }, `${f.newCount.toLocaleString()} new`) : h('span', { class: 'meta' }, f.checked ? 'up to date' : '…'))))
+        h('span', { title: f.q }, f.q), f.newCount ? h('b', { class: 'newbadge', title: `New open-access papers since ${f.since}` }, `${f.newCount.toLocaleString()} new`) : h('span', { class: 'meta' }, f.checked ? 'up to date' : '…'))))
         : h('p', { class: 'meta' }, 'Search for a topic, then tap "+ Follow topic". Each time you open Evidara you will see how many new papers it has.'));
   };
   draw(read());

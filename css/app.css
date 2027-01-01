@@ -6220,3 +6220,15 @@ main#view { padding-left: clamp(14px, 2vw, 40px); padding-right: clamp(14px, 2vw
   body.printing-guide .g-actions, body.printing-guide .mt-guide-doc button { display: none !important; }
   body.printing-guide .g-aspect, body.printing-guide figure { break-inside: avoid; }
 }
+
+/* Right rail always fits its column: long topic names, numbers and source lists wrap or truncate, never scroll sideways. */
+.rail { overflow-x: hidden; }
+.rail > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.rail .rcard { overflow-wrap: anywhere; }
+.rail .followcard .follows { display: grid; gap: 6px; min-width: 0; }
+.rail .followcard .follow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; max-width: 100%; }
+.rail .followcard .follow > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail .followcard .follow > :last-child { flex: 0 0 auto; }
+.rail .bignum { font-size: clamp(28px, 2.6vw, 52px); overflow-wrap: anywhere; line-height: 1.05; }
+.rail .rfoot { overflow-wrap: anywhere; }
+@media (min-width: 1101px) { .rail { grid-template-columns: minmax(0, 1fr); } }
