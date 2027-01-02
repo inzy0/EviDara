@@ -1,1 +1,1 @@
-{"lens":"neuro","sum":{"withTrend":0},"rising":[],"built":"2027-01-02"}
+{"lens":"neuro","sum":{"withTrend":42},"rising":[{"node":"dx_eeg","g":74},{"node":"sy_head","g":58},{"node":"ep_ltg","g":51},{"node":"o_disab","g":51},{"node":"mv_dbs","g":48},{"node":"o_seiz","g":47},{"node":"ds_pd","g":40},{"node":"dx_ct","g":40}],"built":"2027-01-02"}

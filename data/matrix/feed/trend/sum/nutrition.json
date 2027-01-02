@@ -1,1 +1,1 @@
-{"lens":"nutrition","sum":{"withTrend":0},"rising":[],"built":"2027-01-02"}
+{"lens":"nutrition","sum":{"withTrend":9},"rising":[{"node":"cho_load","g":125},{"node":"eng_req","g":123},{"node":"eng_ea","g":96},{"node":"cho_glyc","g":85},{"node":"eng_lea","g":80},{"node":"cho_during","g":34},{"node":"cho_daily","g":3}],"built":"2027-01-02"}

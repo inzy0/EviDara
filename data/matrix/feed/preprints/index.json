@@ -1,5 +1,5 @@
 {
- "built": "2027-01-02T08:11:01.286Z",
+ "built": "2027-01-02T19:24:54.264Z",
  "source": "preprints",
  "lenses": [
   {
@@ -139,7 +139,7 @@
    "lens": "health",
    "of": 245,
    "have": 245,
-   "preprints": 173788,
+   "preprints": 174032,
    "withPreprints": 245
   },
   {
@@ -153,7 +153,7 @@
    "lens": "infect",
    "of": 55,
    "have": 55,
-   "preprints": 18034,
+   "preprints": 18068,
    "withPreprints": 54
   },
   {
@@ -167,64 +167,64 @@
    "lens": "kidliv",
    "of": 45,
    "have": 45,
-   "preprints": 5413,
+   "preprints": 5426,
    "withPreprints": 44
   },
   {
    "lens": "lgbtq",
    "of": 14,
    "have": 14,
-   "preprints": 215,
+   "preprints": 210,
    "withPreprints": 12
   },
   {
    "lens": "lungs",
    "of": 48,
    "have": 48,
-   "preprints": 5111,
+   "preprints": 5132,
    "withPreprints": 47
   },
   {
    "lens": "meds",
    "of": 21,
    "have": 21,
-   "preprints": 2824,
+   "preprints": 2839,
    "withPreprints": 19
   },
   {
    "lens": "menmh",
    "of": 15,
    "have": 15,
-   "preprints": 509,
+   "preprints": 508,
    "withPreprints": 12
   },
   {
    "lens": "neuro",
    "of": 42,
    "have": 42,
-   "preprints": 12358,
+   "preprints": 12408,
    "withPreprints": 41
   },
   {
    "lens": "neurodev",
    "of": 21,
    "have": 21,
-   "preprints": 1597,
+   "preprints": 1599,
    "withPreprints": 20
   },
   {
    "lens": "nutrition",
    "of": 75,
    "have": 75,
-   "preprints": 951,
+   "preprints": 943,
    "withPreprints": 57
   },
   {
    "lens": "oa",
    "of": 208,
    "have": 208,
-   "preprints": 4150,
-   "withPreprints": 177
+   "preprints": 4191,
+   "withPreprints": 178
   },
   {
    "lens": "occ",

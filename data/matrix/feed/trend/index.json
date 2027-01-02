@@ -1,5 +1,5 @@
 {
- "built": "2027-01-02T08:06:10.378Z",
+ "built": "2027-01-02T19:19:07.555Z",
  "source": "trend",
  "lenses": [
   {
@@ -161,32 +161,32 @@
   {
    "lens": "meds",
    "of": 21,
-   "have": 18,
-   "withTrend": 18
+   "have": 21,
+   "withTrend": 21
   },
   {
    "lens": "menmh",
    "of": 15,
-   "have": 0,
-   "withTrend": 0
+   "have": 15,
+   "withTrend": 15
   },
   {
    "lens": "neuro",
    "of": 42,
-   "have": 0,
-   "withTrend": 0
+   "have": 42,
+   "withTrend": 42
   },
   {
    "lens": "neurodev",
    "of": 21,
-   "have": 0,
-   "withTrend": 0
+   "have": 21,
+   "withTrend": 21
   },
   {
    "lens": "nutrition",
    "of": 75,
-   "have": 0,
-   "withTrend": 0
+   "have": 9,
+   "withTrend": 9
   },
   {
    "lens": "oa",

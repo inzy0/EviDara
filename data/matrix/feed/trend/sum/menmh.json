@@ -1,1 +1,1 @@
-{"lens":"menmh","sum":{"withTrend":0},"rising":[],"built":"2027-01-02"}
+{"lens":"menmh","sum":{"withTrend":15},"rising":[{"node":"sg_norm","g":285},{"node":"id_mha","g":101},{"node":"o_help","g":94},{"node":"rk_unemp","g":75},{"node":"o_sui","g":38},{"node":"o_fam","g":34},{"node":"o_dep","g":30},{"node":"sg_sym","g":25}],"built":"2027-01-02"}
