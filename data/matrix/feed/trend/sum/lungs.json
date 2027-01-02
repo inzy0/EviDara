@@ -1,1 +1,1 @@
-{"lens":"lungs","sum":{"withTrend":0},"rising":[],"built":"2027-01-01"}
+{"lens":"lungs","sum":{"withTrend":48},"rising":[{"node":"id_ujj","g":186},{"node":"id_ncap","g":155},{"node":"ih_triple","g":97},{"node":"rk_occ","g":77},{"node":"in_hydro","g":74},{"node":"o_exac","g":70},{"node":"ds_bx","g":62},{"node":"bi_mepo","g":62}],"built":"2027-01-02"}

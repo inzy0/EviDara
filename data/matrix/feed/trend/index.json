@@ -1,5 +1,5 @@
 {
- "built": "2027-01-01T21:13:42.871Z",
+ "built": "2027-01-02T08:06:10.378Z",
  "source": "trend",
  "lenses": [
   {
@@ -143,26 +143,26 @@
   {
    "lens": "kidliv",
    "of": 45,
-   "have": 35,
-   "withTrend": 35
+   "have": 45,
+   "withTrend": 45
   },
   {
    "lens": "lgbtq",
    "of": 14,
-   "have": 0,
-   "withTrend": 0
+   "have": 14,
+   "withTrend": 14
   },
   {
    "lens": "lungs",
    "of": 48,
-   "have": 0,
-   "withTrend": 0
+   "have": 48,
+   "withTrend": 48
   },
   {
    "lens": "meds",
    "of": 21,
-   "have": 0,
-   "withTrend": 0
+   "have": 18,
+   "withTrend": 18
   },
   {
    "lens": "menmh",

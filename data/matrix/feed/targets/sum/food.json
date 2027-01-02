@@ -1,1 +1,1 @@
-{"lens":"food","sum":{"withTargets":3},"shared":[{"sym":"FTO","id":"ENSG00000140718","nodes":["o_wt","o_kcal"],"diseases":["body weight","energy intake"]}],"built":"2027-01-01"}
+{"lens":"food","sum":{"withTargets":3},"shared":[{"sym":"FTO","id":"ENSG00000140718","nodes":["o_wt","o_kcal"],"diseases":["body weight","energy intake"]}],"built":"2027-01-02"}

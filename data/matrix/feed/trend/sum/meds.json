@@ -1,1 +1,1 @@
-{"lens":"meds","sum":{"withTrend":0},"rising":[],"built":"2027-01-01"}
+{"lens":"meds","sum":{"withTrend":18},"rising":[{"node":"id_pvpi","g":275},{"node":"ql_sf","g":196},{"node":"st_hosp","g":164},{"node":"pr_err","g":91},{"node":"st_delay","g":52},{"node":"o_abx","g":33},{"node":"pr_adr","g":30},{"node":"rk_otc","g":19}],"built":"2027-01-02"}
